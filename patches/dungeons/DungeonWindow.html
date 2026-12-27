@@ -1,0 +1,21 @@
+<div id="DungeonWindow" class="ui-win">
+	<div class="ui-win-title dg-title"><span class="ui-title-text">Dungeons</span><button class="ui-titlebtn dg-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x dg-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body dg-main">
+		<div class="dg-left">
+			<div class="ui-tabs dg-tabs"></div>
+			<div class="dg-bar"><input data-ui-search class="dg-q" type="search" placeholder="Dungeon ou chefe, em todas as abas"></div>
+			<div class="dg-bar"><button class="ui-chip dg-ready" title="Só as que você pode fazer agora">Prontas agora</button><span class="grow"></span>
+				<span class="ui-select" title="Ordem da lista"><select class="dg-sort"><option value="st">Prontas primeiro</option><option value="lv">Por nível</option><option value="hp">Chefe mais forte</option><option value="n">Por nome</option></select></span></div>
+			<div class="ui-panel dg-list"></div>
+		</div>
+		<div class="dg-card"></div>
+	</div>
+	<div class="ui-dialog dg-helpbox" hidden><div class="box"><h3>Como funciona</h3>
+		<p><b>Situação:</b> o servidor confere seu nível, suas quests, a espera e o grupo. <b>Pronta</b> quer dizer que o NPC abre para você agora.</p>
+		<p><b>Entrar:</b> "Ir até a entrada" leva para perto do NPC. O líder do grupo abre a dungeon falando com ele, e depois cada um entra. O grupo pode ter só você, salvo quando a lista pede 2.</p>
+		<p><b>Tempo:</b> com uma dungeon aberta, um quadro na tela mostra quanto falta para entrar ou para ela acabar. Lá dentro, "Chamar o grupo" traz os seus personagens que estão sem client.</p>
+		<p><b>Vida efetiva:</b> alguns chefes só recebem parte do dano. A vida efetiva já faz essa conta.</p>
+		<p><b>Guias:</b> o passo a passo só aparece quando foi lido do script do servidor. As outras mostram chefes, drops e requisitos.</p>
+		<div class="dg-keyrow"><span class="lab">Tecla para abrir</span><button class="ui-btn dg-key"></button><button class="ui-btn ghost dg-key-clear">Limpar</button></div>
+		<div class="acts"><button class="ui-btn pri" data-close>Fechar</button></div></div></div>
+</div>

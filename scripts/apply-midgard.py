@@ -532,6 +532,16 @@ ACMD_FUNC(bancoui)
 	return midgard::banco_ui(fd, sd, message);
 }
 ''')
+# @dungui: Dungeons (épico 86, dungeon.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(dungui)', 'ACMD_DEF(dungui), // Midgard: Dungeons')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_dungui', '''
+/* @dungui -- Dungeons. Marker: atcommand_midgard_dungui */
+#include "../map/midgard/dungeon.hpp"
+ACMD_FUNC(dungui)
+{
+	return midgard::dungeon_ui(fd, sd, message);
+}
+''')
 # mesa: espaços de buff das comidas e poções (#1252, #1342, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mesa', 'BUILDIN_DEF(mesa, "iis?"), // Midgard: espaços de buff da Cozinha (#1252)')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(mesa)', '''

@@ -35,22 +35,24 @@ std::string progress(map_session_data* sd) {
 	return "ok|{\"lv\":" + std::to_string(sd->status.base_level) + ",\"vars\":{" + vars + "},\"quests\":[" + quests + "]}";
 }
 
-/// Célula livre mais perto do ponto, com visão dele (não cai atrás de parede). Se não houver, fica o próprio ponto.
-void beside(int16 m, int16& x, int16& y) {
-	const int16 tx = x, ty = y;
-	for (int32 r = 1; r <= REACH; ++r)
-		for (int32 dy = -r; dy <= r; ++dy)
-			for (int32 dx = -r; dx <= r; ++dx) {
-				const int16 cx = static_cast<int16>(tx + dx), cy = static_cast<int16>(ty + dy);
-				if (std::max(std::abs(dx), std::abs(dy)) != r || !map_getcell(m, cx, cy, CELL_CHKPASS) || map_getcell(m, cx, cy, CELL_CHKNPC) || !path_search_long(nullptr, m, cx, cy, tx, ty, CELL_CHKWALL))
-					continue;
-				x = cx;
-				y = cy;
-				return;
-			}
-}
-
 }  // namespace
+
+/// Célula livre mais perto do ponto, com visão dele (não cai atrás de parede). NPC em cima de célula fechada (portal, móvel) ou com área grande de
+/// toque nunca tem uma dessas: aí vale a mais perto sem a visão, até quatro vezes a distância. Se nem assim houver, fica o próprio ponto.
+void celula_ao_lado(int16 m, int16& x, int16& y) {
+	const int16 tx = x, ty = y;
+	for (const bool visao : { true, false })
+		for (int32 r = 1; r <= (visao ? REACH : REACH * 4); ++r)
+			for (int32 dy = -r; dy <= r; ++dy)
+				for (int32 dx = -r; dx <= r; ++dx) {
+					const int16 cx = static_cast<int16>(tx + dx), cy = static_cast<int16>(ty + dy);
+					if (std::max(std::abs(dx), std::abs(dy)) != r || !map_getcell(m, cx, cy, CELL_CHKPASS) || map_getcell(m, cx, cy, CELL_CHKNPC) || (visao && !path_search_long(nullptr, m, cx, cy, tx, ty, CELL_CHKWALL)))
+						continue;
+					x = cx;
+					y = cy;
+					return;
+				}
+}
 
 void quest_var_changed(map_session_data& sd, const char* name, int64 value) {
 	if (sd.fd <= 0 || !sd.state.active || !std::any_of(std::begin(WATCHED), std::end(WATCHED), [name](const char* w) { return std::strcmp(w, name) == 0; }))
@@ -91,7 +93,7 @@ int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) 
 		else {
 			int16 x = static_cast<int16>(tx), y = static_cast<int16>(ty);
 			if (x > 0 && y > 0)  // 0,0 = lugar sorteado
-				beside(m, x, y);
+				celula_ao_lado(m, x, y);
 			ui_reply(fd, req.c_str(), "ok|1");  // antes: a troca de mapa pode engolir a resposta
 			if (pc_setpos(sd, map_id2index(m), x, y, CLR_TELEPORT) != SETPOS_OK)
 				clif_displaymessage(fd, "Guia de Quests: não foi possível teleportar.");

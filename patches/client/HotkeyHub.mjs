@@ -116,7 +116,7 @@ function registerNatives() {
 	const all = ShortCutControls.ShortCuts || {};
 	for (const sc of Object.keys(all)) {
 		const s = all[sc];
-		if (!s?.init) continue;
+		if (!s?.init || sc === 'MemorialDungeon') continue;   // a janela Dungeons (#1413) tomou o lugar dela
 		let group = 'janelas', name = NATIVE_LABEL[sc] || sc;
 		const bar = /^F(\d)_(\d+)$/.exec(sc);
 		if (bar) { group = 'barra'; name = `Barra ${bar[1]}, slot ${bar[2]}`; }

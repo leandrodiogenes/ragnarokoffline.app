@@ -166,6 +166,49 @@ const itemArtCache = new Map();
 
 export function mapImage(map) { return cachedLoad(mapArt, map, `${DB.INTERFACE_PATH}map/${map}.bmp`); }
 
+/** Miniatura do mapa; a que vem vazia no jogo (quase toda instância) vira a planta do terreno, no mesmo quadrado. url, ou null. */
+const mapPictures = new Map();
+export function mapPicture(map) {
+	if (!mapPictures.has(map)) {
+		const made = makePicture(map).catch(() => null);
+		mapPictures.set(map, made);
+		made.then(url => { if (!url) mapPictures.delete(map); });
+	}
+	return mapPictures.get(map);
+}
+async function makePicture(map) {
+	const url = await mapImage(map);
+	if (url) {   // tem desenho? conta os pontos claros numa cópia pequena
+		const img = new Image(), c = document.createElement('canvas');
+		img.src = url;
+		await img.decode().catch(() => {});
+		c.width = c.height = 64;
+		const g = c.getContext('2d');
+		if (img.width) g.drawImage(img, 0, 0, 64, 64);
+		const px = g.getImageData(0, 0, 64, 64).data;
+		let light = 0;
+		for (let i = 0; i < px.length; i += 4) if (px[i + 3] && px[i] + px[i + 1] + px[i + 2] > 45) ++light;
+		if (light > 40) return url;
+	}
+	const gat = await new Promise(done => Client.loadFile(`data/${DB.mapalias[`${map}.gat`] || `${map}.gat`}`, done, () => done(null)));
+	if (!gat) return null;
+	const { width: w, height: h, cells } = gat, side = Math.max(w, h), k = Math.max(1, Math.floor(1600 / side)), plan = document.createElement('canvas'), out = document.createElement('canvas');
+	const free = (x, y) => x > 0 && y > 0 && x < w - 1 && y < h - 1 && (cells[(y * w + x) * 5 + 4] & 2);   // a beirada do mapa é um anel livre onde ninguém chega
+	plan.width = w; plan.height = h;
+	const p = plan.getContext('2d'), data = p.createImageData(w, h);
+	for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
+		if (!free(x, y)) continue;
+		const wall = !free(x - 1, y) || !free(x + 1, y) || !free(x, y - 1) || !free(x, y + 1);
+		data.data.set(wall ? [170, 186, 146, 255] : [104, 122, 84, 255], ((h - 1 - y) * w + x) * 4);   // tema: imagem (planta do mapa)
+	}
+	p.putImageData(data, 0, 0);
+	out.width = out.height = side * k;
+	const o = out.getContext('2d');
+	o.imageSmoothingEnabled = false;
+	o.drawImage(plan, (side - w) / 2 * k, (side - h) / 2 * k, w * k, h * k);
+	return new Promise(done => out.toBlob(blob => done(blob ? URL.createObjectURL(blob) : null)));
+}
+
 /** A ilustração grande do item (a do Cash Shop), ou null. */
 export function itemArt(id) {
 	const info = DB.getItemInfo(id);

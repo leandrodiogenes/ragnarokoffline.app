@@ -74,6 +74,8 @@
 #include "powers.hpp"
 #include "../instance.hpp"
 #include "quest_guide.hpp"
+#include "dungeon.hpp"
+#include "dungeon_dados.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
 #include "lootfiltro.hpp"
@@ -5435,3 +5437,72 @@ void midgard_selftest() {
 		count += data->flag.gradable ? 1 : 0;
 	ShowInfo("MGT itens com grade nativa: %d\n", count);
 }
+	{  // Dungeons (épico 86, #1413): entradas da tabela, o que a janela lê, instância aberta e encerrar.
+		auto dg = [](const std::string& r) { midgard::dungeon_ui(0, sd, r.c_str()); };
+		auto has = [](const std::string& t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
+		int32 portas = 0, ruins = 0;
+		for (const auto& p : midgard::DUNGEON_PORTAS) {
+			const int16 m = map_mapname2mapid(p.mapa);
+			int16 x = p.x, y = p.y;
+			if (m >= 0) midgard::celula_ao_lado(m, x, y);
+			++portas;
+			if (std::max(std::abs(x - p.x), std::abs(y - p.y)) > 4)
+				ShowInfo("MGT dungeon: %d.%d %s %d,%d chega em %d,%d\n", p.id, p.n, p.mapa, p.x, p.y, x, y);
+			if (m < 0 || (p.n == 0 && instance_db.find(p.id) == nullptr) || !map_getcell(m, x, y, CELL_CHKPASS) || (x == p.x && y == p.y)) {
+				++ruins;
+				ShowInfo("MGT dungeon: entrada ruim %d.%d %s %d,%d\n", p.id, p.n, p.mapa, p.x, p.y);
+			}
+		}
+		ShowInfo("MGT dungeon: %d entradas\n", portas);
+		check("dungeon: toda entrada existe e tem celula livre ao lado", portas > 70 && ruins == 0);
+		const auto was_log = sd->quest_log;
+		const auto was_n = sd->num_quests;
+		const uint32 was_party = sd->status.party_id;
+		const uint32 lv = sd->status.base_level;
+		struct quest dg_log[3] = {};
+		dg_log[0].quest_id = 12317; dg_log[0].state = Q_ACTIVE; dg_log[0].time = static_cast<uint32>(time(nullptr)) + 3600;
+		dg_log[1].quest_id = 15006; dg_log[1].state = Q_COMPLETE;
+		dg_log[2].quest_id = 99; dg_log[2].state = Q_ACTIVE;
+		sd->quest_log = dg_log;
+		sd->num_quests = 3;
+		sd->status.party_id = 0;
+		sd->status.base_level = 273;
+		pc_setglobalreg(sd, add_str("ep18_main"), 57);
+		put(0, 6436, 2, 0);
+		dg("1 estado 12317,15006,40000 ep18_main,ep19_main 6436,6442");
+		check("dungeon: estado traz nivel, espera, quest feita, variavel e item", has("ok|{\"lv\":273,") && has("\"q\":[[12317,1,3600],[15006,2,0]]") && has("\"v\":{\"ep18_main\":57}") && has("\"i\":{\"6436\":2}") && has("\"pt\":[0,0]") && has("\"in\":null}"));
+		dg("2 estado - - -");
+		const bool vazio = has("\"q\":[],\"v\":{},\"i\":{}");
+		dg("3 estado 1;2 - -");
+		const bool torto = has("err|");
+		dg("4 estado - a'b -");
+		check("dungeon: lista vazia e pedido torto", vazio && torto && has("err|"));
+		dg("5 ir 4444");
+		const bool sem = has("err|Essa entrada");
+		dg("6 ir 12 9");
+		const bool sem_n = has("err|Essa entrada");
+		dg("7 encerrar");
+		check("dungeon: destino fora da tabela e encerrar sem dungeon sao recusados", sem && sem_n && has("err|Nenhuma"));
+		const auto was_type = sd->type;
+		const auto was_id = sd->id;
+		sd->type = BL_PC;
+		sd->id = sd->status.account_id;
+		map_addiddb(sd);
+		const int32 inst = instance_create(sd->status.char_id, "Old Glast Heim", IM_CHAR);
+		ShowInfo("MGT dungeon: instancia %d\n", inst);
+		dg("8 estado - - -");
+		const bool aberta = has("\"in\":{\"id\":12,\"in\":0,\"keep\":") && has("\"end\":1}");
+		dg("9 encerrar");
+		const bool fechou = has("ok|1");
+		dg("10 estado - - -");
+		check("dungeon: a instancia aberta aparece, e encerrar fecha", inst > 0 && aberta && fechou && has("\"in\":null}"));
+		map_deliddb(sd);
+		sd->type = was_type;
+		sd->id = was_id;
+		pc_setglobalreg(sd, add_str("ep18_main"), 0);
+		put(0, 0, 0, 0);
+		sd->quest_log = was_log;
+		sd->num_quests = was_n;
+		sd->status.party_id = was_party;
+		sd->status.base_level = lv;
+	}

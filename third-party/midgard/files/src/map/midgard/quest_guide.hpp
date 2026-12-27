@@ -17,6 +17,8 @@ namespace midgard {
 void quest_var_changed(map_session_data& sd, const char* name, int64 value);
 /// Chamado pelo quest.cpp depois de criar, trocar, apagar ou concluir uma quest.
 void quest_log_changed(map_session_data& sd);
+/// Troca o ponto por uma célula livre perto dele, com visão dele. Também das Dungeons (dungeon.cpp).
+void celula_ao_lado(int16 m, int16& x, int16& y);
 int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

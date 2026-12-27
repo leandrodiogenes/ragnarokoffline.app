@@ -1,0 +1,415 @@
+/**
+ * Janela de Dungeons (épico 86, #1413), no lugar da Memorial Dungeon do jogo. Prévia: ro-source/docs/dungeons/preview.html; plano: PLANO.md.
+ *
+ * - DungeonDados.js: a tabela das instâncias oficiais (gerada). DungeonEstado.js: a conta de "Pronta". DungeonGuias.js: os guias escritos.
+ * - O servidor (@dungui, dungeon.hpp) só informa nível, quests, variáveis, itens, grupo e a instância aberta, e leva até a entrada.
+ * - O quadro na tela (DungeonTrack, do EventKit) mostra o prazo para entrar ou o tempo que falta. Quem avisa que algo mudou é o pacote do
+ *   jogo que abria a Memorial Dungeon (dungeons.py desvia para `memorialChanged`); sem dungeon aberta, nada é pedido na troca de mapa.
+ * - Ficha com cabeçalho, abas e rodapé de altura fixa: trocar de aba ou de dungeon não move nada em volta.
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import DB from 'DB/DBManager.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import { albumOf } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import DropChance from 'UI/Components/DropChance/DropChance.js';
+import Armario from 'UI/Components/ArmarioWindow/Armario.js';
+import MobTooltip, { ELE_C, WorldData, mapDisplay, mobLabel, weakChips } from 'UI/Components/Tooltips/MobTooltip.js';
+import { ELEMENTS, RACES, SIZES, mapPicture } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
+import { createTracker, portrait } from 'UI/Components/EventKit/EventKit.js';
+import { acao, grupoEstado } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';
+import WinMax from 'UI/Components/UiTheme/WinMax.js';
+import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
+import DATA from './DungeonDados.js';
+import GUIDES from './DungeonGuias.js';
+import { asks, clock, situation } from './DungeonEstado.js';
+import html from './DungeonWindow.html?raw';
+import css from './DungeonWindow.css?raw';
+
+const win = new GUIComponent('DungeonWindow', css);
+win.render = () => html;
+const icon = new GUIComponent('DungeonIcon', ':host{--ui-mod:#9a6fd0;right:3px;top:221px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px}');
+icon.render = () => '<button class="ui-hudbtn" title="Dungeons"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21V9l3-2V4h3v2h6V4h3v3l3 2v12"/><path d="M8.5 21v-6a3.5 3.5 0 0 1 7 0v6M12 12v9M3 21h18"/></svg></button>';
+icon.needFocus = false;
+icon.mouseMode = GUIComponent.MouseMode.CROSS;
+
+const prefs = Preferences.get('DungeonWindow', { x: 180, y: 60, w: 0, h: 0, max: false, hotkey: null, tab: 'o', sort: 'st', sel: 12, page: 'v', fav: [] }, 1.0);
+const save = () => prefs.save?.();
+const TABS = [['o', 'Oficiais'], ['h', 'História'], ['f', '★']], PAGES = [['v', 'Visão geral'], ['f', 'Como fazer'], ['c', 'Chefes'], ['p', 'Prêmios']];
+const ASK = asks(DATA), byId = new Map(DATA.map(d => [d.id, d]));
+const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 21h16M6 21V9a6 6 0 0 1 12 0v12M12 13v.01"/></svg>';
+
+let ask = null, state = null, failed = '', keepOpen = false, resizer = null, maxer = null, keyControl = null, busy = false;
+let q = '', ready = false, step = 0, boss = 0;
+
+const root = () => win.getRoot();
+const $ = s => root().querySelector(s);
+const $$ = s => [...root().querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fmt = n => Math.round(Number(n) || 0).toLocaleString('pt-BR');
+const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
+const itemName = id => DB.getItemName?.({ ITID: id, IsIdentified: 1 }, { showItemRefine: false, showItemSlots: false, showItemGrade: false, showItemOptions: false }) || DB.getItemInfo(id)?.identifiedDisplayName || `Item #${id}`;
+/** 1.234.567.890 -> "1,2 bilhão". */
+function big(n) {
+	const [v, one, many] = n >= 1e9 ? [n / 1e9, 'bilhão', 'bilhões'] : n >= 1e6 ? [n / 1e6, 'milhão', 'milhões'] : [n / 1e3, 'mil', 'mil'], r = Number(v.toFixed(v < 100 ? 1 : 0));
+	return n < 1000 ? String(n) : `${r.toLocaleString('pt-BR')} ${r < 2 ? one : many}`;
+}
+const M = ([id, name, lv, hp, taken, ele, eleLv, race, size, mvp]) => ({ id, name, lv, hp, taken, ele, eleLv, race, size, mvp, real: hp * 100 / Math.max(1, taken) });
+const bossName = b => { const n = mobLabel(b.id); return /^Monstro #/.test(n) ? b.name : n; };
+const top = d => (d.b.length ? d.b.map(M).reduce((a, b) => (b.real > a.real ? b : a)) : null);
+const sit = d => (state ? situation(d, state, performance.now()) : { tone: '', label: failed ? '?' : '…', why: failed || 'Lendo do servidor', ready: false, reqs: [] });
+const dur = t => (t >= 3600 ? `até ${t / 3600} hora${t > 3600 ? 's' : ''}` : `até ${t / 60} min`);
+
+// ---------------------------------------------------------------- servidor
+async function call(line, timeout = 10000) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const text = String(await ask('dungui', line, timeout)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
+let reading = null;
+const read = () => (reading ||= readNow().finally(() => { reading = null; }));
+async function readNow() {
+	const s = await call(`estado ${ASK}`);
+	s.at = performance.now();
+	state = s;
+	failed = '';
+	drawTrack();
+	if (win.__active) refresh();
+}
+const reload = () => loadRetry(async () => { await read(); return true; }, { alive: () => win.__active || !state, onFail: error => { failed = error.message; if (win.__active) refresh(); } });
+let later = 0;
+/** O jogo avisou que a instância mudou (criada, prazo novo, encerrada). Vários pacotes seguidos viram um pedido. */
+export function memorialChanged() { clearTimeout(later); later = setTimeout(() => read().catch(() => {}), 400); }
+globalThis.__dungeons = { memorialChanged, open: id => win.openAt(id), toggle: () => win.toggle() };
+
+async function go(id, n = 0) {
+	if (busy) return;
+	busy = true;
+	try { await call(`ir ${id} ${n}`); toast(n ? 'Você está perto de quem resolve isso.' : 'Você está perto da entrada.'); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
+}
+async function end() {
+	const d = byId.get(state?.in?.id);
+	if (!d) return;
+	if (!win.__active) win.openAt(d.id);
+	if (!await UiTheme.winConfirm(win, { title: `Encerrar ${d.n}?`, text: 'A dungeon fecha agora e quem estiver dentro sai dela. A espera para repetir continua valendo.', ok: 'Encerrar', danger: true })) return;
+	try { await call('encerrar'); toast('Dungeon encerrada.'); } catch (error) { toast(error.message, 'bad'); }
+	read().catch(() => {});
+}
+
+// ---------------------------------------------------------------- quadro na tela
+const track = createTracker('DungeonTrack', { mod: '#9a6fd0', width: 340 });   // tema: dado (cor do módulo)
+let ticking = 0;
+const left = () => { const i = state?.in; return i ? Math.max(0, (i.in || !i.idle ? i.keep : i.idle) - (performance.now() - state.at) / 1000) : 0; };
+function drawTrack() {
+	clearInterval(ticking);
+	const i = state?.in, d = i && byId.get(i.id);
+	if (!d) { track.hide(); return; }
+	const others = (grupoEstado()?.g?.length || 0) > 1;
+	track.show({
+		head: d.n, time: i.wait ? '' : clock(left()),
+		goal: i.wait ? 'Abrindo a dungeon…' : i.in ? 'Tempo que falta' : i.idle ? 'Entre antes que ela feche' : 'Aberta: tem gente dentro',
+		sub: i.in ? '' : `Fale com ${d.e[3]} para entrar.`,
+		buttons: [
+			i.in ? { text: 'Chamar o grupo', pri: true, title: others ? 'Traz para o seu lado os seus personagens que estão sem client' : 'Nenhum outro personagem no seu Grupo agora', click: callGroup } : { text: 'Ir até a entrada', pri: true, click: () => fromTrack(d.id) },
+			{ text: 'Ver a ficha', click: () => win.openAt(d.id) },
+			...(i.end ? [{ text: 'Encerrar', title: 'Fecha a dungeon para o grupo todo', click: end }] : []),
+		],
+	});
+	if (!i.wait) ticking = setInterval(() => {
+		const node = track.getRoot?.()?.querySelector('.hd .t'), s = left(), text = clock(s);
+		if (node && node.textContent !== text) node.textContent = text;
+		if (s <= 0) { clearInterval(ticking); memorialChanged(); }
+	}, 500);
+}
+async function fromTrack(id) { try { await call(`ir ${id} 0`); } catch (error) { win.openAt(id); toast(error.message, 'bad'); } }
+async function callGroup() {
+	const r = await acao('chamar');
+	if (!UIManager.getComponent('GrupoWidget')?.__active || !r.ok) { win.openAt(state?.in?.id); toast(r.texto, r.ok ? 'ok' : 'bad'); }
+}
+
+// ---------------------------------------------------------------- lista
+const inTab = (d, t) => (t === 'f' ? prefs.fav.includes(d.id) : t === 'h' ? d.k !== 'o' : d.k === 'o');
+/** Na ordem "Prontas primeiro": aberta, pronta, em espera, falta algo, não dá mais. */
+const rank = d => { const s = sit(d); return state?.in?.id === d.id ? 0 : { ok: 1, info: 2, warn: 3, bad: 4 }[s.tone] || 5; };
+const SORT = { st: (a, b) => rank(a) - rank(b) || SORT.lv(a, b), lv: (a, b) => (a.lv || 0) - (b.lv || 0) || a.id - b.id, hp: (a, b) => (top(b)?.real || 0) - (top(a)?.real || 0), n: (a, b) => a.n.localeCompare(b.n, 'pt-BR') };
+const sub = d => (d.job ? `Prova de ${d.job}` : top(d) ? bossName(top(d)) : d.k === 'h' ? 'Só história' : 'Sem chefe');
+const level = d => (d.lv ? `Nv ${d.lv}${d.max ? ` a ${d.max}` : '+'}` : 'Qualquer nível') + (d.gp ? `, grupo de ${d.gp}` : '');
+function shown() {   // com texto na busca, vale para todas as abas
+	return DATA.filter(d => (q || inTab(d, prefs.tab)) && (!q || fold(`${d.n} ${d.srv || ''} ${d.b.map(b => `${b[1]} ${bossName(M(b))}`).join(' ')}`).includes(q)) && (!ready || sit(d).ready)).sort(SORT[prefs.sort] || SORT.st);
+}
+function drawList(keep = true) {
+	const box = $('.dg-list'), y = box.scrollTop;
+	$('.dg-tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" title="${k === 'f' ? 'Favoritas' : k === 'h' ? 'Da história e das provas de classe: não se repetem' : 'As que dá para repetir'}" class="${prefs.tab === k ? 'on' : ''}">${n} <span class="c">${DATA.filter(d => inTab(d, k)).length}</span></button>`).join('');
+	$('.dg-ready').classList.toggle('on', ready);
+	const rows = shown();
+	box.innerHTML = (failed && !state ? `<div class="ui-empty dg-retry">${esc(RETRY_TEXT)}</div>` : '') + (rows.map(d => {
+		const s = sit(d), fav = prefs.fav.includes(d.id), b = top(d);
+		return `<div class="dg-row ${d.id === prefs.sel ? 'on' : ''}" data-id="${d.id}"><span class="dg-face" ${b ? `data-mob="${b.id}"` : ''}>${b ? '' : DOOR}</span><span class="tx"><b class="cut" title="${esc(d.n)}">${esc(d.n)}</b><span class="cut sm">${esc(sub(d))}</span><span class="cut sm">${esc(level(d))}</span></span>
+			<span class="ui-tag ${s.tone}" title="${esc(s.why)}">${esc(s.label)}</span><button class="dg-star ${fav ? 'on' : ''}" data-fav="${d.id}" title="${fav ? 'Tirar das favoritas' : 'Favorita'}">${fav ? '★' : '☆'}</button></div>`;
+	}).join('') || `<div class="ui-empty">${prefs.tab === 'f' && !q && !ready ? 'Marque a estrela de uma dungeon para ela aparecer aqui.' : 'Nenhuma dungeon com esse filtro.'}</div>`);
+	box.scrollTop = keep ? y : 0;
+	faces();
+}
+/** Só o texto da situação, sem refazer as linhas (o relógio anda com a janela aberta). */
+function tick() {
+	if (!win.__active || !state) return;
+	for (const row of $$('.dg-row')) { const s = sit(byId.get(+row.dataset.id)), t = row.querySelector('.ui-tag'); if (t.textContent !== s.label) { t.textContent = s.label; t.title = s.why; t.className = `ui-tag ${s.tone}`; } }
+}
+const still = new Map();   // monstro -> sprite lido (null = não tem desenho)
+/** Retratos: só os que estão à vista carregam. */
+function faces() {
+	const box = $('.dg-list').getBoundingClientRect();
+	for (const f of $$('.dg-face[data-mob]')) {
+		if (f.firstChild) continue;
+		const r = f.getBoundingClientRect();
+		if (r.bottom < box.top - 80 || r.top > box.bottom + 80) continue;
+		f.append(sprite(+f.dataset.mob, 56));
+	}
+}
+/** Canvas com o monstro parado. */
+function sprite(id, size) {
+	const c = document.createElement('canvas');
+	c.width = c.height = size * 2;
+	c.style.width = c.style.height = `${size}px`;
+	const paint = mob => { if (mob) drawMob(c, mob, { box: bounds(mob, 0), time: 0 }); };
+	if (still.has(id)) paint(still.get(id));
+	else loadMob(id).then(mob => { still.set(id, mob); paint(mob); }).catch(() => {});
+	return c;
+}
+
+// ---------------------------------------------------------------- ficha
+const cur = () => byId.get(prefs.sel) || DATA[0];
+const slot = id => `<span class="dg-slot" data-slot="${id}"></span>`;
+function fillSlots(box) { for (const s of box.querySelectorAll('[data-slot]')) if (!s.__filled) { s.__filled = true; ItemSlot.fill(s, +s.dataset.slot, { count: 0, badges: false }); } }
+/** Falta no Álbum ou no Armário: o motivo para ir atrás do item. */
+function miss(id) {
+	const a = albumOf(id);
+	if (a && !a.done) return `<span class="ui-tag warn" title="Você tem ${a.have} de ${a.need} no Álbum de Cartas">Falta no Álbum</span>`;
+	return Armario.data && Armario.state(id) === 'novo' ? '<span class="ui-tag warn" title="O visual ainda não está no Armário da conta">Falta no Armário</span>' : '';
+}
+const reqLine = ([tone, text, more, ir], d) => `<div class="dg-req ${tone}"><i>${{ ok: '✓', bad: '×', warn: '!', info: 'i' }[tone]}</i><span>${esc(text)}${more ? `<small>${esc(more)}</small>` : ''}</span>${ir ? `<button class="ui-btn sm" data-ir="${d.id}.${ir}">Ir</button>` : ''}</div>`;
+const facts = b => [`Nv ${b.lv}`, `${big(b.hp)} de HP`, ...(b.taken !== 100 ? [`recebe ${b.taken}% do dano: vale ${big(b.real)}`] : []), RACES[b.race], `${ELEMENTS[b.ele]} ${b.eleLv}`, SIZES[b.size]];
+/** Chefes da ficha: os do guia, na ordem em que aparecem, com os números da tabela. */
+function bosses(d) {
+	const g = GUIDES[d.id], all = new Map(d.b.map(b => [b[0], M(b)]));
+	return g?.chefes ? [...g.chefes].map(([id, x]) => ({ ...all.get(id), ...x })).filter(b => b.id) : [...all.values()];
+}
+/** Quadro da etapa: o mapa inteiro ou o pedaço dele que interessa (formato em DungeonGuias.js). */
+const zoom = ([, , side, x = 0, y = 0, w = side, under = 0, left = 0]) => (w === side ? '' : `background-size:${side / w * 100}%;background-position:${(x + left) / (side - w) * 100}% ${100 - (y + under) / (side - w) * 100}%`);
+const pin = (p, [, , side, x = 0, y = 0, w = side]) => { const at = (p[0] - x) / w; return `<span class="dg-pin ${p[3]} ${p[4] || (at > .62 ? 'r' : '')}" style="left:${at * 100}%;top:${(1 - (p[1] - y) / w) * 100}%"><i></i><span>${esc(p[2])}</span></span>`; };
+/** Lugar final de cada rótulo: dentro do mapa e no lado mais livre do pino. O lado escrito no guia vale enquanto não cobrir outro rótulo nem outro pino. */
+function fitPins() {
+	const map = $('.dg-map'), box = map?.getBoundingClientRect();
+	if (!box?.width) return;
+	const k = map.offsetWidth / box.width, tags = $$('.dg-map .dg-pin > span');   // k: interface ampliada, a medida vem na escala da tela
+	for (const t of tags) t.style.translate = '';
+	const W = box.width, H = box.height, R = 9 / k, far = 14 / k, keep = (v, size, max) => Math.max(3, Math.min(v, max - size - 3));
+	const L = tags.map(t => {
+		const r = t.getBoundingClientRect(), o = t.parentNode.getBoundingClientRect(), x = o.left - box.left, y = o.top - box.top, w = r.width, h = r.height;
+		const at = [[r.left - box.left, r.top - box.top], [x + far, y - h / 2], [x - far - w, y - h / 2], [x - w / 2, y - far - h], [x - w / 2, y + far], [x + R, y - far - h], [x - R - w, y - far - h], [x + R, y + far], [x - R - w, y + far]]
+			.map(([l, u]) => ({ l: keep(l, w, W), u: keep(u, h, H), w, h }));
+		return { x, y, r, at, now: at[0] };
+	});
+	const over = (a, l, u, w, h) => Math.max(0, Math.min(a.l + a.w, l + w) - Math.max(a.l, l)) * Math.max(0, Math.min(a.u + a.h, u + h) - Math.max(a.u, u));
+	const cost = (a, me) => L.reduce((n, o) => n + (o === me ? 0 : over(a, o.now.l, o.now.u, o.now.w, o.now.h)) + over(a, o.x - R, o.y - R, 2 * R, 2 * R), 0);
+	for (let turn = 0, moved = true; moved && turn < 4; turn++) {
+		moved = false;
+		for (const o of L) {
+			let low = cost(o.now, o);
+			for (const a of low > 12 ? o.at : []) { const c = cost(a, o); if (c < low - 12) { low = c; o.now = a; moved = true; } }
+		}
+	}
+	L.forEach((o, i) => { tags[i].style.translate = `${(o.now.l - (o.r.left - box.left)) * k}px ${(o.now.u - (o.r.top - box.top)) * k}px`; });
+}
+const VIEW = {
+	v(d, g) {
+		const s = sit(d), list = bosses(d);
+		return `<div class="dg-cols" style="grid-template-columns:minmax(0,1fr) 336px"><div class="scroll">
+			${g ? `<h4>A história</h4>${g.historia.map(p => `<p class="story">${esc(p)}</p>`).join('')}` : '<h4>O guia</h4><div class="ui-note">Guia ainda não escrito. O que está aqui vem do servidor.</div>'}
+			<h4 class="gap">O que você enfrenta</h4>${list.length ? `<div class="dg-foes">${list.map((b, i) => `<button class="dg-foe" data-boss="${i}" data-tip-mob="${b.id}"><span class="dg-face" data-mob="${b.id}"></span><span class="tx"><b class="cut">${esc(bossName(b))}</b><span class="cut sm">Nv ${b.lv}, ${big(b.real)}${b.taken !== 100 ? ' de vida efetiva' : ' de HP'}</span></span></button>`).join('')}</div>` : '<p class="story">Nenhum chefe achado no script desta.</p>'}</div>
+			<div class="scroll"><h4>Para entrar</h4><div class="dg-reqs">${state ? [...s.reqs, ...(g?.antes || [])].map(r => reqLine(r, d)).join('') : '<span class="ui-sk" style="width:70%"></span><span class="ui-sk" style="width:55%"></span><span class="ui-sk" style="width:80%"></span>'}</div>
+			<h4>Onde começa</h4><div class="dg-from"><span class="dg-mini" data-map="${d.e[0]}">${DOOR}</span><span><b>${esc(d.e[3])}</b><small class="sm">${esc(mapDisplay(d.e[0]))}</small><small class="sm">${d.e[0]} ${d.e[1]},${d.e[2]}</small></span></div></div></div>`;
+	},
+	f(d, g) {
+		if (!g) return '<div class="ui-empty dg-fill">O passo a passo desta ainda não foi escrito.<br>Só entra aqui o que foi lido do script do servidor.</div>';
+		const s = g.etapas[step] || g.etapas[0], m = g.mapas[s.m];
+		return `<div class="dg-cols dg-how"><div class="scroll dg-steps">${g.etapas.map((e, i) => `<div class="dg-st ${i === step ? 'on' : ''} ${e.boss ? 'b' : ''}" data-step="${i}"><span class="n">${i + 1}</span><span><b>${esc(e.t)}</b><p>${esc(e.d)}</p><p class="tip">${esc(e.dica)}</p></span></div>`).join('')}</div>
+			<div class="dg-side"><div class="dg-map" data-map="${m[0]}" style="${zoom(m)}">${s.p.map(p => pin(p, m)).join('')}</div><div class="cut sm">${esc(m[1])}, etapa ${step + 1}: ${esc(s.t)}</div></div></div>`;
+	},
+	c(d) {
+		const list = bosses(d), b = list[boss] || list[0];
+		if (!b) return '<div class="ui-empty dg-fill">Nenhum chefe achado no script desta.</div>';
+		const det = WorldData.mobDetail(b.id, () => win.__active && prefs.page === 'c'), n = (k, v) => `<div class="ui-stat"><span>${k}</span><b>${det ? v() : '…'}</b></div>`;
+		return `<div class="dg-cols" style="grid-template-columns:228px minmax(0,1fr)"><div class="scroll dg-bl">${list.map((x, i) => `<button class="dg-foe ${x === b ? 'on' : ''}" data-boss="${i}"><span class="dg-face" data-mob="${x.id}"></span><span class="tx"><b class="two">${esc(bossName(x))}</b><span class="cut sm">${esc(x.papel || (x.mvp ? 'MVP' : `Nv ${x.lv}`))}</span></span></button>`).join('')}</div>
+			<div class="scroll"><div class="dg-bh"><div class="dg-stage"><canvas class="dg-anim" data-anim="${b.id}" width="380" height="316"></canvas></div><div><h3>${esc(bossName(b))}</h3><div class="tags">${facts(b).map(t => `<span class="ui-tag">${esc(t)}</span>`).join('')}</div><p>${esc(b.resumo || '')}</p><div class="dg-weak"><span class="sm">Bata com</span></div></div></div>
+			<div class="dg-nums">${n('ATK', () => `${fmt(det.atk?.[0])} a ${fmt(det.atk?.[1])}`)}${n('MATK', () => `${fmt(det.matk?.[0])} a ${fmt(det.matk?.[1])}`)}${n('DEF', () => fmt(det.def))}${n('MDEF', () => fmt(det.mdef))}</div>
+			${b.fases?.length ? `<div class="dg-hp">${b.fases.map(f => `<i style="left:${f}%"><span>${f}%</span></i>`).join('')}</div>` : ''}
+			${b.golpes ? `<div class="dg-gh"><span></span><span>O que ele faz</span><span>O que você faz</span></div>${b.golpes.map(([t, ele, eu, grave]) => `<div class="dg-g g${grave}"><span class="sig">${['Ajuda', 'Atrapalha', 'Pode matar'][grave]}</span><span><b>${esc(t)}</b>${esc(ele)}</span><strong>${esc(eu)}</strong></div>`).join('')}` : '<div class="ui-note dg-note">Os ataques dele e como responder entram junto com o guia.</div>'}</div></div>`;
+	},
+	p(d, g) {
+		const list = bosses(d), line = (id, small, right = '') => `<div class="dg-pi">${slot(id)}<span class="tx"><span class="cut">${esc(itemName(id))}</span><span class="cut sm">${small}</span></span>${miss(id)}${right}</div>`;
+		const drops = list.map(b => {
+			const det = WorldData.mobDetail(b.id, () => win.__active && prefs.page === 'p', true);
+			const rows = det ? [...(det.mvp || []).map(x => [...x, 1]), ...(det.drops || [])] : null;
+			return `<h4 class="gap">${esc(bossName(b))}</h4><div class="dg-pz">${rows ? rows.map(([id, rate, , mine = rate, mvp]) => line(id, mvp === 1 ? 'prêmio de MVP' : 'drop', `<b class="pc">${DropChance.percent(mine, 'm')}</b>`)).join('') || '<span class="sm">Não deixa nada.</span>' : '<span class="ui-sk" style="height:36px"></span>'.repeat(4)}</div>`;
+		}).join('');
+		return `<div class="dg-cols ${g?.troca ? 'dg-withside' : ''}"><div class="scroll">${g?.premios ? g.premios.map(([t, l]) => `<h4 class="gap">${esc(t)}</h4><div class="dg-pz">${l.map(([id, from]) => line(id, esc(from))).join('')}</div>`).join('') : '<div class="ui-note">O prêmio que o NPC dá no fim ainda não foi lido do script. Abaixo, o que os chefes deixam, com os seus bônus de drop.</div>'}
+			${drops || '<div class="ui-empty">Nenhum chefe achado no script desta.</div>'}</div>
+			${g?.troca ? `<div><div class="ui-card"><div class="ui-card-body"><h4>${esc(g.troca[0])}</h4><p class="story">${esc(g.troca[1])}</p><div class="dg-swap">${g.troca[2].map(slot).join('')}</div></div></div></div>` : ''}</div>`;
+	},
+};
+const PAIR = new WeakMap();   // caixa -> mapa que ela mostra
+async function putMap(box) {
+	const map = box.dataset.map;
+	PAIR.set(box, map);
+	const url = await mapPicture(map);
+	if (PAIR.get(box) !== map || !url) return;   // interior sem miniatura: fica o desenho da porta
+	box.style.backgroundImage = `url("${url}")`;
+	box.querySelector(':scope > svg')?.remove();
+}
+function drawHero(d, g) {
+	const hero = $('.dg-hero'), b = top(d), box = $('.dg-card');
+	box.style.setProperty('--c', b ? ELE_C[b.ele] : '#7b86a8');   // tema: dado (cor do elemento do chefe)
+	hero.innerHTML = `<div class="bg" data-map="${d.maps[0]}"></div>${g?.art ? '<img class="art" alt="">' : b ? `<canvas class="dg-anim" data-anim="${b.id}" width="520" height="372"></canvas>` : ''}
+		<div class="tx"><h2>${esc(d.n)}</h2><p>${esc(g?.frase || (d.job ? `Prova para virar ${d.job}.` : b ? `Chefe: ${bossName(b)}.` : 'Instância da história.'))}</p><div class="tags"><span class="ui-tag">${esc(level(d))}</span><span class="ui-tag">${dur(d.t)}</span><span class="ui-tag">${d.maps.length} mapa${d.maps.length > 1 ? 's' : ''}</span>${d.rep ? `<span class="ui-tag">Repete ${esc(d.rep)}</span>` : ''}</div></div>`;
+	putMap(hero.querySelector('.bg'));
+	if (g?.art) portrait(g.art).then(url => { const img = hero.querySelector('.art'); if (img && url) img.src = url; });
+}
+let heroOf = 0;
+function drawCard() {
+	const d = cur(), g = GUIDES[d.id], s = sit(d), box = $('.dg-card');
+	if (!box.firstChild) box.innerHTML = `<div class="dg-hero"></div><div class="ui-tabs dg-pages">${PAGES.map(([k, n]) => `<button data-page="${k}">${n}</button>`).join('')}</div><div class="dg-pane"></div>
+		<div class="dg-foot"><span class="ui-tag dg-now"></span><span class="cut dg-why"></span><button class="ui-btn dg-end" title="Fecha a dungeon para o grupo todo">Encerrar</button><button class="ui-btn pri lg dg-go">Ir até a entrada</button></div>`;
+	if (heroOf !== d.id) { heroOf = d.id; drawHero(d, g); }
+	$$('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === prefs.page));
+	const pane = $('.dg-pane'), key = `${d.id}${prefs.page}`, keep = pane.__key === key ? [...pane.querySelectorAll('.scroll')].map(x => x.scrollTop) : [];
+	pane.__key = key;
+	pane.innerHTML = VIEW[prefs.page](d, g);
+	pane.querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = keep[i] || 0; });
+	pane.querySelectorAll('[data-map]').forEach(putMap);
+	pane.querySelectorAll('.dg-face[data-mob]').forEach(f => f.append(sprite(+f.dataset.mob, 52)));
+	const weak = pane.querySelector('.dg-weak');
+	if (weak) { const b = bosses(d)[boss] || bosses(d)[0], chips = weakChips(b.ele, b.eleLv, 4); weak.append(...(chips.length ? chips : ['qualquer elemento: nenhum fere mais'])); }
+	fillSlots(pane);
+	fitPins();
+	const now = $('.dg-now'), here = state?.in?.id === d.id;
+	now.textContent = s.label; now.className = `ui-tag dg-now ${s.tone}`;
+	$('.dg-why').textContent = s.why; $('.dg-why').title = s.why;
+	$('.dg-go').disabled = !state || (here && !!state.in.in);
+	$('.dg-end').disabled = !(here && state.in.end);
+	animate();
+}
+function refresh() { drawList(); drawCard(); }
+function pick(id) { prefs.sel = id; step = boss = 0; save(); refresh(); }
+
+// ---------------------------------------------------------------- monstro animado (capa e aba Chefes)
+let anim = 0;
+function animate() {
+	clearInterval(anim);
+	const list = $$('.dg-anim').map(c => ({ c, id: +c.dataset.anim, mob: null, box: null }));
+	for (const x of list) loadMob(x.id).then(mob => { x.mob = mob; x.box = mob && bounds(mob, 0); paint(x); }).catch(() => {});
+	const paint = x => { if (x.mob) drawMob(x.c, x.mob, { box: x.box, time: Date.now(), max: 4 }); };
+	if (list.length) anim = setInterval(() => { if (!document.hidden) for (const x of list) if (x.c.isConnected) paint(x); }, 100);
+}
+
+// ---------------------------------------------------------------- janela
+win.setTransport = fn => { ask = fn; };
+win.open = function () { keepOpen = true; if (!this.__active) this.append(); else this.focus?.(); reload(); };
+win.close = function () { keepOpen = false; this.remove(); };
+win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+/** Abre na ficha de uma instância (id do servidor). */
+win.openAt = function (id) {
+	const d = byId.get(Number(id));
+	if (d) { prefs.sel = d.id; step = boss = 0; if (!inTab(d, prefs.tab)) prefs.tab = d.k === 'o' ? 'o' : 'h'; }
+	this.open();
+	if (d) { refresh(); const on = $('.dg-row.on'), box = $('.dg-list'); if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - 120; faces(); }
+};
+function onClick(event) {
+	const t = s => event.target.closest(s);
+	let x;
+	if (t('[data-close]') || event.target.classList.contains('ui-dialog')) { t('.ui-dialog').hidden = true; return; }
+	if ((x = t('[data-fav]'))) { const id = +x.dataset.fav; prefs.fav = prefs.fav.includes(id) ? prefs.fav.filter(i => i !== id) : [...prefs.fav, id]; save(); drawList(); }
+	else if ((x = t('[data-tab]'))) { prefs.tab = x.dataset.tab; save(); drawList(false); }
+	else if ((x = t('[data-page]'))) { prefs.page = x.dataset.page; save(); drawCard(); }
+	else if ((x = t('[data-step]'))) { step = +x.dataset.step; drawCard(); }
+	else if ((x = t('[data-boss]'))) { boss = +x.dataset.boss; prefs.page = 'c'; save(); drawCard(); }
+	else if ((x = t('[data-ir]'))) go(...x.dataset.ir.split('.').map(Number));
+	else if ((x = t('.dg-row'))) pick(+x.dataset.id);
+	else if (t('.dg-ready')) { ready = !ready; drawList(false); }
+	else if (t('.dg-retry')) { failed = ''; drawList(); reload(); }
+	else if (t('.dg-go')) go(cur().id);
+	else if (t('.dg-end')) end();
+	else if (t('.dg-help')) $('.dg-helpbox').hidden = false;
+	else if (t('.dg-close')) win.close();
+}
+let clockTimer = 0;
+win.init = function () {
+	const r = this.getRoot();
+	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
+	this.draggable('.dg-title');
+	r.addEventListener('click', onClick);
+	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') event.stopPropagation(); });
+	let typing = 0;
+	r.querySelector('.dg-q').addEventListener('input', event => { const v = event.target.value; clearTimeout(typing); typing = setTimeout(() => { q = fold(v.trim()); if (win.__active) drawList(false); }, 160); });
+	const sort = r.querySelector('.dg-sort');
+	sort.value = prefs.sort;
+	sort.addEventListener('change', () => { prefs.sort = sort.value; save(); drawList(false); });
+	let raf = 0;
+	r.querySelector('.dg-list').addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (win.__active) faces(); }); });
+	MobTooltip.delegate(r, '[data-tip-mob]', el => +el.dataset.tipMob);
+	const frame = () => r.querySelector('#DungeonWindow');
+	resizer = WinResize.attach(this, { box: frame, prefs, min: { w: 1160, h: 640 }, onResize: () => { if (win.__active) { faces(); fitPins(); } } });
+	maxer = WinMax.attach(this, { box: frame, prefs, restore: () => resizer.apply(), onChange: () => { if (win.__active) { faces(); fitPins(); } } });
+	keyControl = mountHotkeyControl({ root: r, record: r.querySelector('.dg-key'), clear: r.querySelector('.dg-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
+};
+win.onAppend = function () {
+	resizer?.apply(); maxer?.apply();
+	heroOf = 0;
+	refresh();
+	if (!Armario.data) Armario.load?.().then(() => { if (win.__active && prefs.page === 'p') drawCard(); }).catch(() => {});
+	clearInterval(clockTimer);
+	clockTimer = setInterval(tick, 20000);
+};
+win.onKeyDown = function (event) {
+	if (event.key !== 'Escape') return true;
+	const box = $('.dg-helpbox');
+	if (!box.hidden) box.hidden = true; else this.close();
+	return false;
+};
+win.onRemove = function () {
+	clearInterval(clockTimer); clearInterval(anim);
+	keyControl?.cancel?.();
+	$('.dg-helpbox').hidden = true;
+	if (!maxer?.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
+	save();
+};
+// ficha de monstro que chegou (números e drops). O catálogo do Atlas não muda nada aqui.
+let soon = 0;
+WorldData.onChange((what, key) => { if (what === 'mob' && win.__active && /[cp]/.test(prefs.page) && cur().b.some(b => b[0] === Number(key))) { clearTimeout(soon); soon = setTimeout(() => { if (win.__active) drawCard(); }, 60); } });
+
+icon.init = function () {
+	const b = this.getRoot().querySelector('button');
+	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
+	b.addEventListener('click', () => win.toggle());
+};
+/** Roda a cada mapa pronto. Sem dungeon aberta e com a janela fechada, não pede nada (Asa de Mosca chama isto muitas vezes). */
+icon.onAppend = function () {
+	if (keepOpen && !win.__active) win.open();
+	else if (!state || state.in) read().catch(() => {});
+};
+export const dungeonIcon = UIManager.addComponent(icon);
+export const dungeonTrack = track;
+const hotkey = Hotkeys.register({
+	id: 'dungeon.open', label: 'Abrir as Dungeons', module: 'Dungeons', group: 'midgard', icon: dungeonIcon,
+	legacy: { prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
+
+export default UIManager.addComponent(win);

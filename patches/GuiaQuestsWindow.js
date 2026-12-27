@@ -15,7 +15,7 @@ import MiniMap from 'UI/Components/MiniMap/MiniMap.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { el, fmt, mapImage, mapName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { el, fmt, mapName, mapPicture, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { EPISODES, GOALS, NEAR, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
@@ -159,32 +159,16 @@ function drawBoard(list = []) {
 }
 
 // ---------------------------------------------------------------- janela
-/** Mapa com os alvos. Minimapa sem desenho (os quartos do castelo) vira a planta do terreno. */
+/** Mapa com os alvos (mapPicture: a miniatura, ou a planta do terreno quando ela vem vazia, como nos quartos do castelo). */
 async function paintMap(canvas, map, targets) {
-	const [land, url] = await Promise.all([loadLand(map), mapImage(map)]), size = canvas.width, c = canvas.getContext('2d');
+	const [land, url] = await Promise.all([loadLand(map), mapPicture(map)]), size = canvas.width, c = canvas.getContext('2d');
 	if (!land) return;
 	const max = Math.max(land.width, land.height), ox = (max - land.width) / 2, oy = (max - land.height) / 2;
-	let blank = true;
 	if (url) {
 		const img = new Image();
 		img.src = url;
 		await img.decode().catch(() => {});
-		if (img.width) {
-			c.drawImage(img, 0, 0, size, size);
-			const px = c.getImageData(0, 0, size, size).data;
-			let light = 0;
-			for (let i = 0; i < px.length; i += 4) if (px[i + 3] && px[i] + px[i + 1] + px[i + 2] > 45) ++light;
-			blank = light < size * size / 100;
-		}
-	}
-	if (blank) {
-		const plan = el('canvas'), p = plan.getContext('2d');
-		plan.width = land.width; plan.height = land.height;
-		const data = p.createImageData(land.width, land.height);
-		land.area.forEach((a, i) => { if (a) data.data.set([116, 136, 92, 255], ((land.height - 1 - Math.floor(i / land.width)) * land.width + i % land.width) * 4); });
-		p.putImageData(data, 0, 0);
-		c.clearRect(0, 0, size, size);
-		c.drawImage(plan, ox / max * size, oy / max * size, land.width / max * size, land.height / max * size);
+		if (img.width) c.drawImage(img, 0, 0, size, size);
 	}
 	for (const t of targets) {
 		const x = (ox + t.x) / max * size, y = size - (oy + t.y) / max * size;

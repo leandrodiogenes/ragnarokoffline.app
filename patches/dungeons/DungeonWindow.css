@@ -1,0 +1,142 @@
+/* Dungeons (épico 86): só layout; cor só por token. Capa, abas e rodapé da ficha têm altura fixa. */
+:host { --ui-mod: #9a6fd0; }
+#DungeonWindow { position: relative; width: 1240px; height: 780px; display: flex; flex-direction: column; overflow: hidden; }
+#DungeonWindow * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.grow { flex: 1; }
+/* o Common.css do jogo também tem um .ui-btn, claro: sem isto, o botão desligado fica cinza e com brilho branco */
+.ui-btn, .ui-btn:hover, .ui-btn:active, .ui-btn:disabled { box-shadow: none; }
+.ui-btn:disabled { background: var(--ui-btn-bg); border-color: var(--ui-line-2); color: var(--ui-tx); }
+.cut { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.sm:not(.ui-btn) { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+.tx { min-width: 0; }
+.scroll { overflow-y: auto; height: 100%; padding-right: 8px; }
+.dg-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: var(--ui-gap); }
+
+/* lista */
+.dg-left { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.dg-tabs > button { flex: 1; justify-content: center; }
+.dg-tabs > button:last-child { flex: 0 0 76px; }
+.dg-bar { display: flex; align-items: center; gap: 8px; flex: none; }
+.dg-bar > .ui-search { flex: 1; min-width: 0; }
+.dg-bar .ui-chip { width: 132px; justify-content: center; }
+.dg-bar .ui-select { width: 170px; }
+.dg-list { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; }
+.dg-row { position: relative; height: 74px; display: grid; grid-template-columns: 58px minmax(0, 1fr) 104px 24px; gap: 10px; align-items: center; padding: 0 8px 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
+.dg-row:hover { background: var(--ui-tile-h); }
+.dg-row.on { background: var(--ui-sel); }
+.dg-row.on::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--ui-ac); }
+.dg-row b { font-weight: 600; }
+.dg-row .ui-tag { justify-content: center; width: 104px; }
+.dg-face { width: 58px; height: 58px; flex: none; border-radius: 8px; background: var(--ui-well); overflow: hidden; display: grid; place-items: center; color: var(--ui-tx-3); }
+.dg-face svg { width: 26px; height: 26px; }
+.dg-star { width: 24px; height: 30px; border: 0; background: none; color: var(--ui-tx-3); font-size: 17px; line-height: 1; cursor: pointer; padding: 0; }
+.dg-star:hover, .dg-star.on { color: var(--ui-gold); }
+.dg-retry { cursor: pointer; }
+
+/* ficha */
+.dg-card { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); background: var(--ui-panel); overflow: hidden; }
+.dg-hero { position: relative; height: 196px; flex: none; overflow: hidden; background: radial-gradient(120% 160% at 78% 60%, color-mix(in srgb, var(--c) 34%, var(--ui-panel)), var(--ui-panel) 68%); }
+.dg-hero .bg { position: absolute; inset: 0; background-size: cover; background-position: 50% 50%; opacity: .28; -webkit-mask: linear-gradient(90deg, transparent 28%, #000 75%); mask: linear-gradient(90deg, transparent 28%, #000 75%); } /* tema: dado (máscara) */
+.dg-hero .art { position: absolute; right: 14px; top: 4px; height: 330px; }
+.dg-hero .art:not([src]) { visibility: hidden; }
+.dg-hero canvas { position: absolute; right: 40px; bottom: 5px; width: 260px; height: 186px; }
+.dg-hero .tx { position: absolute; left: 20px; top: 22px; bottom: 16px; width: min(560px, 62%); display: flex; flex-direction: column; }
+.dg-hero h2 { margin: 0; font-size: calc(var(--ui-fs) + 15px); line-height: 1.1; color: var(--ui-tx); }
+.dg-hero p { margin: 8px 0 0; font-size: calc(var(--ui-fs) + 2px); line-height: 1.4; color: var(--ui-tx-2); }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.dg-hero .tags { margin-top: auto; flex-wrap: nowrap; }
+.dg-pages { padding: 0 14px; flex: none; }
+.dg-pane { flex: 1; min-height: 0; overflow: hidden; }
+.dg-fill { height: 100%; }
+.dg-cols { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 16px 10px 16px 18px; }
+.dg-cols > * { min-height: 0; min-width: 0; }
+.dg-cols.dg-how { grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 420px); }
+.dg-cols.dg-withside { grid-template-columns: minmax(0, 1fr) 290px; }
+h4 { margin: 0 0 8px; font-size: calc(var(--ui-fs) + 1px); color: var(--ui-tx); }
+h4.gap:not(:first-child) { margin-top: 18px; }
+.story { margin: 0 0 10px; line-height: 1.6; color: var(--ui-tx-2); max-width: 68ch; }
+.dg-reqs { display: grid; gap: 6px; margin-bottom: 14px; }
+.dg-req { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 9px; align-items: start; color: var(--ui-tx); }
+.dg-req i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--ui-font); color: var(--ui-panel); background: var(--t); }
+.dg-req.ok { --t: var(--ui-ok); } .dg-req.bad { --t: var(--ui-bad); } .dg-req.warn { --t: var(--ui-warn); } .dg-req.info { --t: var(--ui-info); }
+.dg-req small { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+.dg-mini { display: grid; place-items: center; color: var(--ui-tx-3); }
+.dg-mini svg { width: 30px; height: 30px; }
+.dg-from { display: flex; gap: 12px; align-items: center; }
+.dg-from b, .dg-from small { display: block; }
+.dg-mini { width: 92px; height: 92px; flex: none; border-radius: 8px; border: 1px solid var(--ui-line-2); background: var(--ui-well) center / cover no-repeat; }
+
+/* chefes em cartão */
+.dg-foes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+.dg-foe { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; height: 72px; flex: none; padding: 0 10px 0 6px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); color: var(--ui-tx); font: inherit; cursor: pointer; }
+.dg-foe:hover { background: var(--ui-tile-h); }
+.dg-foe.on { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+.dg-foe b { font-weight: 600; }
+.dg-bl { display: flex; flex-direction: column; gap: 6px; }
+
+/* como fazer */
+.dg-steps { display: flex; flex-direction: column; }
+.dg-st { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 9px 12px 9px 8px; border-radius: 8px; cursor: pointer; flex: none; }
+.dg-st:hover { background: var(--ui-tile-h); } .dg-st.on { background: var(--ui-sel); }
+.dg-st:not(:last-child)::after { content: ""; position: absolute; left: 22px; top: 41px; bottom: -7px; width: 2px; background: var(--ui-line-2); }
+.dg-st .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--ui-well); color: var(--ui-tx-2); border: 1px solid var(--ui-line-2); }
+.dg-st.on .n { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+.dg-st.b .n { border-color: var(--ui-bad); color: var(--ui-bad); }
+.dg-st.b.on .n { background: var(--ui-bad); color: var(--ui-panel); }
+.dg-st b { display: block; line-height: 30px; font-size: calc(var(--ui-fs) + 1px); color: var(--ui-tx); }
+.dg-st p { margin: 0; line-height: 1.5; color: var(--ui-tx-2); }
+.dg-st .tip { margin-top: 5px; color: var(--ui-tx); padding-left: 18px; position: relative; }
+.dg-st .tip::before { content: "!"; position: absolute; left: 0; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ui-warn); color: var(--ui-panel); font: 700 10px/13px var(--ui-font); text-align: center; }
+.dg-side { display: flex; flex-direction: column; gap: 8px; padding-right: 8px; }
+.dg-map { position: relative; aspect-ratio: 1; width: 100%; border-radius: 8px; overflow: hidden; border: 1px solid var(--ui-line-2); background: var(--ui-well) center / 100% 100% no-repeat; }
+.dg-pin { position: absolute; width: 0; height: 0; }
+.dg-pin i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--t); border: 2px solid var(--ui-panel); box-shadow: 0 0 0 2px var(--t); }
+.dg-pin span { position: absolute; top: -11px; left: 14px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: var(--ui-menu-bg); color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1px); line-height: 18px; border: 1px solid var(--ui-line-2); }
+.dg-pin.r span { left: auto; right: 14px; }
+.dg-pin.d span { left: 0; top: 13px; transform: translateX(-50%); }
+.dg-pin.u span { left: 0; top: -33px; transform: translateX(-50%); }
+.dg-pin.npc { --t: var(--ui-info); } .dg-pin.go { --t: var(--ui-ok); } .dg-pin.boss, .dg-pin.mob { --t: var(--ui-bad); } .dg-pin.loot { --t: var(--ui-gold); }
+
+/* ficha do chefe */
+.dg-bh { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; min-height: 158px; }
+.dg-stage { height: 158px; border-radius: 8px; background: radial-gradient(80% 60% at 50% 78%, color-mix(in srgb, var(--c) 40%, transparent), transparent), var(--ui-well); overflow: hidden; }
+.dg-stage canvas { width: 190px; height: 158px; display: block; }
+.dg-bh h3 { margin: 0; font-size: calc(var(--ui-fs) + 6px); color: var(--ui-tx); }
+.dg-bh .tags { margin: 7px 0 9px; gap: 5px; }
+.dg-bh p { margin: 0 0 8px; line-height: 1.45; color: var(--ui-tx-2); }
+.dg-weak { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--ui-tx-2); }
+.dg-weak .el { padding: 1px 7px; border: 1px solid; border-radius: 5px; font-size: calc(var(--ui-fs) - 1px); }
+.dg-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.dg-nums .ui-stat b { overflow: hidden; text-overflow: ellipsis; font-size: calc(var(--ui-fs) + 1px); }
+.dg-hp { position: relative; height: 14px; margin: 4px 0 30px; border-radius: 5px; background: linear-gradient(90deg, var(--ui-bad), color-mix(in srgb, var(--ui-bad) 65%, var(--ui-warn))); }
+.dg-hp i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ui-tx); }
+.dg-hp i span { position: absolute; top: 21px; left: 50%; transform: translateX(-50%); font: 400 calc(var(--ui-fs) - 2px)/1 var(--ui-font); color: var(--ui-tx-3); }
+.dg-gh, .dg-g { display: grid; grid-template-columns: 84px minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+.dg-gh { padding: 0 12px 6px 15px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+.dg-g { align-items: center; min-height: 64px; padding: 9px 12px; border: 1px solid var(--ui-line); border-left: 3px solid var(--t); border-radius: 8px; background: var(--ui-tile); margin-bottom: 6px; line-height: 1.45; color: var(--ui-tx-2); }
+.dg-g.g2 { --t: var(--ui-bad); } .dg-g.g1 { --t: var(--ui-warn); } .dg-g.g0 { --t: var(--ui-ok); }
+.dg-g b { display: block; color: var(--ui-tx); margin-bottom: 2px; }
+.dg-g strong { font-weight: 600; color: var(--ui-tx); }
+.dg-g .sig { font-weight: 600; color: var(--t); font-size: calc(var(--ui-fs) - 1px); }
+
+/* prêmios */
+.dg-slot { width: 36px; height: 36px; flex: none; display: grid; place-items: center; position: relative; border: 1px solid var(--ui-slot-line); border-radius: 6px; background: var(--ui-slot-bg); }
+.dg-slot > img { max-width: 30px; max-height: 30px; image-rendering: pixelated; }
+.dg-pz { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 8px 18px; }
+.dg-pi { display: flex; gap: 10px; align-items: center; min-width: 0; min-height: 38px; color: var(--ui-tx); }
+.dg-pi .tx { flex: 1; }
+.dg-pi .pc { width: 66px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dg-swap { display: flex; gap: 6px; }
+
+/* rodapé */
+.dg-foot { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-top: 1px solid var(--ui-line); background: var(--ui-tile); }
+.dg-now { width: 124px; justify-content: center; flex: none; }
+.dg-why { flex: 1; min-width: 0; color: var(--ui-tx-2); }
+.dg-end { width: 104px; justify-content: center; flex: none; }
+.dg-go { width: 190px; justify-content: center; flex: none; }
+.dg-keyrow { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; }
+.dg-keyrow .lab { flex: 1; }
+.dg-keyrow .dg-key { min-width: 150px; justify-content: center; }
+.dg-helpbox .box { width: 560px; }
