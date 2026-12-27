@@ -83,6 +83,7 @@
 #include "mobnovo.hpp"
 #include "mapmobs.hpp"
 #include "npcedit.hpp"
+#include "oficio_npc.hpp"
 #include "npcvida.hpp"
 #include "treino.hpp"
 #include "skill_builds.hpp"
@@ -1052,6 +1053,8 @@ void midgard_selftest() {
 			sd->weight = 100000000;   // o put() não soma peso: folga para o pc_delitem não passar de zero
 		};
 		auto gm = [](const char* key, int64 n) { midgard::set_config_int("alquimia", key, n, "teste"); };
+		gm("npc", 0);   // o NPC de ofício tem o caso dele, com o Editor de NPCs (#1437)
+		midgard::set_config_int("cozinha", "npc", 0, "teste");
 		const auto was_inv = std::make_unique<s_storage>(sd->inventory);
 		std::vector<item_data*> was_data(std::begin(sd->inventory_data), std::end(sd->inventory_data));
 		const status_data was_status = sd->battle_status;
@@ -4485,6 +4488,70 @@ void midgard_selftest() {
 						sd->status.zeny = 1000;
 						const int32 once = talk_to("u=31&t=a&g=z:500&l=1"), daily = talk_to("u=32&t=a&x=z:100&g=z:30&l=2"), poor = talk_to("u=33&t=a&x=z:900&g=z:1"), free_ = talk_to("u=34&t=a&g=z:5"), broke = talk_to("u=35&t=a&x=z:99999&g=z:7");
 						sd->status.zeny = zeny0;
+						// NPC com ofício (#1437): o que abre a janela já atende; falar com ele libera perto dele, nos dois módulos, e a marca manual vence
+						bool o_auto = false, o_far = false, o_man = false, o_no = true, o_cfg = false, o_hand = false;
+						{
+							const int16 m0 = sd->m, x0 = sd->x, y0 = sd->y;
+							const int32 npc0 = sd->npc_id;
+							sd->m = m;
+							sd->x = static_cast<int16>(cx + 5);
+							sd->y = static_cast<int16>(cy);
+							midgard::set_config_int("alquimia", "npc", 1, "teste");
+							midgard::set_config_int("cozinha", "npc", 1, "teste");
+							int32 turn = 0;
+							auto shut = [&](const std::string& mod) {   // o make recusa por estar longe do NPC?
+								sd->npc_id = 0;
+								const std::string line = "1 make 1 1 0 0 " + std::string(mod == "cozinha" ? "0 " : "") + "of" + std::to_string(++turn);
+								mod == "cozinha" ? midgard::cozinha_ui(0, sd, line.c_str()) : midgard::alquimia_ui(0, sd, line.c_str());
+								return has("err|Fale com um ");
+							};
+							auto click = [&]() {
+								if (npc_data* who_npc = nd_of(cid); who_npc != nullptr)
+									run_script(who_npc->u.scr.script, 0, sd->id, who_npc->id);
+								if (sd->st != nullptr)
+									script_free_state(sd->st);
+							};
+							auto keep = [&](const std::string& what) {
+								ne("600 lista");
+								ne("601 salvar " + cid + " " + nrev(cid) + " " + talk + what);
+								return has("ok|{");
+							};
+							const std::string both = "u=41&t=a&o=w.Alquimia:-:A,w.Cozinha:-:B,0:-:C", one = "u=41&t=a&o=w.Alquimia:-:A,0:-:C";
+							midgard::oficio_clear();
+							keep(both);
+							const bool before = shut("alquimia") && shut("cozinha");
+							const std::string json = midgard::oficio_json(*sd, "cozinha", true);
+							click();
+							o_auto = before && !shut("alquimia") && !shut("cozinha") && json.find("\"on\":1,\"ok\":0,\"l\":[[") != std::string::npos && json.find("\"" + home + "\"") != std::string::npos;
+							sd->x = static_cast<int16>(cx + midgard::OFICIO_PERTO + 5);
+							o_far = shut("alquimia") && shut("cozinha");
+							midgard::oficio_tick();
+							sd->x = static_cast<int16>(cx + 5);
+							o_far = o_far && shut("alquimia");   // afastou-se: precisa falar de novo
+							midgard::oficio_clear();
+							o_man = keep(one) && (click(), !shut("alquimia")) && shut("cozinha");
+							o_man = o_man && keep(one + ";O=cozinha") && has(";O=cozinha") && shut("alquimia");   // trocou o NPC: o que ele liberou acabou
+							click();
+							o_man = o_man && shut("alquimia") && !shut("cozinha") && keep(both + ";O=-") && has(";O=-") && (click(), shut("alquimia")) && shut("cozinha");
+							for (const char* bad : { ";O=", ";O=pedreiro", ";O=cozinha,cozinha", ";O=cozinha," })
+								o_no = o_no && !keep(both + bad);
+							midgard::set_config_int("cozinha", "npc", 0, "teste");
+							o_cfg = !shut("cozinha") && shut("alquimia") && midgard::oficio_json(*sd, "cozinha", false) == "{\"on\":0,\"ok\":1,\"l\":[]}";
+							midgard::set_config_int("cozinha", "npc", 1, "teste");
+							if (npc_data* who_npc = nd_of(cid); who_npc != nullptr) {   // NPC escrito à mão
+								midgard::oficio_falou(who_npc->id, sd, "cozinha");
+								o_hand = !shut("cozinha") && shut("alquimia");
+							}
+							midgard::oficio_clear();
+							midgard::set_config_int("alquimia", "npc", 0, "teste");
+							midgard::set_config_int("cozinha", "npc", 0, "teste");
+							sd->m = m0;
+							sd->x = x0;
+							sd->y = y0;
+							sd->npc_id = npc0;
+						}
+						ShowInfo("MGT oficio: abre %d longe %d marca %d recusas %d config %d a mao %d\n", o_auto, o_far, o_man, o_no, o_cfg, o_hand);
+						check("npcedit: NPC com oficio libera so perto dele, e a configuracao desliga", o_auto && o_far && o_man && o_no && o_cfg && o_hand);
 						if (!was_there) {
 							map_deliddb(sd);
 							sd->id = real_id;

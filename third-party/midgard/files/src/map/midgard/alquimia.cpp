@@ -33,6 +33,7 @@
 #include "grupo.hpp"
 #include "itemedit.hpp"
 #include "mesa.hpp"
+#include "oficio_npc.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
@@ -73,6 +74,7 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "estrela", 10, 0, 100 },     // duração a mais por estrela, em %
 	{ "falha", 1, 0, 1 },          // 0 = as receitas próprias nunca falham
 	{ "recarga", 20, 0, 600 },     // décimos de segundo entre duas poções de cura da Alquimia
+	{ "npc", 1, 0, 1 },            // 1 = só fabrica perto do NPC do ofício (#1437)
 };
 int32 cfg(const char* key) {
 	if (std::strcmp(key, "nivel") == 0)
@@ -735,7 +737,7 @@ std::string list(map_session_data* sd, int32 src) {
 		+ ",\"sp\":" + std::to_string(sd->battle_status.sp) + ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd))
 		+ ",\"al\":{\"exp\":" + std::to_string(get(sd, EXP)) + ",\"lv\":" + std::to_string(c.alq) + ",\"next\":[" + std::to_string(get(sd, EXP) - oficio_total(c.alq)) + ","
 		+ std::to_string(c.alq < OFICIO_MAX ? oficio_need(c.alq) : 0) + "],\"tot\":[" + std::to_string(get(sd, "#ALQ_TOT")) + "," + std::to_string(get(sd, "#ALQ_FAL")) + "," + std::to_string(get(sd, "#ALQ_DOB"))
-		+ "]},\"mesa\":\"" + mesa_text(*sd) + "\",\"sk\":{" + skills + "},\"books\":[" + books + "],\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
+		+ "]},\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0) + ",\"mesa\":\"" + mesa_text(*sd) + "\",\"sk\":{" + skills + "},\"books\":[" + books + "],\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
 }
 
 /// Motivo de não poder fazer esta receita; vazio = pode.
@@ -802,6 +804,8 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	auto& last = g_last[sd->status.char_id];
 	if (last.first == key)
 		return last.second;
+	if (const std::string far = oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
+		return "err|" + far + " Nada foi gasto.";
 	s_ctx c(sd);
 	const int32 was = c.alq;
 	const int64 exp_was = get(sd, EXP);

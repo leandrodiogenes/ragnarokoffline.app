@@ -10,12 +10,13 @@ const num = (n, d = 1) => Number(n).toLocaleString('pt-BR', { maximumFractionDig
 const short = id => EFFECT[id].replace(/ por 60 min$/, '');
 
 export const topics = ctx => {
-	const { data, C, name, map } = ctx(), cfg = { usar: 60, limite: 20, queda: 5, estrela: 10, morte: 5, queima: 1, capricho: 100, pedidos: 1, ponto_bom: 80, ponto_perf: 150, ponto_lote: 20, ...data?.cfg };
+	const { data, C, name, map } = ctx(), cfg = { usar: 60, limite: 20, queda: 5, estrela: 10, morte: 5, queima: 1, capricho: 100, pedidos: 1, ponto_bom: 80, ponto_perf: 150, ponto_lote: 20, npc: 1, ...data?.cfg };
 	const lv = data?.lv ?? 1, make = 100 - cfg.usar, next = TECS.find(t => t[0] > lv), cap = n => num(n * cfg.capricho / 100);
 	const at = id => { const n = C?.recipes.find(r => r.item === id)?.level; return [id, name(id), `${n ? `nível ${n}<br>` : ''}${short(id)}`]; };
 	return [
 		{ id: 'inicio', icon: '🚀', name: 'Começo rápido', html: () => G.lead('A Cozinha transforma o que você caça em pratos que ajudam a caçar. <b>Qualquer classe</b> cozinha, e o nível sobe principalmente quando você <b>come</b> o que fez.')
-			+ G.steps([['Escolha', 'Em <b>Pratos</b>, clique numa receita e veja o efeito.'], ['Junte', 'A aba <b>Onde caçar</b> mostra os mapas que dão o que falta e quantos abates.'], ['Cozinhe', 'Escolha quantos e clique em <b>Cozinhar</b>. A janela nunca compra nada.'], ['Coma', 'Use da mochila, ou deixe o Auto Caça comer em <b>Usar na caçada…</b>']])
+			+ G.steps([['Escolha', 'Em <b>Pratos</b>, clique numa receita e veja o efeito.'], ['Junte', 'A aba <b>Onde caçar</b> mostra os mapas que dão o que falta e quantos abates.'], ['Cozinhe', `${cfg.npc ? 'Fale com um <b>NPC cozinheiro</b>, escolha' : 'Escolha'} quantos e clique em <b>Cozinhar</b>. A janela nunca compra nada.`], ['Coma', 'Use da mochila, ou deixe o Auto Caça comer em <b>Usar na caçada…</b>']])
+			+ (cfg.npc ? G.note('A janela abre de qualquer lugar, para planejar e ver onde caçar. Para cozinhar, fale com o cozinheiro e fique perto dele; se você se afastar, é só falar de novo.') : '')
 			+ G.h('Por onde começar') + G.items([at(59801), at(59802), at(59803)])
 			+ G.note('Um prato principal por personagem. Para quem morre, Turtle Broth; para quem está subindo de nível, Hunter Skewer.', 'ok') },
 		{ id: 'exp', icon: '📈', name: 'Nível e EXP', html: () => G.lead('O nível é da <b>conta</b>: todos os seus personagens sobem o mesmo. Vai de 1 a 100, abre pratos e dá uma técnica a cada 10 níveis.')

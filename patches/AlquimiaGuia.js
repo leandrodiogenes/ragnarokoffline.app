@@ -11,12 +11,13 @@ const num = (n, d = 1) => Number(n).toLocaleString('pt-BR', { maximumFractionDig
 const short = id => EFFECT[id].replace(/ por 60 min$/, '');
 
 export const topics = ctx => {
-	const { data, C, fame, name, map } = ctx(), cfg = { usar: 60, limite: 20, queda: 5, estrela: 10, falha: 1, recarga: 20, nivel: 200, ...data?.cfg };
+	const { data, C, fame, name, map } = ctx(), cfg = { usar: 60, limite: 20, queda: 5, estrela: 10, falha: 1, recarga: 20, nivel: 200, npc: 1, ...data?.cfg };
 	const lv = data?.al?.lv ?? 1, make = 100 - cfg.usar, next = TECS.find(t => t[0] > lv), wait = num(cfg.recarga / 10);
 	const link = (id, extra) => [id, name(id), extra ?? short(id)], lvl = id => C?.recipes.find(r => r.nova && r.item === id)?.alq, at = id => link(id, `${lvl(id) ? `nível ${lvl(id)}<br>` : ''}${short(id)}`);
 	return [
 		{ id: 'inicio', icon: '🚀', name: 'Começo rápido', html: () => G.lead('A Alquimia transforma o que você caça em poções, revestimentos e buffs para caçar melhor. Quanto mais você <b>usa</b> o que faz, mais o seu nível sobe.')
-			+ G.steps([['Escolha', 'Em <b>Próprias</b>, clique numa receita. O texto <b>Quando usar</b> diz para que ela serve.'], ['Junte', 'A aba <b>Onde caçar</b> mostra os mapas que dão o que falta e quantos abates.'], ['Faça', 'Escolha quantas vezes e clique em <b>Fazer</b>. A janela nunca compra nada.'], ['Use', 'Beba, passe, ou deixe o Auto Caça usar em <b>Usar na caçada…</b>']])
+			+ G.steps([['Escolha', 'Em <b>Próprias</b>, clique numa receita. O texto <b>Quando usar</b> diz para que ela serve.'], ['Junte', 'A aba <b>Onde caçar</b> mostra os mapas que dão o que falta e quantos abates.'], ['Faça', `${cfg.npc ? 'Fale com um <b>NPC alquimista</b>, escolha' : 'Escolha'} quantas vezes e clique em <b>Fazer</b>. A janela nunca compra nada.`], ['Use', 'Beba, passe, ou deixe o Auto Caça usar em <b>Usar na caçada…</b>']])
+			+ (cfg.npc ? G.note('A janela abre de qualquer lugar, para planejar e ver onde caçar. Para fazer, fale com o alquimista e fique perto dele; se você se afastar, é só falar de novo.') : '')
 			+ G.h('Por onde começar') + G.items([at(59825), at(59826), at(59827)])
 			+ G.h('Quem pode usar') + G.cards([['⚗', 'Alchemist e as classes acima', 'Sempre. Nas receitas do jogo, valem as skills que o personagem aprendeu.'], ['📜', 'Qualquer personagem da conta', `Com o caminho do <b>Biolo no nível ${cfg.nivel}</b> do Legado. As skills de alquimia contam no máximo.`]]) },
 		{ id: 'exp', icon: '📈', name: 'Nível e EXP', html: () => G.lead('O nível é da <b>conta</b>: todos os seus personagens sobem o mesmo. Vai de 1 a 100, abre receitas e dá uma técnica a cada 10 níveis.')

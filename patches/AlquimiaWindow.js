@@ -242,6 +242,8 @@ const small = n => n.toLocaleString('pt-BR', { maximumFractionDigits: n < 10 ? 1
 const xpOf = r => r.exp * r.lot;
 const xpText = r => r.exp ? `${small(xpOf(r))} EXP${r.lot > 1 && !r.nova ? ` a cada ${r.lot}` : ''}${data.cfg.usar ? `, ${small(xpOf(r) * data.cfg.usar / 100)} ao usar` : ''}` : 'sem EXP';
 const pendText = r => r.room && r.exp ? `<span title="Beber, dar ao Auto Caça ou gastar em outra receita abre lugar. Sozinha, a conta cai ${fmt(data.cfg.queda * r.lot)} por dia.">Sem usar: <b>${fmt(r.pend)}</b> de ${fmt(r.room)}${r.pend >= r.room ? '. <span class="aq-warn">Use alguns: fazer mais não dá EXP agora</span>' : '; acima disso, fazer não dá EXP'}.</span>` : '';
+/** Só fabrica perto do NPC do ofício (#1437)? null = pode. */
+const away = () => OficioKit.npc(data?.npc, { quem: 'alquimista', fazer: 'fazer alquimia', admin: data?.admin });
 const idle = text => `<span class="ui-muted">${text}</span>`;
 function recipeHtml() {
 	const r = current();
@@ -265,7 +267,7 @@ function recipeHtml() {
 		feeds.length ? `Vira ingrediente de: ${feeds.map(f => `<b>${label(f.item)}</b> (nível ${f.alq})`).join(', ')}.` : 'É o fim da linha: não entra em outra receita.'}`;
 	const steps = own || before.length ? `Faz nesta ordem: ${p.steps.map(([s, k], i) => `${i + 1}. <b>${label(s.item)}</b> ${fmt(k)}×`).join(' → ')}<br>A conta já inclui as falhas: ${before.map(([s]) => `${label(s.item)} sai em ${pct(s.chance)}`).join(', ')}.`
 		: r.exp ? `${xpText(r)}, do nível de Alquimia. ${pendText(r)}` : prefs.chain ? 'Nenhum intermediário a fazer.' : 'Intermediários desligados: usa só o que já está pronto.';
-	const why = blocked(r), can = Math.min(n, most);
+	const why = blocked(r), can = Math.min(n, most), far = away();
 	const per = r.high > 1 ? r.low === r.high ? `${r.high} por vez` : `${r.low} a ${r.high} por vez` : '1 por vez', all5 = r.nova ? [1, 5, 10, 50] : [10, 50, 100, 200];
 	const chance = `<div class="aq-chance"><b>${pct(r.chance)}</b><div class="ui-progress ok" style="--v:${r.chance / 100}%"><i></i></div><span class="per" title="${esc(xpText(r))}">${per}${r.nova ? ` · ${xpText(r)}` : ''}</span></div>`;
 	return `<div class="aq-stage"><div class="aq-pot">${slot(r.item)}</div><h3 title="${esc(nameOf(r.item))}">${label(r.item)}${r.nova ? ` ${OficioKit.estrelas(r.stars)}` : ''}</h3>${UsarNaCacada.botao(r.item)}
@@ -277,8 +279,8 @@ function recipeHtml() {
 		<div class="aq-mats"><table><tr><th>Material</th><th>Precisa</th><th>Mochila</th><th>Kafra</th><th>Situação</th></tr>${direct.map(([id, q]) => matRow(id, q)).join('')}${extra.map(id => matRow(id, 0, ' <small class="ui-muted">(do intermediário)</small>')).join('')}</table></div>
 		<div class="aq-steps">${own || steps}</div>
 		<div class="aq-cost"><div><small>Sai em média</small><b>${small(got)}</b> un.</div><div title="Preço base do Mercado Central de tudo o que a receita gasta"><small>Custo dos materiais</small><b class="ui-zeny">${zeny(cost)}</b></div>${r.nova ? `<div title="Beber, passar, dar ao Auto Caça ou gastar em outra receita abre lugar. Sozinha, a conta cai ${fmt(data.cfg.queda * r.lot)} por dia"><small>Feitos e sem usar</small><b class="${r.room && r.pend >= r.room ? 'aq-warn' : ''}">${fmt(r.pend)}</b>${r.room ? ` de ${fmt(r.room)}` : ''}</div><div title="Com muitos sem usar, fazer mais não dá EXP. Usar sempre dá"><small>EXP ao fazer agora</small><b class="${r.room && r.pend >= r.room ? 'aq-warn' : ''}">${r.room && r.pend >= r.room ? 'nenhuma: use alguns' : `${small(xpOf(r) * (100 - data.cfg.usar) / 100)} por vez`}</b></div></div>` : `<div title="Preço base do Mercado Central"><small>Valor do resultado</small><b class="ui-zeny">${zeny(sell)}</b></div><div><small>${gain !== null && gain < 0 ? 'Prejuízo' : 'Lucro'}</small><b class="${gain === null ? '' : gain < 0 ? 'ui-down' : 'ui-up'}">${zeny(gain === null ? null : Math.abs(gain))}</b></div></div>`}
-		<div class="aq-go">${run ? run.short ? '<button class="ui-btn lg pri main" disabled>Fazendo…</button>' : '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : `<button class="ui-btn lg pri main" data-act="make" ${why || !can ? 'disabled' : ''}>${why ? esc(why[0].toUpperCase() + why.slice(1)) : can ? `Fazer ${fmt(can)}${can < n ? ' (o que dá)' : ''}` : r.day && r.used >= r.day ? 'Limite de hoje usado' : r.zeny > data.zeny ? 'Falta zeny' : 'Falta material'}</button>`}<button class="ui-btn lg side" data-act="queue" ${why || run ? 'disabled' : ''}>Pôr na fila</button></div>
-		<div class="aq-out">${out || idle('O resultado aparece aqui. Nunca compra nada: se faltar material, para e avisa.')}</div>`;
+		<div class="aq-go">${run ? run.short ? '<button class="ui-btn lg pri main" disabled>Fazendo…</button>' : '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : (!why && far?.botao) || `<button class="ui-btn lg pri main" data-act="make" ${why || !can ? 'disabled' : ''}>${why ? esc(why[0].toUpperCase() + why.slice(1)) : can ? `Fazer ${fmt(can)}${can < n ? ' (o que dá)' : ''}` : r.day && r.used >= r.day ? 'Limite de hoje usado' : r.zeny > data.zeny ? 'Falta zeny' : 'Falta material'}</button>`}<button class="ui-btn lg side" data-act="queue" ${why || run ? 'disabled' : ''}>Pôr na fila</button></div>
+		<div class="aq-out">${out || idle(far?.texto || 'O resultado aparece aqui. Nunca compra nada: se faltar material, para e avisa.')}</div>`;
 }
 const hunt = OficioKit.cacar({ request: (line, cmd) => request(line, cmd), redraw: () => drawPane(), vivo: () => win.__active && tab === 'hunt', feito: id => EFFECT[id] ? 'faça aqui na Alquimia' : '' });
 function loadDrops() { const r = current(); if (r) hunt.pedir(Object.keys(C.missing(r, 1, true)).map(Number)); }
@@ -296,10 +298,11 @@ function queueHtml() {
 		C.plan(r, Math.min(most, job.n), taken);
 		return `<div class="aq-row">${slot(r.item)}<span class="nm"><b>${label(r.item)} ×${fmt(job.n)}</b><small>${skillOf(r)}</small></span><span class="st">${job.st || (blocked(r) ? `<span class="aq-bad">${esc(blocked(r))}</span>` : most >= job.n ? 'pronto para fazer' : `<span class="aq-bad">material para ${fmt(most)}</span>`)}</span><button class="ui-iconbtn" data-del="${k}" title="Tirar da fila" ${run ? 'disabled' : ''}>×</button></div>`;
 	}).join('');
+	const far = away();
 	return `<div class="aq-kits" title="Kits do Twilight Pharmacy">${KITS.map(([name, items], k) => `<button data-kit="${k}"><b>${name}</b><small>${kitText(items)}</small></button>`).join('')}</div>
 		<div class="aq-queue">${list || '<div class="ui-empty">Fila vazia. Clique num kit do Twilight ou em "Pôr na fila" numa receita.</div>'}</div>
-		<div class="aq-go">${run ? '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : `<button class="ui-btn lg pri main" data-act="runq" ${queue.length ? '' : 'disabled'}>Fazer a fila</button>`}<button class="ui-btn lg side" data-act="clearq" ${queue.length && !run ? '' : 'disabled'}>Esvaziar</button></div>
-		<div class="aq-out">${out || idle('Faz uma receita depois da outra. Se uma parar por falta de material, passa para a próxima e avisa no fim.')}</div>`;
+		<div class="aq-go">${run ? '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : far?.botao || `<button class="ui-btn lg pri main" data-act="runq" ${queue.length ? '' : 'disabled'}>Fazer a fila</button>`}<button class="ui-btn lg side" data-act="clearq" ${queue.length && !run ? '' : 'disabled'}>Esvaziar</button></div>
+		<div class="aq-out">${out || idle(far?.texto || 'Faz uma receita depois da outra. Se uma parar por falta de material, passa para a próxima e avisa no fim.')}</div>`;
 }
 const GRADE = ['odeia você', 'não gosta de você', 'desconfiado', 'tímido', 'neutro', 'amigável', 'leal'];
 function fameHtml() {
@@ -393,6 +396,7 @@ function celebrate(list) {
 }
 /** ExtensionBridge: "@@event alquimia receitas" (o admin mudou uma receita, #1189) ou "guardou …" (CraftKit). */
 win.serverEvent = text => {
+	if (text.startsWith('npc ')) { if (data?.npc) data.npc.ok = +text.slice(4); if (win.__active && C && !run) drawPane(); return; }   // falou com o NPC do ofício ou saiu de perto (#1437)
 	if (text === 'receitas') { rows.clear(); terms.clear(); globalThis.__alquimiaReceitas?.changed?.(); changed(200); return; }
 	if (text.startsWith('nivel ')) {   // subiu usando um item, não fazendo
 		celebrate([{ g: { lv: text.split(' ').slice(1).map(Number), first: [], star: [] } }]);
@@ -416,7 +420,7 @@ const strip = text => { const box = document.createElement('i'); box.innerHTML =
 async function finish(list) { run = null; await refresh(); if (C) celebrate(list); if (deposits.length) loadDeposits(); }
 async function makeOne() {
 	const r = current(), n = r && Math.min(times(r), C.most(r));
-	if (run || !n || !r.open) return;
+	if (run || !n || !r.open || away()) return;
 	run = { recipe: r.i, stop: false, short: n <= ACT };
 	out = '';
 	drawPane();
@@ -431,7 +435,7 @@ async function makeOne() {
 	setMessage(`${title}${/[!.]$/.test(title) ? '' : ' ·'} ${x.done && x.why ? `parou: ${strip(x.why)}` : sub}`, toneOf(x) !== 'ok' ? 'bad' : x.why ? 'warn' : 'ok');
 }
 async function makeQueue() {
-	if (run || !queue.length) return;
+	if (run || !queue.length || away()) return;
 	run = { stop: false };
 	const list = [], results = [];
 	let short = 0;

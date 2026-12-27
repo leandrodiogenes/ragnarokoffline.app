@@ -2,7 +2,8 @@
  * NpcTexto — o texto de um NPC do editor, igual ao do servidor (npcedit.hpp), sem nada da tela: `read(texto)` e `write(npc)`.
  * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
  *        'placa' | 'script' | 'enfeite', window, talk, art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página],
- *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life }
+ *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life,
+ *        crafts: null = os das janelas que ele abre | [ofício] marcado à mão (#1437) }
  * life (#1213, #1214, #1237, #1238): { base, turn, mute: todos os sons calados, quiet: [nome do som calado], click, bye, range, stop, look, again, greets: [gesto], every, shuffle, moments: [gesto],
  *        walk: '' | 'a' área | 'r' rota, speed, pause: [mín, máx] em s, circle, points: [[x, y, mín, máx]] (mín -1 = a pausa da rota) }
  * gesto: { pose: -1 nenhuma | grupo do .act, secs: 0 uma vez | 1..60 | 99 enquanto conversa, emote: -1 | número, text: balão }
@@ -31,8 +32,18 @@ export const blankGesture = (more = {}) => ({ pose: -1, secs: 0, emote: -1, text
 export const hasGesture = g => g.pose >= 0 || g.emote >= 0 || !!g.text.trim();
 export const blankPage = u => ({ u, talk: '', art: null, gesture: blankGesture(), cost: [], give: [], limit: 0, opts: [], go: blankGo() });
 export const blankLife = () => ({ base: 0, turn: false, mute: false, quiet: [], click: blankGesture(), bye: blankGesture(), range: 5, stop: 0, look: true, again: 30, greets: [], every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: [3, 3], circle: true, points: [] });
+/** Ofícios (#1437), como o OFICIOS do servidor (oficio_npc.hpp): quem fala com o NPC pode fabricar enquanto estiver perto dele. Ofício novo: uma linha aqui e uma lá. */
+export const OFICIOS = [
+	{ key: 'alquimia', nome: 'Alquimista', janela: 'Alquimia', faz: 'fazer alquimia' },
+	{ key: 'cozinha', nome: 'Cozinheiro', janela: 'Cozinha', faz: 'cozinhar' },
+];
+/** Ele abre esta janela, direto, pela conversa ou pelo script? */
+export const opens = (n, janela) => (n.kind === 'janela' ? n.window === janela : n.kind === 'conversa' ? n.pages.some(p => (p.opts.length ? p.opts.map(o => o.go) : [p.go]).some(g => g.t === 'w' && g.window === janela))
+	: n.kind === 'script' && new RegExp(`@@event janela ${janela}(?!\\w)`).test(n.script));
+export const autoCrafts = n => OFICIOS.filter(o => opens(n, o.janela)).map(o => o.key);
+export const craftsOf = n => n.crafts ?? autoCrafts(n);
 /** O que só alguns tipos usam; todo NPC tem, para trocar de tipo sem perder o que já foi feito. */
-export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', life: blankLife() });
+export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', crafts: null, life: blankLife() });
 function readGesture(s) {
 	const [pose, secs, emote, ...text] = String(s || '-.0.-.').split('.');
 	return { pose: pose === '-' ? -1 : Number(pose), secs: Number(secs) || 0, emote: emote === '-' ? -1 : Number(emote), text: decode(text.join('.')) };
@@ -63,7 +74,7 @@ function readMore(f) {
 	if (f.l) { const [only, ...items] = f.l.split(','); m.shop = { only: only === '1', items: items.map(x => { const [id, price] = x.split(':').map(Number); return { id, price }; }) }; }
 	if (f.g) m.goes = f.g.split(',').map(x => { const [price, map, px, py, ...name] = x.split('.'); return { price: Number(price), map, x: Number(px), y: Number(py), name: decode(name.join('.')) }; });
 	if (f.h) { const [h, ...buffs] = f.h.split(','), [fee, heals, minutes] = h.split('.'); m.heal = { fee: Number(fee), heals: heals === '1', minutes: Number(minutes), buffs }; }
-	return Object.assign(m, { script: decode(f.k), scene: decode(f.q), life: readLife(f) });
+	return Object.assign(m, { script: decode(f.k), scene: decode(f.q), crafts: f.O ? (f.O === '-' ? [] : f.O.split(',')) : null, life: readLife(f) });
 }
 const MODEL = {
 	loja: n => `;l=${n.shop.only ? 1 : 0}${n.shop.items.map(x => `,${x.id}:${whole(x.price, ZENY)}`).join('')}`,
@@ -102,9 +113,9 @@ export function write(n) {
 	return `e=${n.on ? 1 : 0};n=${encode(n.name.trim())};m=${n.map};p=${n.x}.${n.y};d=${n.dir};z=${n.size};s=${n.sprite}`
 		+ (n.look ? `;a=${LOOK.map(k => Math.max(0, Math.trunc(Number(n.look[k]) || 0))).join('.')}` : '')
 		+ `;f=${n.kind}${n.kind === 'janela' ? `;w=${n.window}` : ''}${talk ? `;t=${encode(talk)}` : ''}${n.art && n.kind !== 'enfeite' && n.kind !== 'script' ? `;c=${writeArt(n.art)}` : ''}`
-		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '') + (MODEL[n.kind]?.(n) || '') + (n.scene.trim() ? `;q=${encode(n.scene.trim())}` : '') + writeLife(n.life);
+		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '') + (MODEL[n.kind]?.(n) || '') + (n.scene.trim() ? `;q=${encode(n.scene.trim())}` : '') + (n.crafts ? `;O=${n.crafts.join(',') || '-'}` : '') + writeLife(n.life);
 }
-export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages), shop: structuredClone(n.shop), goes: structuredClone(n.goes), heal: structuredClone(n.heal), life: structuredClone(n.life) });
+export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages), shop: structuredClone(n.shop), goes: structuredClone(n.goes), heal: structuredClone(n.heal), crafts: n.crafts && [...n.crafts], life: structuredClone(n.life) });
 
 const goMissing = (g, all) => (g.t === 'w' && !g.window ? 'escolha a janela que abre.' : g.t === 'm' && !(g.map && g.x > 0 && g.y > 0) ? 'escolha o destino.' : g.t === 'p' && !all.some(q => q.u === g.page) ? 'escolha o que vem depois.' : '');
 /** O que falta numa fala: null ou { why, opt: número da opção (-1 = a própria fala) }. */

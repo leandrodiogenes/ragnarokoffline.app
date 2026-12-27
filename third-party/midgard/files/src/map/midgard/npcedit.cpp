@@ -34,6 +34,7 @@
 #include "npctexto.hpp"
 #include "npcvida.hpp"
 #include "observatory.hpp"
+#include "oficio_npc.hpp"
 
 namespace midgard {
 namespace {
@@ -74,6 +75,8 @@ struct s_npc {
 	int32 fee = 0, minutes = 10;
 	std::vector<std::string> buffs;
 	std::string script, scene;
+	bool crafts_set = false;              // false: valem os ofícios das janelas que ele abre
+	std::vector<std::string> crafts;
 	bool on = true;
 	std::string name, map, kind, window, talk;   // nome e fala já decodificados
 	int32 x = 0, y = 0, dir = 4, size = 0, sprite = 0;
@@ -415,7 +418,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwtcblghkqouixvjry", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcblghkqOouixvjry", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -478,7 +481,37 @@ std::string parse(const std::string& text, s_npc& o) {
 	for (const unsigned char c : o.scene)
 		if (c < 32)
 			return "Nome de cena inválido: use até 40 letras.";
+	if (f.count("O") != 0) {
+		o.crafts_set = true;
+		if (f["O"] != "-" && !oficio_lista(f["O"], o.crafts))
+			return "Ofício desconhecido.";
+	}
 	return life_parse(f, o.life);
+}
+/// Abre esta janela, direto, pela conversa ou pelo script?
+bool opens(const s_npc& o, const std::string& window) {
+	if (o.kind == "janela")
+		return o.window == window;
+	if (o.kind == "conversa")
+		return std::any_of(o.pages.begin(), o.pages.end(), [&](const s_page& p) {
+			return p.window == window || std::any_of(p.options.begin(), p.options.end(), [&](const s_option& e) { return e.window == window; });
+		});
+	if (o.kind != "script")
+		return false;
+	const std::string call = "@@event janela " + window;
+	for (size_t at = o.script.find(call); at != std::string::npos; at = o.script.find(call, at + 1))
+		if (const unsigned char c = at + call.size() < o.script.size() ? o.script[at + call.size()] : ' '; !std::isalnum(c) && c != '_')
+			return true;
+	return false;
+}
+std::vector<std::string> crafts_of(const s_npc& o) {
+	if (o.crafts_set)
+		return o.crafts;
+	std::vector<std::string> out;
+	for (const s_oficio& c : OFICIOS)
+		if (opens(o, c.janela))
+			out.push_back(c.key);
+	return out;
 }
 bool talks(const s_npc& o) { return o.kind != "enfeite" && o.kind != "conversa" && o.kind != "script"; }
 /// O texto na ordem certa e sem sobras do que não vale para aquele tipo.
@@ -502,6 +535,12 @@ std::string normal(const s_npc& o) {
 	s += model_text(o);
 	if (!o.scene.empty())
 		s += ";q=" + pct(o.scene);
+	if (o.crafts_set) {
+		std::string list;
+		for (const std::string& key : o.crafts)
+			list += (list.empty() ? "" : ",") + key;
+		s += ";O=" + (list.empty() ? "-" : list);
+	}
 	return s + life_text(o.life);
 }
 
@@ -647,7 +686,7 @@ std::string model_body(int32 id, const s_npc& o) {
 }
 /// O corpo do script, com as chaves. O script livre começa na mesma linha da chave: assim a linha do erro é a que a pessoa vê.
 std::string body_of(int32 id, const s_npc& o) {
-	const std::string hello = o.life.any() ? "npcchamou;" : "";
+	const std::string hello = std::string(o.life.any() ? "npcchamou;" : "") + (crafts_of(o).empty() ? "" : "npcoficio;");
 	if (o.kind == "script")
 		return "{ " + hello + o.script + "\nend;\n}\n";
 	std::string s = "{\n" + (hello.empty() ? "" : "\t" + hello + "\n");
@@ -728,6 +767,7 @@ bool put_in(int32 id, const s_npc& o, const std::string& text) {
 }
 TIMER_FUNC(npcedit_timer) {
 	npcedit_step();
+	oficio_tick();
 	return 0;
 }
 TIMER_FUNC(npcvida_timer) {
@@ -1088,6 +1128,8 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		if (const std::string why = parse(text, npc); !why.empty())
 			return "err|" + why;
 		npc.life = {};
+		npc.crafts_set = true;   // o ofício é do NPC, não do script: a janela guarda à parte
+		npc.crafts.clear();
 		const std::string body = body_of(num(word), npc);
 		return "ok|{\"s\":\"" + pct(npc.kind == "script" ? npc.script : body.substr(2, body.rfind('}') - 2)) + "\"}";
 	}
@@ -1190,6 +1232,7 @@ void npcedit_init() {
 	g_live.clear();
 	g_broken.clear();
 	npcvida_clear();
+	oficio_clear();
 	if (!ready())
 		return;
 	for (const auto& r : rows_of("SELECT `id`, `arquivo`, `nome`, `anda`, `por` FROM `midgard_npcedit_sprite`", 5))
@@ -1223,6 +1266,22 @@ void npcedit_final() {
 	g_live.clear();
 	g_broken.clear();
 	npcvida_clear();
+	oficio_clear();
+}
+
+std::vector<std::string> npcedit_oficios(int32 gid) {
+	const npc_data* nd = map_id2nd(gid);
+	for (const auto& [id, s] : g_saved)
+		if (nd != nullptr && nd == live_of(id))
+			return crafts_of(s.npc);
+	return {};
+}
+std::vector<s_oficio_npc> npcedit_quem(const std::string& key) {
+	std::vector<s_oficio_npc> out;
+	for (const auto& [id, s] : g_saved)
+		if (const std::vector<std::string> list = crafts_of(s.npc); std::find(list.begin(), list.end(), key) != list.end() && live_of(id) != nullptr)
+			out.push_back({ s.npc.name, s.npc.map, s.npc.x, s.npc.y });
+	return out;
 }
 
 int32 npcedit_ui(int32 fd, map_session_data* sd, const char* message) {

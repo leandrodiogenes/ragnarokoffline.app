@@ -628,6 +628,16 @@ if 'npc-pc-walk' not in text:
 # Gestos dos NPCs (#1213, midgard/npcvida.hpp). Valem em qualquer script; sem o NPC ser do editor, só a animação aparece.
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcpose', 'BUILDIN_DEF(npcpose, "i???"), // Midgard: gesto de NPC (#1213)')
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcchamou', 'BUILDIN_DEF(npcchamou, ""), // Midgard: NPC clicado vira e faz o gesto dele (#1213)')
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcoficio', 'BUILDIN_DEF(npcoficio, "?"), // Midgard: NPC que atende alquimia, cozinha... (#1437)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcoficio)', '''
+/* npcoficio {"<ofício>,<ofício>"} -- quem falou com este NPC pode fabricar enquanto estiver perto dele. Marker: BUILDIN_FUNC(npcoficio) */
+#include "../map/midgard/oficio_npc.hpp"
+BUILDIN_FUNC(npcoficio)
+{
+	midgard::oficio_falou(st->oid, map_id2sd(st->rid), script_hasdata(st, 2) ? script_getstr(st, 2) : "");
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcpose)', '''
 /*
  * npcpose <animação>{,<segundos>{,<emote>{,"<balão>"}}} -- segundos: 0 uma vez, 99 enquanto conversa; -1 = sem animação ou sem emote.

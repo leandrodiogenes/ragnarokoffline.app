@@ -46,6 +46,7 @@
 //   tigela  % da Medicine Bowl por unidade de Pharmacy (100 = 1 por unidade, 0 = não pede, padrão)
 //   nivel   nível do Biolo no Legado que libera a janela para a conta (padrão: o do rank B, 200; #1196)
 //   sp      % do SP da skill cobrado por uso (0 = não cobra, padrão)
+//   npc = 1 só fabrica depois de falar com um NPC alquimista, e perto dele (#1437, oficio_npc.hpp). Na lista: "npc":{"on","ok","l"}
 //   exp, usar, limite, queda, estrela   EXP de Alquimia, como na Cozinha (DEC-67); falha 0 = as próprias nunca falham; recarga = décimos de segundo
 // Na conta principal: #ALQ_EXP, #ALQ_N<receita> (vezes que deu certo: estrelas), #ALQ_S<item> (saldo, craft.hpp), #ALQ_D<receita>, #ALQ_TOT, #ALQ_FAL, #ALQ_DOB.
 // Receitas próprias (601 em diante) e reagentes: alquimia_receitas.hpp, gerado por docs/cozinha/gerar.py. Regras: ALQUIMIA-PROJECT.md e DEC-68.

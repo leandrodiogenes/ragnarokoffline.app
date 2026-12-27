@@ -24,12 +24,14 @@
 // Texto de um NPC, campos separados por ";" sempre nesta ordem (nome e fala em encodeURIComponent; o resto é número ou letra simples):
 //   e=<0 escondido|1 no mapa>;n=<nome>;m=<mapa>;p=<x>.<y>;d=<direção 0 norte, 2 oeste, 4 sul, 6 leste>;z=<tamanho 0 normal|1 pequeno|2 grande>;
 //   s=<desenho: ID de NPC, monstro, homúnculo ou classe>[;a=<aparência, só quando s é classe>];f=<janela|fala|conversa|loja|teleporte|curandeiro|placa|script|enfeite>[;w=<janela>][;t=<fala>]
-//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;<vida: o u i x v j r y, no npcvida.hpp>]
+//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;O=<ofícios>][;<vida: o u i x v j r y, no npcvida.hpp>]
 //   Modelos (#1211, #1212), um campo cada:
 //     loja        l=<0 compra e vende|1 só vende ao jogador>,<item>:<preço>,...            até 100 itens
 //     teleporte   g=<preço>.<mapa>.<x>.<y>.<nome>,...                                       até 20 destinos
 //     curandeiro  h=<preço>.<1 cura HP e SP>.<minutos>,<bênção>,...                         bênçãos: BUFFS no npcedit.cpp
 //     script      k=<script livre, sem as chaves de fora>
+//   O = ofícios que ele atende (#1437, oficio_npc.hpp): "alquimia,cozinha", ou "-" para nenhum. Sem o campo, vale o que ele abre: quem abre a janela
+//       Alquimia é alquimista. Quem fala com ele pode fabricar enquanto estiver perto.
 //   placa = como fala, sem o nome dele em cima.   q = nome da cena: NPCs com a mesma cena mudam de lugar juntos
 //   s de 19123 a 19998 = desenho próprio, arquivo ro_n_<hash> em data/sprite/npc/ (o launcher grava). O número nunca é reusado.
 //   a = sexo.cabelo.cor do cabelo.cor da roupa.roupa alternativa.topo.meio.baixo.capa.arma.escudo.sentado
@@ -47,6 +49,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 
@@ -65,5 +68,10 @@ void npcedit_final();
 int32 npcedit_ui(int32 fd, map_session_data* sd, const char* message);
 /// Deixa o mundo como está gravado. Devolve quantos NPCs entraram, saíram ou foram trocados (o timer chama a cada 3 s).
 int32 npcedit_step();
+
+/// Ofícios (#1437): os que o NPC do editor de número `gid` atende, e quem está no mapa atendendo `key`.
+struct s_oficio_npc { std::string name, map; int32 x = 0, y = 0; };
+std::vector<std::string> npcedit_oficios(int32 gid);
+std::vector<s_oficio_npc> npcedit_quem(const std::string& key);
 
 }  // namespace midgard

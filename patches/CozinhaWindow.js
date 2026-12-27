@@ -209,6 +209,8 @@ function drawPane() {
 	if (now) now.scrollTop = keep;
 	if (tab === 'hunt') loadDrops();
 }
+/** Só fabrica perto do NPC do ofício (#1437)? null = pode. */
+const away = () => OficioKit.npc(data?.npc, { quem: 'cozinheiro', fazer: 'cozinhar', admin: data?.admin });
 const idle = text => `<span class="ui-muted">${text}</span>`;
 const capText = r => r.top ? `<b>${label(r.top)}</b>${data.tec[5] ? ' em dobro' : ''}` : `<b>${data.tec[5] ? 'porção tripla' : 'porção em dobro'}</b>`;
 /** EXP de fazer e de usar, e quantos já feitos esperam para ser usados (#1341). */
@@ -231,10 +233,10 @@ function recipeHtml() {
 	};
 	const steps = p.steps.length > 1 ? `Faz nesta ordem: ${p.steps.map(([s, k], i) => `${i + 1}. <b>${label(s.item)}</b> ${fmt(k)}×`).join(' → ')}` : r.stars < 5
 		? `Você fez <b>${fmt(r.count)}</b>. Próxima estrela com <b>${fmt(STARS[r.stars])}</b>: +2% de dar certo, +1% de capricho e +${data.cfg.estrela ?? 0}% de duração.` : `Você fez <b>${fmt(r.count)}</b>. Cinco estrelas: este prato já é sua especialidade.`;
-	const why = blocked(r), can = Math.min(n, most), lot = data.cfg.ponto_lote, off = why || !can ? 'disabled' : '';
+	const why = blocked(r), can = Math.min(n, most), lot = data.cfg.ponto_lote, far = away(), off = why || !can || far ? 'disabled' : '';
 	const main = why ? esc(why[0].toUpperCase() + why.slice(1)) : can ? `Cozinhar ${fmt(can)}${can < n ? ' (o que dá)' : ''}` : r.day && r.used >= r.day ? 'Limite de hoje usado' : r.zeny > data.zeny ? 'Falta zeny' : 'Falta ingrediente';
 	const go = point ? '<button class="ui-btn lg pri main hot" data-act="pull">Tirar do fogo!</button>' : run ? run.short ? '<button class="ui-btn lg pri main" disabled>Cozinhando…</button>' : '<button class="ui-btn lg danger main" data-act="stop">Parar</button>'
-		: `<button class="ui-btn lg pri main" data-act="make" ${off}>${main}</button>`;
+		: (!why && far?.botao) || `<button class="ui-btn lg pri main" data-act="make" ${off}>${main}</button>`;
 	return `<div class="cz-stage"><div class="cz-pot">${slot(r.item)}</div><h3 title="${esc(nameOf(r.item))}">${label(r.item)} ${OficioKit.estrelas(r.stars)}</h3>${UsarNaCacada.botao(r.item)}
 			<div class="cz-note eff" title="${esc(effect(r.item))}">${SLOT[r.item] ? `<span class="ui-tag">${SLOTS[SLOT[r.item]]}</span> ` : isClassic(r) ? '<span class="ui-tag" title="Prato do jogo: dá 25% da EXP">Clássico</span> ' : ''}${esc(effect(r.item))}${SLOT[r.item] && r.stars && data.cfg.estrela ? ` <span class="ui-tag ok" title="As estrelas da receita alongam o efeito">+${r.stars * data.cfg.estrela}% de tempo</span>` : ''}</div>
 			<div class="cz-chance"><span>Dá certo</span><b>${pct(r.chance)}</b><div class="ui-progress ok" style="--v:${r.chance / 10}%"><i></i></div><span class="per">${r.high > 1 ? r.low === r.high ? `${r.high} por vez` : `${r.low} a ${r.high} por vez` : '1 por vez'} · <span title="${expText(r)}">${fmt(r.exp)} EXP${data.cfg.usar ? `, ${fmt(Math.round(r.exp * data.cfg.usar / 100))} ao usar` : ''}</span></span></div>
@@ -245,7 +247,7 @@ function recipeHtml() {
 		<div class="cz-steps">${steps}<br>${[pendText(r), esc(extras(r))].filter(Boolean).join(' · ')}</div>
 		<div class="cz-cost"><div><small>Sai em média</small><b>${one(n * r.mean)}</b> un.</div><div title="${r.top ? esc(nameOf(r.top)) : 'O capricho já está na média ao lado'}"><small>Caprichados</small><b>${r.top ? one(n * r.topMean) : '—'}</b></div><div title="Preço base do Mercado Central de tudo o que a receita gasta"><small>Vale em ingredientes</small><b class="ui-zeny">${zeny(cost)}</b></div><div title="Preço base do Mercado Central"><small>Vale pronto</small><b class="ui-zeny">${zeny(sell)}</b></div></div>
 		<div class="cz-go">${go}<button class="ui-btn lg side" data-act="point" ${point || run ? 'disabled' : off} title="Cozinha até ${lot} por vez. Tire do fogo na hora certa: mais capricho e mais EXP. Errar não custa nada.">No ponto (${fmt(Math.min(lot, can || lot))})</button><button class="ui-btn lg side" data-act="queue" ${why || run || point ? 'disabled' : ''}>Pôr na fila</button></div>
-		<div class="cz-out">${out || idle('O resultado aparece aqui. Nunca compra nada: se faltar ingrediente, para e avisa.')}</div>`;
+		<div class="cz-out">${out || idle(far?.texto || 'O resultado aparece aqui. Nunca compra nada: se faltar ingrediente, para e avisa.')}</div>`;
 }
 
 // ---------------------------------------------------------------- onde caçar
@@ -261,10 +263,11 @@ function queueHtml() {
 		C.plan(r, Math.min(most, job.n), taken);
 		return `<div class="cz-row">${slot(r.item)}<span class="nm"><b>${label(r.item)} ×${fmt(job.n)}</b><small>${esc(effect(r.item))}</small></span><span class="st">${job.st || (blocked(r) ? `<span class="cz-bad">${esc(blocked(r))}</span>` : most >= job.n ? 'pronto para fazer' : `<span class="cz-bad">ingrediente para ${fmt(most)}</span>`)}</span><button class="ui-iconbtn" data-del="${k}" title="Tirar da fila" ${run ? 'disabled' : ''}>×</button></div>`;
 	}).join('');
+	const far = away();
 	return `<div class="ck-head">${slot(100080)}<div><b>Vários pratos de uma vez</b><small>Faz um depois do outro. Se um parar por falta de ingrediente, passa para o próximo.</small></div></div>
 		<div class="cz-queue cz-scroll">${list || '<div class="ui-empty">Fila vazia. Clique em "Pôr na fila" numa receita.</div>'}</div>
-		<div class="cz-go">${run ? '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : `<button class="ui-btn lg pri main" data-act="runq" ${queue.length ? '' : 'disabled'}>Cozinhar a fila</button>`}<button class="ui-btn lg side" data-act="clearq" ${queue.length && !run ? '' : 'disabled'}>Esvaziar</button></div>
-		<div class="cz-out">${out || idle('O resultado de cada prato aparece aqui.')}</div>`;
+		<div class="cz-go">${run ? '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : far?.botao || `<button class="ui-btn lg pri main" data-act="runq" ${queue.length ? '' : 'disabled'}>Cozinhar a fila</button>`}<button class="ui-btn lg side" data-act="clearq" ${queue.length && !run ? '' : 'disabled'}>Esvaziar</button></div>
+		<div class="cz-out">${out || idle(far?.texto || 'O resultado de cada prato aparece aqui.')}</div>`;
 }
 function ordersHtml() {
 	const p = data.ped;
@@ -362,6 +365,7 @@ async function cook(r, n) {
 }
 /** ExtensionBridge: "@@event cozinha receitas" (o admin mudou uma receita) ou "guardou …" (CraftKit). */
 win.serverEvent = text => {
+	if (text.startsWith('npc ')) { if (data?.npc) data.npc.ok = +text.slice(4); if (win.__active && C && !run && !point) drawPane(); return; }   // falou com o NPC do ofício ou saiu de perto (#1437)
 	if (text === 'receitas') { rows.clear(); terms.clear(); globalThis.__cozinhaReceitas?.changed?.(); changed(200); return; }
 	if (text.startsWith('mesa ')) { Mesa.read(text.slice(5)); return; }
 	if (text.startsWith('salvou ')) {   // golpe fatal evitado por uma comida ou revestimento (#1401)
@@ -380,7 +384,7 @@ async function finish(list) { run = null; await refresh(); if (C) celebrate(list
 /** aim: 0 normal, 1 bom, 2 perfeito (ponto certo). */
 async function makeOne(aim = 0, limit = MAX_USES) {
 	const r = current(), n = r && Math.min(prefs.n, C.most(r), limit);
-	if (run || !n || !r.open) return;
+	if (run || !n || !r.open || away()) return;
 	run = { recipe: r.i, stop: false, short: n <= ACT, point: aim };
 	out = '';
 	drawPane();
@@ -395,7 +399,7 @@ async function makeOne(aim = 0, limit = MAX_USES) {
 	setMessage(`${title}${/[!.]$/.test(title) ? '' : ' ·'} ${x.done && x.why ? `parou: ${strip(x.why)}` : sub}`, toneOf(x) !== 'ok' ? 'bad' : x.why ? 'warn' : 'ok');
 }
 async function makeQueue() {
-	if (run || point || !queue.length) return;
+	if (run || point || !queue.length || away()) return;
 	run = { stop: false };
 	const cards = [], results = [];
 	let short = 0;
@@ -427,7 +431,7 @@ async function makeQueue() {
 const GOOD = .11, BEST = .035, LAPS = 5;   // metade da largura de cada faixa; idas e voltas até queimar a chance
 function startPoint() {
 	const r = current();
-	if (run || point || !r?.open || !C.most(r)) return;
+	if (run || point || !r?.open || !C.most(r) || away()) return;
 	scene.clear();
 	const layer = $('.cz-point'), needle = layer.querySelector('u'), at = .3 + Math.random() * .55, place = (node, half) => { node.style.left = `${(at - half) * 100}%`; node.style.width = `${half * 200}%`; };
 	place(layer.querySelector('.good'), GOOD);

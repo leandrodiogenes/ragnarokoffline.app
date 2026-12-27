@@ -8,7 +8,7 @@
 //            "r":[[receita,item,nível,EXP por prato,chance ‰,capricho ‰,média por uso ×100,mín.,máx.,prato caprichado ou 0,média dele ×100,pratos feitos,família,zeny,[limite por dia,usos de hoje],criada 0|1,
 //                  [[material,qtd por uso]],[feitos sem usar,limite que ainda dá EXP ou 0 = sem limite,feitos que dão EXP ao usar]]],
 //        A EXP por prato é a soma das duas partes: fazer dá (100 - cfg.usar)% e usar dá cfg.usar% (#1341).
-//            "bag":{item:qtd},"kafra":{item:[[página,qtd]]},"ped":{"l":[[receita,pedidos,feitos]],"xp":EXP de cada um,"all":EXP dos três,"swap":trocas que restam hoje},"mesa":"espaços ativos, como no mesa.hpp"}
+//            "bag":{item:qtd},"kafra":{item:[[página,qtd]]},"ped":{"l":[[receita,pedidos,feitos]],"xp":EXP de cada um,"all":EXP dos três,"swap":trocas que restam hoje},"npc":como no oficio_npc.hpp (#1437),"mesa":"espaços ativos, como no mesa.hpp"}
 //        Capricho: sai o prato caprichado; sem ele, a porção vem em dobro. A janela soma o bônus do ponto certo.
 //   @cozui <req> plan <receita> <usos> <origem> <cadeia 0|1>
 //     -> ok|{"steps":[[receita,usos,esperado ×100]],"use":{},"lack":{},"max":n,"why":motivo ou ""}

@@ -25,6 +25,7 @@
 #include "grupo.hpp"
 #include "itemedit.hpp"
 #include "mesa.hpp"
+#include "oficio_npc.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "stock.hpp"
@@ -58,6 +59,7 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "queda", 5, 0, 999 },         // quanto essa conta cai por dia
 	{ "estrela", 10, 0, 100 },      // duração a mais por estrela, em %
 	{ "morte", 5, 0, 600 },         // minutos que cada efeito da mesa perde quando o personagem morre
+	{ "npc", 1, 0, 1 },            // 1 = só fabrica perto do NPC do ofício (#1437)
 };
 int32 cfg(const char* key) {
 	for (const auto& k : KEYS)
@@ -435,7 +437,7 @@ std::string list(map_session_data* sd, int32 src) {
 		+ std::to_string(MAX_LV) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"weight\":[" + std::to_string(sd->weight) + ","
 		+ std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"cfg\":{" + conf + "},\"tot\":[" + std::to_string(get(sd, "#COZ_TOT")) + ","
 		+ std::to_string(get(sd, "#COZ_CAP")) + "," + std::to_string(get(sd, "#COZ_QUE")) + "],\"tec\":[" + (t.half ? "1," : "0,") + std::to_string(t.cap) + "," + std::to_string(t.extra) + ","
-		+ std::to_string(t.save) + "," + std::to_string(t.exp) + (t.legend ? ",1]" : ",0]") + ",\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + ",\"ped\":" + ped + ",\"mesa\":\"" + mesa_text(*sd) + "\"}";
+		+ std::to_string(t.save) + "," + std::to_string(t.exp) + (t.legend ? ",1]" : ",0]") + ",\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + ",\"ped\":" + ped + ",\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0) + ",\"mesa\":\"" + mesa_text(*sd) + "\"}";
 }
 
 /// Motivo de não poder fazer esta receita; vazio = pode.
@@ -516,6 +518,8 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	auto& last = g_last[sd->status.char_id];
 	if (last.first == key)
 		return last.second;
+	if (const std::string far = oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
+		return "err|" + far + " Nada foi gasto.";
 	const int32 was = cozinha_level(sd);
 	if (const std::string why = refusal(s_ctx(sd), recipe); !why.empty())
 		return "err|" + why + " Nada foi gasto.";

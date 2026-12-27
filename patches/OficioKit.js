@@ -7,6 +7,8 @@
  *   OficioKit.mesa(raiz, nameOf)                desenha os espaços (CozinhaMesa); chame no Mesa.onChange e a cada 10 s com a janela aberta
  *   OficioKit.estrelas(n)                       cinco estrelas, n acesas
  *   OficioKit.tecnicas(lista, nivel)            lista de [nível, nome, texto], com as aprendidas marcadas
+ *   OficioKit.npc(info, { quem, fazer, admin })   NPC do ofício (#1437). info = "npc" da lista do servidor. null = pode fabricar; senão { botao, texto }: o botão
+ *       principal (abre o mapa dele no Atlas, por data-map) e o aviso para o lugar do resultado
  *   OficioKit.cacar({ request, redraw, vivo, feito })   aba "Onde caçar": { html(receita, n, falta, tudo, vazio), pedir(ids), limpar() }
  *       request = o da janela; redraw() redesenha a aba; vivo() = aba à mostra?; feito(id) = onde se faz o que não cai de monstro, ou ''
  *       falta/tudo = { item: qtd } do que falta e do que a receita gasta inteira; vazio = o que a receita não tem quem dê
@@ -91,6 +93,16 @@ function mesa(raiz, nameOf = id => itemName(plain(id))) {
 const estrelas = n => `<span class="ck-stars" title="${n} de 5 estrelas"><b>${'★'.repeat(n)}</b>${'★'.repeat(5 - n)}</span>`;
 const tecnicas = (lista, lv) => lista.map(([n, name, text]) => `<div class="ck-tec ${lv >= n ? 'on' : ''}"><span class="lv">${n}</span><div><b>${name}</b><small>${text}</small></div></div>`).join('');
 
+// ---------------------------------------------------------------- só com o NPC (#1437)
+function npc(info, { quem, fazer, admin }) {
+	if (!info?.on || info.ok) return null;
+	if (!info.l.length) return { botao: `<button class="ui-btn lg pri main" disabled>Nenhum ${quem} no mundo</button>`,
+		texto: admin ? `Para ${fazer}, falta um NPC ${quem}: marque o ofício em Esc → Editor de NPCs, na aba O que faz. Ou desligue a exigência em Configurar.` : `Só dá para ${fazer} com um NPC ${quem}, e não há nenhum agora.` };
+	const [name, map, x, y] = info.l[0];
+	return { botao: `<button class="ui-btn lg pri main" data-map="${esc(map)}" title="Abre o mapa dele no Atlas, com o teleporte">Ver onde está o ${quem}</button>`,
+		texto: `Daqui você só planeja. Para ${fazer}, fale com <b>${esc(name)}</b> em ${esc(mapLabel(map))} (${x}, ${y}) e fique perto${info.l.length > 1 ? `. Há mais ${info.l.length - 1} ${quem}${info.l.length > 2 ? 's' : ''}` : ''}.` };
+}
+
 // ---------------------------------------------------------------- onde caçar
 /**
  * Junta o que falta com os mapas que dão cada item. need = { item: qtd }; drops = Map(item -> [[mapa, por 100 abates ×1000]]).
@@ -136,4 +148,4 @@ function cacar({ request, redraw, vivo, feito = () => '' }) {
 	return { html, pedir, limpar: () => { drops = new Map(); busy = 0; ++epoch; } };
 }
 
-export default { CSS, topo, nivel, mesa, estrelas, tecnicas, cacar, huntPlan };
+export default { CSS, topo, nivel, mesa, estrelas, tecnicas, npc, cacar, huntPlan };

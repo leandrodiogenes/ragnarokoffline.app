@@ -30,7 +30,7 @@ import AreasNoChao from 'UI/Components/MapaMonstros/AreasNoChao.js';
 import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { stackable } from 'UI/Components/ItemBadges/ItemBadges.js';
-import { LOOK, NAME_BYTES, SHOP, TALKS, TALK_BYTES, blankMore, bytes, clone, problem, read, write } from './NpcTexto.js';
+import { LOOK, NAME_BYTES, OFICIOS, SHOP, TALKS, TALK_BYTES, autoCrafts, blankMore, bytes, clone, craftsOf, opens, problem, read, write } from './NpcTexto.js';
 import * as Arte from './NpcArte.js';
 import * as Conversa from './NpcConversa.js';
 import * as Sprite from './NpcSprite.js';
@@ -124,6 +124,7 @@ const CSS = `
 .ne-hc{min-height:60px}.ne-hc>div{flex-wrap:wrap;gap:4px !important}.ne-cols .ne-hc button{width:19px;height:19px;min-height:0;padding:0;border-radius:50%;background:var(--c);border:1px solid var(--ui-line-2);cursor:pointer;box-sizing:border-box}
 .ne-cols .ne-hc button.on{outline:2px solid var(--ui-ac);outline-offset:1px}.ne-cols .ne-hc button:disabled{opacity:.18;cursor:default}
 .ne-cols .ln{border-radius:var(--ui-r-sm)}.ne-cols .ln.can{outline:2px dashed var(--ui-ac);outline-offset:-1px;background:var(--ui-ac-soft)}.ne-cols.drag .ln[data-row]:not(.can){opacity:.4}
+.ne-craft .k{color:var(--ui-tx-2)}
 .ne-kind{width:190px;flex:none}.ne-kind select{width:100%}.ne-mods{flex:1;min-height:0;display:flex;flex-direction:column}.ne-mods.fit{flex:none}
 .ne-see{height:420px;display:flex;min-height:0}.ne-see>*{flex:1;min-width:0;min-height:0}
 .ne-foot .st.warn{color:var(--ui-warn)}.ne-foot .grow{flex:1}.ne-foot .st{flex:0 1 230px;min-width:90px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -192,6 +193,7 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 		</div>
 		<div class="ne-pane" data-pane="does">
 			<div class="ne-bar"><span class="ui-select ne-kind"><select>${KINDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></span><span class="hint ne-sum ne-kh"></span><button class="ui-btn ne-test" title="Mostra a conversa aqui, sem dar nem cobrar nada">Testar conversa</button><button class="ui-btn ne-src-see" title="O script que este formulário gera">Ver script</button></div>
+			<div class="ne-bar ne-craft"><span class="k">Ofício</span>${OFICIOS.map(o => `<button class="ui-chip" data-craft="${o.key}" title="Quem fala com ele pode ${o.faz} enquanto estiver perto">${o.nome}</button>`).join('')}<span class="hint ne-sum ne-ch"></span></div>
 			<div class="ne-wins"></div>
 			<div class="ne-conv" hidden>${Conversa.HTML}</div>
 			<div class="ne-mods" hidden>${Modelos.HTML}</div>
@@ -550,6 +552,27 @@ const KIND_HINT = { janela: 'Clicar nele abre a janela escolhida.', conversa: 'E
 const TALK_LABEL = { janela: 'Fala antes de abrir (opcional)', fala: 'Fala', placa: 'Texto da placa', loja: 'Fala antes de abrir a loja (opcional)', teleporte: 'O que ele pergunta (opcional)', curandeiro: 'O que ele diz (opcional)' };
 const TALK_HINT = { janela: 'Vazio: a janela abre direto, sem conversa.', loja: 'Vazio: a loja abre direto.', teleporte: 'Vazio: “Para onde você quer ir?”', curandeiro: 'Vazio: ele só pergunta se você aceita o preço; de graça, atende calado.', placa: 'O que está escrito. Cada linha é uma linha da caixa.' };
 let models = null, vida = null;
+/** Ofício (#1437): por si, o das janelas que ele abre; o clique marca ou tira à mão. */
+const both = list => list.join(' e '), wins = list => `${list.length > 1 ? 'as janelas' : 'a janela'} ${both(list.map(o => JanelaHub.labelOf(o.janela) || o.janela))}`;
+function craftHint(n) {
+	const has = craftsOf(n), mine = OFICIOS.filter(o => has.includes(o.key)), shut = OFICIOS.filter(o => !has.includes(o.key) && opens(n, o.janela)), dumb = mine.filter(o => !opens(n, o.janela));
+	if (shut.length) return `Abre ${wins(shut)}, mas não deixa ${both(shut.map(o => o.faz))}.`;
+	if (!mine.length) return 'Nenhum: ele não libera alquimia nem cozinha.';
+	return `Quem fala com ele pode ${both(mine.map(o => o.faz))} por perto.${dumb.length ? ` Não abre ${wins(dumb)}.` : ''}`;
+}
+function paintCrafts(n) {
+	const has = n ? craftsOf(n) : [], text = n ? craftHint(n) : '\u00a0';
+	for (const b of $$('[data-craft]')) { b.classList.toggle('on', has.includes(b.dataset.craft)); b.disabled = !n || busy; }
+	setText($('.ne-ch'), text);
+	$('.ne-ch').title = text;
+}
+function toggleCraft(key) {
+	change(n => {
+		const has = craftsOf(n), list = OFICIOS.map(o => o.key).filter(k => (k === key) !== has.includes(k)), o = OFICIOS.find(x => x.key === key);
+		if (list.includes(key) && n.kind === 'janela' && !n.window) n.window = o.janela;
+		n.crafts = list.join() === autoCrafts(n).join() ? null : list;
+	});
+}
 function paintDoes(typing) {
 	const n = cur(), kind = n?.kind || 'janela', wins = $('.ne-wins'), talk = $('.ne-text');
 	const pickKind = $('.ne-kind select'), modeled = ['loja', 'teleporte', 'curandeiro', 'script'].includes(kind);
@@ -559,6 +582,7 @@ function paintDoes(typing) {
 	$('.ne-mods').hidden = !modeled;
 	$('.ne-mods').classList.toggle('fit', kind === 'curandeiro');
 	setText($('.ne-kh'), KIND_HINT[kind]);
+	paintCrafts(n);
 	wins.hidden = kind !== 'janela';
 	$('.ne-talk').hidden = !TALKS.has(kind);
 	$('.ne-conv').hidden = kind !== 'conversa';
@@ -661,7 +685,7 @@ function paintTop(typing) {
 	$('.ne-on').disabled = !n || busy;
 	setText($('.ne-state'), !n ? '\u00a0' : isNew(sel) ? 'Aparece no jogo quando você salvar' : isDirty(sel) ? 'O jogo ainda mostra a versão salva' : STATE[state]);
 	setText($('.ne-where'), n?.map ? `${mapName(n.map)} ${n.x}, ${n.y}, virado para o ${DIR.get(n.dir)[2].replace(/ \(.*/, '').toLowerCase()}` : '\u00a0');
-	setText($('.ne-does'), n ? doesText(n) : '\u00a0');
+	setText($('.ne-does'), n ? [doesText(n), ...OFICIOS.filter(o => craftsOf(n).includes(o.key)).map(o => o.nome)].join(' · ') : '\u00a0');
 	setText($('.ne-stage span'), n ? DIR.get(n.dir)[2] : '');
 	for (const b of $$('.ne-stage button')) b.disabled = !n || busy;
 	for (const b of $$('.ne-tabs button')) b.classList.toggle('on', b.dataset.tab === prefs.tab);
@@ -909,6 +933,7 @@ const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
 	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu. Em Os meus ficam os desenhos que você envia: um par .spr e .act, ou uma imagem comum, parada ou animada.</p>
 	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha. Com “Vai junto” desligado, a rota fica no lugar e só ele muda.</p>
 	<p><b>O que faz:</b> abrir uma janela, conversar, falar ou só enfeitar. Na Conversa, o NPC fala, o jogador escolhe uma opção, e cada opção abre uma janela, faz o NPC responder, leva para um mapa ou termina. Em Trocas e arte, uma fala pode cobrar e dar itens e zeny.</p>
+	<p><b>Ofício:</b> marque Alquimista, Cozinheiro ou os dois. Quem fala com ele pode fabricar enquanto estiver perto. Um NPC que abre a janela Alquimia ou Cozinha já vem marcado. A exigência se liga e desliga no Configurar de cada janela.</p>
 	<p>Loja, Teleporte, Curandeiro e Placa são formulários curtos. Script livre é para quem conhece os scripts do rAthena; “Ver script” mostra o que qualquer formulário gera.</p>
 	<p><b>Vida:</b> gestos ao clicar, ao se despedir e quando alguém chega perto, falas de tempos em tempos, andar numa área ou rota, e quais sons do desenho ele não faz. Depois do gesto, ele volta ao normal.</p>
 	<p><b>Arte de canto:</b> a ilustração ao lado da fala. Use uma do jogo ou envie a sua; o PNG com fundo transparente fica melhor.</p>
@@ -980,7 +1005,7 @@ win.init = function () {
 	} });
 	vida = Vida.create({ box: $('[data-pane=life]'), npc: cur, change, busy: () => busy, here: spot, toast, show: showGesture, picking, stopPick, repaint: () => { if (win.__active) vida.paint(); },
 		pick: ({ label, done }) => AreasNoChao.pick({ rx: 0, ry: 0, color: PATH, label, done }) });
-	on('.ne-kind select', 'change', e => change(n => { n.kind = e.target.value; if (n.kind === 'conversa' && !n.pages.length) n.pages = Conversa.starter(n, JanelaHub.labelOf(n.window)); }));
+	on('.ne-kind select', 'change', e => change(n => { n.kind = e.target.value; if (n.kind === 'conversa' && !n.pages.length) n.pages = Conversa.starter(n, JanelaHub.labelOf); }));
 	on('.ne-src-see', 'click', seeScript);
 	on('.ne-scene', 'input', e => change(n => { n.scene = e.target.value; }, e.target));
 	on('.ne-carry', 'click', () => { if (!stopPick()) carry(); });
@@ -1055,6 +1080,7 @@ win.init = function () {
 	on('.ne-go', 'click', async () => { try { await call(`ir ${sel}`); } catch (error) { fail(error); } });
 	for (const b of $$('[data-dir]')) b.addEventListener('click', () => change(n => { n.dir = Number(b.dataset.dir); }));
 	on('.ne-wins', 'click', e => { const w = e.target.closest('.ne-win'); if (w) change(n => { n.window = w.dataset.win; }); });
+	on('.ne-craft', 'click', e => { const b = e.target.closest('[data-craft]'); if (b && !b.disabled) toggleCraft(b.dataset.craft); });
 	on('.ne-text', 'input', e => change(n => { n.talk = e.target.value; }, e.target));
 	on('.ne-discard', 'click', () => { stopPick(); drafts.delete(sel); choose(saved.has(sel) ? sel : saved.keys().next().value ?? null); });
 	on('.ne-save', 'click', () => save());

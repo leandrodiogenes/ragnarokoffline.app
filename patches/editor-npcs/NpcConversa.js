@@ -3,7 +3,7 @@
  * Quando uma opção faz o NPC responder, a resposta aparece logo embaixo dela, recuada.
  *   const talk = create(ctx); talk.paint(typing);   // dentro de um elemento com o HTML daqui; a CSS da janela soma CSS
  *   talk.reveal(u, opt)                             // rola até a fala (ou a opção) e a marca: o que falta para salvar
- *   starter(npc, rótulo da janela)                  // as falas de uma conversa nova, já pronta para salvar
+ *   starter(npc, id => rótulo da janela)                  // as falas de uma conversa nova, já pronta para salvar
  *   ctx: { box, npc(), change(fn, typing), busy(), here(), dialog(html, cls), close(), toast(texto, tom), windows(),
  *          pickItem({ title, stack, taken, done, back }), pickArt({ file, side, done, back }), poses() }
  * Guardado em npc.pages (NpcTexto): a 1ª é o começo e `u` identifica a fala, para reordenar não mexer nos limites que os jogadores já usaram.
@@ -12,7 +12,7 @@
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { nameOf } from 'UI/Components/ItemEditor/ItemPicker.js';
-import { AMOUNT, OPTIONS, PAGES, THINGS, ZENY, blankGo, blankOption, blankPage, hasGesture } from './NpcTexto.js';
+import { AMOUNT, OFICIOS, OPTIONS, PAGES, THINGS, ZENY, blankGo, blankOption, blankPage, craftsOf, hasGesture } from './NpcTexto.js';
 import { SIDES, show } from './NpcArte.js';
 import { readInput, row as gestureRow } from './NpcGesto.js';
 
@@ -47,12 +47,12 @@ export const CSS = `
 `;
 export const HTML = '<div class="nc"><div class="nc-in"></div></div>';
 
-const ASK = { Alquimia: 'Fazer alquimia', Forja: 'Usar a forja' };
-/** `n` abria uma janela: a conversa já nasce perguntando e abrindo essa janela. */
-export function starter(n, label) {
-	const p = blankPage(1);
+const ASK = { Alquimia: 'Fazer alquimia', Cozinha: 'Cozinhar', Forja: 'Usar a forja' };
+/** A conversa já nasce com uma opção para a janela que ele abria e uma para cada ofício marcado (#1437). */
+export function starter(n, labelOf) {
+	const p = blankPage(1), wins = new Set([n.window, ...craftsOf(n).map(k => OFICIOS.find(o => o.key === k)?.janela)].filter(Boolean));
 	p.talk = n.talk.trim() ? n.talk : 'Olá! O que deseja fazer?';
-	p.opts = [...(n.window ? [blankOption(ASK[n.window] || `Abrir ${label || 'a janela'}`, blankGo('w', { window: n.window }))] : []), blankOption('Nada, obrigado')];
+	p.opts = [...[...wins].map(w => blankOption(ASK[w] || `Abrir ${labelOf(w) || 'a janela'}`, blankGo('w', { window: w }))), blankOption('Nada, obrigado')];
 	return [p];
 }
 
