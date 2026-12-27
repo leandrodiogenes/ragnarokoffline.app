@@ -8,6 +8,7 @@
  *   stockOf(raw, kafra) -> { bag, pages, stored, have }        raw = { bag: {id: qtd}, kafra: {id: [[página, qtd]]} }
  *   noExp(jobs, { plan, most }) -> [{ r, times, give }]          o que passa do limite de feitos sem usar (#1484); vazio = tudo dá EXP ao fazer
  *       jobs = [[receita, vezes]] na ordem (a fila); receita com { i, item, open, mean ×100, exp, pend, room }; give = vezes que ainda dão EXP
+ *   expUses(r) -> vezes que ainda dá para fazer com EXP em todas (#1497): Infinity = sem limite, 0 = nenhuma. Até aí o noExp não acusa nada
  *   runner({ request, line, label, dest, all, stops, show, long, answer, itemOf }) -> { make(r, goal, run), serverEvent(texto) }
  *       request(linha, comando?) = pedido já decodificado; line(r, faltam, senha) = o pedido "make"; label(id) = nome em HTML
  *       dest() = 'auto' | 'stop' | página; all() = guardar tudo no fim; stops = { motivo: texto }
@@ -70,6 +71,13 @@ export function noExp(jobs, { plan, most }) {
 		out.set(r.i, { r, times: was.times + n, give: was.give + give, cut: was.cut || cut });
 	}
 	return [...out.values()].filter(x => x.cut).map(({ r, times, give }) => ({ r, times, give }));
+}
+
+export function expUses(r) {
+	if (!r.exp || !r.mean) return 0;
+	if (!r.room) return Infinity;
+	const free = r.room - r.pend;
+	return free > 0 ? Math.min(MAX_USES, Math.ceil((free + 1) * 100 / r.mean) - 1) : 0;   // o mesmo corte do noExp: menos de uma unidade a mais não conta
 }
 
 export function runner({ request, line, label, dest, all, stops, show, long, answer = () => {}, itemOf = () => 0 }) {
@@ -143,4 +151,4 @@ export function runner({ request, line, label, dest, all, stops, show, long, ans
 	}
 	return { make, serverEvent };
 }
-export default { MAX_USES, stockOf, planner, noExp, runner };
+export default { MAX_USES, stockOf, planner, noExp, expUses, runner };

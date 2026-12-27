@@ -274,7 +274,7 @@ function recipeHtml() {
 			${r.nova ? `<div class="aq-note eff" title="${esc(EFFECT[r.item])}">${SLOT[r.item] ? `<span class="ui-tag">${SLOTS[SLOT[r.item]]} · ${60 + Math.round(.6 * r.stars * data.cfg.estrela)} min</span> ` : ''}${esc(EFFECT[r.item].replace(/ por 60 min$/, ''))}</div>${chance}
 			<div class="aq-note" title="${esc(HINT[r.item])}"><b>Quando usar:</b> ${esc(HINT[r.item])}${extras(r) ? ` · ${esc(extras(r))}` : ''}</div></div>` : `${chance}
 			<div class="aq-note" title="${esc(extras(r))}">${skillOf(r)}${extras(r) ? ` · ${esc(extras(r))}` : ''}${r.book && data.cfg.livros ? ` · Livro: ${label(r.book)}` : ''}</div></div>`}
-		<div class="aq-qty"><span>Fazer</span><input class="ui-input aq-n" inputmode="numeric" maxlength="6" value="${n}"><span class="ui-seg">${all5.map(k => `<button data-n="${k}" class="${n === k ? 'on' : ''}">${k}</button>`).join('')}<button data-n="max">Máximo</button></span><span class="mx">dá para ${most >= MAX_USES ? '30 mil+' : fmt(most)}</span><span class="grow"></span>
+		<div class="aq-qty"><input class="ui-input aq-n" title="Quantas vezes fazer" inputmode="numeric" maxlength="6" value="${n}">${OficioKit.quantidades(all5, n, r, most)}<span class="grow"></span>
 			<label class="ui-switch" title="Faz antes o que falta e também é de alquimia, como o Alcohol do Fire Bottle"><input type="checkbox" class="aq-chain" ${prefs.chain ? 'checked' : ''}><i></i>Intermediários</label></div>
 		<div class="aq-mats"><table><tr><th>Material</th><th>Precisa</th><th>Mochila</th><th>Kafra</th><th>Situação</th></tr>${direct.map(([id, q]) => matRow(id, q)).join('')}${extra.map(id => matRow(id, 0, ' <small class="ui-muted">(do intermediário)</small>')).join('')}</table></div>
 		<div class="aq-steps">${own || steps}</div>
@@ -528,7 +528,7 @@ function onClick(event) {
 	else if (d.kit) addKit(+d.kit);
 	else if (d.tab) { tab = d.tab; out = ''; drawPane(); if (tab === 'fame') loadFame(); }
 	else if (d.first) { prefs.first = d.first; save(); refresh(); }
-	else if (d.n) { setTimes(current(), d.n === 'max' ? Math.max(1, C.most(current())) : +d.n); drawPane(); }
+	else if (d.n) { setTimes(current(), OficioKit.quanto(d.n, current(), C)); drawPane(); }
 	else if (d.act === 'guide') openGuide('fama');
 	else if (d.act === 'drops') { hunt.limpar(); drawPane(); }
 	else if (d.del) { queue.splice(+d.del, 1); drawPane(); }

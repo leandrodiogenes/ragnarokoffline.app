@@ -241,7 +241,7 @@ function recipeHtml() {
 			<div class="cz-note eff" title="${esc(effect(r.item))}">${SLOT[r.item] ? `<span class="ui-tag">${SLOTS[SLOT[r.item]]}</span> ` : isClassic(r) ? '<span class="ui-tag" title="Prato do jogo: dá 25% da EXP">Clássico</span> ' : ''}${esc(effect(r.item))}${SLOT[r.item] && r.stars && data.cfg.estrela ? ` <span class="ui-tag ok" title="As estrelas da receita alongam o efeito">+${r.stars * data.cfg.estrela}% de tempo</span>` : ''}</div>
 			<div class="cz-chance"><span>Dá certo</span><b>${pct(r.chance)}</b><div class="ui-progress ok" style="--v:${r.chance / 10}%"><i></i></div><span class="per">${r.high > 1 ? r.low === r.high ? `${r.high} por vez` : `${r.low} a ${r.high} por vez` : '1 por vez'} · <span title="${expText(r)}">${fmt(r.exp)} EXP${data.cfg.usar ? `, ${fmt(Math.round(r.exp * data.cfg.usar / 100))} ao usar` : ''}</span></span></div>
 			<div class="cz-chance cap"><span>Capricho</span><b>${pct(r.cap)}</b><div class="ui-progress" style="--v:${r.cap / 10}%;--b:var(--ui-gold)"><i></i></div><span class="per" title="${esc(strip(capText(r)))}">${capText(r)}</span></div></div>
-		<div class="cz-qty"><span>Fazer</span><input class="ui-input cz-n" inputmode="numeric" maxlength="6" value="${n}"><span class="ui-seg">${[1, 10, 50, 100].map(k => `<button data-n="${k}" class="${n === k ? 'on' : ''}">${k}</button>`).join('')}<button data-n="max">Máximo</button></span><span class="mx">dá para ${most >= MAX_USES ? '30 mil+' : fmt(most)}</span><span class="grow"></span>
+		<div class="cz-qty"><input class="ui-input cz-n" title="Quantas vezes fazer" inputmode="numeric" maxlength="6" value="${n}">${OficioKit.quantidades([1, 10, 50, 100], n, r, most)}<span class="grow"></span>
 			<label class="ui-switch" title="Faz antes o prato que falta, como os seis de um banquete"><input type="checkbox" class="cz-chain" ${prefs.chain ? 'checked' : ''}><i></i>Intermediários</label></div>
 		<div class="cz-mats cz-scroll"><table><tr><th>Ingrediente</th><th>Precisa</th><th>Mochila</th><th>Kafra</th><th>Situação</th></tr>${direct.map(([id, q]) => matRow(id, q)).join('')}${extra.map(id => matRow(id, 0, ' <small class="ui-muted">(do intermediário)</small>')).join('')}</table></div>
 		<div class="cz-steps">${steps}<br>${[pendText(r), esc(extras(r))].filter(Boolean).join(' · ')}</div>
@@ -519,7 +519,7 @@ function onClick(event) {
 	else if (d.see) see(+d.see, +d.want || 0);
 	else if (d.tab) { tab = d.tab; out = ''; drawPane(); }
 	else if (d.first) { prefs.first = d.first; save(); refresh(); }
-	else if (d.n) { prefs.n = d.n === 'max' ? Math.max(1, C.most(current())) : +d.n; save(); drawPane(); }
+	else if (d.n) { prefs.n = OficioKit.quanto(d.n, current(), C); save(); drawPane(); }
 	else if (d.del) { queue.splice(+d.del, 1); drawPane(); }
 	else if (d.swap) swapOrder(+d.swap);
 	else if (d.act === 'hunt') { const at = b.getBoundingClientRect(); UsarNaCacada.abrir(current().item, at.left, at.bottom + 2, win); }

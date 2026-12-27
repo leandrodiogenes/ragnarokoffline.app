@@ -11,12 +11,14 @@
  *       principal (abre o mapa dele no Atlas, por data-map) e o aviso para o lugar do resultado
  *   await OficioKit.semExp(win, jobs, C, cfg)   pergunta antes de fazer o que não vai dar EXP (#1484). true = pode fazer (nada a perguntar, ou o jogador confirmou)
  *       jobs = [[receita, vezes]]; C = a conta da janela (plan, most); cfg = { usar } do servidor. A conta é o noExp do CraftKit.js
+ *   OficioKit.quantidades([1, 10], n, r, most)   botões de quantidade em tamanho fixo (data-n): as fixas, "Com EXP" e "Máximo", cada um com o número dele (#1497)
+ *   OficioKit.quanto(valor, r, C)               a quantidade do botão clicado (o data-n)
  *   OficioKit.cacar({ request, redraw, vivo, feito })   aba "Onde caçar": { html(receita, n, falta, tudo, vazio), pedir(ids), limpar() }
  *       request = o da janela; redraw() redesenha a aba; vivo() = aba à mostra?; feito(id) = onde se faz o que não cai de monstro, ou ''
  *       falta/tudo = { item: qtd } do que falta e do que a receita gasta inteira; vazio = o que a receita não tem quem dê
  */
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
-import { noExp } from 'UI/Components/CraftKit/CraftKit.js';
+import { MAX_USES, expUses, noExp } from 'UI/Components/CraftKit/CraftKit.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
@@ -45,6 +47,10 @@ const CSS = `
 .ck-seat .islot > img.is-img { width: 24px; height: 24px; }
 .ck-seat small { display: block; height: 14px; line-height: 14px; font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ck-seat.on small { color: var(--ui-ok); }
+.ck-qty button { padding: 0 5px; }
+.ck-qty .num { width: calc(var(--ui-fs) * 7.7); font-variant-numeric: tabular-nums; }
+.ck-qty .num b { color: var(--ui-tx); }
+.ck-qty .none b { color: var(--ui-warn); }
 .ck-stars { font-size: calc(var(--ui-fs) - 1px); font-weight: normal; color: var(--ui-line-2); letter-spacing: 1px; }
 .ck-stars b { color: var(--ui-gold); }
 .ck-tec { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 10px 4px 6px; border-top: 1px solid var(--ui-line); opacity: .5; }
@@ -152,6 +158,13 @@ function cacar({ request, redraw, vivo, feito = () => '' }) {
 	return { html, pedir, limpar: () => { drops = new Map(); busy = 0; ++epoch; } };
 }
 
+function quantidades(list, n, r, most) {
+	const uses = expUses(r), none = !uses, all = uses === Infinity;
+	const tip = !r.exp ? 'Esta receita não dá EXP' : all ? 'Sem limite: todas dão EXP ao fazer' : `Sem usar: ${fmt(r.pend)} de ${fmt(r.room)}. ${none ? 'Use alguns para voltar a ganhar EXP ao fazer' : `Dá para fazer mais ${fmt(uses)} ganhando EXP. Clique para pôr essa quantidade`}`;
+	return `<span class="ui-seg ck-qty">${list.map(k => `<button data-n="${k}" class="${n === k ? 'on' : ''}">${k}</button>`).join('')}<button class="num ${none && r.exp ? 'none' : ''}" data-n="xp" title="${tip}" ${none || all ? 'disabled' : ''}>Com EXP <b>${!r.exp ? '–' : all ? 'todas' : fmt(uses)}</b></button><button class="num" data-n="max" title="Quantas vezes o material que você tem dá para fazer. Clique para pôr essa quantidade">Máximo <b>${most >= MAX_USES ? '30 mil+' : fmt(most)}</b></button></span>`;
+}
+const quanto = (value, r, C) => value === 'max' ? Math.max(1, C.most(r)) : value === 'xp' ? expUses(r) : +value;
+
 /** Confirmação antes de fazer além do limite de feitos sem usar. Só a EXP de fazer some: a de usar continua, e o texto diz isso. */
 async function semExp(win, jobs, C, cfg) {
 	const list = noExp(jobs, C);
@@ -165,4 +178,4 @@ async function semExp(win, jobs, C, cfg) {
 	});
 }
 
-export default { CSS, topo, nivel, mesa, estrelas, tecnicas, npc, cacar, semExp, huntPlan };
+export default { CSS, topo, nivel, mesa, estrelas, tecnicas, npc, cacar, quantidades, quanto, semExp, huntPlan };

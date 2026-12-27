@@ -59,8 +59,7 @@
 .aq-note.eff { color: var(--ui-ok); font-weight: 600; }
 .aq-note { color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-qty { display: flex; align-items: center; gap: 6px; height: 32px; }
-.aq-qty .ui-input { flex: none; width: 62px; text-align: right; }
-.aq-qty .mx { width: 108px; text-align: right; white-space: nowrap; color: var(--ui-tx-2); font-variant-numeric: tabular-nums; }
+.aq-qty .ui-input { flex: none; width: 58px; text-align: right; }
 .aq-qty .grow { flex: 1; }
 .aq-qty .ui-switch { white-space: nowrap; }
 .aq-pane > .aq-mats { flex: 1 1 150px; min-height: 110px; overflow: auto; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 6px; }
