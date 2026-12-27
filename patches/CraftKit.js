@@ -6,6 +6,8 @@
  *       have(id) = quanto há; mats(r, n) = [[id, qtd]]; maker(id) = receita que faz o intermediário (com i, mean ×100) ou null; top(r) = teto de usos
  *       plan -> { use, lack, steps: [[receita, usos]] }; `left` = estoque já comprometido (fila), muda no lugar
  *   stockOf(raw, kafra) -> { bag, pages, stored, have }        raw = { bag: {id: qtd}, kafra: {id: [[página, qtd]]} }
+ *   noExp(jobs, { plan, most }) -> [{ r, times, give }]          o que passa do limite de feitos sem usar (#1484); vazio = tudo dá EXP ao fazer
+ *       jobs = [[receita, vezes]] na ordem (a fila); receita com { i, item, open, mean ×100, exp, pend, room }; give = vezes que ainda dão EXP
  *   runner({ request, line, label, dest, all, stops, show, long, answer, itemOf }) -> { make(r, goal, run), serverEvent(texto) }
  *       request(linha, comando?) = pedido já decodificado; line(r, faltam, senha) = o pedido "make"; label(id) = nome em HTML
  *       dest() = 'auto' | 'stop' | página; all() = guardar tudo no fim; stops = { motivo: texto }
@@ -52,6 +54,22 @@ export function planner({ have, mats, maker, top }) {
 		return low;
 	};
 	return { plan, most };
+}
+
+/** Mesma conta do servidor (room_of e saldo_of): em unidades do item, pela média da receita. Gastar um item em outra receita abre lugar. */
+export function noExp(jobs, { plan, most }) {
+	const left = {}, moved = {}, out = new Map();
+	for (const [r, goal] of jobs) {
+		const n = r?.open ? Math.min(goal, most(r, left)) : 0;
+		if (n <= 0) continue;
+		for (const [id, q] of Object.entries(plan(r, n, left).use)) moved[id] = (moved[id] || 0) - q;
+		const units = n * r.mean / 100, pend = Math.max(0, r.pend + (moved[r.item] || 0)), free = Math.max(0, r.room - pend);
+		moved[r.item] = pend - r.pend + units;
+		if (!r.room || !r.exp || !units) continue;
+		const cut = free ? units - free >= 1 : true, give = cut ? Math.min(n, Math.floor(free / units * n)) : n, was = out.get(r.i) || { r, times: 0, give: 0, cut: false };
+		out.set(r.i, { r, times: was.times + n, give: was.give + give, cut: was.cut || cut });
+	}
+	return [...out.values()].filter(x => x.cut).map(({ r, times, give }) => ({ r, times, give }));
 }
 
 export function runner({ request, line, label, dest, all, stops, show, long, answer = () => {}, itemOf = () => 0 }) {
@@ -125,4 +143,4 @@ export function runner({ request, line, label, dest, all, stops, show, long, ans
 	}
 	return { make, serverEvent };
 }
-export default { MAX_USES, stockOf, planner, runner };
+export default { MAX_USES, stockOf, planner, noExp, runner };

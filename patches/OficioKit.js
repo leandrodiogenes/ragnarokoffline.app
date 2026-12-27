@@ -9,10 +9,14 @@
  *   OficioKit.tecnicas(lista, nivel)            lista de [nível, nome, texto], com as aprendidas marcadas
  *   OficioKit.npc(info, { quem, fazer, admin })   NPC do ofício (#1437). info = "npc" da lista do servidor. null = pode fabricar; senão { botao, texto }: o botão
  *       principal (abre o mapa dele no Atlas, por data-map) e o aviso para o lugar do resultado
+ *   await OficioKit.semExp(win, jobs, C, cfg)   pergunta antes de fazer o que não vai dar EXP (#1484). true = pode fazer (nada a perguntar, ou o jogador confirmou)
+ *       jobs = [[receita, vezes]]; C = a conta da janela (plan, most); cfg = { usar } do servidor. A conta é o noExp do CraftKit.js
  *   OficioKit.cacar({ request, redraw, vivo, feito })   aba "Onde caçar": { html(receita, n, falta, tudo, vazio), pedir(ids), limpar() }
  *       request = o da janela; redraw() redesenha a aba; vivo() = aba à mostra?; feito(id) = onde se faz o que não cai de monstro, ou ''
  *       falta/tudo = { item: qtd } do que falta e do que a receita gasta inteira; vazio = o que a receita não tem quem dê
  */
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { noExp } from 'UI/Components/CraftKit/CraftKit.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
@@ -148,4 +152,17 @@ function cacar({ request, redraw, vivo, feito = () => '' }) {
 	return { html, pedir, limpar: () => { drops = new Map(); busy = 0; ++epoch; } };
 }
 
-export default { CSS, topo, nivel, mesa, estrelas, tecnicas, npc, cacar, huntPlan };
+/** Confirmação antes de fazer além do limite de feitos sem usar. Só a EXP de fazer some: a de usar continua, e o texto diz isso. */
+async function semExp(win, jobs, C, cfg) {
+	const list = noExp(jobs, C);
+	if (!list.length) return true;
+	const none = list.length === new Set(jobs.map(([r]) => r)).size && list.every(x => !x.give), name = r => itemName(plain(r.item));
+	const line = ({ r, times, give }) => `${name(r)} ×${fmt(times)}: ${give ? `só ${give === 1 ? 'a primeira vez dá' : `as primeiras ${fmt(give)} vezes dão`} EXP ao fazer` : 'nenhuma EXP ao fazer'}. Sem usar: ${fmt(r.pend)} (limite: ${fmt(r.room)}).`;
+	return UiTheme.winConfirm(win, {
+		title: none ? 'Fazer sem ganhar EXP?' : 'Parte não vai dar EXP. Fazer assim mesmo?',
+		text: [...list.slice(0, 5).map(line), list.length > 5 && `E mais ${fmt(list.length - 5)} da fila.`, `Use os que já fez para abrir lugar.${cfg?.usar ? ' Usar sempre dá EXP, inclusive os que você fizer agora.' : ''}`],
+		ok: 'Fazer assim mesmo',
+	});
+}
+
+export default { CSS, topo, nivel, mesa, estrelas, tecnicas, npc, cacar, semExp, huntPlan };

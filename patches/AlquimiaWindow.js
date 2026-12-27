@@ -418,6 +418,10 @@ function summary(x) {
 }
 const strip = text => { const box = document.createElement('i'); box.innerHTML = text; return box.textContent; };
 async function finish(list) { run = null; await refresh(); if (C) celebrate(list); if (deposits.length) loadDeposits(); }
+/** Muito feito e sem usar não dá EXP: pergunta antes (#1484). */
+const sure = jobs => OficioKit.semExp(win, jobs, C, data.cfg);
+const askOne = async () => { const r = current(); if (r && !away() && await sure([[r, times(r)]])) makeOne(); };
+const askQueue = async () => { if (!away() && await sure(queue.map(j => [C.get(j.i), j.n]))) makeQueue(); };
 async function makeOne() {
 	const r = current(), n = r && Math.min(times(r), C.most(r));
 	if (run || !n || !r.open || away()) return;
@@ -530,8 +534,8 @@ function onClick(event) {
 	else if (d.del) { queue.splice(+d.del, 1); drawPane(); }
 	else if (d.hom) homun(d.hom);
 	else if (d.act === 'hunt') { const at = b.getBoundingClientRect(); UsarNaCacada.abrir(current().item, at.left, at.bottom + 2, win); }
-	else if (d.act === 'make') makeOne();
-	else if (d.act === 'runq') makeQueue();
+	else if (d.act === 'make') askOne();
+	else if (d.act === 'runq') askQueue();
 	else if (d.act === 'clearq') { queue = []; out = ''; drawPane(); }
 	else if (d.act === 'queue') { const r = current(); enqueue([{ i: r.i, n: times(r) }], `${nameOf(r.item)} ×${fmt(times(r))}`); }
 }

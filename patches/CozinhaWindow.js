@@ -381,6 +381,11 @@ win.serverEvent = text => {
 	craft.serverEvent(text);
 };
 async function finish(list) { run = null; await refresh(); if (C) celebrate(list); if (deposits.length) loadDeposits(); }
+/** Muito feito e sem usar não dá EXP: pergunta antes (#1484). No ponto, pergunta antes de acender o fogo. */
+const sure = jobs => OficioKit.semExp(win, jobs, C, data.cfg);
+const askOne = async () => { const r = current(); if (r && !away() && await sure([[r, prefs.n]])) makeOne(); };
+const askQueue = async () => { if (!away() && await sure(queue.map(j => [C.get(j.i), j.n]))) makeQueue(); };
+const askPoint = async () => { const r = current(); if (r && !away() && await sure([[r, Math.min(prefs.n, data.cfg.ponto_lote)]])) startPoint(); };
 /** aim: 0 normal, 1 bom, 2 perfeito (ponto certo). */
 async function makeOne(aim = 0, limit = MAX_USES) {
 	const r = current(), n = r && Math.min(prefs.n, C.most(r), limit);
@@ -518,10 +523,10 @@ function onClick(event) {
 	else if (d.del) { queue.splice(+d.del, 1); drawPane(); }
 	else if (d.swap) swapOrder(+d.swap);
 	else if (d.act === 'hunt') { const at = b.getBoundingClientRect(); UsarNaCacada.abrir(current().item, at.left, at.bottom + 2, win); }
-	else if (d.act === 'make') makeOne();
-	else if (d.act === 'point') startPoint();
+	else if (d.act === 'make') askOne();
+	else if (d.act === 'point') askPoint();
 	else if (d.act === 'drops') drawPane();
-	else if (d.act === 'runq') makeQueue();
+	else if (d.act === 'runq') askQueue();
 	else if (d.act === 'clearq') { queue = []; out = ''; drawPane(); }
 	else if (d.act === 'queue') enqueue(current());
 }

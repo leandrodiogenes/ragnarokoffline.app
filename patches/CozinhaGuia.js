@@ -22,7 +22,7 @@ export const topics = ctx => {
 		{ id: 'exp', icon: '📈', name: 'Nível e EXP', html: () => G.lead('O nível é da <b>conta</b>: todos os seus personagens sobem o mesmo. Vai de 1 a 100, abre pratos e dá uma técnica a cada 10 níveis.')
 			+ G.facts([[`${make}%`, 'da EXP ao fazer'], [`${cfg.usar}%`, 'da EXP ao usar'], ['5×', 'na primeira vez de cada prato'], ['25%', 'nos Clássicos']])
 			+ G.h('O que conta como usar') + G.p('Comer, beber, o Auto Caça comer por você, ou o prato virar ingrediente de outro. Só dá EXP o que a <b>sua conta</b> fez.')
-			+ (cfg.limite ? G.h('Feitos e sem usar') + G.p(`Com <b>${cfg.limite}</b> de um prato parados, fazer mais dele não dá EXP. Usar abre lugar, e a conta cai sozinha ${cfg.queda} por dia. Usar sempre dá EXP.`) : '')
+			+ (cfg.limite ? G.h('Feitos e sem usar') + G.p(`Com <b>${cfg.limite}</b> de um prato parados, fazer mais dele não dá EXP. Usar abre lugar, e a conta cai sozinha ${cfg.queda} por dia. Usar sempre dá EXP. A janela pergunta antes de fazer o que não vai dar.`) : '')
 			+ (cfg.pedidos ? G.h('Pedidos do dia') + G.p('São três por dia, entre as receitas que você já abriu. Cada um dá EXP extra, e entregar os três dá um bônus. Você pode trocar três pedidos por dia.') + G.p(G.go('ped', 'Ver os pedidos de hoje')) : '')
 			+ G.h('Suas técnicas') + G.p(`${next ? `Você está no nível <b>${lv}</b>. A próxima é <b>${next[1]}</b>, no ${next[0]}: ${next[2]}` : 'Você já tem todas as técnicas.'}`) + G.p(G.go('lv', 'Ver a aba Nível')) },
 		{ id: 'cadeia', icon: '🔗', name: 'Pratos em cadeia', html: () => G.lead('O prato de baixo é ingrediente do de cima, e cada degrau pede loot de outros mapas. O que sobra hoje serve para o melhor de amanhã.')
