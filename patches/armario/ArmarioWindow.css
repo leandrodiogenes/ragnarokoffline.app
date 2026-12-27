@@ -75,9 +75,16 @@ canvas { display: block; image-rendering: pixelated; }
 .am-bar .ui-switch, .am-bar .ui-btn { white-space: nowrap; flex: none; }
 .am-seg button { width: calc(var(--ui-fs) * 6.4); padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .am-seg button .c { opacity: .7; margin-left: 4px; }
+.am-seg button { position: relative; }
+.am-seg button.new::after { content: ""; position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-bg); }
+.am-seg button.new.on::after { background: var(--ui-on-ac); box-shadow: none; }
 .am-show button, .am-scope button { padding: 0; text-align: center; }
 .am-show button { width: calc(var(--ui-fs) * 4.8); }
 .am-scope button { width: calc(var(--ui-fs) * 8); }
+.am-show button[data-show="new"] { width: calc(var(--ui-fs) * 6.6); font-variant-numeric: tabular-nums; }
+.am-newn { opacity: .7; margin-left: 3px; }
+.am-bar .am-sort { width: calc(var(--ui-fs) * 11); }
+.am-dir { width: 30px; font-size: 16px; }
 .am-bar .am-wayf { width: calc(var(--ui-fs) * 12.6); }
 .am-gridbox { flex: 1; min-height: 0; position: relative; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 8px; overflow: hidden; }
 .am-grid { position: absolute; inset: 0; overflow: auto; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: 146px; gap: 8px; align-content: start; }
@@ -167,5 +174,12 @@ canvas { display: block; image-rendering: pixelated; }
 .am-owner { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .am-price { width: 130px; text-align: right; }
 .am-max { width: 130px; text-align: right; }
+.am-gotbox .box { width: min(700px, 92%); overflow: hidden; display: flex; flex-direction: column; }
+.am-gotgrid { min-height: 0; max-height: 474px; overflow: auto; padding: 0 14px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); grid-auto-rows: 158px; gap: 8px; }
+.am-got { min-height: 0; padding: 0; display: flex; flex-direction: column; align-items: center; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); color: var(--ui-tx); font: inherit; cursor: pointer; overflow: hidden; }
+.am-got:hover { background: var(--ui-tile-h); border-color: var(--ui-line-2); }
+.am-got canvas { width: 108px; height: 108px; flex: none; }
+.am-got .nm { flex: none; width: 100%; padding: 0 6px; font-size: calc(var(--ui-fs) - 2px); line-height: 1.2; height: 2.4em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.am-got small { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); line-height: 1.3; }
 .am-optbox .box { width: min(440px, 92%); }
 .am-helpbox .box { width: min(480px, 92%); }

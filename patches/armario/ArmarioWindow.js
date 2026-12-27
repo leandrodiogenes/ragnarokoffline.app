@@ -7,6 +7,7 @@
  * - Camadas (#1296, prévia docs/armario/camadas.html): o painel do meio é a pilha, da frente para trás; o + de um visual empilha. Desenho: Camadas.js.
  * - Conjunto aberto (#1306): o seletor da aba Vestir. "Salvar conjunto" grava nele sem pedir nome; só "Salvar como novo" e o ✎ pedem.
  * - Onde conseguir (#1308): grupo e texto vêm do Banco de itens (Banco.js); o botão abre o Banco no visual, com todos os itens daquele desenho.
+ * - Novo (#1470): visual registrado fica com o selo até o primeiro clique (Armario.markSeen); "Registrar…" mostra num quadro o que entrou.
  * - As miniaturas são o personagem do jogo (ItemVisual.thumb), desenhadas quando o cartão aparece; os cartões entram de 90 em 90.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -37,10 +38,13 @@ icon.render = () => `<button class="ui-hudbtn" title="Armário de visuais"><svg 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ArmarioWindow', { x: 220, y: 80, w: 0, h: 0, hotkey: null, sort: 'name', only: false, scope: 'on', base: {} }, 1.0);
+const prefs = Preferences.get('ArmarioWindow', { x: 220, y: 80, w: 0, h: 0, hotkey: null, order: 'date', dirs: {}, only: false, scope: 'on', base: {} }, 1.0);
 const save = () => prefs.save?.();
 
 const PAGE = 90, FRAME = 120;
+/** Sentido de cada ordem até o jogador trocar: 1 = crescente, -1 = decrescente. */
+const DIR = { date: -1, name: 1, own: -1 };
+const wayUp = () => prefs.dirs?.[prefs.order] ?? DIR[prefs.order];
 const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a13 13 0 0 1-2.6 3.4M6.6 6.6A13 13 0 0 0 2 12a10.6 10.6 0 0 0 14.2 5"/></svg>';
 const NONE = [0, 0, 0, 0];
 
@@ -77,6 +81,7 @@ let start = model(NONE);     // ver "o conjunto aberto na aba Vestir"
 let layer = 0, hot = 0;      // linha das Camadas escolhida (o clique num visual troca ela) e a que está com o mouse em cima
 let wanted = null;           // pedido de "Provar" que chegou antes de a janela ter os dados
 let failed = '';
+const fresh = new Set();     // o que o filtro Novos mostra: o clique tira o selo, não o cartão; recomeça ao abrir o filtro
 
 const root = () => win.getRoot();
 const $ = s => root().querySelector(s);
@@ -91,6 +96,7 @@ const wears = (p, s) => sameLook(p.look, s.look) && (p.pile || '') === (s.pile |
 const keyOf = (p, v) => `${p}.${v}`;
 const D = () => Armario.data;
 const has = key => !!D()?.have.has(key);
+const isNew = key => !!D()?.unseen.has(key);
 const person = cid => people.find(p => p.cid === cid);
 const me = () => people.find(p => p.on === 2);
 const target = () => person(who) || me();
@@ -356,11 +362,13 @@ const names = new Map();     // chave -> nomes normalizados de todos os itens co
 const namesOf = key => { let n = names.get(key); if (!n) names.set(key, n = norm((cat?.get(key)?.ids || [itemOf(key)]).map(id => itemName(id)).join('|'))); return n; };
 function rows() {
 	const here = key => +key.split('.')[0] === place, d = D();
-	const keys = show === 'have' ? [...d.have.keys()].filter(here) : show === 'wish' ? [...d.wish.keys()].filter(here) : [...(cat?.values() || [])].filter(g => g.p === place && !d.have.has(g.key)).map(g => g.key);
+	if (show === 'new') for (const k of d.unseen) fresh.add(k);
+	const keys = show === 'new' ? [...fresh].filter(k => here(k) && has(k)) : show === 'have' ? [...d.have.keys()].filter(here) : show === 'wish' ? [...d.wish.keys()].filter(here) : [...(cat?.values() || [])].filter(g => g.p === place && !d.have.has(g.key)).map(g => g.key);
 	const q = norm(query.trim()), out = (q ? keys.filter(k => namesOf(k).includes(q)) : keys).filter(k => way < 0 || wayOf(k) === way).map(k => ({ key: k, name: nameOf(k), n: mine?.get(k)?.n || 0 }));
-	const byName = (a, b) => collator.compare(a.name, b.name);
-	// em "Faltam", o que você já tem e pode registrar vem primeiro
-	return out.sort(show === 'miss' ? (a, b) => (b.n > 0) - (a.n > 0) || (prefs.sort === 'own' ? b.n - a.n : 0) || byName(a, b) : prefs.sort === 'own' ? (a, b) => b.n - a.n || byName(a, b) : byName);
+	const byName = (a, b) => collator.compare(a.name, b.name), up = wayUp(), when = k => d.when.get(k) || 0;
+	const by = { date: (a, b) => up * (when(a.key) - when(b.key)) || byName(a, b), own: (a, b) => up * (a.n - b.n) || byName(a, b), name: (a, b) => up * byName(a, b) }[prefs.order];
+	// em "Faltam", o que você já tem e pode registrar vem primeiro; sem data de registro (Faltam e Desejos), vale o nome
+	return out.sort(show === 'miss' ? (a, b) => (b.n > 0) - (a.n > 0) || by(a, b) : by);
 }
 function card({ key, name }) {
 	const c = document.createElement('div');
@@ -374,8 +382,8 @@ function paintCard(c) {
 	const key = c.dataset.key, [p, v] = key.split('.').map(Number), have = has(key), using = visuals(saved).includes(key), on = !!inPile(p, v), wished = D().wish.has(key), own = mine?.has(key);
 	c.className = `am-card ${have || own ? '' : 'miss'} ${on ? 'sel' : ''}`;
 	const mark = c.querySelector('.mk'), heart = c.querySelector('.am-heart'), plus = c.querySelector('.am-plus');
-	set(mark, using ? 'Em uso' : on && have ? 'Provando' : !have && own ? 'Registrar' : '');
-	mark.className = `ui-tag mk ${using ? 'ok' : 'ac'}`;
+	set(mark, using ? 'Em uso' : on && have ? 'Provando' : isNew(key) ? 'Novo' : !have && own ? 'Registrar' : '');
+	mark.className = mark.textContent === 'Novo' ? 'ui-badge mk' : `ui-tag mk ${using ? 'ok' : 'ac'}`;
 	heart.hidden = have;
 	const w = have ? -1 : wayOf(key);
 	put(c.querySelector('.am-way'), w < 0 ? '' : Banco.dot(w));
@@ -400,7 +408,8 @@ function drawGrid(keep = false) {
 	watcher?.disconnect();
 	grid.replaceChildren();
 	list = []; shown = 0;
-	$('.am-sort').value = prefs.sort;
+	$('.am-sort').value = prefs.order;
+	markDirBtn();
 	$('.am-wayf').value = String(way);
 	$('.am-only').checked = prefs.only;
 	$$('.am-show button').forEach(b => b.classList.toggle('on', b.dataset.show === show));
@@ -408,6 +417,7 @@ function drawGrid(keep = false) {
 	for (const key of d?.have.keys() || []) count[+key.split('.')[0]]++;
 	put($('.am-seg'), PLACES.map(p => `<button data-place="${p.id}">${p.short}<span class="c">${d ? count[p.id] : ''}</span></button>`).join(''));
 	$$('.am-seg button').forEach(b => b.classList.toggle('on', +b.dataset.place === place));
+	markPlaces();
 	const todo = pending().length;
 	$('.am-reg').disabled = !todo;
 	$('.am-reg').title = !mine ? 'Lendo a Mochila e a Kafra…' : todo ? `${todo} ${todo === 1 ? 'visual novo' : 'visuais novos'} na Mochila, no carrinho e na Kafra` : 'Tudo o que você tem já está registrado';
@@ -422,7 +432,7 @@ function drawGrid(keep = false) {
 				: '<b class="big">Seu armário está vazio</b><span>Consiga um chapéu ou uma capa e volte aqui para registrar o visual.</span>');
 	} else {
 		list = rows();
-		put(none, list.length ? '' : `<span>${query.trim() ? 'Nenhum visual com esse nome.' : way >= 0 ? (Banco.ready() ? `Nenhum visual deste lugar em "${WAYS[way]}".` : bankFailed ? 'O Banco de itens não respondeu. Escolha "Todos os caminhos" para ver a lista.' : 'Lendo onde conseguir…') : show === 'wish' ? 'Marque ♡ num visual em Faltam para ele aparecer aqui.' : show === 'have' ? 'Nenhum visual registrado neste lugar.' : 'Você já tem todos deste lugar!'}</span>`);
+		put(none, list.length ? '' : `<span>${query.trim() ? 'Nenhum visual com esse nome.' : way >= 0 ? (Banco.ready() ? `Nenhum visual deste lugar em "${WAYS[way]}".` : bankFailed ? 'O Banco de itens não respondeu. Escolha "Todos os caminhos" para ver a lista.' : 'Lendo onde conseguir…') : show === 'wish' ? 'Marque ♡ num visual em Faltam para ele aparecer aqui.' : show === 'new' ? `Nenhum visual novo ${D().unseen.size ? 'neste lugar. O ponto mostra onde há.' : 'para ver.'}` : show === 'have' ? 'Nenhum visual registrado neste lugar.' : 'Você já tem todos deste lugar!'}</span>`);
 	}
 	const whoNow = thumbWho();
 	watcher = new IntersectionObserver(entries => {
@@ -438,7 +448,21 @@ function drawGrid(keep = false) {
 	grid.scrollTop = top;
 	drawInfo();
 }
-const markGrid = () => { $$('.am-card').forEach(paintCard); };
+const markGrid = () => { $$('.am-card').forEach(paintCard); markPlaces(); };
+/** O sentido da ordem: a seta e a dica mudam, o botão não. */
+const DIR_TEXT = { date: ['Mais antigos primeiro', 'Mais recentes primeiro'], name: ['De A a Z', 'De Z a A'], own: ['Menos cópias primeiro', 'Mais cópias primeiro'] };
+function markDirBtn() {
+	const b = $('.am-dir'), up = wayUp() > 0;
+	set(b, up ? '↑' : '↓');
+	b.title = `${up ? 'Crescente' : 'Decrescente'}: ${DIR_TEXT[prefs.order][up ? 0 : 1]}. Clique para inverter`;
+}
+/** Ponto no lugar que tem visual novo, e quantos são no filtro Novos. */
+function markPlaces() {
+	const n = [0, 0, 0, 0];
+	for (const key of D()?.unseen || []) n[+key.split('.')[0]]++;
+	set($('.am-newn'), String(D()?.unseen.size || 0));
+	$$('.am-seg button').forEach(b => { const x = n[+b.dataset.place]; b.classList.toggle('new', x > 0); b.title = x ? `${x} ${x === 1 ? 'visual novo' : 'visuais novos'}` : ''; });
+}
 
 // onde conseguir (#1308): a conta é do Banco de itens. Visual = o melhor caminho entre os itens que têm aquele desenho.
 const WAYS = ['Dá para conseguir', 'Quest ou evento', 'Sem caminho hoje'];
@@ -483,6 +507,7 @@ function pick(key, id = 0) {
 	if (!cat?.has(key) && !has(key)) { toast('Este item não tem desenho no jogo.', 'warn'); return; }
 	if (id && !itemOf(key)) return;
 	tab = 'vestir'; place = p; sel = key; layer = 0;
+	Armario.markSeen([key]);
 	if (!inPile(p, v)) { const r = cur.rows.find(x => !x.x && x.p === p); if (!inList(r)) toEdge(r); cur.look[p] = v; }
 	show = has(key) ? 'have' : 'miss'; way = -1; query = ''; $('.am-search').value = '';
 }
@@ -646,7 +671,32 @@ async function registerAll() {
 	const items = keys.reduce((a, k) => a + mine.get(k).n, 0), cost = (D().preco || 0) * n;
 	if (!await UiTheme.winConfirm(win, { title: `Registrar ${fmt(n)} ${n === 1 ? 'visual' : 'visuais'}?`, ok: 'Registrar',
 		text: [`Eles vêm de ${fmt(items)} ${items === 1 ? 'peça' : 'peças'} da Mochila, do carrinho e da Kafra. Os itens continuam onde estão, com refino, cartas e afixos.`, `Custo: ${cost ? `${fmt(cost)} z` : 'grátis'}`] })) return;
-	if (await act(() => Armario.register(keys), `${fmt(n)} ${n === 1 ? 'visual registrado' : 'visuais registrados'}. Nenhum item foi gasto.`)) { show = 'have'; draw(); }
+	let got = [];
+	if (!await act(async () => { got = (await Armario.register(keys)).keys; })) return;
+	show = 'have'; way = -1; query = ''; $('.am-search').value = '';
+	if (got.length && !got.some(k => +k.split('.')[0] === place)) { place = Math.min(...got.map(k => +k.split('.')[0])); if (layerRow()?.p !== place) layer = 0; }
+	draw();
+	showGot(got);
+}
+/** O que acabou de entrar (#1470): miniatura, nome e lugar. Clicar prova. */
+let gotWatcher = null;
+function showGot(keys) {
+	if (!keys.length || !win.__active) return;
+	const box = $('.am-gotgrid'), who = thumbWho(), all = keys.map(key => ({ key, p: +key.split('.')[0], name: nameOf(key) })).sort((a, b) => a.p - b.p || collator.compare(a.name, b.name));
+	set($('.am-gotbox h3'), `${fmt(all.length)} ${all.length === 1 ? 'visual registrado' : 'visuais registrados'}`);
+	box.innerHTML = all.map(g => `<button class="am-got" data-try="${g.key}" title="${esc(g.name)}"><canvas width="108" height="108"></canvas><span class="nm">${esc(g.name)}</span><small>${PLACES[g.p].short}</small></button>`).join('');
+	box.scrollTop = 0;
+	$('.am-gotbox').hidden = false;
+	gotWatcher?.disconnect();
+	gotWatcher = new IntersectionObserver(entries => {
+		for (const e of entries) {
+			if (!e.isIntersecting) continue;
+			gotWatcher.unobserve(e.target);
+			const key = e.target.dataset.try;
+			ItemVisual.thumb(itemOf(key), e.target.firstChild, { only: prefs.only, view: +key.split('.')[1], focus: true, max: 2, who });
+		}
+	}, { root: box, rootMargin: '150px' });
+	box.querySelectorAll('.am-got').forEach(b => gotWatcher.observe(b));
 }
 async function registerOne(key) {
 	const cost = D().preco || 0;
@@ -779,12 +829,18 @@ function openOptions() {
 	$('.am-price').value = String(d?.preco || 0);
 	$('.am-price').dispatchEvent(new Event('input', { bubbles: true }));
 	$('.am-max').value = String(limit());
+	drawUnseen();
 	$('.am-optbox').hidden = false;
+}
+function drawUnseen() {
+	const n = D()?.unseen.size || 0;
+	set($('.am-newnote'), n ? `${fmt(n)} ${n === 1 ? 'visual ainda não clicado' : 'visuais ainda não clicados'}` : 'Você já clicou em todos');
+	$('.am-seenall').disabled = !n;
 }
 async function saveOptions() {
 	const d = D(), on = $('.am-enabled').checked, price = Number($('.am-price').value.replace(/\D/g, '')) || 0, max = Math.min(12, Number($('.am-max').value) || 0);
 	const auto = $('.am-autoreg').checked;
-	let got = 0;
+	let got = [];
 	Armario.setPref('badge', $('.am-badge').checked);
 	const ok = await act(async () => {
 		if (d?.gm && on !== d.on) await Armario.ask(`ligar ${on ? 1 : 0}`);
@@ -793,8 +849,9 @@ async function saveOptions() {
 		if (d && auto !== d.auto) got = await Armario.setAuto(auto);
 	});
 	if (!ok) return;
-	toast(got ? `Opções salvas. ${fmt(got)} ${got === 1 ? 'visual registrado' : 'visuais registrados'}.` : 'Opções salvas.');
+	toast('Opções salvas.');
 	$('.am-optbox').hidden = true;
+	showGot(got);
 	if (d?.gm || (d && auto !== d.auto)) refresh();
 }
 
@@ -820,16 +877,25 @@ function onClick(event) {
 	else if (r && d.hide !== undefined) hideRow(r);
 	else if (r && d.off !== undefined) dropRow(r);
 	else if (r) pickRow(r);
-	else if (d.stack) { const [p, v] = d.stack.split('.').map(Number); sel = d.stack; stack(p, v); drawInfo(); }
+	else if (d.stack) { const [p, v] = d.stack.split('.').map(Number); sel = d.stack; Armario.markSeen([d.stack]); stack(p, v); markGrid(); drawInfo(); }
 	else if (d.place) { place = +d.place; if (layerRow()?.p !== place) layer = 0; drawLayers(); drawGrid(); }
-	else if (d.show) { show = d.show; drawGrid(); }
+	else if (d.show) {
+		show = d.show;
+		if (show === 'new') {   // abre num lugar que tenha
+			fresh.clear();
+			const at = [...D()?.unseen || []].map(k => +k.split('.')[0]);
+			if (at.length && !at.includes(place)) { place = Math.min(...at); if (layerRow()?.p !== place) layer = 0; drawLayers(); }
+		}
+		drawGrid();
+	}
+	else if (b.classList.contains('am-dir')) { prefs.dirs = { ...prefs.dirs, [prefs.order]: -wayUp() }; save(); drawGrid(); }
 	else if (d.wish) toggleWish(d.wish);
 	else if (d.one) registerOne(d.one);
 	else if (d.bank) Banco.open({ look: d.bank });
 	else if (d.way) { way = +d.way; show = 'miss'; query = ''; $('.am-search').value = ''; tab = 'vestir'; draw(); }
 	else if (d.market) globalThis.__mercadoRapido?.openFor?.(+d.market);
-	else if (d.try) { pick(d.try); draw(); }
-	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; swap(p, v); drawInfo(); }
+	else if (d.try) { $('.am-gotbox').hidden = true; pick(d.try); draw(); }
+	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; Armario.markSeen([d.key]); swap(p, v); drawInfo(); }
 	else if (d.wear) { const s = setById(+d.wear), p = s && wearerOf(s); if (p) wearSet(s.id, [p.cid], p.on === 2 ? `Usando "${s.name}".` : `${p.name}: "${s.name}".`); }
 	else if (d.for) { scope = d.for; saveNote(); }
 	else if (d.edit) { const s = setById(+d.edit), p = s && wearerOf(s); if (s && p) { tab = 'vestir'; if (who !== p.cid) { who = p.cid; showWorn(); } draw(); pickSet(s.id).then(ok => { if (ok) toast(`Mude as peças de "${s.name}" e clique em Salvar conjunto.`, 'info'); }); } }
@@ -844,6 +910,7 @@ function onClick(event) {
 	else if (b.classList.contains('am-save')) saveName();
 	else if (b.classList.contains('am-opts')) openOptions();
 	else if (b.classList.contains('am-optsave')) saveOptions();
+	else if (b.classList.contains('am-seenall')) { Armario.markSeen(); drawUnseen(); markGrid(); }
 	else if (b.classList.contains('am-help')) $('.am-helpbox').hidden = false;
 	else if (b.classList.contains('am-close')) win.close();
 	else if (b.classList.contains('am-dress')) { const id = +$('.am-uniform').value; wearSet(id, members().map(p => p.cid), `Todos com "${setById(id)?.name}".`); }
@@ -857,7 +924,7 @@ function onChange(event) {
 	else if (n.classList.contains('am-gear')) drawMe();
 	else if (n.classList.contains('am-bare')) setBare(n.checked);
 	else if (n.classList.contains('am-wayf')) { way = +n.value; drawGrid(); }
-	else if (n.classList.contains('am-sort')) { prefs.sort = n.value; save(); drawGrid(); }
+	else if (n.classList.contains('am-sort')) { prefs.order = n.value; save(); drawGrid(); }
 	else if (n.classList.contains('am-only')) { prefs.only = n.checked; save(); drawGrid(true); }
 	else if (n.classList.contains('am-wishon')) Armario.setPref('wish', n.checked);
 	else if ((n.classList.contains('am-on') || n.dataset.auto) && p) setAuto([p.cid], { auto: $('.am-on').checked, city: +$('[data-auto="city"]').value, hunt: +$('[data-auto="hunt"]').value });
@@ -940,6 +1007,8 @@ win.onKeyDown = function (event) {
 win.onRemove = function () {
 	stopPlay?.(); stopPlay = null;
 	watcher?.disconnect();
+	gotWatcher?.disconnect();
+	fresh.clear();
 	if (raf) cancelAnimationFrame(raf);
 	raf = 0; hot = 0;
 	cancelDrag();

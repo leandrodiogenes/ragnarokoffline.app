@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 #include <map>
 #include <set>
@@ -66,6 +67,8 @@ struct s_char {
 struct s_conj { std::string nome; t_look look{}; std::string pilha; std::set<uint32> donos; };   // donos: vazio = da conta; senão, só estes personagens (#1307)
 struct s_conta {
 	std::map<t_visual, uint32> tem, quer;    // visual -> item de origem (nome e ícone)
+	std::set<t_visual> novos;                // registrados que o jogador ainda não clicou na janela (#1470); sempre dentro de `tem`
+	std::map<t_visual, int64> quando;        // data de registro, em segundos desde 1970 (ordem "Mais recentes")
 	std::map<uint32, s_conj> conj;
 	std::map<t_visual, bool> venda;          // desejos: estava à venda na última olhada
 	std::map<t_visual, t_tick> avisado;
@@ -424,13 +427,16 @@ std::map<t_visual, uint32> origens(const std::map<t_itemid, s_qtd>& tenho) {
 }
 /// Grava visuais novos na coleção (um INSERT só) e tira dos desejos. Falhou: nada muda na memória.
 bool guarda(s_conta& a, uint32 conta, const std::map<t_visual, uint32>& novos) {
+	const int64 agora = static_cast<int64>(std::time(nullptr));
 	std::string valores;
 	for (const auto& [v, id] : novos)
-		valores += (valores.empty() ? "(" : ",(") + S(conta) + "," + S(v.first) + "," + S(v.second) + "," + S(id) + ",UTC_TIMESTAMP())";
-	if (!valores.empty() && !run("INSERT IGNORE INTO `midgard_armario_visual` (`account_id`, `lugar`, `view`, `item_id`, `at`) VALUES " + valores))
+		valores += (valores.empty() ? "(" : ",(") + S(conta) + "," + S(v.first) + "," + S(v.second) + "," + S(id) + ",1,UTC_TIMESTAMP())";
+	if (!valores.empty() && !run("INSERT IGNORE INTO `midgard_armario_visual` (`account_id`, `lugar`, `view`, `item_id`, `novo`, `at`) VALUES " + valores))
 		return false;
 	for (const auto& [v, id] : novos) {
 		a.tem[v] = id;
+		a.novos.insert(v);
+		a.quando[v] = agora;
 		if (a.quer.erase(v)) {
 			a.venda.erase(v);
 			run("DELETE FROM `midgard_armario_desejo` WHERE `account_id` = " + S(conta) + " AND `lugar` = " + S(v.first) + " AND `view` = " + S(v.second));
@@ -499,8 +505,16 @@ std::string estado(map_session_data& sd) {
 	std::string c;
 	for (const auto& [id, k] : a.conj)
 		c += (c.empty() ? "[" : ",[") + S(id) + ",\"" + k.nome + "\"," + look_txt(k.look) + ",\"" + k.pilha + "\",\"" + donos_txt(k.donos) + "\"]";
+	std::string novos;
+	for (const auto& [p, v] : a.novos)
+		novos += (novos.empty() ? "[" : ",[") + S(p) + "," + S(v) + "]";
+	std::string quando;   // na mesma ordem do "v"
+	for (const auto& [v, id] : a.tem) {
+		const auto t = a.quando.find(v);
+		quando += (quando.empty() ? "" : ",") + S(t != a.quando.end() ? t->second : 0);
+	}
 	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"sozinho\":" + S(a.sozinho) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
-		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "]}";
+		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "],\"novos\":[" + novos + "],\"quando\":[" + quando + "]}";
 }
 /// O que muda o corpo no client: montaria e roupa de festa (option), tipo do Mado (0 robô, 2 suit) e montaria comprada.
 constexpr uint32 OPTION_CORPO = OPTION_RIDING | OPTION_DRAGON | OPTION_WUGRIDER | OPTION_MADOGEAR | OPTION_FLYING | OPTION_COSTUME;
@@ -633,6 +647,36 @@ std::string registra(map_session_data& sd, s_conta& a, uint32 conta, const std::
 	return "ok|{\"n\":" + S(static_cast<int64>(novos.size())) + ",\"z\":" + S(custo) + "}";
 }
 
+/// O jogador clicou nestes visuais ("lugar.view,..." ou "*" = todos): deixam de ser novos (#1470). false = pedido torto ou banco falhou.
+bool marca_visto(s_conta& a, uint32 conta, const std::string& lista, bool& sql_ruim) {
+	std::set<t_visual> vistos;
+	if (lista == "*")
+		vistos = a.novos;
+	else {
+		std::istringstream in(lista);
+		size_t n = 0;
+		for (std::string t; std::getline(in, t, ',');) {
+			const size_t p = t.find('.');
+			if (p == std::string::npos || ++n > MAX_REG)
+				return false;
+			if (const t_visual v{ num(t.substr(0, p)), num(t.substr(p + 1)) }; a.novos.count(v))
+				vistos.insert(v);
+		}
+	}
+	if (vistos.empty())
+		return true;
+	std::string pares;
+	for (const auto& [p, v] : vistos)
+		pares += (pares.empty() ? "(" : ",(") + S(p) + "," + S(v) + ")";
+	if (!run("UPDATE `midgard_armario_visual` SET `novo` = 0 WHERE `account_id` = " + S(conta) + " AND (`lugar`, `view`) IN (" + pares + ")")) {
+		sql_ruim = true;
+		return false;
+	}
+	for (const t_visual& v : vistos)
+		a.novos.erase(v);
+	return true;
+}
+
 std::string responde(map_session_data& sd, const std::string& verb, std::istringstream& in) {
 	static const char* const RUIM = "err|Pedido inválido.";
 	static const char* const SQL_RUIM = "err|Não consegui gravar; veja o log do servidor.";
@@ -687,6 +731,12 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		std::string lista;
 		in >> lista;
 		return lista.empty() ? std::string(RUIM) : registra(sd, a, conta, lista);
+	}
+	if (verb == "visto") {
+		std::string lista;
+		in >> lista;
+		bool sql_ruim = false;
+		return !lista.empty() && marca_visto(a, conta, lista, sql_ruim) ? FEITO : sql_ruim ? SQL_RUIM : RUIM;
 	}
 	if (verb == "sozinho") {
 		int32 on = -1;
@@ -939,13 +989,22 @@ void segue_itens(uint32 conta, s_conta& a, const std::map<t_visual, uint32>& des
 			if (!grava_visual("midgard_armario_visual", conta, v, item))
 				return;
 			a.tem[v] = item;
+			a.quando[v] = static_cast<int64>(std::time(nullptr));
 		}
 	for (const auto& [v, item] : origem)
 		if (run("UPDATE `midgard_armario_visual` SET `item_id` = " + S(item) + onde_sql(conta, v)))
 			a.tem[v] = item;
-	for (const auto& [v, n] : t)
-		if (run("DELETE FROM `midgard_armario_visual`" + onde_sql(conta, v)))
+	for (const auto& [v, n] : t) {
+		if (a.novos.count(v) && run("UPDATE `midgard_armario_visual` SET `novo` = 1" + onde_sql(conta, n)))   // ainda não visto: continua novo com o desenho novo
+			a.novos.insert(n);
+		if (const auto q = a.quando.find(v); q != a.quando.end() && run("UPDATE `midgard_armario_visual` SET `at` = '1970-01-01' + INTERVAL " + S(q->second) + " SECOND" + onde_sql(conta, n)))
+			a.quando[n] = q->second;   // é o mesmo visual com outro desenho: a data não muda
+		if (run("DELETE FROM `midgard_armario_visual`" + onde_sql(conta, v))) {
+			a.quando.erase(v);
 			a.tem.erase(v);
+			a.novos.erase(v);
+		}
+	}
 	// desejos: seguem o item; o que já está na coleção deixa de ser desejo
 	const std::map<t_visual, uint32> quer = a.quer;
 	for (const auto& [v, item] : quer) {
@@ -998,9 +1057,14 @@ void armario_init() {
 	g_char.clear();
 	g_conta.clear();
 	std::vector<std::vector<std::string>> r;
-	if (rows("SELECT `account_id`, `lugar`, `view`, `item_id` FROM `midgard_armario_visual`", 4, r))
-		for (const auto& x : r)
-			g_conta[unum(x[0])].tem[{ num(x[1]), num(x[2]) }] = unum(x[3]);
+	if (rows("SELECT `account_id`, `lugar`, `view`, `item_id`, `novo`, TIMESTAMPDIFF(SECOND, '1970-01-01', `at`) FROM `midgard_armario_visual`", 6, r))
+		for (const auto& x : r) {
+			s_conta& a = g_conta[unum(x[0])];
+			a.tem[{ num(x[1]), num(x[2]) }] = unum(x[3]);
+			a.quando[{ num(x[1]), num(x[2]) }] = std::strtoll(x[5].c_str(), nullptr, 10);
+			if (num(x[4]) != 0)
+				a.novos.insert({ num(x[1]), num(x[2]) });
+		}
 	if (rows("SELECT `account_id`, `lugar`, `view`, `item_id` FROM `midgard_armario_desejo`", 4, r))
 		for (const auto& x : r)
 			g_conta[unum(x[0])].quer[{ num(x[1]), num(x[2]) }] = unum(x[3]);

@@ -20,9 +20,11 @@
 //
 // Protocolo (@armui <req> <verbo> ...; ok|JSON ou err|texto). Visual num lugar: 0 = do equipamento, -1 = escondido, >0 = View registrada.
 //   get                                 -> {"on":1,"preco":0,"camadas":limite,"sozinho":0|1,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa,"pilha","donos"],...],
-//                                          "d":[[lugar,view,item],...]}
+//                                          "d":[[lugar,view,item],...],"novos":[[lugar,view],...],"quando":[s,...]}   novos: registrados que o jogador ainda não clicou (#1470)
+//                                          quando: data de registro de cada um, em segundos desde 1970, na mesma ordem do "v"
 //   tenho                               -> {"i":[[item,cópias,com refino, carta ou afixo],...]}   só itens com visual, da conta inteira
 //   reg <lugar>.<view>,...              -> {"n":registrados,"z":zeny pago}   recusa o que a conta não tem
+//   visto <lugar>.<view>,... | *        -> {"n":1}   deixam de ser novos (* = todos)
 //   sozinho <0|1>                       -> {"n":registrados agora}   registrar sozinho, da conta; ligar varre o que a conta já tem
 //   grupo                               -> {"g":[[cid,"nome",classe,base,0 fora|1 no jogo|2 você,sexo,cabelo,cor do cabelo,cor da roupa,roupa,
 //                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha",

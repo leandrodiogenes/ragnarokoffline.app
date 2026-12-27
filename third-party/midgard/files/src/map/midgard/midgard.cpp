@@ -942,6 +942,9 @@ const std::vector<s_step>& core_steps() {
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
 		// Álbum (#1479): 30 combos com carta de MVP. Linhas geradas por docs/album/gerar_combos_mvp.py --sql; depois ficam editáveis pela janela (GM).
+		{ 54, "Armário: visual novo até ser visto", {   // o que já estava registrado entra como visto
+			"ALTER TABLE `midgard_armario_visual` ADD COLUMN `novo` tinyint unsigned NOT NULL DEFAULT 0 AFTER `item_id`",
+		} },
 		{ 56, "combos do album com carta de MVP", {
 			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
 			"(1033,'Passos da Raposa',3,'4131,27081,4159,4290,4100','29:15,6:40','',UTC_TIMESTAMP()),"

@@ -7,10 +7,11 @@
  *   import Armario from 'UI/Components/ArmarioWindow/Armario.js';      // sem import (evita ciclo): globalThis.__armario
  *   Armario.look(item)            // { key, p, v } ou null (o item não aparece na cabeça nem na capa); p: 0 topo, 1 meio, 2 baixo, 3 capa
  *   Armario.state(item)           // 'tem' | 'novo' | '' ('' = sem visual, não identificado, sem desenho no client ou coleção ainda não lida)
- *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, auto, gm, me, have, wish, sets }
+ *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, auto, gm, me, have, wish, unseen, sets }
  *   await Armario.catalog()       // Map chave -> { key, p, v, ids } de todo visual que tem desenho no client
- *   await Armario.register(keys)  // registra na conta (não gasta o item)
- *   await Armario.setAuto(on)     // registrar sozinho (#1386), da conta; devolve quantos entraram agora (ligar varre o que a conta já tem)
+ *   await Armario.register(keys)  // registra na conta (não gasta o item); { n, z, keys: as que entraram }
+ *   Armario.markSeen(keys)        // o jogador clicou: deixam de ser "Novo" (#1470, da conta, no servidor); sem keys = todos. data.unseen = Set de chaves; data.when = Map chave -> data de registro (s)
+ *   await Armario.setAuto(on)     // registrar sozinho (#1386), da conta; devolve as chaves que entraram agora (ligar varre o que a conta já tem)
  *   await Armario.ask('vestir ...')   Armario.onChange(fn)   // fn('auto') = o servidor registrou sozinho
  */
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -143,10 +144,12 @@ export function load() {
 	return loading ||= (async () => {
 		const r = await ask('get');
 		const map = rows => new Map(rows.map(([p, v, id]) => [`${p}.${v}`, id]));
-		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, auto: !!r.sozinho, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
+		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, auto: !!r.sozinho, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf),
+			unseen: new Set((r.novos || []).map(([p, v]) => `${p}.${v}`).filter(k => !viewed.has(k))) };   // servidor antigo: nenhum
+		data.when = new Map(r.v.map(([p, v], i) => [`${p}.${v}`, r.quando?.[i] || 0]));
 		await catalog();
 		// o servidor não sabe o que tem desenho: registrado sozinho sem sprite no client não conta nem aparece, até ganhar um
-		for (const [key, id] of data.have) if (look(id)?.key === key && ItemVisual.spriteState(id) === 'no') data.have.delete(key);
+		for (const [key, id] of data.have) if (look(id)?.key === key && ItemVisual.spriteState(id) === 'no') { data.have.delete(key); data.unseen.delete(key); }
 		emit();
 		return data;
 	})().finally(() => { loading = null; });
@@ -164,16 +167,32 @@ export async function owned() {
 	}
 	return out;
 }
-export async function register(keys) {
-	const r = await ask(`reg ${keys.join(',')}`, 30000);
+/** Pede e relê a coleção; devolve a resposta e as chaves que entraram. */
+async function gain(line) {
+	const was = new Set(data?.have.keys());
+	const r = await ask(line, 30000);
+	await loading?.catch(() => {});   // uma leitura que já estava a caminho é de antes do pedido
 	await load();
-	return r;
+	return { ...r, keys: [...data.have.keys()].filter(k => !was.has(k)) };
 }
-export async function setAuto(on) {
-	const was = data.have.size;
-	await ask(`sozinho ${on ? 1 : 0}`, 30000);
-	await load();
-	return Math.max(0, data.have.size - was);
+export const register = keys => gain(`reg ${keys.join(',')}`);
+export const setAuto = async on => (await gain(`sozinho ${on ? 1 : 0}`)).keys;
+
+// "Novo" até o clique (#1470): some na tela na hora; o servidor fica sabendo em lote
+const viewed = new Set();   // clicados que o servidor ainda não confirmou
+let viewing = null;
+async function sendViewed() {
+	const keys = [...viewed];
+	if (!keys.length) return;
+	try { await ask(`visto ${keys.join(',')}`); for (const k of keys) viewed.delete(k); } catch (error) { console.warn('[Armario] visto', error.message); }   // sem resposta: vai junto no próximo clique
+}
+export function markSeen(keys = [...(data?.unseen || [])]) {
+	const now = keys.filter(k => data?.unseen.delete(k));
+	if (!now.length) return false;
+	now.forEach(k => viewed.add(k));
+	clearTimeout(viewing);
+	viewing = setTimeout(sendViewed, 400);
+	return true;
 }
 export async function wish(key, id, on) {
 	await ask(`desejo ${key.replace('.', ' ')} ${id} ${on ? 1 : 0}`);
@@ -260,7 +279,7 @@ export function serverEvent(text) {
 window.addEventListener('ro-mobvisual', reset);
 
 const Armario = {
-	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, setAuto, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
+	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, setAuto, markSeen, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
 	get data() { return data; },
 	/** O catálogo já lido (o mesmo Map do catalog()), ou null. */
 	get visuals() { return cat; },

@@ -5001,6 +5001,22 @@ void midgard_selftest() {
 		const bool tres = has("\"n\":3");
 		ar(sd, "5 reg 0." + L(h1));
 		check("armario: registra de uma vez, repetir nao faz nada e o item fica", tres && has("\"n\":0") && sd->inventory.u.items_inventory[0].nameid == h1 && sd->inventory.u.items_inventory[1].refine == 4);
+		// visual novo até ser clicado (#1470)
+		auto novo = [](int32 p, t_itemid id) {
+			const std::string& r = midgard::ui_last_reply;
+			const size_t i = r.find("\"novos\":[");
+			return i != std::string::npos && r.find("[" + std::to_string(p) + "," + std::to_string(itemdb_search(id)->look) + "]", i + 8) != std::string::npos;
+		};
+		ar(sd, "5 get");
+		const bool nasce = novo(0, h1) && novo(0, h2) && novo(3, capa);
+		ar(sd, "5 visto 0." + L(h1) + ",0.32000");
+		const bool visto = has("ok|");
+		ar(sd, "5 get");
+		const bool um = !novo(0, h1) && novo(0, h2) && novo(3, capa);
+		ar(sd, "5 visto 1;DROP");
+		const bool torto = has("err|");
+		ar(sd, "5 visto");
+		check("armario: registrado nasce novo, clicado deixa de ser, pedido torto recusado", nasce && visto && um && torto && has("err|"));
 		midgard::set_config_int("armario", "preco", 1000, "teste");
 		put(3, h3, 1, 7004);
 		sd->status.zeny = 999;
@@ -5188,6 +5204,24 @@ void midgard_selftest() {
 		pc_set_costume_view(m2);
 		ar(sd, "30 get");
 		check("armario: volta igual depois de reiniciar", volta && sd->status.head_top == look(h3) && m2->status.head_top == look(h2) && has("[0," + L(h1) + ",") && has("[" + c1 + ",\"UGFzc2Vpbw\""));
+		const bool guardou = !novo(0, h1) && novo(0, h2) && novo(0, h3);
+		ar(sd, "30 visto *");
+		ar(sd, "30 get");
+		const bool todos_vistos = has("\"novos\":[]");
+		midgard::armario_final();
+		midgard::armario_init();
+		pc_set_costume_view(sd);
+		pc_set_costume_view(m2);
+		ar(sd, "30 get");
+		{   // data de registro (#1470): uma por visual, igual depois de reiniciar
+			const std::string& r = midgard::ui_last_reply;
+			const size_t i = r.find("\"quando\":[");
+			const std::string datas = i == std::string::npos ? "" : r.substr(i + 10, r.find(']', i) - i - 10);
+			const int64 t = std::strtoll(datas.c_str(), nullptr, 10), dif = static_cast<int64>(time(nullptr)) - t;
+			ShowInfo("MGT armario: datas %s\n", datas.c_str());
+			check("armario: data de registro de cada visual volta do banco", std::count(datas.begin(), datas.end(), ',') == 3 && dif >= 0 && dif < 600);
+		}
+		check("armario: o novo volta do banco e marcar todos como vistos fica gravado", guardou && todos_vistos && has("\"novos\":[]"));
 		ar(sd, "31 excluir " + c1);
 		pc_set_costume_view(sd);
 		ar(sd, "32 grupo");
