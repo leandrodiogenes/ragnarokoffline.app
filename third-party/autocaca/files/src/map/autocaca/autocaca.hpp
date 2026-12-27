@@ -29,6 +29,8 @@ void autocaca_on_manual(map_session_data* sd);
 bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<uint16>& skills, bool full);
 /// Fim de uma etapa do teste: para o bot sem mensagem.
 void autocaca_test_end(map_session_data* sd);
+/// Autoteste (#1454): roda um turno do bot agora e devolve o que ele está fazendo.
+std::string autocaca_test_turno(map_session_data* sd);
 /// Habilidades ligadas do rodizio salvo (aba Ataque), na ordem.
 std::vector<uint16> autocaca_rotation(map_session_data* sd);
 

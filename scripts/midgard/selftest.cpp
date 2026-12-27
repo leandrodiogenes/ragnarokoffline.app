@@ -32,6 +32,7 @@
 #include "../mod_store.hpp"
 #include "../npc.hpp"
 #include "../pc.hpp"
+#include "../quest.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
 #include "../skill.hpp"
@@ -76,6 +77,8 @@
 #include "quest_guide.hpp"
 #include "dungeon.hpp"
 #include "dungeon_dados.hpp"
+#include "dungeon_motor.hpp"
+#include "dungeon_proprias.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
 #include "lootfiltro.hpp"
@@ -5432,11 +5435,6 @@ void midgard_selftest() {
 		std::fill(std::begin(sd->equip_index), std::end(sd->equip_index), static_cast<int16>(-1));
 		for (int32 i = 0; i < 6; ++i) put(i, 0, 0, 0);
 	}
-	int32 count = 0;
-	for (const auto& [id, data] : item_db)
-		count += data->flag.gradable ? 1 : 0;
-	ShowInfo("MGT itens com grade nativa: %d\n", count);
-}
 	{  // Dungeons (épico 86, #1413): entradas da tabela, o que a janela lê, instância aberta e encerrar.
 		auto dg = [](const std::string& r) { midgard::dungeon_ui(0, sd, r.c_str()); };
 		auto has = [](const std::string& t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
@@ -5483,6 +5481,22 @@ void midgard_selftest() {
 		const bool sem_n = has("err|Essa entrada");
 		dg("7 encerrar");
 		check("dungeon: destino fora da tabela e encerrar sem dungeon sao recusados", sem && sem_n && has("err|Nenhuma"));
+		// Entrar direto (#1423): a tabela existe no servidor e o que não pode é recusado
+		bool tabela = true;
+		for (const auto& d : midgard::DUNGEON_DIRETAS) {
+			const auto db = instance_db.find(d.id);
+			tabela = tabela && db != nullptr && db->name == d.nome;
+			for (const char* l : { d.cd, d.da }) {
+				std::istringstream in(l);
+				for (std::string q; std::getline(in, q, ',');)
+					tabela = tabela && quest_search(std::atoi(q.c_str() + (q[0] == '=' ? 1 : 0))) != nullptr;
+			}
+		}
+		check("dungeon: Entrar direto so tem instancia e quest que existem", tabela);
+		dg("71 direto 12");
+		const bool so_npc = has("err|Esta dungeon s");
+		dg("72 direto 25");
+		check("dungeon: Entrar direto recusa a que nao esta na tabela e quem nao tem grupo", so_npc && has("err|Crie um grupo"));
 		const auto was_type = sd->type;
 		const auto was_id = sd->id;
 		sd->type = BL_PC;
@@ -5506,3 +5520,216 @@ void midgard_selftest() {
 		sd->status.party_id = was_party;
 		sd->status.base_level = lv;
 	}
+	{  // Dungeons próprias (#1415 a #1417): o texto, a luta do Ashen Throne do começo ao fim, o piso da vida, os guardiões, a área e o bot.
+		for (const auto& d : midgard::DUNGEON_PROPRIAS) {
+			const std::string por = midgard::motor_confere(d.texto);
+			if (!por.empty()) ShowInfo("MGT motor: %d %s\n", d.id, por.c_str());
+			check("motor: texto da dungeon propria e valido", por.empty());
+		}
+		std::string torto = midgard::DUNGEON_PROPRIAS[0].texto;
+		const auto troca = [&torto](const char* a, const char* b) { std::string t = torto; if (const size_t i = t.find(a); i != std::string::npos) t.replace(i, strlen(a), b); return midgard::motor_confere(t); };
+		check("motor: texto torto e recusado", !troca("ate=0", "ate=60").empty() && !troca("ate=0", "ate=10").empty() && !troca("usa=brasa", "usa=brisa").empty() && !troca("chefe=30901", "chefe=29999").empty()
+			&& !troca("entra=76,53", "entra=2,2").empty() && !troca("etapa=selos", "etapa=selas").empty());
+		const auto was_type = sd->type;
+		const auto was_id = sd->id;
+		const int16 m0 = sd->m, x0 = sd->x, y0 = sd->y;
+		block_list* const was_prev = sd->prev;
+		const status_data was_bs = sd->battle_status;
+		sd->type = BL_PC;
+		sd->id = sd->status.account_id;
+		map_addiddb(sd);
+		midgard::set_config_int("dungeon", "bot_ms", 0, "teste");
+		const int16 m = midgard::motor_teste(*sd, 90001, 0);
+		check("motor: abre a instancia no mapa novo", m >= 0 && midgard::dungeon_aqui(m) && !midgard::dungeon_aqui(m0));
+		if (m >= 0) {
+			sd->m = m;
+			sd->x = 76;
+			sd->y = 53;
+			sd->prev = nullptr;
+			sd->ud.walktimer = INVALID_TIMER;
+			map_addblock(sd);
+			sd->battle_status.max_hp = sd->battle_status.hp = 100000;
+			t_tick t = gettick();
+			const auto passa = [&](int32 ms) { t += ms; midgard::motor_passo(m, t); return midgard::motor_ver(m); };
+			const auto mobs = [&]() {
+				std::vector<mob_data*> v;
+				s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == m && !status_isdead(*bl)) v.push_back(BL_CAST(BL_MOB, bl));
+				mapit_free(it);
+				return v;
+			};
+			const auto bate = [&](mob_data* md, int32 n) { for (int32 i = 0; i < n && md != nullptr && !status_isdead(*md); ++i) status_damage(sd, md, 2000000000, 0, 0, 0, 0, 0); };
+			auto v = passa(0);
+			bool ondas = v.estado == 2 && v.etapa == 0;
+			for (int32 o = 0; o < 3; ++o) {
+				const auto l = mobs();
+				ondas = ondas && l.size() == 12 && midgard::motor_ver(m).etapa == 0;
+				for (mob_data* md : l) bate(md, 1);
+				v = passa(200);
+			}
+			ShowInfo("MGT motor: depois das ondas estado %d etapa %d vidas %d\n", v.estado, v.etapa, v.vidas);
+			check("motor: tres ondas de 12 e so entao o chefe", ondas && v.etapa == 1 && v.chefe != 0 && v.vidas == 3);
+			mob_data* boss = map_id2md(v.chefe);
+			const bool alvo1 = boss != nullptr && midgard::dungeon_alvo(*boss);
+			v = passa(3100);   // brasa: uma área, em cima do personagem
+			int16 bx = 0, by = 0;
+			const int32 bot = midgard::dungeon_bot(*sd, bx, by);
+			ShowInfo("MGT motor: %d areas, bot %d para %d,%d\n", v.areas, bot, bx, by);
+			check("motor: a area nasce e o bot sai dela", v.areas == 1 && bot == midgard::DBOT_ANDAR && map_getcell(m, bx, by, CELL_CHKPASS) && std::max(std::abs(bx - 76), std::abs(by - 53)) >= 3);
+			sd->battle_status.hp = 100000;
+			{   // #1454: sair sem perder o alvo, dar a volta, e nao entrar em area
+				int16 ax = 0, ay = 0;
+				midgard::t_caminho cam;
+				const int16 ox = sd->x, oy = sd->y;
+				const auto fora = [&](int32 x, int32 y, int32 cx, int32 cy, int32 r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r + r; };
+				map_moveblock(sd, boss->x + 1, boss->y, t);
+				midgard::motor_area(m, sd->x, sd->y, 3, 2600);
+				const bool perto = midgard::dungeon_bot(*sd, ax, ay, boss, 2) == midgard::DBOT_ANDAR && fora(ax, ay, sd->x, sd->y, 3) && std::max(std::abs(ax - boss->x), std::abs(ay - boss->y)) <= 3;
+				midgard::motor_area(m, sd->x, sd->y, 3, 300);   // sem tempo: a saida mais curta
+				const bool corre = midgard::dungeon_bot(*sd, ax, ay, boss, 2) == midgard::DBOT_ANDAR && std::max(std::abs(ax - sd->x), std::abs(ay - sd->y)) <= 4;
+				map_moveblock(sd, boss->x - 10, boss->y, t);
+				midgard::motor_area(m, boss->x - 5, boss->y, 3, 2600);
+				bool volta = midgard::dungeon_caminho(*sd, boss->x, boss->y, 1, cam) && !cam.empty() && std::max(std::abs(cam.back().first - boss->x), std::abs(cam.back().second - boss->y)) <= 1;
+				for (const auto& [x, y] : cam) volta = volta && fora(x, y, boss->x - 5, boss->y, 3) && map_getcell(m, x, y, CELL_CHKPASS);
+				const size_t passos = cam.size();
+				const bool direto = midgard::dungeon_livre(*sd, boss->x - 1, boss->y);
+				const bool longe = midgard::dungeon_caminho(*sd, boss->x, boss->y, 14, cam) && cam.empty() && midgard::dungeon_bot(*sd, ax, ay, boss, 14) == midgard::DBOT_LIVRE;
+				midgard::motor_area(m, boss->x, boss->y, 6, 2600);
+				const bool cercado = midgard::dungeon_caminho(*sd, boss->x, boss->y, 1, cam);
+				const bool vai9 = midgard::dungeon_caminho(*sd, boss->x, boss->y, 9, cam);
+				ShowInfo("MGT motor: perto %d corre %d volta %d (%d passos) direto %d longe %d cercado %d alcance9 %d\n", perto, corre, volta, static_cast<int32>(passos), direto, longe, cercado, vai9);
+				check("motor: sai do circulo para onde ainda alcanca o alvo, e sem tempo pela saida mais curta", perto && corre);
+				check("motor: o corpo a corpo da a volta sem pisar em circulo", volta && passos >= 9 && !direto);
+				check("motor: quem alcanca de longe segue livre para atacar", longe && !cercado && vai9);
+				// o turno de verdade do Auto Caca: cada passo e andado na hora, conferindo se pisa no circulo
+				const auto luta = [&](int32 dist, int32 alcance, int32 cx, int32 r, std::string& como) {
+					map_moveblock(sd, boss->x - dist, boss->y, t);
+					sd->battle_status.rhw.range = static_cast<uint16>(alcance);
+					sd->ud.canmove_tick = 0;
+					midgard::motor_area(m, cx, boss->y, r, 2600);
+					autocaca_test_begin(sd, boss->mob_id, {}, false);
+					int32 res = 0, andou = 0;   // 1 = atacou sem pisar em area, 2 = pisou
+					for (int32 i = 0; i < 12 && res == 0; ++i) {
+						como = autocaca_test_turno(sd);
+						if (sd->ud.walktimer != INVALID_TIMER) {
+							int32 x = sd->x, y = sd->y;
+							for (int32 k = 0; k < sd->ud.walkpath.path_len; ++k) {
+								x += dirx[sd->ud.walkpath.path[k]];
+								y += diry[sd->ud.walkpath.path[k]];
+								++andou;
+								if (!fora(x, y, cx, boss->y, r)) res = 2;
+							}
+							unit_stop_walking(sd, USW_NONE);
+							sd->ud.canmove_tick = 0;
+							map_moveblock(sd, x, y, t);
+						} else if (sd->ud.target == boss->id)
+							res = 1;
+					}
+					unit_stop_attack(sd);
+					autocaca_test_end(sd);
+					ShowInfo("MGT motor: bot a %d celulas, alcance %d: %d, andou %d, %s\n", dist, alcance, res, andou, como.c_str());
+					return res * 100 + andou;
+				};
+				std::string como;
+				unit_dataset(sd);   // temporizadores vazios: com zero, o servidor acha que ele conjura e ataca
+				sd->battle_status.mode = static_cast<e_mode>(MD_CANMOVE | MD_CANATTACK);
+				sd->battle_status.speed = 150;
+				const int32 melee = luta(10, 1, boss->x - 5, 3, como), arco = luta(10, 14, boss->x - 5, 3, como), preso = luta(10, 1, boss->x, 6, como);
+				check("motor: o Auto Caca de perto da a volta e ataca, o de longe ataca parado, e so espera se nao ha volta", melee / 100 == 1 && melee % 100 >= 9 && arco == 100 && preso == 0 && como == "esperando a area explodir");
+				map_moveblock(sd, ox, oy, t);
+				midgard::motor_area(m, ox, oy, 3, 2600);
+			}
+			v = passa(2700);
+			ShowInfo("MGT motor: vida depois da area %u de %u, %d areas\n", sd->battle_status.hp, sd->battle_status.max_hp, v.areas);
+			check("motor: a area tira 80% da vida maxima e some", sd->battle_status.hp == 20000 && v.areas == 0);
+			sd->battle_status.hp = 100000;
+			bate(boss, 60);   // 120 bi: mataria o chefe inteiro
+			v = midgard::motor_ver(m);
+			ShowInfo("MGT motor: chefe com %lld, barra %u de %u\n", static_cast<long long>(v.total), boss != nullptr ? boss->status.hp : 0, boss != nullptr ? boss->status.max_hp : 0);
+			check("motor: a vida para em 75% por maior que seja o dano", v.total == 82500000000LL && boss != nullptr && std::llabs(static_cast<long long>(boss->status.hp) - 1500000000LL) < 5 && alvo1 && !midgard::dungeon_alvo(*boss));
+			v = passa(200);
+			mob_data* aceso = map_id2md(v.alvo);
+			mob_data* outro = nullptr;
+			for (mob_data* md : mobs()) if (md != boss && md != aceso) outro = md;
+			bate(boss, 1);
+			bate(outro, 3);
+			check("motor: so o guardiao aceso toma dano, e o bot sabe", v.etapa == 2 && aceso != nullptr && outro != nullptr && !status_isdead(*outro) && midgard::dungeon_alvo(*aceso) && !midgard::dungeon_alvo(*outro)
+				&& !midgard::dungeon_alvo(*boss) && midgard::motor_ver(m).total == 82500000000LL);
+			for (int32 i = 0; i < 4; ++i) {
+				bate(map_id2md(v.alvo), 1);
+				v = passa(200);
+			}
+			check("motor: quatro guardioes e a luta continua", v.etapa == 3 && midgard::dungeon_alvo(*boss));
+			v = passa(3100);
+			check("motor: a chuva traz tres areas de uma vez", v.areas == 3);
+			sd->battle_status.hp = 100000;
+			bate(boss, 60);
+			v = passa(200);
+			check("motor: em 50% vem o eclipse, com escudo", v.etapa == 4 && v.total == 55000000000LL && v.escudo == 6600000000LL && midgard::dungeon_alvo(*boss));
+			v = passa(13500);   // faltam 6,3 s para o golpe
+			const int32 corre = midgard::dungeon_bot(*sd, bx, by);
+			check("motor: no fim do eclipse o bot corre para o circulo claro", corre == midgard::DBOT_ANDAR && std::hypot(bx - 92, by - 80) <= 4.5);
+			bate(boss, 4);
+			const bool guarda = midgard::motor_ver(m).total == 55000000000LL && midgard::motor_ver(m).escudo == 0;
+			v = passa(200);
+			check("motor: o escudo recebe no lugar da vida, e quebrado passa", guarda && v.etapa == 5);
+			// coroa: o círculo cheio, depois o anel com o miolo livre; e o ajudante, que o bot põe na frente do chefe
+			bool cheio = false, anel = false, volta = false, ajuda = false;
+			map_moveblock(sd, 76, 64, t);
+			for (int32 i = 0; i < 120 && !(cheio && anel && ajuda); ++i) {
+				sd->battle_status.hp = 100000;
+				v = passa(200);
+				boss = map_id2md(v.chefe);
+				if (boss == nullptr) break;
+				if (v.coroa == 1 && !cheio) {
+					map_moveblock(sd, boss->x, boss->y, t);
+					cheio = midgard::dungeon_bot(*sd, bx, by) == midgard::DBOT_ANDAR && std::hypot(bx - boss->x, by - boss->y) > 6;
+					if (cheio) map_moveblock(sd, bx, by, t);
+				} else if (v.coroa == 2 && !anel) {
+					const bool sai = midgard::dungeon_bot(*sd, bx, by) == midgard::DBOT_ANDAR;
+					volta = sai && std::hypot(bx - boss->x, by - boss->y) < 5;
+					map_moveblock(sd, boss->x, boss->y, t);
+					anel = midgard::dungeon_bot(*sd, bx, by) != midgard::DBOT_ANDAR;
+				}
+				for (mob_data* w : mobs())   // o ajudante nasce no canto, fora do alcance do bot: chega perto dele e confere
+					if (!ajuda && w->mob_id == 30907) {
+						const bool longe = midgard::dungeon_prioridade(*sd) == 0;
+						const int16 ax = sd->x, ay = sd->y;
+						map_moveblock(sd, w->x, w->y, t);
+						ajuda = longe && map_id2md(midgard::dungeon_prioridade(*sd))->mob_id == 30907;
+						map_moveblock(sd, ax, ay, t);
+					}
+			}
+			ShowInfo("MGT motor: coroa cheio %d anel %d volta %d ajudante %d\n", cheio, anel, volta, ajuda);
+			check("motor: coroa de fogo manda sair e depois voltar; ajudante vem antes do chefe", cheio && anel && volta && ajuda);
+			sd->battle_status.hp = 100000;
+			for (int32 i = 0; i < 40 && midgard::motor_ver(m).estado == 2; ++i) {
+				bate(map_id2md(midgard::motor_ver(m).chefe), 2);
+				sd->battle_status.hp = 100000;
+				v = passa(200);
+			}
+			ShowInfo("MGT motor: fim estado %d etapa %d\n", v.estado, v.etapa);
+			check("motor: o chefe morre, a dungeon e vencida e nada sobra no mapa", v.estado == 3 && mobs().empty());
+			map_delblock(sd);
+			midgard::motor_fecha(m);
+			check("motor: fecha a instancia", !midgard::dungeon_aqui(m));
+		}
+		map_deliddb(sd);
+		sd->battle_status = was_bs;
+		sd->prev = was_prev;
+		sd->type = was_type;
+		sd->id = was_id;
+		sd->m = m0;
+		sd->x = x0;
+		sd->y = y0;
+	}
+	{  // Banco (#1424): item que o script põe no chão conta como caminho
+		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");
+		check("banco le NPC: makeitem e makeitem2", got == "da:15066,2022;");
+	}
+	int32 count = 0;
+	for (const auto& [id, data] : item_db)
+		count += data->flag.gradable ? 1 : 0;
+	ShowInfo("MGT itens com grade nativa: %d\n", count);
+}

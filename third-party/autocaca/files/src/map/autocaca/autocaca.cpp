@@ -73,6 +73,7 @@
 #include "../midgard/mesa.hpp"
 #include "../midgard/stock.hpp"
 #include "../midgard/treino.hpp"
+#include "../midgard/dungeon_motor.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -445,6 +446,11 @@ int32 bot_walk(map_session_data* sd, Bot& b, int16 x, int16 y) {
 	return unit_walktoxy(sd, x, y, 4);
 }
 
+/// #1454: andada comum, que nunca entra numa área da dungeon nem passa por cima dela.
+int32 bot_walk_livre(map_session_data* sd, Bot& b, int16 x, int16 y) {
+	return midgard::dungeon_livre(*sd, x, y) ? bot_walk(sd, b, x, y) : 0;
+}
+
 void reset_route(Bot& b) {
 	b.wps.clear();
 	b.wpi.clear();
@@ -559,10 +565,12 @@ struct MobScan {
 
 bool mob_valid(const mob_data* md, int16 m, bool mvp_ok = false) {
 	return md != nullptr && md->m == m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
-		&& md->master_id == 0 && !md->special_state.ai && (mvp_ok || md->get_bosstype() != BOSSTYPE_MVP);
+		&& md->master_id == 0 && !md->special_state.ai && (mvp_ok || md->get_bosstype() != BOSSTYPE_MVP) && midgard::dungeon_alvo(*md);   // #1416: guardião apagado, chefe imune
 }
 
 bool wanted(const Bot& b, int32 mob_id) {
+	if (midgard::dungeon_mob(mob_id))   // #1415: monstro de dungeon nossa é sempre alvo
+		return true;
 	if (!b.want.empty())
 		return std::find(b.want.begin(), b.want.end(), mob_id) != b.want.end();
 	return std::find(b.ignore.begin(), b.ignore.end(), mob_id) == b.ignore.end();
@@ -1811,12 +1819,45 @@ void leave_stealth(map_session_data* sd) {
 			status_change_end(sd, sc);
 }
 
+/// #1454: anda pelo caminho que o motor da dungeon achou, no trecho mais longo que o servidor aceita. `fuga`: pode pisar em área.
+void dungeon_anda(map_session_data* sd, Bot& b, const midgard::t_caminho& cam, bool fuga, t_tick now) {
+	const NavGrid* g = nav_grid(sd->m);
+	if (g == nullptr || cam.empty() || walk_delayed(sd, now))
+		return;
+	b.issued = { -1, -1 };
+	const unit_data* ud = unit_bl2ud(sd);
+	for (size_t k = std::min<size_t>(cam.size(), battle_config.max_walk_path); k-- > 0;) {
+		const auto [x, y] = cam[k];
+		if (!nav_server_leg(*g, { sd->x, sd->y }, { x, y }) || (!fuga && !midgard::dungeon_livre(*sd, x, y)))
+			continue;
+		if (ud == nullptr || ud->walktimer == INVALID_TIMER || ud->to_x != x || ud->to_y != y)
+			bot_walk(sd, b, x, y);
+		return;
+	}
+}
+
+/// #1454: com área no chão, chega ao alvo dando a volta. Tenta cada alcance, na ordem; sem volta possível, espera onde está.
+void dungeon_volta(map_session_data* sd, Bot& b, const mob_data* md, std::initializer_list<int32> alcances, t_tick now) {
+	midgard::t_caminho cam;
+	b.goal_mob = 0;
+	reset_route(b);
+	b.target_progress = now;   // esperar o círculo não é estar travado
+	b.target_near = 0;
+	for (const int32 r : alcances)
+		if (r > 0 && midgard::dungeon_caminho(*sd, md->x, md->y, r, cam) && !cam.empty()) {
+			b.state = "dando a volta na area";
+			dungeon_anda(sd, b, cam, false, now);
+			return;
+		}
+	b.state = "esperando a area explodir";
+}
+
 /// Um tick do modo cacar. Verdadeiro = cuidou do tick (o seguidor de rota nao roda).
 bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// Alvo atual ainda vale?
 	mob_data* md = b.target ? map_id2md(b.target) : nullptr;
 	if (b.target != 0 && !mob_valid(md, sd->m, b.hunt_mvp)) {
-		if (b.target_hit) {
+		if (b.target_hit && (md == nullptr || md->status.hp == 0 || !midgard::dungeon_aqui(sd->m))) {   // chefe que ficou imune não é abate
 			++b.kills;
 			if (!b.treino)
 				resumo_kill(sd, b.target_mob);
@@ -1826,8 +1867,15 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		reset_route(b);
 		md = nullptr;
 	}
+	// #1416: ajudante que cura o chefe passa na frente de tudo, até do alvo de quem ele segue.
+	const int32 primeiro = midgard::dungeon_prioridade(*sd);
+	if (primeiro != 0 && primeiro != b.target)
+		if (mob_data* aj = map_id2md(primeiro); aj != nullptr) {
+			set_target(b, aj, true, now);
+			md = aj;
+		}
 	// #871: "Ajudar no alvo de quem eu sigo": o alvo de quem ele segue passa na frente de tudo, mesmo no meio de outra luta.
-	if (b.grupo_seguir && (b.grp_ajuda || b.grp_luta == 1)) {   // #872: o Defensor sempre ajuda quem ele segue
+	if (primeiro == 0 && b.grupo_seguir && (b.grp_ajuda || b.grp_luta == 1)) {   // #872: o Defensor sempre ajuda quem ele segue
 		if (mob_data* lm = alvo_do_lider(sd, b); lm != nullptr && lm->id != b.target) {
 			set_target(b, lm, false, now);
 			md = lm;
@@ -1838,7 +1886,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	const int32 cur_rank = md != nullptr ? prio_rank(b, md) : 0;
 	const bool prio = prio_any(b);
 	const int32 max_rank = b.hunt_mvp && b.mvp_first ? 2 : 1;
-	if (b.target == 0 || ((!b.target_aggro || (prio && cur_rank < max_rank)) && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
+	if (primeiro == 0 && (b.target == 0 || ((!b.target_aggro || (prio && cur_rank < max_rank)) && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS))) {
 		b.retarget_at = now;
 		bool aggro = false;
 		const int32 pick = hunt_pick(sd, b, g, now, &aggro);
@@ -1916,7 +1964,11 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// #380: em "Habilidades e basico", uma habilidade pronta que so falhou pelo alcance puxa o personagem ate o
 	// alcance dela. Antes o arco (~14) alcancava, o bot batia de longe e a habilidade de alcance 9 nunca saia.
 	// Se nao der para chegar mais perto deste alvo (rio, desnivel), bate de onde esta (no_approach).
-	const bool for_skill = b.atk_mode == 1 && b.skill_need_reach > 0 && b.skill_need_reach < range && b.no_approach != md->id;
+	const bool areas = midgard::dungeon_areas(*sd) && cheb(sd->x, sd->y, md->x, md->y) <= 22;   // #1454
+	midgard::t_caminho cam;
+	bool for_skill = b.atk_mode == 1 && b.skill_need_reach > 0 && b.skill_need_reach < range && b.no_approach != md->id;
+	if (for_skill && areas && !midgard::dungeon_caminho(*sd, md->x, md->y, b.skill_need_reach, cam))
+		for_skill = false;   // há área no meio: bate de onde está
 	if (for_skill)
 		range = b.skill_need_reach;
 	unit_data* ud = unit_bl2ud(sd);
@@ -1970,6 +2022,16 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		drop_target(b, now, why);
 		return true;
 	};
+
+	if (areas) {
+		if (for_skill && attacking)
+			unit_stop_attack(sd);
+		if (b.atk_mode == 2)
+			dungeon_volta(sd, b, md, { b.skill_need_reach > 0 ? b.skill_need_reach : 1, skills_reach(sd, b) }, now);
+		else
+			dungeon_volta(sd, b, md, { range, b.skill_need_reach > range ? b.skill_need_reach : 0 }, now);
+		return true;
+	}
 
 	// Andando em volta do alvo sem nunca atacar: cada passo contava como progresso e nao desistia nunca.
 	if (cheb(sd->x, sd->y, md->x, md->y) > TARGET_NEAR) {
@@ -2974,7 +3036,7 @@ bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
 				const Cell to{ static_cast<int16>(tx), static_cast<int16>(ty) };
 				if (!g->ok(tx, ty) || !nav_server_leg(*g, { sd->x, sd->y }, to))
 					continue;
-				if (bot_walk(sd, b, to.x, to.y)) {
+				if (bot_walk_livre(sd, b, to.x, to.y)) {
 					b.kite_at = now;
 					b.state = "recuando";
 					return true;
@@ -4195,6 +4257,48 @@ bool arrival_cell(int16 m, const std::vector<int32>& mobs, int16& x, int16& y) {
 	return false;
 }
 
+/// #1416: mecânicas das dungeons nossas. Sai da área que vai explodir, de preferência para onde ainda alcança o alvo (#1454).
+bool dungeon_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (!midgard::dungeon_areas(*sd))
+		return false;
+	int16 x = 0, y = 0;
+	midgard::t_caminho cam;
+	const mob_data* md = b.target != 0 ? map_id2md(b.target) : nullptr;
+	int32 alcance = b.atk_mode == 2 ? skills_reach(sd, b) : std::max<int32>(1, status_get_range(sd));
+	if (b.skill_need_reach > 0 && b.skill_need_reach < alcance)
+		alcance = b.skill_need_reach;
+	switch (midgard::dungeon_bot(*sd, x, y, md, alcance, &cam)) {
+	case midgard::DBOT_ANDAR:
+		unit_stop_attack(sd);
+		if (pc_issit(sd))
+			stand_up(sd);
+		reset_route(b);
+		if (const unit_data* ud = unit_bl2ud(sd); ud != nullptr && ud->skilltimer != INVALID_TIMER)
+			if (const TimerData* td = get_timer(ud->skilltimer); td != nullptr && DIFF_TICK(td->tick, now) > 500)
+				unit_skillcastcancel(sd, 0);   // conjuração longa prende o personagem na área
+		dungeon_anda(sd, b, cam, true, now);
+		b.state = "saindo da area";
+		return true;
+	case midgard::DBOT_FICAR:
+		b.state = "saindo da area";
+		return true;
+	default:
+		// Lugar seguro: a luta segue. Só a andada de antes, que entraria na área, é refeita.
+		if (!b.player_walk && midgard::dungeon_cruza(*sd))
+			b.issued = { -1, -1 };
+		return false;
+	}
+}
+
+/// #1454: depois do turno, ninguém fica andando para dentro de uma área.
+void dungeon_freio(map_session_data* sd, const Bot& b, t_tick now) {
+	if (b.mode != Mode::Hunt || b.player_walk || DIFF_TICK(b.manual_until, now) > 0 || !midgard::dungeon_cruza(*sd))
+		return;
+	int16 x = 0, y = 0;
+	if (midgard::dungeon_bot(*sd, x, y) == midgard::DBOT_LIVRE)
+		unit_stop_walking(sd, USW_FIXPOS);
+}
+
 void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (pc_isdead(sd) && !b.was_dead) {
 		++b.deaths;
@@ -4204,6 +4308,13 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	b.was_dead = pc_isdead(sd);
 	if (b.mode == Mode::Hunt)
 		session_step(sd, b, now);
+	if (pc_isdead(sd) && midgard::dungeon_aqui(sd->m)) {   // #1415: quem levanta é a dungeon, e isso gasta um do grupo
+		b.target = 0;
+		b.goal_mob = 0;
+		reset_route(b);
+		b.state = "caido na dungeon";
+		return;
+	}
 	if (pc_isdead(sd)) {
 		// Token de Siegfried: levanta onde caiu e segue (com asa, se tiver, para sair dali).
 		// No Campo de Treino é de graça: não gasta o Token nem a asa (#1096).
@@ -4248,6 +4359,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		stop(sd, b, "o mapa mudou");
 		return;
 	}
+	if (b.mode == Mode::Hunt && dungeon_step(sd, b, now))
+		return;
 
 	if (sd->x != b.last_pos.x || sd->y != b.last_pos.y) {
 		if (b.last_pos.x >= 0)
@@ -4539,6 +4652,13 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		return;
 	}
 	const Cell t = b.route[j];
+	if (!midgard::dungeon_livre(*sd, t.x, t.y)) {   // #1454: há área no caminho: dá a volta, ou espera
+		midgard::t_caminho cam;
+		if (midgard::dungeon_caminho(*sd, b.goal.x, b.goal.y, 1, cam))
+			dungeon_anda(sd, b, cam, false, now);
+		b.last_move = now;
+		return;
+	}
 	if (walking && b.issued.x == t.x && b.issued.y == t.y)
 		return;  // ja indo para la
 	if (bot_walk(sd, b, t.x, t.y)) {
@@ -4605,6 +4725,7 @@ TIMER_FUNC(autocaca_timer) {
 			continue;
 		}
 		step(sd, it->second, tick);
+		dungeon_freio(sd, it->second, tick);
 		push_target(sd, it->second, tick);
 		++it;
 	}
@@ -8432,6 +8553,16 @@ std::vector<uint16> autocaca_rotation(map_session_data* sd) {
 		if (s.on && s.id != 0 && std::find(out.begin(), out.end(), s.id) == out.end())
 			out.push_back(s.id);
 	return out;
+}
+
+std::string autocaca_test_turno(map_session_data* sd) {
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it == autocaca::g_bots.end())
+		return "";
+	const t_tick now = gettick();
+	autocaca::step(sd, it->second, now);
+	autocaca::dungeon_freio(sd, it->second, now);
+	return it->second.state;
 }
 
 void autocaca_test_end(map_session_data* sd) {

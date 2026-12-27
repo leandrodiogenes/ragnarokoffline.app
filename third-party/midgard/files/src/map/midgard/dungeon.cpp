@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include <common/timer.hpp>
 #include <common/utilities.hpp>
 
 #include "../clif.hpp"
@@ -18,6 +19,8 @@
 #include "../population_engine.hpp"
 #include "../quest.hpp"
 #include "dungeon_dados.hpp"
+#include "dungeon_motor.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "quest_guide.hpp"
@@ -159,6 +162,81 @@ std::string ir(int32 fd, const std::string& req, map_session_data& sd, std::istr
 	return "";
 }
 
+/// Quem do grupo sem client segue junto: chamado quando o líder termina de carregar o mapa da instância.
+TIMER_FUNC(direto_timer) {
+	map_session_data* sd = map_charid2sd(id);
+	if (sd == nullptr || sd->fd <= 0)
+		return 0;
+	if (sd->prev == nullptr || sd->state.warping) {
+		if (data < 50)
+			add_timer(tick + 300, direto_timer, id, data + 1);
+	} else if (const map_data* md = map_getmapdata(sd->m); md != nullptr && md->instance_id > 0)
+		grupo_chamar(*sd);
+	return 0;
+}
+
+/// Entrar direto (#1423): faz o que o NPC da porta faria, sem pedir a história. Nível, grupo e espera continuam valendo; a variável da história não muda.
+std::string direto(int32 fd, const std::string& req, map_session_data& sd, std::istringstream& in) {
+	int32 id = 0;
+	in >> id;
+	const auto* d = std::find_if(std::begin(DUNGEON_DIRETAS), std::end(DUNGEON_DIRETAS), [id](const auto& x) { return x.id == id; });
+	if (in.fail() || d == std::end(DUNGEON_DIRETAS))
+		return "err|Esta dungeon só abre pelo NPC da entrada.";
+	if (pc_cant_act(&sd) || pc_isdead(&sd))
+		return "err|Feche loja, troca ou conversa com NPC antes de entrar.";
+	if (const map_data* md = map_getmapdata(sd.m); md == nullptr || md->instance_id > 0)
+		return "err|Saia da instância atual antes.";
+	if (map_getmapflag(sd.m, MF_NOWARP) && !pc_has_permission(&sd, PC_PERM_WARP_ANYWHERE))
+		return "err|Não é possível se teleportar deste mapa.";
+	const party_data* pd = sd.status.party_id > 0 ? party_search(sd.status.party_id) : nullptr;
+	if (pd == nullptr || !lider(sd))
+		return "err|Crie um grupo: quem abre a dungeon é o líder.";
+	if (pd->party.count < d->gente)
+		return "err|Pede " + std::to_string(d->gente) + " personagens no grupo.";
+	if (static_cast<int32>(sd.status.base_level) < d->nivel)
+		return "err|Pede o nível " + std::to_string(d->nivel) + ".";
+	std::vector<int32> cd;
+	std::vector<std::string> da;
+	numeros(d->cd, cd);
+	const int64 agora = time(nullptr);
+	for (int32 n = 0; n < sd.num_quests; ++n)
+		if (const quest& e = sd.quest_log[n]; e.time > agora && std::find(cd.begin(), cd.end(), e.quest_id) != cd.end())
+			return "err|Você já fez esta dungeon: espere liberar de novo.";
+	if (pd->instance_id > 0) {
+		const auto aberta = util::umap_find(instances, pd->instance_id);
+		if (aberta == nullptr || aberta->id != d->id)
+			return "err|O grupo já tem outra dungeon aberta.";
+	} else if (instance_create(sd.status.party_id, d->nome, IM_PARTY) <= 0)
+		return "err|Não foi possível abrir a dungeon.";
+	const auto idata = util::umap_find(instances, pd->instance_id);
+	if (idata == nullptr || idata->state != INSTANCE_BUSY)
+		return "err|A dungeon ainda está abrindo. Tente de novo em alguns segundos.";
+	if (fd > 0)
+		ui_reply(fd, req.c_str(), "ok|1");   // antes: a troca de mapa pode engolir a resposta
+	if (instance_enter(&sd, pd->instance_id, d->nome, -1, -1) != IE_OK) {
+		if (fd > 0)
+			clif_displaymessage(fd, "Dungeons: não foi possível entrar.");
+		return fd > 0 ? "" : "err|Não foi possível entrar.";
+	}
+	// só depois de entrar, como o NPC: entrada que falhou não gasta a vez. Espera vencida sai antes de dar outra.
+	for (const int32 q : cd)
+		if (quest_check(&sd, q, HAVEQUEST) >= 0)
+			quest_delete(&sd, q);
+	std::istringstream lista_da(d->da);
+	for (std::string q; std::getline(lista_da, q, ',');) {
+		const bool nova = q[0] == '=';
+		const int32 quest_id = std::atoi(q.c_str() + (nova ? 1 : 0));
+		if (quest_check(&sd, quest_id, HAVEQUEST) >= 0) {
+			if (!nova)
+				continue;
+			quest_delete(&sd, quest_id);
+		}
+		quest_add(&sd, quest_id);
+	}
+	add_timer(gettick() + 500, direto_timer, static_cast<int32>(sd.status.char_id), 0);
+	return fd > 0 ? "" : "ok|1";
+}
+
 std::string encerrar(map_session_data& sd) {
 	const int32 id = atual(sd);
 	const auto idata = util::umap_find(instances, id);
@@ -188,8 +266,15 @@ int32 dungeon_ui(int32 fd, map_session_data* sd, const char* message) {
 		out = estado(*sd, in);
 	else if (verbo == "ir")
 		out = ir(fd, req, *sd, in);
+	else if (verbo == "direto")
+		out = direto(fd, req, *sd, in);
 	else if (verbo == "encerrar")
 		out = encerrar(*sd);
+	else {   // as nossas (#1415)
+		std::string resto;
+		std::getline(in, resto);
+		motor_ui(fd, *sd, req, verbo, resto, out);
+	}
 	if (!out.empty())
 		ui_reply(fd, req.c_str(), out);
 	return 0;

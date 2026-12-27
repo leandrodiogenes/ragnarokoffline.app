@@ -22,7 +22,7 @@ export const NOME_MAPA = /^[a-z0-9_-]{1,11}$/;
 const MAPA = NOME_MAPA;
 const MAX_COPIAS = 30;
 /** Mapas que outras partes do jogo usam pelo nome: podem ser editados e trocados, nunca removidos. */
-export const FIXOS = { arpg_hub: 'a cidade ARPG Hub e o Campo de Treino usam', cell_game: 'a Arena de MVPs das Caçadas usa', hw_town: 'o evento de Halloween usa' };
+export const FIXOS = { arpg_hub: 'a cidade ARPG Hub e o Campo de Treino usam', cell_game: 'a Arena de MVPs das Caçadas usa', hw_town: 'o evento de Halloween usa', demonspace: 'a dungeon Ashen Throne usa' };
 
 /** O mapa de um projeto jogo:<mapa>, ou null se é um mod. */
 export function mapaDe(mod) {

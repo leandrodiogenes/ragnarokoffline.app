@@ -9,7 +9,10 @@ import shutil
 
 from selo import add_after
 
-FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js')
+FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js',
+         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js')
+# Monstros das dungeons próprias (mob_db_nativo.yml): o desenho de cada um. dg_* vem de patches/dungeons/client-data/sprite/monster.
+MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA'}
 
 
 def swap(path: Path, edits):
@@ -32,17 +35,19 @@ def apply(root: Path, rb: Path):
     for file, edits in {
         'src/Engine/MapEngine.js': [
             ("import BancoWindow, { bancoIcon } from 'UI/Components/BancoWindow/BancoWindow.js';",
-             "\nimport DungeonWindow, { dungeonIcon, dungeonTrack } from 'UI/Components/DungeonWindow/DungeonWindow.js';", 'UI/Components/DungeonWindow/DungeonWindow.js'),
-            ('\t\t\tbancoIcon.prepare();', '\n\t\t\tDungeonWindow.prepare();\n\t\t\tdungeonIcon.prepare();\n\t\t\tdungeonTrack.prepare();', 'DungeonWindow.prepare();'),
+             "\nimport DungeonWindow, { dungeonFim, dungeonIcon, dungeonLuta, dungeonTrack } from 'UI/Components/DungeonWindow/DungeonWindow.js';", 'UI/Components/DungeonWindow/DungeonWindow.js'),
+            ('\t\t\tbancoIcon.prepare();', '\n\t\t\tDungeonWindow.prepare();\n\t\t\tdungeonIcon.prepare();\n\t\t\tdungeonTrack.prepare();\n\t\t\tdungeonLuta.prepare();\n\t\t\tdungeonFim.prepare();', 'DungeonWindow.prepare();'),
             ('\t\tbancoIcon.append();', '\n\t\tdungeonIcon.append();\n\t\tdungeonTrack.append();', 'dungeonIcon.append();'),
             ("\t\t\tHudButtonDock.register({ icon: bancoIcon, label: 'Banco de itens', rank: 27 });",
              "\n\t\t\tHudButtonDock.register({ icon: dungeonIcon, label: 'Dungeons', rank: 28 });", 'HudButtonDock.register({ icon: dungeonIcon'),
         ],
         'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
             ("    component('BancoWindow')" + request, "\n    component('DungeonWindow')" + request, "component('DungeonWindow')?.setTransport"),
+            ("        if (command === 'mobfase') component('MobEditorWindow')?.phaseEvent?.(text);",
+             "\n        if (command === 'dungeon') component('DungeonWindow')?.serverEvent?.(text); // dungeons próprias (#1415)", "command === 'dungeon'"),
         ],
         'src/UI/UIScale.js': [
-            ('\tBancoWindow: TOP_LEFT,', '\n\tDungeonIcon: TOP_RIGHT,\n\tDungeonTrack: TOP_LEFT,\n\tDungeonWindow: TOP_LEFT,', 'DungeonWindow: TOP_LEFT'),
+            ('\tBancoWindow: TOP_LEFT,', '\n\tDungeonIcon: TOP_RIGHT,\n\tDungeonTrack: TOP_LEFT,\n\tDungeonLuta: TOP_LEFT,\n\tDungeonFim: TOP_LEFT,\n\tDungeonWindow: TOP_LEFT,', 'DungeonWindow: TOP_LEFT'),
         ],
     }.items():
         path = rb / file
@@ -50,6 +55,14 @@ def apply(root: Path, rb: Path):
         for anchor, block, marker in edits:
             source = add_after(source, anchor, block, marker, path)
         path.write_text(source, encoding='utf-8', newline='\n')
+    table = rb / 'src/DB/Monsters/MonsterTable.js'
+    source = table.read_text(encoding='utf-8').rstrip()
+    rows = [f"\t{mob}: '{name}'" for mob, name in MOBS.items() if f'\t{mob}:' not in source]
+    if rows:
+        if not source.endswith('};'):
+            raise SystemExit('dungeons: fim do MonsterTable.js mudou')
+        source = source[:-2].rstrip().rstrip(',') + ',\n\t// dungeons próprias (#1417)\n' + ',\n'.join(rows) + '\n};\n'
+        table.write_text(source, encoding='utf-8', newline='\n')
     note = '\t// Dungeons (#1413): no lugar desta janela, o quadro e a janela novos.\n'
     swap(rb / 'src/UI/Components/MemorialDungeon/MemorialDungeon.js', [
         ("MemorialDungeon.ensure = function ensure() {\n\tif (!this.info.name) {", f"MemorialDungeon.ensure = function ensure() {{\n{note}\tglobalThis.__dungeons?.memorialChanged();\n\tif (globalThis.__dungeons || !this.info.name) {{"),

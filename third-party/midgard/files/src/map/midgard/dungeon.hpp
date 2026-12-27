@@ -13,6 +13,8 @@
 //                         "wait":1 ainda na fila,"end":1 você pode encerrar}}
 //   ir <instância> [n]   teleporta para perto do NPC de entrada (n = 0) ou de quem resolve o que falta (n do gerar.py). Só os pontos da tabela;
 //                        vale também para mapa que não aceita teleporte (o NPC confere os requisitos dele). A resposta sai antes da troca de mapa.
+//   direto <instância>   (#1423) abre e entra sem falar com o NPC, só o líder e só as da DUNGEON_DIRETAS (gerar.py, campo dir). Dá as quests que ele daria.
+//   nossas, entrar, sair, repetir, vivo   as dungeons próprias: dungeon_motor.hpp
 //   encerrar             fecha a instância do grupo (só o líder), como o botão da Memorial Dungeon
 #ifndef MIDGARD_DUNGEON_HPP
 #define MIDGARD_DUNGEON_HPP

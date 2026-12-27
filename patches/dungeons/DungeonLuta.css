@@ -1,0 +1,41 @@
+/* Painel da luta e resultado das dungeons próprias (#1416). Tudo tem lugar fixo: avisar, encher ou acabar nunca muda o tamanho. */
+:host { --ui-mod: #9a6fd0; width: 640px; }
+.lt { position: relative; width: 640px; height: 172px; padding: 10px 14px; box-sizing: border-box; display: grid; grid-template-rows: 22px 24px 30px 34px 30px; row-gap: 3px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-lg); background: var(--ui-bg); box-shadow: var(--ui-shadow-sm), inset 0 3px 0 var(--ui-mod); color: var(--ui-tx); font: var(--ui-fs)/1.35 var(--ui-font); cursor: move; }
+.lt * { box-sizing: border-box; }
+.row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.grow { flex: 1; }
+.muted { color: var(--ui-tx-3); }
+.num { font-variant-numeric: tabular-nums; }
+.name { font-weight: 700; }
+.time { width: 60px; text-align: right; font-weight: 700; }
+.goal { font-weight: 600; }
+.cnt { width: 70px; text-align: right; }
+.hp { position: relative; height: 24px; border-radius: 6px; background: var(--ui-well); border: 1px solid var(--ui-line-2); overflow: hidden; }
+.hp .fill, .hp .sh { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+.hp .fill { background: var(--ui-bad); }
+.hp .sh { background: var(--ui-info); opacity: .85; }
+.hp .stop { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--ui-gold); visibility: hidden; }
+.hp .tx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-weight: 700; color: var(--ui-tx); text-shadow: 0 0 3px var(--ui-panel), 0 0 3px var(--ui-panel); }
+.alert { position: relative; height: 32px; border-radius: 6px; background: var(--ui-tile); display: flex; align-items: center; padding: 0 10px; overflow: hidden; color: var(--ui-tx-2); }
+.alert i { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--t, transparent); }
+.alert.bad { --t: var(--ui-bad); } .alert.info { --t: var(--ui-info); } .alert.warn { --t: var(--ui-warn); }
+.alert.bad, .alert.info, .alert.warn { background: color-mix(in srgb, var(--t) 24%, var(--ui-panel)); color: var(--ui-tx); font-weight: 700; font-size: calc(var(--ui-fs) + 2px); }
+.who { flex: 1; display: flex; gap: 6px; min-width: 0; }
+.who span { position: relative; width: 92px; height: 24px; padding: 0 7px; line-height: 22px; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1px); }
+.who span::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--v, 100%); background: var(--ui-ok); }
+.who span.dead { color: var(--ui-tx-3); text-decoration: line-through; }
+.who span.dead::after { width: 0; }
+.rev { width: 88px; text-align: right; }
+.lt .ui-btn { width: 72px; justify-content: center; }
+
+.fim { position: relative; width: 560px; }
+.fim .big { font-size: calc(var(--ui-fs) + 13px); font-weight: 700; margin: 4px 0 2px; }
+.fim .big.ok { color: var(--ui-ok); } .fim .big.bad { color: var(--ui-bad); }
+.fim .ui-win-body { padding: 14px 18px 16px; }
+.fim p { margin: 0 0 12px; color: var(--ui-tx-2); min-height: 20px; }
+.fim table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fim th { text-align: right; font-weight: 400; color: var(--ui-tx-3); padding: 4px 6px; }
+.fim td { text-align: right; padding: 7px 6px; border-top: 1px solid var(--ui-line); }
+.fim th:first-child, .fim td:first-child { text-align: left; }
+.fim .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

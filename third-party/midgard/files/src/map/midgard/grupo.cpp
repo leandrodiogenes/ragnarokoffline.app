@@ -1129,6 +1129,16 @@ map_session_data* grupo_conexao_de(const map_session_data& sd) {
 	return chave != 0 ? com_conexao(chave) : nullptr;
 }
 
+std::vector<map_session_data*> grupo_membros(map_session_data& sd) {
+	std::vector<map_session_data*> v{ &sd };
+	if (const auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+		for (const uint32 cid : it->second)
+			if (map_session_data* s = map_charid2sd(cid); s != nullptr && s != &sd)
+				v.push_back(s);
+	return v;
+}
+int32 grupo_chamar(map_session_data& sd) { return acao_chamar(sd); }
+
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
 	return ca != 0 && ca == chave_de(b);

@@ -1,0 +1,160 @@
+/**
+ * A luta das dungeons próprias (#1415, #1416): painel no alto da tela (etapa, vida do chefe com a parada marcada, aviso da mecânica, grupo e reviver),
+ * áreas no chão (DungeonAreas), falas do chefe (EventSpeech) e o resultado no fim. Tudo chega pelo `@@event dungeon` (dungeon_motor.hpp).
+ * O painel aparece com o primeiro aviso e some ao sair. O teleporte desmonta tudo: volta sozinho no aviso seguinte (um por segundo durante a luta).
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import EntityManager from 'Renderer/EntityManager.js';
+import { sayCard } from 'UI/Components/EventKit/EventKit.js';
+import DungeonAreas from './DungeonAreas.js';
+import { DIFS, GUIAS, NOSSAS } from './DungeonNossas.js';
+import css from './DungeonLuta.css?raw';
+
+const prefs = Preferences.get('DungeonLuta', { x: null, y: 96 }, 1.0);
+const mmss = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+const big = n => (n >= 1e9 ? `${(n / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mi` : Math.round(n).toLocaleString('pt-BR'));
+let call = null, last = null, at = 0, ring = 0;
+
+const panel = new GUIComponent('DungeonLuta', css);
+panel.render = () => `<div class="lt ui-widget">
+	<div class="row"><span class="name cut"></span><span class="muted dif"></span><span class="grow"></span><span class="time num" title="Tempo que falta"></span></div>
+	<div class="row"><span class="muted num st"></span><span class="goal cut grow"></span><span class="cnt num muted"></span></div>
+	<div class="hp"><span class="fill"></span><span class="sh"></span><span class="stop" title="A vida para aqui até a mecânica ser resolvida"></span><span class="tx"><span class="bn"></span><span class="bp num"></span></span></div>
+	<div class="alert"><span class="at cut"></span><i></i></div>
+	<div class="row"><div class="who"></div><span class="rev muted num" title="Quantas vezes o grupo ainda pode levantar"></span><button class="ui-btn sm out" title="Sai da dungeon com o grupo todo">Sair</button></div></div>`;
+panel.needFocus = false;
+panel.placement = false;   // o lugar é o do jogador, guardado aqui, como o quadro do EventKit
+const $ = s => panel.getRoot().querySelector(s);
+const text = (s, v) => { const n = $(s); if (n.textContent !== v) n.textContent = v; };
+
+/** O aviso da vez: [tom, texto, % da barra de tempo]. Sem mecânica, a dica da etapa, em tom neutro. */
+function alertOf(m, guide) {
+	const e = guide?.etapas[m.e];
+	if (m.st < 2) return ['info', m.st ? `Começa em ${m.s} s` : 'Esperando o grupo', 0];
+	if (m.st === 3) return ['info', 'Dungeon vencida!', 0];
+	if (m.st === 4) return ['bad', 'A dungeon falhou.', 0];
+	if (m.co === 1) return ['bad', 'Saia de perto dele! E prepare-se para voltar', 100];
+	if (m.co === 2) return ['bad', 'Volte para o miolo! O anel de fora vai explodir', 100];
+	if (m.pz && m.esc) return m.pz < 8000 ? ['bad', `Corra para o círculo claro: ${Math.ceil(m.pz / 1000)} s`, m.pz / 80] : ['warn', `Quebre o escudo: ${Math.ceil(m.pz / 1000)} s`, 100];
+	if (m.pz) return [m.pz < 10000 ? 'bad' : 'warn', `Só o guardião marcado toma dano: ${Math.ceil(m.pz / 1000)} s`, Math.min(100, m.pz / 100)];
+	if (m.mk.length) return ['warn', `Derrube ${m.mk.length > 1 ? `os ${m.mk.length} Ash Wraiths` : 'o Ash Wraith'} antes que ${m.mk.length > 1 ? 'curem' : 'cure'} o chefe`, 100];
+	return ['', e?.dica || '', 0];
+}
+function draw() {
+	if (!panel.__active || !last) return;
+	const m = last, d = NOSSAS.find(x => x.id === m.id), guide = GUIAS[m.id], e = guide?.etapas[m.e];
+	text('.name', d?.n || 'Dungeon');
+	text('.dif', DIFS[m.d] || '');
+	text('.time', m.st === 2 ? mmss(m.lim) : '');
+	text('.st', guide ? `${m.e + 1}/${guide.etapas.length}` : '');
+	text('.goal', e?.fazer || e?.t || '');
+	text('.cnt', m.st === 2 && m.x[1] ? `${m.x[0]}/${m.x[1]}` : '');
+	const on = m.hp >= 0, stop = $('.stop');
+	$('.fill').style.width = on ? `${m.hp / 10}%` : '0';
+	$('.sh').style.width = `${m.esc / 10}%`;
+	stop.style.visibility = on && m.piso > 0 ? 'visible' : 'hidden';
+	stop.style.left = `${m.piso / 10}%`;
+	text('.bn', on ? d?.b[0][1] || '' : m.st < 2 ? 'O chefe ainda dorme' : m.st === 2 ? 'O chefe ainda não apareceu' : '');
+	text('.bp', m.esc ? `escudo ${Math.ceil(m.esc / 10)}%` : on ? `${(m.hp / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1 })}%` : '');
+	const [tone, words, pct] = alertOf(m, guide), box = $('.alert');
+	box.className = `alert ${tone}`;
+	text('.at', words);
+	$('.at').title = words;
+	box.querySelector('i').style.width = `${pct}%`;
+	const who = $('.who');
+	while (who.children.length > m.g.length) who.lastChild.remove();
+	while (who.children.length < m.g.length) who.append(Object.assign(document.createElement('span'), { className: 'cut' }));
+	m.g.forEach(([name, hp, dead], i) => {
+		const c = who.children[i];
+		if (c.textContent !== name) c.textContent = name;
+		c.title = dead ? `${name}: caído` : `${name}: ${hp}% de vida`;
+		c.classList.toggle('dead', !!dead);
+		c.style.setProperty('--v', `${hp}%`);
+	});
+	text('.rev', `Reviver: ${m.v}`);
+}
+/** A marca no chão embaixo de quem precisa ser derrubado (guardião da vez, Ash Wraiths), acompanhando quem anda. */
+const marks = () => last.mk.map(gid => EntityManager.get(gid)?.position).filter(Boolean).map(p => [Math.round(p[0]), Math.round(p[1])]);
+const follow = () => DungeonAreas.follow(last?.st === 2 && last.mk.length ? marks : null);
+function off() {
+	last = null;
+	clearInterval(ring);
+	ring = 0;
+	DungeonAreas.show([]);
+	DungeonAreas.follow(null);
+	if (panel.__active) panel.remove();
+	if (result.__active) result.remove();
+}
+function place() {
+	const s = panel._host?.style;
+	if (!s) return;
+	s.left = `${Math.max(0, Math.min(innerWidth - 640, prefs.x ?? (innerWidth - 640) / 2))}px`;
+	s.top = `${Math.max(0, Math.min(innerHeight - 172, prefs.y))}px`;
+}
+async function ask(verb) {
+	try { const r = String(await call?.('dungui', verb, 10000) || ''); if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'O servidor não respondeu.'); return ''; } catch (error) { return error.message; }
+}
+panel.canStartDrag = event => !event.composedPath().some(n => n.tagName === 'BUTTON');
+panel.init = function () {
+	this.draggable('.lt');
+	this.getRoot().querySelector('.out').addEventListener('click', async () => { const why = await ask('sair'); if (why) globalThis.__dungeons?.fail(why); });
+	addEventListener('resize', () => { if (panel.__active) place(); });
+};
+panel.onAppend = function () { this._host.style.zIndex = '49'; place(); draw(); };   // atrás das janelas, como o quadro do EventKit
+panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.(); };
+
+// ---------------------------------------------------------------- resultado
+const result = new GUIComponent('DungeonFim', css);
+result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Mortes</th></tr></thead><tbody></tbody></table>
+	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn pri again">Tentar de novo</button></div></div></div>`;
+let end = null;
+const put = (r, s, v) => { r.querySelector(s).textContent = v; };
+result.init = function () {
+	const r = this.getRoot();
+	this.draggable('.ft');
+	r.querySelector('.cl').addEventListener('click', () => this.remove());
+	for (const [s, verb] of [['.go', 'sair'], ['.again', 'repetir']]) r.querySelector(s).addEventListener('click', async () => { const why = await ask(verb); if (why) globalThis.__dungeons?.fail(why); else if (result.__active) result.remove(); });
+};
+result.onAppend = function () {
+	const r = this.getRoot(), d = NOSSAS.find(x => x.id === end.id), n = end.g.length, sec = Math.max(1, end.ms / 1000), box = r.querySelector('.big');
+	box.textContent = end.ok ? 'Vitória' : 'Derrota';
+	box.className = `big ${end.ok ? 'ok' : 'bad'}`;
+	put(r, 'p', `${d?.n || 'Dungeon'}, ${DIFS[end.d]}: ${mmss(sec)}, ${end.mortes} morte${end.mortes === 1 ? '' : 's'}.${end.ok ? '' : ` ${end.por} Parou na etapa ${end.e + 1}, ${GUIAS[end.id]?.etapas[end.e]?.t || ''}.`}`);
+	const body = r.querySelector('tbody');
+	body.replaceChildren(...[...end.g].sort((a, b) => b[2] - a[2]).map(([name, dead, dmg]) => {
+		const tr = document.createElement('tr');
+		for (const v of [name, big(dmg), big(dmg / sec), String(dead)]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+		return tr;
+	}));
+	this._host.style.left = `${Math.max(0, (innerWidth - 560) / 2)}px`;
+	this._host.style.top = `${Math.max(0, (innerHeight - 230 - n * 34) / 2)}px`;
+	this.focus?.();
+};
+result.onKeyDown = function (event) { if (event.key !== 'Escape') return true; this.remove(); return false; };
+
+/** Um aviso do servidor. true = o painel mudou de situação (a janela de Dungeons se atualiza). */
+export function event(json) {
+	const m = typeof json === 'string' ? JSON.parse(json) : json;
+	if (m.k === 'luta') {
+		const news = !last || last.st !== m.st;
+		last = m; at = performance.now();
+		if (!panel.__active) panel.append();
+		if (m.st < 3 && result.__active) result.remove();
+		draw();
+		follow();
+		ring ||= setInterval(() => { if (last && last.st < 3 && performance.now() - at > 6000) off(); }, 1000);   // sem aviso há 6 s: não está mais lá
+		return news;
+	}
+	if (m.k === 'area') DungeonAreas.show(m.l.map(([, kind, x, y, r, ms, left, r0]) => ({ kind, x, y, r, r0, ms, left })));
+	else if (m.k === 'fala') sayCard({ who: m.q, text: m.t, tone: '#c98af0' }, 5);   // tema: dado (cor da fala do chefe)
+	else if (m.k === 'fim') { end = m; if (result.__active) result.remove(); result.append(); return true; }
+	else if (m.k === 'saiu') { off(); return true; }
+	return false;
+}
+export const setCall = fn => { call = fn; };
+export const inside = () => (last ? last.id : 0);
+export const dungeonLuta = UIManager.addComponent(panel);
+export const dungeonFim = UIManager.addComponent(result);

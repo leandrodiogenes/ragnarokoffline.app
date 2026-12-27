@@ -33,6 +33,7 @@
 #define MIDGARD_GRUPO_HPP
 
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 
@@ -78,6 +79,10 @@ map_session_data* grupo_lider_de(const map_session_data& sd);
 
 /// Os dois estão no mesmo grupo de personagens (#792: o Auto Caça configura um membro pela sua conexão).
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b);
+/// Dungeons próprias (#1415): todos os personagens carregados do grupo, com `sd` primeiro (sozinho = só ele).
+std::vector<map_session_data*> grupo_membros(map_session_data& sd);
+/// Traz para o lado de `sd` os membros sem client, como o Chamar da janela. Quantos vieram.
+int32 grupo_chamar(map_session_data& sd);
 /// Épico 56 (#830): quem do grupo de `sd` tem a conexão agora (você), ou nullptr sem grupo.
 map_session_data* grupo_conexao_de(const map_session_data& sd);
 

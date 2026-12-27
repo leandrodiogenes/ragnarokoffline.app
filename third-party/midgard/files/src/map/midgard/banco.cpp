@@ -154,7 +154,8 @@ std::vector<s_tok> tokens(std::string_view t) {
 bool digits(std::string_view v) { return !v.empty() && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c); }); }
 bool variable(std::string_view v) { return v[0] == '.' || v[0] == '@' || v[0] == '$'; }
 
-const std::set<std::string_view> GIVES = { "getitem", "getitem2", "getitem3", "getitem4", "getitembound", "getitembound2", "getitembound3", "getitembound4", "getnameditem", "getrandomoptgroupitem" };
+const std::set<std::string_view> GIVES = { "getitem", "getitem2", "getitem3", "getitem4", "getitembound", "getitembound2", "getitembound3", "getitembound4", "getnameditem", "getrandomoptgroupitem",
+	"makeitem", "makeitem2", "makeitem3", "makeitem4", "makeitemowned" };   // os makeitem põem no chão: tesouro e prêmio de dungeon (#1424)
 const std::set<std::string_view> QUESTY = { "setquest", "completequest", "checkquest", "isbegin_quest", "changequest", "erasequest", "getexp", "F_Quest", "F_QuestS" };
 
 /// Variáveis de um bloco: os valores postos direto (setarray, =) e de que outras variáveis cada uma sai. Com isso, `getitem .@id` é seguido

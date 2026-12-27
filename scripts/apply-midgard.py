@@ -1452,6 +1452,11 @@ for marker, anchor, block in [
     ('midgard::treino_reserve(', '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp && midgard::treino_immortal(*BL_CAST(BL_MOB, target))) { // Midgard: Campo de Treino\n',
      '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n\t\tmidgard::treino_reserve(*BL_CAST(BL_MOB, target), hp);\n'
      '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp && midgard::treino_immortal(*BL_CAST(BL_MOB, target))) { // Midgard: Campo de Treino\n'),
+    # Dungeons próprias (#1415): a vida de verdade (64 bits, com piso por etapa) é a do motor; a barra do monstro mostra a proporção.
+    ('#include "midgard/dungeon_motor.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/dungeon_motor.hpp" // Midgard\n'),
+    ('midgard::dungeon_golpe(', '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n',
+     '\tif (target->type == BL_MOB && hp > 0) // Midgard: dungeons próprias\n\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n'
+     '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n'),
     origin(1, '// Parse equipment', 'trace_begin(*sd)'),
     origin(2, 'base_status->def += sd->inventory_data[index]->def;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),
     origin(3, 'sd->bonus.arrow_atk += sd->inventory_data[index]->atk;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),

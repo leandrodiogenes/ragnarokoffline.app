@@ -1,7 +1,7 @@
 // Conta de "Pronta" da janela de Dungeons (#1413). node scripts/midgard/test-dungeons.mjs
 import { readFileSync } from 'node:fs';
 const load = async f => import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL(`../../patches/dungeons/${f}`, import.meta.url))).toString('base64'));
-const { default: DATA } = await load('DungeonDados.js'), { default: GUIDES } = await load('DungeonGuias.js'), { asks, situation, wait, stale, clock, span } = await load('DungeonEstado.js');
+const { default: DATA } = await load('DungeonDados.js'), { default: GUIDES } = await load('DungeonGuias.js'), { asks, situation, wait, stale, clock, span, areaRadius, holeRadius } = await load('DungeonEstado.js');
 let bad = 0;
 const ok = (what, got, want = true) => { const y = JSON.stringify(got) === JSON.stringify(want); if (!y) bad++; console.log(`${y ? 'OK   ' : 'FALHA'} ${what}${y ? '' : `: veio ${JSON.stringify(got)}, esperado ${JSON.stringify(want)}`}`); };
 const d = id => DATA.find(x => x.id === id);
@@ -22,11 +22,11 @@ ok('7 dias', L(1, { pt: [2, 1], q: [[60200, 1, 500000]] }), ['info', 'Em 6 dias'
 ok('a maior das duas esperas vale (Nidhoggur)', wait(d(4), S({ q: [[3135, 1, 200000], [3136, 1, 14400]] })), 200000);
 ok('grupo de 2', [L(1), L(1, { pt: [2, 0] })], [['warn', 'Grupo de 2'], ['ok', 'Pronta']]);
 ok('sem grupo continua pronta, com aviso no requisito', [L(12, { pt: [0, 0] }), situation(d(12), S({ pt: [0, 0] })).reqs[1][0]], [['ok', 'Pronta'], 'warn']);
-ok('item alugado (Culvert)', [L(6), L(6, { i: { 6436: 1 } })], [['warn', 'Falta item'], ['ok', 'Pronta']]);
-ok('fala antes (Isle of Bios)', [L(25), L(25, { q: [[15006, 2, 0]] })], [['warn', 'Falar antes'], ['ok', 'Pronta']]);
+ok('Entrar direto dispensa o item (Culvert) e a conversa (Isle of Bios)', [L(6), L(25), L(25, { q: [[15005, 1, 3600]] })], [['ok', 'Pronta'], ['ok', 'Pronta'], ['info', 'Em 1 h']]);
+ok('item que falta (Villa avançada)', L(73, { v: { ep18_main: 57 } }), ['warn', 'Falta item']);
 ok('missão em andamento (Jitterbug)', [L(24, { q: [[13181, 1, 0]] }), L(24)], [['ok', 'Pronta'], ['warn', 'Falar antes']]);
 ok('quest feita (2nd OS Search)', [L(42, { q: [[12452, 1, 0]] }), L(42, { q: [[12452, 2, 0]] })], [['warn', 'Falta quest'], ['ok', 'Pronta']]);
-ok('basta uma das quests (Bakonawa)', [L(10), L(10, { v: { malaya_bakona2: 15 } })], [['warn', 'Falta quest'], ['ok', 'Pronta']]);
+ok('basta uma das quests (Bakonawa)', situation(d(10), S({ v: { malaya_bakona2: 15 } })).reqs.filter(r => r[1].includes('Bakonawa')).map(r => r[0]), ['ok']);
 ok('Leon: só com a missão aceita', [L(14, { v: { saramemory: 3 } }), L(14, { v: { saramemory: 4 } })], [['warn', 'Falar antes'], ['ok', 'Pronta']]);
 ok('história: antes, na hora e depois', [L(53), L(53, { v: { ep17_2_main: 31 } }), L(53, { v: { ep17_2_main: 40 } })], [['warn', 'Falta história'], ['ok', 'Pronta'], ['', 'Já feita']]);
 ok('dia da semana', [L(46), L(46, { wd: 5 }), L(45, { wd: 0 })], [['warn', 'Só sexta'], ['ok', 'Pronta'], ['ok', 'Pronta']]);
@@ -47,5 +47,31 @@ for (const [id, g] of Object.entries(GUIDES)) {
 	});
 	ok(`guia ${x.n}: chefes, quadros e pontos no lugar`, errors, []);
 }
+// Dungeons próprias (#1415): a ficha e o guia do client contra o texto do servidor e a tabela de monstros
+const read = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
+const { NOSSAS, GUIAS, situacaoNossa } = await load('DungeonNossas.js'), texts = [...read('third-party/midgard/files/src/map/midgard/dungeon_proprias.hpp').matchAll(/\{ (\d+), R"\(([\s\S]*?)\)" \}/g)];
+const mobs = new Map([...read('patches/dungeons/server/db/mob_db_nativo.yml').matchAll(/- Id: (\d+)[\s\S]*?\n    Name: (.+)\n    Level: (\d+)/g)].map(m => [+m[1], [m[2], +m[3]]]));
+ok('nossas: as mesmas no client e no servidor', NOSSAS.map(x => x.id), texts.map(t => +t[1]));
+for (const [, id, body] of texts) {
+	const x = NOSSAS.find(n => n.id === +id), g = GUIAS[id], val = k => body.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1], three = k => { const v = val(k).split(',').map(Number); return v.length === 3 ? v : [v[0], v[0], v[0]]; };
+	ok(`${x.n}: nome, mapa, entrada, nível, tempo, vida e reviver iguais`, [x.n, x.e.slice(0, 3), x.lv, x.tempo, x.t, x.vida, x.reviver], [val('nome'), [val('mapa'), ...val('entra').split(',').map(Number)], +val('nivel'), three('tempo').map(v => v / 60), Math.max(...three('tempo')), three('vida').map(v => v / 1000), three('reviver')]);
+	ok(`${x.n}: uma etapa no guia para cada uma do servidor`, g.etapas.length, (body.match(/^etapa=/gm) || []).length);
+	ok(`${x.n}: chefe e monstros da ficha na tabela`, x.b.map(b => [b[1], b[2]]), x.b.map(b => mobs.get(b[0]) || null));
+	ok(`${x.n}: todo monstro das etapas existe`, [...body.matchAll(/(?:mob=|[=,])(309\d\d)/g)].filter(m => !mobs.has(+m[1])).map(m => m[1]), []);
+	const [, , side, x0, y0, w] = g.mapas[0];
+	ok(`${x.n}: pontos dentro do quadro e etapas com texto`, g.etapas.flatMap((e, i) => [...e.p.filter(p => p[0] <= x0 || p[1] <= y0 || p[0] >= x0 + w || p[1] >= y0 + w).map(p => p[2]), ...(e.t && e.fazer && e.d && e.dica && x0 + w <= side ? [] : [`etapa ${i + 1}`])]), []);
+	const own = (g, more = {}) => situacaoNossa(x, S(), { l: [[x.id]], g, in: 0, ...more });
+	ok(`${x.n}: situação`, [own([['A', x.lv]]).label, own([['A', 273], ['B', x.lv - 1]]).label, own([], { in: x.id }).label, own([], { l: [] }).label, situacaoNossa(x, S(), null).label], ['Pronta', `Nível ${x.lv}`, 'Você está dentro', 'Desligada', '…']);
+}
+// o círculo pintado é o que fere, com folga: a mesma conta do `cobre` do dungeon_motor.cpp, célula por célula
+for (let r = 2; r <= 16; ++r) {
+	const erros = [];
+	for (let x = 0; x <= 18; ++x) for (let y = 0; y <= 18; ++y) {
+		const n = x * x + y * y, d = Math.sqrt(n), conta = n <= r * r + r;
+		if (conta !== d < areaRadius(r) || conta !== d < holeRadius(r)) erros.push([x, y]);
+	}
+	ok(`área de raio ${r}: só pinta o centro das células que contam`, erros, []);
+}
+ok('área de raio 3: a célula segura mais perto fica fora da borda', Math.sqrt(13) - areaRadius(3) > .35, true);
 console.log(bad ? `${bad} FALHA(S)` : 'tudo certo');
 process.exit(bad ? 1 : 0);

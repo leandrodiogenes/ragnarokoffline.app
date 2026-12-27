@@ -56,6 +56,11 @@ for era in re pre-re; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/$era/item
 pull /rathena/db/re/mob_db_world.yml "$DBT/db/re/mob_db_world.yml"
 python "$(cygpath -w "$HERE/../apply-mobfix-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-mobfix-server"; exit 1; }
 slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/mob_db_world.yml" < "$DBT/db/re/mob_db_world.yml"
+# Mapas nativos e tabelas *_nativo (dungeons próprias, #1415): o que o bake-bounty-image.py põe na imagem.
+mkdir -p "$DBT/conf"; NAT="db/re/map_cache.dat db/map_index.txt conf/maps_athena.conf db/item_db.yml db/mob_db.yml npc/scripts_custom.conf"
+for f in $NAT; do pull "/rathena/$f" "$DBT/$f"; done
+for s in mapas eventos; do python "$(cygpath -w "$HERE/../apply-$s-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-$s-server"; exit 1; }; done
+for f in $NAT db/re/item_db_nativo.yml db/re/mob_db_nativo.yml; do slim exec -i "$MAPC" sh -c "cat > /rathena/$f" < "$DBT/$f"; done
 # NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
 slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /rathena/npc/native_mods/caixa/caixa.txt && echo "npc: npc/native_mods/caixa/caixa.txt" >> /rathena/conf/import/map_conf.txt' < "$DBT/npc/native_mods/caixa/caixa.txt"
 rm -rf "$DBT"

@@ -60,7 +60,7 @@ export function situation(d, s, now = s.at) {
 	add(few ? 'warn' : 'ok', gp > 1 ? `Grupo com ${gp} personagens` : 'Estar num grupo', !people ? (gp > 1 ? 'crie um grupo e chame outro personagem' : 'crie um grupo; pode ter só você')
 		: few ? 'falta gente no seu grupo' : lead ? 'você é o líder: é quem abre a dungeon' : 'quem abre a dungeon é o líder');
 	const tests = (d.need || []).map(n => [n, test(n, s)]), past = tests.some(x => x[1] === 2), miss = tests.find(x => x[1] === 0)?.[0];
-	for (const [n, r] of tests) add(r === 1 ? 'ok' : r === 2 ? 'info' : 'warn', n.t, r === 2 ? 'você já passou desta parte' : '', r === 0 ? n.ir || 0 : 0);
+	for (const [n, r] of tests) add(r === 1 ? 'ok' : r === 2 || d.dir ? 'info' : 'warn', n.t, r === 2 ? 'você já passou desta parte' : r === 0 && d.dir ? 'só pelo NPC: o Entrar direto dispensa' : '', r === 0 ? n.ir || 0 : 0);
 	const closed = d.day && !d.day.includes(s.wd);
 	if (d.day) add(closed ? 'warn' : 'ok', `Só abre ${d.day.length > 1 ? 'no' : 'na'} ${days(d.day)}`);
 	if (d.rep) add(left ? 'warn' : 'info', left ? `Libera em ${span(left)}` : `Repete ${d.rep}`, left ? `repete ${d.rep}` : stale(d, s, now) ? 'a primeira conversa só limpa a espera; fale de novo para abrir' : '');
@@ -71,8 +71,17 @@ export function situation(d, s, now = s.at) {
 	if (other || jl) return out('', other ? 'Outra classe' : 'Classe 70', other ? `Só quem vai virar ${d.job}` : 'Pede nível de classe 70');
 	if (past) return out('', 'Já feita', 'Você já passou desta parte da história');
 	if (left) return out('info', `Em ${span(left)}`, `Você já fez: libera em ${span(left)}`);
-	if (miss) return out('warn', d.k === 'h' ? 'Falta história' : miss.i ? 'Falta item' : miss.ir ? 'Falar antes' : 'Falta quest', miss.t);
+	if (miss && !d.dir) return out('warn', d.k === 'h' ? 'Falta história' : miss.i ? 'Falta item' : miss.ir ? 'Falar antes' : 'Falta quest', miss.t);
 	if (closed) return out('warn', d.day.length > 1 ? 'Sáb. e dom.' : 'Só sexta', `Só abre ${d.day.length > 1 ? 'no' : 'na'} ${days(d.day)}`);
 	if (few && gp > 1) return out('warn', `Grupo de ${gp}`, `Pede ${gp} personagens no grupo`);
+	if (miss) return out('ok', 'Pronta', people ? 'Entre direto daqui' : 'Crie um grupo antes');
 	return out('ok', 'Pronta', people ? 'Dá para entrar agora' : 'Falta só criar um grupo');
 }
+
+/**
+ * Raio desenhado de uma área (#1416). O servidor conta a célula quando dx² + dy² <= r² + r (`cobre`). A borda fica logo depois do centro da última
+ * célula contada, e a do miolo livre, logo antes da primeira que fere: quem está fora aparece fora.
+ */
+const soma2 = n => { for (let a = 0; a * a <= n; ++a) if (Number.isInteger(Math.sqrt(n - a * a))) return true; return false; };
+export function areaRadius(r) { let n = r * r + r; while (!soma2(n)) --n; return Math.sqrt(n) + .05; }
+export function holeRadius(r) { let n = r * r + r + 1; while (!soma2(n)) ++n; return Math.sqrt(n) - .05; }

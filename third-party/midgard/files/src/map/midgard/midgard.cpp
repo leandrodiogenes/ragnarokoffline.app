@@ -15,6 +15,7 @@
 #include "midgard.hpp"
 #include "bossnia.hpp"
 #include "treino.hpp"
+#include "dungeon_motor.hpp"
 #include "dpsmeter.hpp"
 #include "loot.hpp"
 #include "lootfiltro.hpp"
@@ -1269,6 +1270,7 @@ void init() {
 	album_init();
 	bossnia_init();
 	treino_init();
+	motor_init();  // dungeons próprias (#1415)
 	dpsmeter_init();
 	loot_init();
 	lootf_init();
@@ -1319,6 +1321,7 @@ void final() {
 	album_final();
 	bossnia_final();
 	treino_final();
+	motor_final();
 	dpsmeter_final();
 	loot_final();
 	lootf_final();

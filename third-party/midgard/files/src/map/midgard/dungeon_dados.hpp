@@ -94,4 +94,25 @@ constexpr s_dungeon_porta DUNGEON_PORTAS[] = {
 	{ 10004, 0, "ve_fild05", 313, 110 },
 };
 
+/// Entrar direto (#1423): o que o NPC da porta faz. `cd` = quests de espera; `da` = quests que ele dá ('=' dá de novo).
+struct s_dungeon_direta {
+	int32 id;
+	const char* nome;  ///< Name no instance_db
+	int32 nivel, gente;
+	const char* cd;
+	const char* da;
+};
+constexpr s_dungeon_direta DUNGEON_DIRETAS[] = {
+	{ 6, "Culvert", 90, 1, "12254", "12254" },
+	{ 7, "Octopus Cave", 0, 1, "4197", "4197" },
+	{ 10, "Bakonawa Lake", 140, 1, "12278", "12279,=12278" },
+	{ 25, "Isle of Bios", 160, 1, "15005", "15005,15007" },
+	{ 29, "Last room", 150, 1, "11379", "=11379,11380" },
+	{ 55, "Farm Lost in Time", 150, 1, "8587", "=8587,=8588" },
+	{ 56, "Water Garden", 0, 1, "16439", "=16437,=16439" },
+	{ 57, "Water Garden Hard", 180, 1, "16439", "=16438,=16439" },
+	{ 72, "Villa of Deception", 170, 1, "12522", "=12520,=12522" },
+	{ 77, "Airship Destruction", 0, 1, "12560", "12561,=12560" },
+};
+
 }  // namespace midgard
