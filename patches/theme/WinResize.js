@@ -20,6 +20,14 @@
  *   onEnd: () => salvar()           // ao soltar a pega e no clique duplo; útil quando o tamanho não mora em prefs.w/h.
  *   Sem `prefs`, o apply() não mexe no tamanho (a janela já pôs o seu); só chama o onResize.
  *
+ * WinResize.height(win, {...}): só a altura de um widget da HUD que normalmente cresce com o conteúdo (#1511, rastreadores das Caçadas).
+ *   box, prefs, min                  // como no attach (min é um número, a menor altura)
+ *   body: () => root.querySelector('.lista')   // a parte que rola: com altura escolhida, ela ocupa o que sobra
+ *   keys: ['h', 'hr'], key: () => (prefs.collapsed ? 'hr' : 'h')   // uma altura por modo; sem isto, só prefs.h
+ *   → { apply() }                    // chamar no onAppend e quando o modo muda
+ *   0 = automática (a do conteúdo, com o teto do CSS da janela). Clique duplo numa pega volta a ela. A altura é lembrada por
+ *   tela (define win.placeSize, ver UI/WindowPlace.js).
+ *
  * - O cursor do jogo é desenhado pela página (CursorManager) e não vira a seta de redimensionar: por isso cada pega tem uma
  *   faixa que acende no hover (classe `ui-rs` do UiKit.css). As pegas ficam por cima da borda, sem ocupar lugar no conteúdo.
  * - Puxar pela esquerda ou por cima move a janela junto (o lado oposto fica parado). Clique duplo numa pega volta ao padrão.
@@ -120,5 +128,28 @@ export function attach(win, { box, target, prefs, min = { w: 320, h: 200 }, keyW
 	return api;
 }
 
-const WinResize = { attach };
+/** Altura escolhida pelo jogador num widget de altura automática (ver o cabeçalho). */
+export function height(win, { box, body, prefs, min = 90, keys = ['h'], key = () => keys[0] }) {
+	const el = () => (typeof box === 'function' ? box() : box);
+	const put = () => {
+		const b = el();
+		if (!b) return;
+		const h = Number(prefs[key()]) || 0;
+		b.classList.toggle('ui-fixh', h > 0);
+		b.style.height = h > 0 ? `${Math.max(min, Math.min(window.innerHeight - 10, h))}px` : '';
+	};
+	body?.()?.classList.add('ui-fixh-body');
+	attach(win, {
+		box, dirs: ['n', 's'], min: { w: 0, h: min },
+		size: (_w, h) => { prefs[key()] = h; put(); },
+		onEnd: () => { prefs.save?.(); globalThis.__windowPlace?.sizeChanged(win); },
+	});
+	win.placeSize = {   // #1362: a altura de cada tela
+		get: () => Object.fromEntries(keys.map(k => [k, Number(prefs[k]) || 0])),
+		set: s => { for (const k of keys) prefs[k] = Number(s[k]) || 0; put(); prefs.save?.(); },
+	};
+	return { apply: put };
+}
+
+const WinResize = { attach, height };
 export default WinResize;

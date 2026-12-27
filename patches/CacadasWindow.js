@@ -1790,7 +1790,7 @@ function respawnInfo(rows) {
 	return box;
 }
 // ---- Favoritos (por conta do jogo neste PC), aviso e rastreador ----
-const mvpPrefs = Preferences.get('CacadasMvp', { fav: [], notify: 'all', trackHidden: false, collapsed: false, x: 12, y: 430 }, 1.0);
+const mvpPrefs = Preferences.get('CacadasMvp', { fav: [], notify: 'all', trackHidden: false, collapsed: false, x: 12, y: 430, h: 0, hr: 0 }, 1.0);
 if (!Array.isArray(mvpPrefs.fav)) mvpPrefs.fav = [];
 function isFav(mob) { return mvpPrefs.fav.includes(mob); }
 function toggleFav(mob) {
@@ -3741,7 +3741,7 @@ CacadasIcon.onAppend = function () {
 // Some sozinho sem caçada ativa; o jogador pode recolher (só títulos) ou
 // esconder (volta pelo botão "Rastreador" da janela). Posição lembrada.
 // ---------------------------------------------------------------------------
-const trackerPrefs = Preferences.get('CacadasTracker', { x: 12, y: 230, hidden: false, collapsed: false }, 1.0);
+const trackerPrefs = Preferences.get('CacadasTracker', { x: 12, y: 230, hidden: false, collapsed: false, h: 0, hr: 0 }, 1.0);
 const trackerCss = `:host{width:250px}
 #CacadasTracker{--ui-mod:#c96a5c;font:calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx);background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm),inset 0 var(--ui-strip) 0 var(--ui-mod,transparent);overflow:hidden}
 #CacadasTracker *{box-sizing:border-box}
@@ -3799,6 +3799,8 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-filtro{display:flex;gap:4px}
 #CacadasTracker .ct-filtro button{flex:1;padding:2px 4px;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #CacadasTracker{position:relative}
+#CacadasTracker.ui-fixh .ct-cfgbox:not([hidden]){flex:0 1 auto;min-height:0;overflow-y:auto}
+#CacadasTracker .ct-head button{position:relative;z-index:9}
 #CacadasTracker .ct-fila-fixo{position:sticky;top:-6px;z-index:2;padding:5px 0 0;margin-top:-5px;background:var(--ui-bg)}
 #CacadasTracker .ct-fila-go{display:block;width:100%;padding:5px 8px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
 #CacadasTracker .ct-fila-go:hover:enabled{filter:var(--ui-hov-f)}
@@ -3817,6 +3819,9 @@ CacadasTracker.render = () => '<div id="CacadasTracker"><div class="ct-head"><sp
 	+ '<button class="ct-cfg" title="Configurar">⚙</button><button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
 	+ '<div class="ct-cfgbox" hidden></div><div class="ct-body"></div><button class="ct-coletar" disabled><span>Coletar tudo</span><b>0</b></button><button class="ct-open">Abrir Caçadas</button></div>';
 CacadasTracker.needFocus = false;
+// #1511: altura escolhida nas pegas de cima e de baixo; aberto (h) e recolhido (hr) têm cada um a sua
+const alturas = { keys: ['h', 'hr'] };
+let ctAltura = null, mtAltura = null;
 CacadasTracker.init = function () {
 	this._host.style.left = `${trackerPrefs.x}px`;
 	this._host.style.top = `${trackerPrefs.y}px`;
@@ -3831,6 +3836,10 @@ CacadasTracker.init = function () {
 	r.querySelector('.ct-open').addEventListener('click', () => CacadasWindow.open());
 	r.querySelector('.ct-coletar').addEventListener('click', () => coletar(membros().length > 0, true));   // #1186
 	r.querySelector('.ct-cfg').addEventListener('click', event => { event.stopPropagation(); ctConfig(r); });
+	ctAltura = WinResize.height(this, {
+		...alturas, box: () => r.querySelector('#CacadasTracker'), body: () => r.querySelector('.ct-body'), min: 170,
+		prefs: trackerPrefs, key: () => (trackerPrefs.collapsed ? 'hr' : 'h'),
+	});
 };
 /** #904: caixinha de configuração do rastreador (engrenagem do cabeçalho): intervalo de atualização do grupo. */
 function ctConfig(r) {
@@ -4111,6 +4120,7 @@ CacadasTracker.update = function (force = false) {
 	if (!box) return;
 	box.classList.toggle('collapsed', !!trackerPrefs.collapsed);
 	r.querySelector('.ct-min').textContent = trackerPrefs.collapsed ? '+' : '−';
+	ctAltura?.apply();
 	const body = r.querySelector('.ct-body');
 	body.replaceChildren();
 	const open = r.querySelector('.ct-open');
@@ -4159,6 +4169,9 @@ CacadasTracker.onRemove = function () {
 const mvpTrackerCss = `:host{width:250px}
 #CacadasMvpTracker{font:calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx);background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);overflow:hidden}
 #CacadasMvpTracker *{box-sizing:border-box}
+#CacadasMvpTracker{position:relative}
+#CacadasMvpTracker .mt-head button{position:relative;z-index:9}
+#CacadasMvpTracker.ui-fixh .mt-msg{position:absolute;left:0;right:0;bottom:0;background:var(--ui-bg)}
 #CacadasMvpTracker .mt-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:var(--ui-field);border-bottom:1px solid var(--ui-line-2)}
 #CacadasMvpTracker .mt-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-tx);text-shadow:var(--ui-tx-shadow)}
 #CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
@@ -4286,6 +4299,10 @@ CacadasMvpTracker.init = function () {
 	box.addEventListener('mouseenter', () => { mtHover = true; });
 	box.addEventListener('mouseleave', () => { mtHover = false; mtHoverCard(null); this.update(); });
 	box.addEventListener('pointerover', event => mtHoverCard(event.target.closest?.('.mt-mvp') || null));
+	mtAltura = WinResize.height(this, {
+		...alturas, box: () => box, body: () => r.querySelector('.mt-body'), min: 90,
+		prefs: mvpPrefs, key: () => (mvpPrefs.collapsed ? 'hr' : 'h'),
+	});
 };
 function saveMtPosition() {
 	const host = CacadasMvpTracker._host;
@@ -4317,6 +4334,7 @@ CacadasMvpTracker.update = function () {
 	if (!box) return;
 	box.classList.toggle('collapsed', !!mvpPrefs.collapsed);
 	r.querySelector('.mt-min').textContent = mvpPrefs.collapsed ? '+' : '−';
+	mtAltura?.apply();
 	const favs = mvpPrefs.fav.slice();
 	const aliveN = favs.filter(mob => (isChefeFav(mob) ? chefeData.byMob.get(mob).maps.some(x => chefeAlive(x) > 0) : spawnsOf(mob).some(x => x.st === 1))).length;
 	r.querySelector('.mt-title').textContent = `Favoritos ${aliveN}/${favs.length}`;

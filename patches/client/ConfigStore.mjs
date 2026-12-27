@@ -43,7 +43,7 @@ function wholeGroup(key) {
 	if (/^ragnarok:plugin:ui-scale:/.test(key)) return 'video';
 	return '';
 }
-const GEOMETRY = /^(x|y|w|h|width|height|winW|winH|left|top|right|boardX|boardY|zIndex|show|reduce|pos|edge|magnet_.*)$/;
+const GEOMETRY = /^(x|y|w|h|hr|width|height|winW|winH|left|top|right|boardX|boardY|zIndex|show|reduce|pos|edge|magnet_.*)$/;
 const fieldGroup = field => (GEOMETRY.test(field) ? 'janelas' : field === 'hotkey' || field === 'keys' ? 'atalhos' : 'prefs');
 
 function asObject(text) {
