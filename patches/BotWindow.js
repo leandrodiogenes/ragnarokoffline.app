@@ -12,6 +12,7 @@
  *                                         -> ok|{...} | erro|motivo | conflito|{...}
  *   @botui <id> on | off                  -> ok|{...} | erro|motivo
  *   @botui <id> menu 1|0                  -> ok  (liga/desliga o status ao vivo)
+ *   @botui <id> usar <item> [<cid> 0|1]   -> ok|{l,e,kafra,g} (Usar na caçada, UsarNaCacada.js, #1340)
  *
  * Também exporta o BotIcon: botão fixo na HUD (fila dos ícones dos módulos, à esquerda do Selo), com um
  * ponto verde quando o bot está ligado. `@bot janela` no chat abre a janela.
@@ -20,6 +21,8 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import './UsarNaCacada.js';   // "Usar na caçada" no clique direito dos itens (#1340)
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
@@ -247,6 +250,7 @@ function conFrom(con) {
 	const a = con?.asa || [0, 14, 0, 0, 0, 0];
 	return {
 		vel: listFrom(con?.vel), cura: listFrom(con?.cura), exp: listFrom(con?.exp), buf: listFrom(con?.buf),
+		kafra: { on: con?.kafra ? !!con.kafra[0] : true, n: Number(con?.kafra?.[1]) || 3 },
 		asa: { mvp: !!a[0], dist: Number(a[1]) || 14, hp: Number(a[2]) || 0, cercado: Number(a[3]) || 0, semalvo: Number(a[4]) || 0, reserva: Number(a[5]) || 0 }
 	};
 }
@@ -273,7 +277,7 @@ const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};full=${d.full.on ? 1 : 0}:${d.full.hp}:${d.full.sp}:${d.full.item};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
 const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey(d.exp)};asa=${d.asa.mvp ? 1 : 0}:${d.asa.dist}:${d.asa.hp}:${d.asa.cercado}:${d.asa.semalvo}:${d.asa.reserva}`;
-const bufKey = d => `buf=${listKey(d.buf)}`;
+const bufKey = d => `buf=${listKey(d.buf)};kafra=${d.kafra.on ? 1 : 0}:${d.kafra.n}`;
 const naoKey = d => `nao=${d.nao.join(',')}`;
 // Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
 const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0};volta=${d.volta}`;  // #388: chefe no mesmo grupo; volta (s)
@@ -1088,14 +1092,14 @@ function drawList(key) {
 		return;
 	}
 	// Comida com espaço próprio: uma ativa por espaço. Marcou duas do mesmo, a de trás é reserva (#1252).
-	const SEAT = ['', 'prato', 'bebida', 'sobremesa', 'poção'], seatOf = id => (key === 'buf' && SLOT[id]) || 0;
+	const SEAT = ['', 'prato', 'bebida', 'sobremesa', 'poção', 'lanche', 'revestimento'], seatOf = id => (key === 'buf' && SLOT[id]) || 0;
 	const spare = id => seatOf(id) && list.ids.slice(0, list.ids.indexOf(id)).some(o => seatOf(o) === seatOf(id));
 	for (const { id, n } of shown) {
 		const order = list.ids.indexOf(id);
 		const chip = el('button', `bw-item${order >= 0 ? ' on' : ''}`), seat = seatOf(id) ? `${SEAT[seatOf(id)]}${order >= 0 && spare(id) ? ' (reserva)' : ''} · ` : '';
 		if (order >= 0) chip.append(el('em', '', String(order + 1)));
 		chip.append(itemImg(id), el('span', '', itemName(id)), el('small', '', `${seat}${n ? `×${n}` : 'acabou'}`));
-		ItemTooltip.attach(chip, id, { note: () => (order >= 0 ? `Marcado (${order + 1}º)${spare(id) ? ': reserva, entra quando o de antes acabar na mochila' : ''}: clique para tirar` : 'Clique para marcar (vai para o fim da ordem)') });
+		ItemTooltip.attach(chip, id, { note: () => (order >= 0 ? `Marcado (${order + 1}º)${spare(id) ? ': reserva, entra quando o de antes acabar' : ''}: clique para tirar` : 'Clique para marcar (vai para o fim da ordem)') });
 		chip.addEventListener('contextmenu', e => showItemInfo(id, e));
 		chip.addEventListener('click', () => {
 			if (order >= 0) list.ids.splice(order, 1);
@@ -1113,6 +1117,9 @@ function drawCon() {
 	drawList('cura');
 	drawList('exp');
 	drawList('buf');
+	$('.bw-kafra-on').checked = draft.kafra.on;
+	$('.bw-kafra-n').value = String(draft.kafra.n);
+	$('.bw-kafra-n').disabled = !draft.kafra.on;
 	const a = draft.asa;
 	const wing = server?.inv?.wing || [0, 0];
 	$('.bw-wing-count').textContent = `${wing[0]} na mochila${wing[1] ? ' + infinita' : ''}`;
@@ -1609,6 +1616,10 @@ async function toggleOn(want) {
 // Ciclo de vida
 // ---------------------------------------------------------------------------
 BotWindow.setTransport = fn => { ask = fn; };
+/** Pedido de outra peça ao Auto Caça, sempre do personagem que você controla (UsarNaCacada, #1340). */
+BotWindow.pedir = linha => ask ? ask(CMD, linha, 8000) : Promise.reject(Error('Ponte com o servidor indisponível.'));
+/** A configuração mudou por fora: relê, se não houver nada por salvar. */
+BotWindow.recarregar = () => { if (BotWindow.__active && !isDirty() && !busy) load(true); };
 
 /** Bot ligado agora (último status do servidor). A celebração de carta (#415) não espera o fim da luta com o bot jogando. */
 BotWindow.isOn = () => !!live?.on;
@@ -1618,6 +1629,12 @@ BotWindow.serverEvent = function (text) {
 	let data;
 	try { data = JSON.parse(text); } catch { return; }
 	if (data.open) { this.open(); return; }
+	if (data.falta) {   // #1340: a comida da lista acabou na mochila e na Kafra
+		const [, id, quem] = data.falta, img = el('span');
+		img.append(itemImg(id));
+		NotifyCenter.aviso({ icon: img, title: `Acabou: ${itemName(id)}`, text: `${quem} ficou sem, e não há mais na Kafra.`, click: () => BotWindow.open() });
+		return;
+	}
 	if (alvo) return;   // #792: o status ao vivo é do personagem que você controla; o do membro vem pelo get
 	if (data.dg) {  // diagnóstico por habilidade (linha própria, #491)
 		diagNow = data.dg;
@@ -1925,6 +1942,8 @@ BotWindow.init = function () {
 	root().querySelectorAll('.bw-card[data-list]').forEach(card => {
 		card.querySelector('.bw-list-on').addEventListener('change', e => { draft[card.dataset.list].on = e.target.checked; drawFoot(); });
 	});
+	$('.bw-kafra-on').addEventListener('change', e => { draft.kafra.on = e.target.checked; drawCon(); drawFoot(); });
+	$('.bw-kafra-n').addEventListener('change', e => { draft.kafra.n = Math.max(1, Math.min(50, Math.trunc(Number(e.target.value)) || 3)); e.target.value = String(draft.kafra.n); drawFoot(); });
 	$('.bw-asa-mvp').addEventListener('change', e => { draft.asa.mvp = e.target.checked; drawCon(); drawFoot(); });
 	$('.bw-asa-dist').addEventListener('change', e => { draft.asa.dist = Number(e.target.value); drawFoot(); });
 	const ASA_RANGE = { hp: [5, 80], cercado: [2, 10], semalvo: [3, 120] };

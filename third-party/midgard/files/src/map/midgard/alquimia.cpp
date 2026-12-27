@@ -13,6 +13,7 @@
 
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
+#include <common/timer.hpp>
 
 #include "../battle.hpp"
 #include "../clif.hpp"
@@ -26,9 +27,12 @@
 #include "../status.hpp"
 #include "../storage.hpp"
 #include "../unit.hpp"
+#include "alquimia_receitas.hpp"
+#include "cozinha.hpp"  // s_prato
 #include "craft.hpp"
 #include "grupo.hpp"
 #include "itemedit.hpp"
+#include "mesa.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
@@ -45,6 +49,8 @@ using namespace craft;
 
 constexpr const char* MODULE = "alquimia";
 constexpr const char* DIA = "#ALQ_D";   ///< limite por dia de cada receita, na conta
+constexpr const char* SALDO = "#ALQ_S";
+constexpr const char* EXP = "#ALQ_EXP";
 constexpr int32 ADMIN = 99;
 constexpr int32 LOTE = 100;        ///< usos por pedido
 constexpr t_itemid MEDICINE_BOWL = 7134, EMBRYO = 7142;
@@ -60,6 +66,13 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "tigela", 0, 0, 100 },
 	{ "sp", 0, 0, 100 },
 	{ "nivel", 200, 1, MAX_LEVEL },
+	{ "exp", 100, 10, 2000 },      // EXP de Alquimia, em %
+	{ "usar", 60, 0, 90 },         // quanto da EXP vem de usar o que foi feito, em %
+	{ "limite", 20, 0, 999 },      // vezes feitas e não usadas que ainda dão EXP; 0 = sem limite
+	{ "queda", 5, 0, 999 },        // quanto essa conta cai por dia
+	{ "estrela", 10, 0, 100 },     // duração a mais por estrela, em %
+	{ "falha", 1, 0, 1 },          // 0 = as receitas próprias nunca falham
+	{ "recarga", 20, 0, 600 },     // décimos de segundo entre duas poções de cura da Alquimia
 };
 int32 cfg(const char* key) {
 	if (std::strcmp(key, "nivel") == 0)
@@ -128,6 +141,31 @@ void learn(map_session_data* sd, const std::set<t_itemid>& books) {
 	pc_setaccountregstr(sd, reference_uid(add_str(LIVROS_REG), 0), text.c_str());
 }
 
+// ------------------------------------------------------------------ nível e técnicas (#1344)
+
+int64 reg_of(const std::string& name) { return reference_uid(add_str(name.c_str()), 0); }
+int64 get(const map_session_data* sd, const std::string& name) { return pc_readaccountreg(sd, reg_of(name)); }
+void put(map_session_data* sd, const std::string& name, int64 v) { pc_setaccountreg(sd, reg_of(name), v); }
+void bump(map_session_data* sd, const std::string& name, int64 n) {
+	if (n != 0)
+		put(sd, name, get(sd, name) + n);
+}
+std::string count_reg(int32 recipe) { return "#ALQ_N" + std::to_string(recipe); }
+
+/// Uma técnica a cada 10 níveis; valem nas receitas próprias. AlquimiaConta.js mostra as mesmas.
+struct s_tec {
+	int32 dose = 0, vezes = 1, dobro = 0, poupa = 0, acerto = 0, tudo = 0, exp = 0;
+	explicit s_tec(int32 lv) {
+		dose = lv >= 10 ? 2 : 0;                                    // unidades a mais nas poções de cura
+		vezes = lv >= 50 ? 2 : 1;                                   // poções de cura em dobro
+		dobro = lv >= 100 ? 30 : lv >= 70 ? 20 : lv >= 20 ? 10 : 0; // %: a receita rende o dobro (menos as gemas)
+		poupa = lv >= 80 ? 25 : lv >= 30 ? 10 : 0;                  // %: não gasta o reagente raro
+		acerto = lv >= 40 ? 100 : 0;                                // ‰
+		tudo = lv >= 90 ? 10 : 0;                                   // %: não gasta nada
+		exp = lv >= 60 ? 15 : 0;                                    // %
+	}
+};
+
 // ------------------------------------------------------------------ receitas
 
 bool in_groups(uint16 skill) {
@@ -136,6 +174,7 @@ bool in_groups(uint16 skill) {
 /// Uma receita pronta para usar: do jogo, do jogo com mudança do GM, ou criada (#1189).
 struct s_rec {
 	bool own = false, on = true, edited = false;
+	bool nova = false;        ///< receita própria (alquimia_receitas.hpp): chance pelo nível de Alquimia, técnicas e estrelas (#1345)
 	bool roll = false;        ///< sorteio próprio (criada, ou do jogo com chance fixa); senão, o skill_produce_mix inteiro
 	bool fixed = false;       ///< roll: chance fixa; senão, a conta da Pharmacy com ajuste
 	t_itemid nameid = 0, book = 0;
@@ -144,10 +183,14 @@ struct s_rec {
 	std::vector<std::pair<t_itemid, int32>> mats;
 	int32 chance = 1000, adj = 0;  ///< décimos de 1%
 	int32 lo = 1, hi = 1, zeny = 0, level = 0, day = 0;
+	int32 alq = 0;            ///< nível de Alquimia que a receita pede; 0 = nenhum
+	int32 exp = 0, exp_lv = 0;  ///< EXP em % de uma receita do nível `exp_lv`
+	int32 lot = 1;            ///< quantas unidades valem uma vez na conta da EXP
 	std::string family;       ///< família da janela; vazio = a de sempre
 	std::string text;         ///< como está gravada; vazio = original do jogo
 };
 std::map<int32, s_rec> g_recs;
+std::map<t_itemid, int32> g_by_item;   ///< item -> receita que dá a EXP dele; a própria ganha da do jogo
 std::vector<s_skill_produce_db> g_orig;   ///< produce_db como veio do arquivo
 uint32 g_seen = UINT32_MAX;
 
@@ -155,7 +198,7 @@ std::string key_of(int32 id) { return "r" + std::to_string(id); }
 /// "on=1;i=504;lo=1;hi=3;c=fix;p=650;a=0;z=5000;l=200;d=20;f=esp;m=504.10,2912361.2" por cima de `rec`. "" = certo; senão o motivo.
 std::string parse(const std::string& text, s_rec& rec) {
 	std::istringstream in(text);
-	std::string mode = rec.own ? "fix" : "jogo";
+	std::string mode = rec.own || rec.nova ? "fix" : "jogo";
 	int32 item = 0, on = 1;
 	for (std::string part; std::getline(in, part, ';');) {
 		const size_t cut = part.find('=');
@@ -172,7 +215,9 @@ std::string parse(const std::string& text, s_rec& rec) {
 		else if (k == "z") ok = number(v, 0, 999999999, rec.zeny);
 		else if (k == "l") ok = number(v, 0, MAX_LEVEL, rec.level);
 		else if (k == "d") ok = number(v, 0, 9999, rec.day);
-		else if (k == "c") ok = v == "fix" || v == (rec.own ? "skill" : "jogo"), mode = v;
+		else if (k == "n") ok = number(v, 0, OFICIO_MAX, rec.alq);
+		else if (k == "e") ok = number(v, 0, 5000, rec.exp);
+		else if (k == "c") ok = v == "fix" || (!rec.nova && v == (rec.own ? "skill" : "jogo")), mode = v;
 		else if (k == "f") ok = v.size() <= 8 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == std::string::npos, rec.family = v;
 		else if (k == "m") {
 			rec.mats.clear();
@@ -207,12 +252,50 @@ std::string parse(const std::string& text, s_rec& rec) {
 		return "A quantidade máxima é menor que a mínima.";
 	if (std::any_of(rec.mats.begin(), rec.mats.end(), [&](const auto& m) { return m.first == rec.nameid; }))
 		return "O produto está na lista de materiais.";
+	if (rec.own || rec.nova) {
+		rec.exp_lv = rec.alq;
+		rec.lot = std::max(1, (rec.lo + rec.hi + 1) / 2);
+	}
 	rec.edited = !rec.own;
 	rec.text = text;
 	return "";
 }
-/// A receita do jogo, sem mudança.
+/// Que nível de receita vale a EXP de uma do jogo (25% dela). O Change Material fica sem EXP: troca materiais em círculo.
+int32 classic_level(const s_skill_produce_db& r) {
+	switch (r.req_skill) {
+		case GN_S_PHARMACY: return 35;
+		case BO_BIONIC_PHARMACY: return 50;
+		case GN_MIX_COOKING: case GN_MAKEBOMB: return 25;
+		case AM_PHARMACY: break;
+		default: return 0;
+	}
+	for (int32 m = 0; m < MAX_PRODUCE_RESOURCE; ++m)
+		if (r.mat_id[m] != 0 && r.mat_amount[m] == 0)   // o livro diz a dificuldade
+			return r.mat_id[m] == 7144 ? 5 : r.mat_id[m] == 7133 ? 20 : 15;
+	return 5;
+}
+/// A receita como veio pronta: própria (601 em diante) ou do jogo, sem mudança.
 bool original(int32 i, s_rec& rec) {
+	for (const s_alquimia_receita& r : ALQUIMIA_RECEITAS) {
+		if (r.id != i)
+			continue;
+		rec = {};
+		rec.nova = rec.roll = rec.fixed = true;
+		rec.nameid = static_cast<t_itemid>(r.item);
+		rec.chance = 800;
+		rec.lo = r.lo;
+		rec.hi = r.hi;
+		rec.day = r.day;
+		rec.alq = rec.exp_lv = r.level;
+		rec.exp = r.exp;
+		rec.lot = std::max(1, (r.lo + r.hi + 1) / 2);
+		rec.family = r.family;
+		for (const auto& [mat, n] : r.mats)
+			rec.mats.emplace_back(static_cast<t_itemid>(mat), n);
+		return true;
+	}
+	if (i < 0 || i >= static_cast<int32>(g_orig.size()))
+		return false;
 	const s_skill_produce_db& r = g_orig[i];
 	if (r.nameid == 0 || !in_groups(r.req_skill))
 		return false;
@@ -220,6 +303,9 @@ bool original(int32 i, s_rec& rec) {
 	rec.nameid = r.nameid;
 	rec.req_skill = r.req_skill;
 	rec.req_skill_lv = r.req_skill_lv;
+	rec.exp = 25;
+	rec.exp_lv = classic_level(r);
+	rec.lot = 10;   // uma poção por vez: dez contam como uma receita
 	for (int32 m = 0; m < MAX_PRODUCE_RESOURCE; ++m) {
 		if (r.mat_id[m] == 0)
 			continue;
@@ -262,6 +348,18 @@ void load_recs() {
 		}
 		g_recs.emplace(i, std::move(rec));
 	}
+	for (const s_alquimia_receita& r : ALQUIMIA_RECEITAS) {
+		s_rec rec;
+		original(r.id, rec);
+		if (const std::string text = config_str(MODULE, key_of(r.id).c_str(), "x"); text != "x") {
+			s_rec now = rec;
+			if (const std::string why = parse(text, now); why.empty())
+				rec = now;
+			else
+				ShowWarning("Midgard: alquimia: receita %d com mudanca invalida (%s); valendo a original.\n", r.id, why.c_str());
+		}
+		g_recs.emplace(r.id, std::move(rec));
+	}
 	for (int32 i = OWN; i < OWN + MAX_OWN; ++i) {
 		const std::string text = config_str(MODULE, key_of(i).c_str(), "x");
 		if (text == "x")
@@ -273,6 +371,11 @@ void load_recs() {
 		rec.text = text;
 		g_recs.emplace(i, std::move(rec));
 	}
+	g_by_item.clear();
+	for (const bool nova : { true, false })
+		for (const auto& [i, r] : g_recs)
+			if (r.nova == nova && r.on && r.nameid != 0 && r.exp > 0 && r.exp_lv > 0)
+				g_by_item.emplace(r.nameid, i);
 }
 const s_rec& rec_of(int32 i) {
 	static const s_rec none;
@@ -298,8 +401,20 @@ struct s_ctx {
 	map_session_data* sd;
 	bool legacy;
 	int32 books, bowl;
+	int32 alq;                    ///< nível de Alquimia da conta
+	s_tec tec;
+	bool fails;
 	std::set<t_itemid> known;     ///< livros que contam agora
-	explicit s_ctx(map_session_data* who) : sd(who), legacy(access_of(*who) == BY_LEGACY), books(cfg("livros")), bowl(cfg("tigela")) {}
+	explicit s_ctx(map_session_data* who) : sd(who), legacy(access_of(*who) == BY_LEGACY), books(cfg("livros")), bowl(cfg("tigela")), alq(alquimia_level(who)), tec(alq), fails(cfg("falha") != 0) {}
+	int32 stars(int32 i) const { return rec_of(i).nova ? oficio_stars(get(sd, count_reg(i))) : 0; }
+	/// Receita própria: a chance dela no nível dela, +2,5% por nível acima, +2% por estrela e a técnica, em ‰.
+	int32 chance(int32 i) const {
+		const s_rec& r = rec_of(i);
+		return fails ? std::clamp(r.chance + 25 * (alq - r.alq) + 20 * stars(i) + tec.acerto, 1, 1000) : 1000;
+	}
+	bool cura(const s_rec& r) const { return r.family == "cura"; }
+	int32 dobro(const s_rec& r) const { return r.family == "gema" ? 0 : tec.dobro; }
+	int32 rende(const s_rec& r, int32 n) const { return cura(r) ? (n + tec.dose) * tec.vezes : n; }
 	int32 lv(uint16 skill) const { return level_of(*sd, skill, legacy); }
 	bool has_book(int32 i) const {
 		const t_itemid b = book_of(i);
@@ -308,16 +423,16 @@ struct s_ctx {
 	/// Nível da skill e Bio Ethics do Homunculus Supplement, como no skill_can_produce_mix.
 	bool has_skill(int32 i) const {
 		const s_rec& r = rec_of(i);
-		return lv(r.req_skill) >= r.req_skill_lv && (r.own || r.nameid != ITEMID_HOMUNCULUS_SUPPLEMENT || lv(AM_BIOETHICS) > 0);
+		return lv(r.req_skill) >= r.req_skill_lv && (r.own || r.nova || r.nameid != ITEMID_HOMUNCULUS_SUPPLEMENT || lv(AM_BIOETHICS) > 0);
 	}
-	bool has_level(int32 i) const { return static_cast<int32>(sd->status.base_level) >= rec_of(i).level; }
+	bool has_level(int32 i) const { return static_cast<int32>(sd->status.base_level) >= rec_of(i).level && alq >= rec_of(i).alq; }
 	bool open(int32 i) const { return has_skill(i) && has_book(i) && has_level(i); }
 	std::map<t_itemid, int64> mats(int32 i, int64 uses) const {
 		const s_rec& r = rec_of(i);
 		std::map<t_itemid, int64> out;
 		for (const auto& [id, n] : r.mats)
 			out[id] += uses * n * (r.roll ? 1 : sets_of(r.req_skill, lv(r.req_skill)));
-		if (!r.own && r.req_skill == AM_PHARMACY && bowl > 0)
+		if (!r.own && !r.nova && r.req_skill == AM_PHARMACY && bowl > 0)
 			out[MEDICINE_BOWL] += (uses * bowl + 99) / 100;
 		return out;
 	}
@@ -368,6 +483,13 @@ s_yield yield_of(const s_ctx& c, int32 i) {
 	const status_data& st = *status_get_status_data(*c.sd);
 	const int32 job = c.sd->status.job_level, base = c.sd->status.base_level;
 	s_yield y;
+	if (r.nova) {
+		y.chance = c.chance(i) * 10;
+		y.low = c.rende(r, r.lo);
+		y.high = c.rende(r, r.hi);
+		y.mean = static_cast<int64>(y.chance) * (y.low + y.high) * (100 + c.dobro(r)) / 20000;
+		return y;
+	}
 	if (r.roll) {
 		int64 per = r.chance * 10;
 		if (!r.fixed) {
@@ -510,6 +632,52 @@ s_livro livro_of(const s_ctx& c) {
 }
 
 runs g_runs(MODULE);
+bool g_making = false;   ///< o que é gasto numa receita sobe o nível dentro do make, que já conta na resposta
+
+/// Unidades sem usar que ainda dão EXP ao fazer.
+int64 room_of(const s_rec& r) { return static_cast<int64>(cfg("limite")) * r.lot; }
+int32 queda_of(const s_rec& r) { return cfg("queda") * r.lot; }
+
+/// O que aconteceu em `n` usos de uma receita própria. A falha devolve metade do material comum e nunca gasta reagente raro nem item da cadeia.
+struct s_roll {
+	int64 ok = 0, fail = 0, twice = 0, spared = 0, saved = 0, got = 0;
+	t_amounts use;
+};
+bool keeps(t_itemid id) {
+	if (ALQUIMIA_REAGENTES.count(static_cast<uint32>(id)) != 0)
+		return true;
+	const auto it = g_by_item.find(id);
+	return it != g_by_item.end() && rec_of(it->second).nova;
+}
+s_roll roll(const s_ctx& c, int32 i, int64 n) {
+	const s_rec& r = rec_of(i);
+	const uint32 chance = c.chance(i);
+	const int32 twice = c.dobro(r);
+	s_roll x;
+	for (int64 k = 0; k < n; ++k) {
+		if (rnd() % 1000 >= chance) {
+			++x.fail;
+			continue;
+		}
+		++x.ok;
+		int32 amount = c.rende(r, rnd_value(r.lo, r.hi));
+		if (static_cast<int32>(rnd() % 100) < twice) {
+			++x.twice;
+			amount *= 2;
+		}
+		x.got += amount;
+		if (static_cast<int32>(rnd() % 100) < c.tec.tudo)
+			++x.saved;
+		else if (static_cast<int32>(rnd() % 100) < c.tec.poupa)
+			++x.spared;
+	}
+	for (const auto& [id, need] : r.mats) {
+		const int64 done = x.ok - x.saved, q = ALQUIMIA_REAGENTES.count(static_cast<uint32>(id)) != 0 ? need * (done - x.spared) : keeps(id) ? need * done : need * done + (need * x.fail + 1) / 2;
+		if (q > 0)
+			x.use[id] = q;
+	}
+	return x;
+}
 
 // ------------------------------------------------------------------ respostas
 
@@ -543,9 +711,11 @@ std::string list(map_session_data* sd, int32 src) {
 			first = false;
 		}
 		out += "]";
-		if (r.own || r.edited)
-			out += ",{\"f\":\"" + r.family + "\",\"o\":" + (r.own ? "1" : "0") + ",\"z\":" + std::to_string(r.zeny) + ",\"l\":" + std::to_string(r.level) + ",\"d\":["
-				+ std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, DIA, i) : 0) + "]}";
+		const s_saldo s = r.exp_lv > 0 && r.exp > 0 ? saldo_of(sd, SALDO, r.nameid, queda_of(r)) : s_saldo{};
+		out += ",{\"f\":\"" + r.family + "\",\"o\":" + (r.own ? "1" : "0") + ",\"z\":" + std::to_string(r.zeny) + ",\"l\":" + std::to_string(r.level) + ",\"d\":["
+			+ std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, DIA, i) : 0) + "],\"v\":" + (r.nova ? "1" : "0") + ",\"n\":" + std::to_string(r.alq) + ",\"x\":["
+			+ std::to_string(r.exp_lv > 0 ? oficio_exp(r.exp_lv) * r.exp / r.lot : 0) + "," + std::to_string(r.nova ? get(sd, count_reg(i)) : 0) + "," + std::to_string(s.pend) + "," + std::to_string(room_of(r)) + ","
+			+ std::to_string(s.cred) + "," + std::to_string(r.lot) + "]}";
 		out += "]";
 	}
 	std::map<t_itemid, int64> bag;
@@ -563,7 +733,9 @@ std::string list(map_session_data* sd, int32 src) {
 		conf += std::string(conf.empty() ? "\"" : ",\"") + k.key + "\":" + std::to_string(cfg(k.key));
 	return "ok|{\"can\":" + std::to_string(can) + ",\"cfg\":{" + conf + "},\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"lv\":" + std::to_string(sd->status.base_level) + ",\"zeny\":" + std::to_string(sd->status.zeny)
 		+ ",\"sp\":" + std::to_string(sd->battle_status.sp) + ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd))
-		+ ",\"sk\":{" + skills + "},\"books\":[" + books + "],\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
+		+ ",\"al\":{\"exp\":" + std::to_string(get(sd, EXP)) + ",\"lv\":" + std::to_string(c.alq) + ",\"next\":[" + std::to_string(get(sd, EXP) - oficio_total(c.alq)) + ","
+		+ std::to_string(c.alq < OFICIO_MAX ? oficio_need(c.alq) : 0) + "],\"tot\":[" + std::to_string(get(sd, "#ALQ_TOT")) + "," + std::to_string(get(sd, "#ALQ_FAL")) + "," + std::to_string(get(sd, "#ALQ_DOB"))
+		+ "]},\"mesa\":\"" + mesa_text(*sd) + "\",\"sk\":{" + skills + "},\"books\":[" + books + "],\"r\":[" + out + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
 }
 
 /// Motivo de não poder fazer esta receita; vazio = pode.
@@ -574,7 +746,7 @@ std::string refusal(const s_ctx& c, int32 i) {
 		return "Só Alchemist e superiores, ou com o poder do Biolo no Legado.";
 	const s_rec& r = rec_of(i);
 	if (!c.has_level(i))
-		return "Precisa do nível de base " + std::to_string(r.level) + ".";
+		return c.alq < r.alq ? "Precisa do nível " + std::to_string(r.alq) + " de Alquimia." : "Precisa do nível de base " + std::to_string(r.level) + ".";
 	if (!c.has_skill(i))
 		return std::string("Precisa de ") + (c.lv(r.req_skill) < r.req_skill_lv ? skill_get_desc(r.req_skill) : skill_get_desc(AM_BIOETHICS)) + ".";
 	if (!c.has_book(i)) {
@@ -631,14 +803,17 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	if (last.first == key)
 		return last.second;
 	s_ctx c(sd);
+	const int32 was = c.alq;
+	const int64 exp_was = get(sd, EXP);
 	const bool kafra = src != SRC_BAG;
 	t_stock stock;
 	load(c, stock, recipe, src, chain != 0);
 	if (const std::string why = refusal(c, recipe); !why.empty())
 		return "err|" + why + " Nada foi gasto.";
-	std::string done, stop, why;
+	std::string done, stop, why, first, star;
 	std::map<t_itemid, int64> made, spent;
-	int64 paid = 0;
+	int64 paid = 0, noexp = 0;
+	struct s_flag { s_flag() { g_making = true; } ~s_flag() { g_making = false; } } making;
 	t_amounts& mine = g_runs.of(sd->status.char_id, key);
 	for (int32 budget = LOTE; stop.empty();) {
 		if (kafra && kafra_busy(sd)) {  // as páginas fora da memória não contam agora: esperar, não dizer que falta
@@ -652,6 +827,10 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		if (budget <= 0) {
 			stop = "batch";
 			break;
+		}
+		if (const int32 now = alquimia_level(sd); now != c.alq) {   // o nível pode subir no meio
+			c.alq = now;
+			c.tec = s_tec(now);
 		}
 		// O maior pedaço possível do que falta; sem material nem para um uso, para dizendo o que falta.
 		s_plan p = plan_of(livro_of(c), stock, recipe, uses, chain != 0);
@@ -669,7 +848,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		const s_rec& r = rec_of(step.recipe);
 		const s_yield y = yield_of(c, step.recipe);
 		int64 n = std::min<int64>(step.uses, budget);
-		while (n > 0 && !fits(sd, { { r.nameid, n * y.high } }, freed_weight(stock, c.mats(step.recipe, n), src)))
+		while (n > 0 && !fits(sd, { { r.nameid, n * y.high * (r.nova && c.dobro(r) > 0 ? 2 : 1) } }, r.nova ? 0 : freed_weight(stock, c.mats(step.recipe, n), src)))
 			n /= 2;
 		if (n <= 0) {
 			stop = "full";
@@ -690,7 +869,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 			}
 		}
 		const uint16 lv = static_cast<uint16>(std::max(1, c.lv(r.req_skill)));
-		if (const int32 pct = cfg("sp"); pct > 0) {
+		if (const int32 pct = r.nova ? 0 : cfg("sp"); pct > 0) {
 			const int64 each = (static_cast<int64>(skill_get_sp(r.req_skill, lv)) * pct + 99) / 100;
 			if (each > 0) {
 				n = std::min<int64>(n, sd->battle_status.sp / each);
@@ -703,7 +882,10 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		}
 		std::string from;
 		bool ok = true;
-		for (const auto& [id, need] : c.mats(step.recipe, n)) {
+		s_roll x;   // sorteado antes de tirar os materiais: a falha e as técnicas mudam quanto se gasta
+		if (r.nova)
+			x = roll(c, step.recipe, n);
+		for (const auto& [id, need] : r.nova ? x.use : c.mats(step.recipe, n)) {
 			t_taken taken;
 			ok = take_stock(sd, id, need, src, LOG_TYPE_PRODUCE, taken);
 			from += (from.empty() ? "[" : ",[") + std::to_string(id) + "," + taken_json(taken) + "]";
@@ -724,7 +906,15 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		if (r.day > 0)
 			add_today(sd, DIA, step.recipe, n);
 		std::vector<item> out;
-		{
+		if (r.nova) {
+			if (x.got > 0) {
+				item it = {};
+				it.nameid = r.nameid;
+				it.identify = 1;
+				it.amount = static_cast<int16>(x.got);
+				out.push_back(it);
+			}
+		} else {
 			// A skill vai no pedido: com 0, o skill_produce_mix lê nível 0 e a Special Pharmacy sai do vetor de quantidades.
 			make_scope scope(sd, r.req_skill, lv, c.legacy);
 			if (r.roll) {
@@ -753,23 +943,55 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 				mine[it.nameid] += it.amount;
 		}
 		deliver(sd, out, MODULE);
+		if (r.exp > 0 && r.exp_lv > 0 && (got > 0 || r.nova)) {
+			// Como na Cozinha: aqui sai só a parte de fazer; a de usar vem no alquimia_usou. Em centésimos até o fim.
+			const int32 queda = queda_of(r);
+			const int64 each = oficio_exp(r.exp_lv) * r.exp;
+			const double times = r.nova ? x.ok + x.fail * 0.25 : static_cast<double>(got) / r.lot;
+			int64 xp = static_cast<int64>(each * times * (100 - cfg("usar")) / 100);
+			if (const int64 room = room_of(r); room > 0 && got > 0) {
+				const int64 count = std::min(got, std::max<int64>(0, room - saldo_of(sd, SALDO, r.nameid, queda).pend));
+				xp = xp * count / got;
+				noexp += got - count;
+			}
+			saldo_made(sd, SALDO, r.nameid, got, queda);
+			if (r.nova) {
+				const int64 before = get(sd, count_reg(step.recipe));
+				if (before == 0 && x.ok > 0) {
+					xp += each * 5;
+					first += (first.empty() ? "" : ",") + std::to_string(step.recipe);
+				}
+				bump(sd, count_reg(step.recipe), x.ok);
+				if (const int32 now = oficio_stars(before + x.ok); now > oficio_stars(before))
+					star += (star.empty() ? "[" : ",[") + std::to_string(step.recipe) + "," + std::to_string(now) + "]";
+			}
+			bump(sd, EXP, oficio_round(xp * (100 + c.tec.exp) / 100 * cfg("exp") / 100));
+		}
+		if (r.nova) {
+			bump(sd, "#ALQ_TOT", x.ok);
+			bump(sd, "#ALQ_FAL", x.fail);
+			bump(sd, "#ALQ_DOB", x.twice);
+		}
 		obs_workshop(*sd, "workshop", "alchemy", std::to_string(r.nameid), n, got);
-		done += (done.empty() ? "[" : ",[") + std::to_string(step.recipe) + "," + std::to_string(n) + "," + std::to_string(got) + ",[" + from + "]]";
+		done += (done.empty() ? "[" : ",[") + std::to_string(step.recipe) + "," + std::to_string(n) + "," + std::to_string(got) + ",[" + from + "]"
+			+ (r.nova ? ",[" + std::to_string(x.ok) + "," + std::to_string(x.fail) + "," + std::to_string(x.twice) + "," + std::to_string(x.spared) + "," + std::to_string(x.saved) + "]]" : "]");
 		budget -= static_cast<int32>(n);
 		if (step.recipe == recipe)
 			uses -= n;
 		read_stock(sd, stock, kafra);
 	}
+	const int64 gained = get(sd, EXP) - exp_was;   // com a parte de usar do que virou ingrediente
 	if (!done.empty()) {
 		s_event e;
 		e.operation_id = new_operation_id(MODULE, sd->status.char_id);
 		e.event_type = "alchemy.make";
 		e.source = MODULE;
 		fill_actor(e, sd);
-		e.payload = "{\"r\":" + std::to_string(recipe) + ",\"use\":" + pairs(spent) + ",\"zeny\":" + std::to_string(paid) + ",\"made\":" + pairs(made) + "}";
+		e.payload = "{\"r\":" + std::to_string(recipe) + ",\"use\":" + pairs(spent) + ",\"zeny\":" + std::to_string(paid) + ",\"made\":" + pairs(made) + ",\"xp\":" + std::to_string(gained) + "}";
 		value_save(sd, std::move(e));
 	}
-	last = { key, "ok|{\"a\":[" + done + "],\"made\":" + pairs(made) + ",\"left\":" + std::to_string(uses) + ",\"stop\":\"" + stop + "\",\"why\":\"" + why + "\"}" };
+	last = { key, "ok|{\"a\":[" + done + "],\"made\":" + pairs(made) + ",\"left\":" + std::to_string(uses) + ",\"stop\":\"" + stop + "\",\"why\":\"" + why + "\",\"noexp\":" + std::to_string(noexp)
+		+ ",\"xp\":" + std::to_string(gained) + ",\"al\":[" + std::to_string(was) + "," + std::to_string(alquimia_level(sd)) + "],\"first\":[" + first + "],\"star\":[" + star + "]}" };
 	return last.second;
 }
 
@@ -817,6 +1039,14 @@ std::string settings() {
 	}
 	return "ok|{\"now\":{" + now + "},\"def\":{" + def + "},\"low\":{" + low + "},\"high\":{" + high + "}}";
 }
+std::string set_level(map_session_data* sd, std::istringstream& in) {
+	int32 lv = 0;
+	in >> lv;
+	if (in.fail() || lv < 1 || lv > OFICIO_MAX)
+		return "err|Use um nível de 1 a " + std::to_string(OFICIO_MAX) + ".";
+	put(sd, EXP, oficio_total(lv));
+	return "ok|1";
+}
 std::string change_settings(map_session_data* sd, std::istringstream& in) {
 	std::string text;
 	in >> text;
@@ -849,6 +1079,9 @@ std::string text_of(const s_rec& r) {
 	std::string m;
 	for (const auto& [id, n] : r.mats)
 		m += (m.empty() ? "" : ",") + std::to_string(id) + "." + std::to_string(n);
+	if (r.nova)
+		return "on=1;c=fix;p=" + std::to_string(r.chance) + ";lo=" + std::to_string(r.lo) + ";hi=" + std::to_string(r.hi) + ";z=0;l=0;d=" + std::to_string(r.day) + ";n=" + std::to_string(r.alq) + ";e="
+			+ std::to_string(r.exp) + ";f=" + r.family + ";m=" + m;
 	return "m=" + m;
 }
 /// rec: todas as receitas para o admin: criadas [id,"texto"] e do jogo [índice,item,skill,livro,"materiais originais","mudança ou nada"].
@@ -861,7 +1094,7 @@ std::string admin_list() {
 		}
 		s_rec first;
 		original(i, first);
-		game += (game.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(first.nameid) + "," + std::to_string(first.req_skill) + "," + std::to_string(first.book) + ",\""
+		game += (game.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(first.nameid) + "," + std::to_string(first.nova ? 0 : first.req_skill) + "," + std::to_string(first.book) + ",\""
 			+ text_of(first) + "\",\"" + json_esc(r.text.c_str()) + "\"]";
 	}
 	return "ok|{\"own\":[" + own + "],\"game\":[" + game + "]}";
@@ -885,7 +1118,7 @@ std::string admin_set(map_session_data* sd, std::istringstream& in) {
 		rec.own = true;
 		if (id != 0 && (!g_recs.count(id) || !rec_of(id).own))
 			return "err|Essa receita não existe mais.";
-	} else if (id < 0 || id >= MAX_SKILL_PRODUCE_DB || !original(id, rec) || !std::all_of(rec.mats.begin(), rec.mats.end(), [](const auto& m) { return plain_mat(m.first); }))
+	} else if (!original(id, rec) || !std::all_of(rec.mats.begin(), rec.mats.end(), [](const auto& m) { return plain_mat(m.first); }))
 		return "err|Essa receita do jogo não pode ser mudada.";
 	if (const std::string why = parse(text, rec); !why.empty())
 		return "err|" + why;
@@ -976,8 +1209,8 @@ int32 alquimia_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = list(sd, read_source(in));
 	else if (verb == "plan")
 		out = plan(sd, in);
-	else if (verb == "cfg" || verb == "cfgset")
-		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
+	else if (verb == "cfg" || verb == "cfgset" || verb == "ofnivel")
+		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : verb == "ofnivel" ? set_level(sd, in) : change_settings(sd, in);
 	else if (verb.rfind("rec", 0) == 0)
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "rec" ? admin_list() : verb == "recset" ? admin_set(sd, in) : verb == "recdel" ? admin_del(sd, in)
 			: verb == "rechist" ? admin_hist(in) : "err|Pedido desconhecido.";
@@ -991,6 +1224,82 @@ int32 alquimia_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = verb == "make" ? make(sd, in) : verb == "guardar" ? g_runs.store(sd, in) : homunculus(sd, in);
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+int32 alquimia_level(const map_session_data* sd) { return oficio_level(get(sd, EXP)); }
+
+void alquimia_usou(map_session_data& sd, uint32 item, int64 units) {
+	if (units <= 0 || g_recs.empty() || !sd.vars_ok || !active() || population_engine_is_population_pc(sd.id))
+		return;
+	load_recs();
+	const auto hit = g_by_item.find(static_cast<t_itemid>(item));
+	if (hit == g_by_item.end())
+		return;
+	const s_rec& r = rec_of(hit->second);
+	const int64 mine = saldo_used(&sd, SALDO, hit->first, units, queda_of(r));
+	if (mine <= 0)
+		return;
+	const int32 was = alquimia_level(&sd);
+	// Dez poções de cura valem uma receita: em décimos de milésimo até o fim, para a unidade não virar zero.
+	const int64 cents = oficio_exp(r.exp_lv) * r.exp * cfg("usar") * mine * (100 + s_tec(was).exp) / 100 * cfg("exp") / 100 / 100 / r.lot;
+	bump(&sd, EXP, oficio_round(cents));
+	const int32 now = alquimia_level(&sd);
+	if (now == was || g_making)
+		return;
+	const map_session_data* seen = grupo_conexao_de(sd);
+	if (seen == nullptr)
+		seen = &sd;
+	if (seen->fd > 0)
+		clif_displaymessage(seen->fd, ("@@event alquimia nivel " + std::to_string(was) + " " + std::to_string(now)).c_str());
+}
+
+int32 alquimia_duracao(const map_session_data& sd, uint32 item) {
+	if (g_recs.empty() || !sd.vars_ok || !active())
+		return 0;
+	load_recs();
+	const auto hit = g_by_item.find(static_cast<t_itemid>(item));
+	return hit == g_by_item.end() || !rec_of(hit->second).nova ? 0 : oficio_stars(get(&sd, count_reg(hit->second))) * cfg("estrela");
+}
+
+namespace {
+std::map<uint32, t_tick> g_drank;   ///< char_id -> quando a próxima poção de cura da Alquimia pode sair
+/// Poções de cura próprias, pela lista que veio pronta: a recarga vale mesmo com a janela desligada ou a receita mudada.
+const std::set<uint32>& curas() {
+	static const std::set<uint32> list = [] {
+		std::set<uint32> out;
+		for (const s_alquimia_receita& r : ALQUIMIA_RECEITAS)
+			if (std::string(r.family) == "cura")
+				out.insert(static_cast<uint32>(r.item));
+		return out;
+	}();
+	return list;
+}
+}  // namespace
+
+bool alquimia_cura(uint32 item) { return curas().count(item) != 0; }
+
+bool alquimia_espera(const map_session_data& sd, uint32 item) {
+	if (curas().count(item) == 0)
+		return false;
+	const auto it = g_drank.find(sd.status.char_id);
+	return it != g_drank.end() && DIFF_TICK(it->second, gettick()) > 0;
+}
+void alquimia_bebeu(const map_session_data& sd, uint32 item) {
+	if (curas().count(item) != 0)
+		g_drank[sd.status.char_id] = gettick() + cfg("recarga") * 100;
+}
+
+std::vector<s_prato> alquimia_proprias() {
+	std::vector<s_prato> out;
+	for (const auto& [id, r] : g_recs) {
+		if ((!r.nova && !r.own) || !r.on || r.nameid == 0)
+			continue;
+		s_prato p{ static_cast<uint32>(r.nameid), {} };
+		for (const auto& [mat, qty] : r.mats)
+			p.need.emplace_back(static_cast<uint32>(mat), static_cast<uint32>(qty));
+		out.push_back(std::move(p));
+	}
+	return out;
 }
 
 void alquimia_final() {

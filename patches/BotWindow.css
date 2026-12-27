@@ -52,6 +52,7 @@
 #BotWindow .bw-card-head h4 { margin: 0; }
 #BotWindow .bw-row { display: flex; align-items: center; gap: 14px; }
 #BotWindow .bw-row > div { flex: 1; }
+#BotWindow .bw-card[data-list="buf"] .bw-row + .bw-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ui-line); }
 #BotWindow .bw-row b { font: bold var(--ui-fs) var(--ui-font); color: var(--ui-tx); }
 #BotWindow .bw-hint { margin: 4px 0 0; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1.4; }
 #BotWindow .bw-hint b { color: var(--ui-tx); }

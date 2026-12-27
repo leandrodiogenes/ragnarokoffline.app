@@ -19,6 +19,7 @@
 #include "../status.hpp"
 #include "attributes.hpp"
 #include "compendium.hpp"
+#include "efeitos.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
 
@@ -266,13 +267,15 @@ int32 power_alchemy_level() {
 }
 
 int32 power_speed(const map_session_data& sd) {
-	return value_for(sd, SPEED);
+	return value_for(sd, SPEED) + efeitos_de(sd).andar;   // comida de movimento (#1401)
 }
 
 bool power_second_chance(map_session_data& sd, const block_list* src) {
 	// Sem agressor (comando, script) ou por conta própria, a morte é de verdade.
 	if (src == nullptr || src->id == sd.id || mapdata_flag_vs2(map_getmapdata(sd.m)))
 		return false;
+	if (efeito_fatal(sd))   // o da comida primeiro: volta antes (#1401)
+		return true;
 	const int32 minutes = value_for(sd, CHANCE);
 	const t_tick now = gettick();
 	const auto last = g_saved_at.find(sd.status.char_id);

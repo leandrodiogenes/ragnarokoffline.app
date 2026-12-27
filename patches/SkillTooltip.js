@@ -231,4 +231,6 @@ tip.addSection({ id: 'foot', order: 99, label: 'Linha de atalhos', render: () =>
 
 addCss(CSS);
 
+/** Para outros tooltips que mostram o texto da habilidade (BuffBar.js). */
+export { colorNodes, ink, reflow, textOf };
 export default tip;

@@ -18,29 +18,34 @@ import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
+import WinGuide from 'UI/Components/UiTheme/WinGuide.js';
 import StageFx from 'UI/Components/UiTheme/StageFx.js';
 import { playOnce } from 'UI/Components/ItemVisual/ItemVisual.js';
 import { runner } from 'UI/Components/CraftKit/CraftKit.js';
-import { FAMILIES, MAX_USES, STARS, TECS, conta, familyName, familyOf, huntPlan, titleOf } from './CozinhaConta.js';
+import OficioKit from 'UI/Components/CraftKit/OficioKit.js';
+import { EFFECT as ALQUIMIA } from 'UI/Components/AlquimiaWindow/AlquimiaDados.js';
+import UsarNaCacada from 'UI/Components/BotWindow/UsarNaCacada.js';   // #1340
+import { FAMILIES, MAX_USES, STARS, TECS, conta, familyName, familyOf, isClassic, titleOf } from './CozinhaConta.js';
 import { EFFECT, HOUR } from './CozinhaDados.js';
 import Mesa, { SLOT, SLOTS } from './CozinhaMesa.js';
+import { topics } from './CozinhaGuia.js';
 import html from './CozinhaWindow.html?raw';
 import css from './CozinhaWindow.css?raw';
 
-const win = new GUIComponent('CozinhaWindow', css);
-win.render = () => html;
+const win = new GUIComponent('CozinhaWindow', css + OficioKit.CSS);
+win.render = () => html.replace('<!--OFICIO-->', OficioKit.topo('Cozinha'));
 
 const icon = new GUIComponent('CozinhaIcon', ':host{--ui-mod:#d08a4e;right:51px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
 icon.render = () => '<button class="ui-hudbtn" title="Cozinha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 11h16v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM2 11h20"/><path style="stroke:var(--ui-gold)" d="M8 7c0-1.5 1.5-1.5 1.5-3M12 7c0-1.5 1.5-1.5 1.5-3M16 7c0-1.5 1.5-1.5 1.5-3"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('CozinhaWindow', { x: 280, y: 90, w: 0, h: 0, hotkey: null, kafra: true, first: 'bag', chain: true, fam: 'all', only: false, n: 10, dest: 'auto', all: false, fx: 'full' }, 1.0);
+const prefs = Preferences.get('CozinhaWindow', { x: 280, y: 90, w: 0, h: 0, hotkey: null, kafra: true, first: 'bag', chain: true, book: 'own', fam: 'all', only: false, n: 10, dest: 'auto', all: false, fx: 'full' }, 1.0);
 const src = () => prefs.kafra ? (prefs.first === 'kafra' ? 2 : 1) : 0;
 
-let ask = null, keepOpen = false, keyControl = null, resizer = null, hookedUI = null;
+let ask = null, keepOpen = false, keyControl = null, resizer = null, guide = null, hookedUI = null;
 let data = null, C = null;            // resposta do "list" e a conta sobre ela
-let deposits = [], drops = new Map(), dropsAt = 0, dropsBad = false;   // drops: item -> [[mapa, por 100 abates ×1000]]
+let deposits = [];
 let sel = 0, tab = 'rec', query = '', out = '', queue = [], run = null, point = null;   // run = { recipe, stop, id }; point = ponto certo em curso
 let epoch = 0, dirty = false, timer = null, tick = 0, gain = null;   // gain = o que a produção em curso rendeu além dos itens
 
@@ -60,7 +65,6 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 const save = () => prefs.save?.();
 const slot = id => `<span class="islot" data-slot="${id}"></span>`;
 const fillSlots = box => box.querySelectorAll('[data-slot]').forEach(s => ItemSlot.fill(s, plain(+s.dataset.slot), { count: 0 }));
-const starRow = n => `<span class="cz-stars" title="${n} de 5 estrelas"><b>${'★'.repeat(n)}</b>${'★'.repeat(5 - n)}</span>`;
 const strip = text => { const box = document.createElement('i'); box.innerHTML = text; return box.textContent; };
 
 function setMessage(text, tone = '') { const box = $('.cz-message'); box.textContent = text; box.title = text; box.className = `cz-message ${tone}`; UiTheme.winResult(win, text, tone); }
@@ -86,7 +90,7 @@ async function refresh() {
 		Mesa.read(raw.mesa || '-');
 		recount();
 		queue = queue.filter(j => C.get(j.i));   // receita que o admin desligou não fica na fila
-		if (!C.get(sel)) sel = (C.recipes.filter(r => r.open).at(-1) || C.recipes[0])?.i ?? 0;
+		if (!C.get(sel)) sel = (inBook().filter(r => r.open).sort((a, b) => a.level - b.level).at(-1) || C.recipes[0])?.i ?? 0;
 	} catch (error) {
 		if (mine !== epoch) return;
 		setMessage(error.message, 'bad');
@@ -129,28 +133,8 @@ function draw() {
 	$('.cz-admin').disabled = $('.cz-recipes').disabled = !data.admin;
 	drawLevel(); drawFamilies(); drawList(); drawPane();
 }
-function drawLevel() {
-	const [into, need] = data.next;
-	set($('.cz-lv b'), String(data.lv));
-	set($('.cz-name'), titleOf(data.lv));
-	set($('.cz-num'), need ? `${fmt(into)} / ${fmt(need)} EXP` : `${fmt(data.exp)} EXP · nível máximo`);
-	$('.cz-exp .ui-progress').style.setProperty('--v', `${need ? into / need * 100 : 100}%`);
-}
-/** Os quatro espaços de buff (#1252). Só muda o que mudou; o relógio redesenha a cada 10 s com a janela aberta. */
-function drawMesa() {
-	if (!win.__active) return;
-	for (const seat of $$('.cz-seat')) {
-		const slot = +seat.dataset.seat, now = Mesa.active(slot), item = now ? String(now.item) : '', box = seat.firstElementChild;
-		if (seat.dataset.item !== item) {
-			seat.dataset.item = item;
-			box.replaceChildren();
-			if (now) ItemSlot.fill(box, plain(now.item), { count: 0 });
-			seat.classList.toggle('on', !!now);
-		}
-		set(seat.lastElementChild, now ? Mesa.leftText(now.end - Date.now()) : 'livre');
-		seat.title = `${SLOTS[slot]}: ${now ? nameOf(now.item) : 'livre'}`;
-	}
-}
+const drawLevel = () => OficioKit.nivel(root(), { ...data, titulo: titleOf(data.lv) });
+const drawMesa = () => { if (win.__active) OficioKit.mesa(root(), nameOf); };
 function drawDest() {
 	const box = $('.cz-dest'), options = [['auto', 'Depósito certo do item'], ...deposits.map(d => [String(d.page), `Depósito ${d.page}${d.name ? ` · ${d.name}` : ''} (${d.used}/${d.max})`]), ['stop', 'Só parar']];
 	if (prefs.dest !== 'auto' && prefs.dest !== 'stop' && !options.some(o => o[0] === prefs.dest)) options.push([prefs.dest, `Depósito ${prefs.dest}`]);
@@ -159,8 +143,11 @@ function drawDest() {
 	box.value = prefs.dest;
 	$('.cz-all').disabled = prefs.dest === 'stop';
 }
+/** Pratos próprios ou Clássicos (#1343): a busca procura nos dois. */
+const inBook = () => C.recipes.filter(r => isClassic(r) === (prefs.book === 'old'));
 function drawFamilies() {
-	const box = $('.cz-fam'), groups = FAMILIES.map(([key]) => C.recipes.filter(r => familyOf(r) === key)), key = groups.map(g => `${g.filter(r => r.open).length}/${g.length}`).join();
+	$$('.cz-book button').forEach(b => b.classList.toggle('on', b.dataset.book === prefs.book));
+	const box = $('.cz-fam'), pool = inBook(), groups = FAMILIES.map(([key]) => pool.filter(r => familyOf(r) === key)), key = prefs.book + groups.map(g => `${g.filter(r => r.open).length}/${g.length}`).join();
 	if (box.dataset.counts !== key) {   // não `children.length`: o jogo já pôs a barra de rolagem dele aqui dentro
 		box.dataset.counts = key;
 		box.querySelectorAll('button').forEach(b => b.remove());
@@ -172,7 +159,7 @@ function drawFamilies() {
 			if (item) b.prepend(ItemSlot.img(plain(item)));
 			box.append(b);
 		};
-		add('all', 'Todas', 0, C.recipes);
+		add('all', 'Todas', 0, pool);
 		FAMILIES.forEach(([key, name, item], k) => { if (groups[k].length) add(key, name, item || groups[k][0].item, groups[k]); });
 		if (prefs.fam !== 'all' && !box.querySelector(`[data-fam="${prefs.fam}"]`)) prefs.fam = 'all';
 	}
@@ -191,7 +178,7 @@ function rowOf(r) {
 	const most = r.open ? C.most(r) : 0, small = row.querySelector('small'), can = row.querySelector('.can');
 	row.className = `cz-row${r.i === sel ? ' on' : ''}${r.open ? '' : ' off'}`;
 	set(row.firstElementChild, String(r.level));
-	set(small, effect(r.item));
+	set(small, SLOT[r.item] ? effect(r.item).replace(/ por 60 min$/, '') : effect(r.item));   // todas as próprias duram 60 min
 	small.title = effect(r.item);
 	can.classList.toggle('y', most > 0);
 	set(can.firstElementChild, r.open ? (most >= MAX_USES ? '30 mil+' : `${fmt(most)}×`) : '🔒');
@@ -203,7 +190,7 @@ const termOf = r => { if (!terms.has(r.i)) terms.set(r.i, norm(`${[r.item, ...r.
 function drawList() {
 	const box = $('.cz-list'), q = norm(query), top = box.scrollTop;
 	$('.cz-only').classList.toggle('on', prefs.only);
-	const list = C.recipes.filter(r => q ? termOf(r).includes(q) : prefs.fam === 'all' || familyOf(r) === prefs.fam).filter(r => !prefs.only || (r.open && C.most(r) > 0)).sort((a, b) => a.level - b.level || a.i - b.i);
+	const list = (q ? C.recipes.filter(r => termOf(r).includes(q)) : inBook().filter(r => prefs.fam === 'all' || familyOf(r) === prefs.fam)).filter(r => !prefs.only || (r.open && C.most(r) > 0)).sort((a, b) => a.level - b.level || a.i - b.i);
 	box.replaceChildren(...list.map(rowOf));
 	if (!list.length) box.innerHTML = `<div class="ui-empty">${prefs.only ? 'Nada dá para fazer com o que você tem. A aba Onde caçar mostra o que falta.' : 'Nenhuma receita aqui.'}</div>`;
 	box.scrollTop = top;
@@ -215,15 +202,18 @@ function drawPane() {
 	$$('.cz-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
 	set($('.cz-count'), `(${queue.length})`);
 	set($('.cz-pcount'), data.ped ? `(${data.ped.l.filter(p => p[2] >= p[1]).length}/3)` : '');
-	const pane = $('.cz-pane'), keep = pane.querySelector('.cz-scroll')?.scrollTop || 0;
+	const pane = $('.cz-pane'), keep = pane.querySelector('.cz-scroll, .ck-hunt')?.scrollTop || 0;
 	pane.innerHTML = { rec: recipeHtml, hunt: huntHtml, queue: queueHtml, ped: ordersHtml, lv: levelHtml }[tab]();
 	fillSlots(pane);
-	const now = pane.querySelector('.cz-scroll');
+	const now = pane.querySelector('.cz-scroll, .ck-hunt');
 	if (now) now.scrollTop = keep;
 	if (tab === 'hunt') loadDrops();
 }
 const idle = text => `<span class="ui-muted">${text}</span>`;
 const capText = r => r.top ? `<b>${label(r.top)}</b>${data.tec[5] ? ' em dobro' : ''}` : `<b>${data.tec[5] ? 'porção tripla' : 'porção em dobro'}</b>`;
+/** EXP de fazer e de usar, e quantos já feitos esperam para ser usados (#1341). */
+const expText = r => { const use = Math.round(r.exp * (data.cfg.usar ?? 0) / 100); return use ? `${fmt(r.exp - use)} EXP ao fazer e ${fmt(use)} ao usar` : `${fmt(r.exp)} EXP ao fazer`; };
+const pendText = r => r.room ? `<span title="Comer, dar ao Auto Caça ou gastar em outra receita abre lugar. Sozinha, a conta cai ${fmt(data.cfg.queda)} por dia.">Sem usar: <b>${fmt(r.pend)}</b> de ${fmt(r.room)}${r.pend >= r.room ? '. <span class="cz-warn">Use alguns: fazer mais não dá EXP agora</span>' : '; acima disso, fazer não dá EXP'}.</span>` : '';
 const extras = r => [r.zeny && `${fmt(r.zeny)} z por vez`, r.day && `${fmt(r.used)} de ${fmt(r.day)} hoje`].filter(Boolean).join(' · ');
 function recipeHtml() {
 	const r = current();
@@ -240,55 +230,28 @@ function recipeHtml() {
 			<td>${lack ? `<span class="lack">falta ${fmt(lack)}</span>` : q > C.have(id) ? '<span class="ui-tag info">faz antes</span>' : '<span class="ui-tag ok">tem</span>'}</td></tr>`;
 	};
 	const steps = p.steps.length > 1 ? `Faz nesta ordem: ${p.steps.map(([s, k], i) => `${i + 1}. <b>${label(s.item)}</b> ${fmt(k)}×`).join(' → ')}` : r.stars < 5
-		? `Você fez <b>${fmt(r.count)}</b>. Próxima estrela com <b>${fmt(STARS[r.stars])}</b>: +2% de dar certo e +1% de capricho.` : `Você fez <b>${fmt(r.count)}</b>. Cinco estrelas: este prato já é sua especialidade.`;
+		? `Você fez <b>${fmt(r.count)}</b>. Próxima estrela com <b>${fmt(STARS[r.stars])}</b>: +2% de dar certo, +1% de capricho e +${data.cfg.estrela ?? 0}% de duração.` : `Você fez <b>${fmt(r.count)}</b>. Cinco estrelas: este prato já é sua especialidade.`;
 	const why = blocked(r), can = Math.min(n, most), lot = data.cfg.ponto_lote, off = why || !can ? 'disabled' : '';
 	const main = why ? esc(why[0].toUpperCase() + why.slice(1)) : can ? `Cozinhar ${fmt(can)}${can < n ? ' (o que dá)' : ''}` : r.day && r.used >= r.day ? 'Limite de hoje usado' : r.zeny > data.zeny ? 'Falta zeny' : 'Falta ingrediente';
 	const go = point ? '<button class="ui-btn lg pri main hot" data-act="pull">Tirar do fogo!</button>' : run ? run.short ? '<button class="ui-btn lg pri main" disabled>Cozinhando…</button>' : '<button class="ui-btn lg danger main" data-act="stop">Parar</button>'
 		: `<button class="ui-btn lg pri main" data-act="make" ${off}>${main}</button>`;
-	return `<div class="cz-stage"><div class="cz-pot">${slot(r.item)}</div><h3 title="${esc(nameOf(r.item))}">${label(r.item)} ${starRow(r.stars)}</h3>
-			<div class="cz-note eff" title="${esc(effect(r.item))}">${SLOT[r.item] ? `<span class="ui-tag">${SLOTS[SLOT[r.item]]}</span> ` : ''}${esc(effect(r.item))}</div>
-			<div class="cz-chance"><span>Dá certo</span><b>${pct(r.chance)}</b><div class="ui-progress ok" style="--v:${r.chance / 10}%"><i></i></div><span class="per">${r.high > 1 ? r.low === r.high ? `${r.high} por vez` : `${r.low} a ${r.high} por vez` : '1 por vez'} · ${fmt(r.exp)} EXP</span></div>
+	return `<div class="cz-stage"><div class="cz-pot">${slot(r.item)}</div><h3 title="${esc(nameOf(r.item))}">${label(r.item)} ${OficioKit.estrelas(r.stars)}</h3>${UsarNaCacada.botao(r.item)}
+			<div class="cz-note eff" title="${esc(effect(r.item))}">${SLOT[r.item] ? `<span class="ui-tag">${SLOTS[SLOT[r.item]]}</span> ` : isClassic(r) ? '<span class="ui-tag" title="Prato do jogo: dá 25% da EXP">Clássico</span> ' : ''}${esc(effect(r.item))}${SLOT[r.item] && r.stars && data.cfg.estrela ? ` <span class="ui-tag ok" title="As estrelas da receita alongam o efeito">+${r.stars * data.cfg.estrela}% de tempo</span>` : ''}</div>
+			<div class="cz-chance"><span>Dá certo</span><b>${pct(r.chance)}</b><div class="ui-progress ok" style="--v:${r.chance / 10}%"><i></i></div><span class="per">${r.high > 1 ? r.low === r.high ? `${r.high} por vez` : `${r.low} a ${r.high} por vez` : '1 por vez'} · <span title="${expText(r)}">${fmt(r.exp)} EXP${data.cfg.usar ? `, ${fmt(Math.round(r.exp * data.cfg.usar / 100))} ao usar` : ''}</span></span></div>
 			<div class="cz-chance cap"><span>Capricho</span><b>${pct(r.cap)}</b><div class="ui-progress" style="--v:${r.cap / 10}%;--b:var(--ui-gold)"><i></i></div><span class="per" title="${esc(strip(capText(r)))}">${capText(r)}</span></div></div>
 		<div class="cz-qty"><span>Fazer</span><input class="ui-input cz-n" inputmode="numeric" maxlength="6" value="${n}"><span class="ui-seg">${[1, 10, 50, 100].map(k => `<button data-n="${k}" class="${n === k ? 'on' : ''}">${k}</button>`).join('')}<button data-n="max">Máximo</button></span><span class="mx">dá para ${most >= MAX_USES ? '30 mil+' : fmt(most)}</span><span class="grow"></span>
 			<label class="ui-switch" title="Faz antes o prato que falta, como os seis de um banquete"><input type="checkbox" class="cz-chain" ${prefs.chain ? 'checked' : ''}><i></i>Intermediários</label></div>
 		<div class="cz-mats cz-scroll"><table><tr><th>Ingrediente</th><th>Precisa</th><th>Mochila</th><th>Kafra</th><th>Situação</th></tr>${direct.map(([id, q]) => matRow(id, q)).join('')}${extra.map(id => matRow(id, 0, ' <small class="ui-muted">(do intermediário)</small>')).join('')}</table></div>
-		<div class="cz-steps">${steps}${extras(r) ? `<br>${esc(extras(r))}` : ''}</div>
+		<div class="cz-steps">${steps}<br>${[pendText(r), esc(extras(r))].filter(Boolean).join(' · ')}</div>
 		<div class="cz-cost"><div><small>Sai em média</small><b>${one(n * r.mean)}</b> un.</div><div title="${r.top ? esc(nameOf(r.top)) : 'O capricho já está na média ao lado'}"><small>Caprichados</small><b>${r.top ? one(n * r.topMean) : '—'}</b></div><div title="Preço base do Mercado Central de tudo o que a receita gasta"><small>Vale em ingredientes</small><b class="ui-zeny">${zeny(cost)}</b></div><div title="Preço base do Mercado Central"><small>Vale pronto</small><b class="ui-zeny">${zeny(sell)}</b></div></div>
 		<div class="cz-go">${go}<button class="ui-btn lg side" data-act="point" ${point || run ? 'disabled' : off} title="Cozinha até ${lot} por vez. Tire do fogo na hora certa: mais capricho e mais EXP. Errar não custa nada.">No ponto (${fmt(Math.min(lot, can || lot))})</button><button class="ui-btn lg side" data-act="queue" ${why || run || point ? 'disabled' : ''}>Pôr na fila</button></div>
 		<div class="cz-out">${out || idle('O resultado aparece aqui. Nunca compra nada: se faltar ingrediente, para e avisa.')}</div>`;
 }
 
 // ---------------------------------------------------------------- onde caçar
-const DROPS_TTL = 300000;
-let hunting = 0;
-/** Pede ao Atlas os mapas de cada ingrediente que ainda não veio. */
-async function loadDrops() {
-	const r = current();
-	if (!r) return;
-	if (Date.now() - dropsAt > DROPS_TTL) { drops = new Map(); dropsAt = Date.now(); }
-	const want = Object.keys(C.missing(r, 1, true)).map(Number).filter(id => !drops.has(id));
-	if (!want.length || hunting) return;
-	const mine = ++epoch0;
-	hunting = mine;
-	dropsBad = false;
-	await Promise.all(want.map(async id => { try { drops.set(id, await request(`item ${id}`, 'atlasui')); } catch (_e) { dropsBad = true; } }));
-	if (hunting === mine) hunting = 0;
-	if (win.__active && tab === 'hunt' && (!dropsBad || want.some(id => drops.has(id)))) drawPane();
-	else if (win.__active && tab === 'hunt') $('.cz-hunt').innerHTML = '<div class="ui-empty"><button class="ui-btn" data-act="drops">Sem resposta do servidor. Clique aqui para tentar de novo ↻</button></div>';
-}
-let epoch0 = 0;
-function huntHtml() {
-	const r = current();
-	if (!r) return '<div class="ui-empty">Escolha uma receita.</div>';
-	const lack = C.missing(r, prefs.n, false), have = !Object.keys(lack).length, need = have ? C.missing(r, prefs.n, true) : lack, ids = Object.keys(need).map(Number);
-	const ready = ids.every(id => drops.has(id)), plan = ready ? huntPlan(need, drops).slice(0, 40) : [], lonely = ready ? ids.filter(id => !drops.get(id).length) : [];
-	return `<div class="cz-head">${slot(r.item)}<div><b>${label(r.item)} ×${fmt(prefs.n)}</b><small>${have ? 'Você já tem tudo. Abaixo, o que a receita gasta e onde repor.' : `Faltam ${ids.length} ${ids.length === 1 ? 'ingrediente' : 'ingredientes'}, já contando os pratos intermediários.`}</small></div></div>
-		<div class="cz-need cz-chips">${ids.map(id => `<span class="chip ${lonely.includes(id) ? 'shop' : ''}" title="${label(id)}${lonely.includes(id) ? ': não cai de monstro; veja no NPC ou no Mercado' : ''}">${slot(id)}<b>${fmt(need[id])}</b></span>`).join('')}</div>
-		<div class="cz-hunt cz-scroll">${!ready ? `<div class="ui-empty">Procurando os mapas…</div>` : plan.length ? `<table class="ui-table"><thead><tr><th>Mapa</th><th>O que dá</th><th class="r" title="Abates, em média, para juntar tudo o que o mapa dá, com os seus bônus de drop">Abates</th></tr></thead><tbody>${
-			plan.map(m => `<tr data-map="${m.map}"><td><b>${esc(mapLabel(m.map))}</b><br><small>${m.map}</small></td><td><span class="cz-chips">${m.items.map(id => `<span class="chip" title="${label(id)}">${slot(id)}</span>`).join('')}</span></td><td class="r">${fmt(m.kills)}</td></tr>`).join('')}</tbody></table>`
-			: '<div class="ui-empty">Nenhum desses ingredientes cai de monstro.</div>'}</div>
-		<div class="cz-steps">${lonely.length ? `<b>Não caem de monstro:</b> ${lonely.map(label).join(', ')}. Compre no NPC ou no Mercado.` : 'Clique num mapa para abrir a ficha dele no Atlas, com o teleporte.'}</div>`;
-}
+const hunt = OficioKit.cacar({ request: (line, cmd) => request(line, cmd), redraw: () => drawPane(), vivo: () => win.__active && tab === 'hunt', feito: id => ALQUIMIA[id] ? 'faça na Alquimia' : '' });
+function loadDrops() { const r = current(); if (r) hunt.pedir(Object.keys(C.missing(r, 1, true)).map(Number)); }
+function huntHtml() { const r = current(); return r ? hunt.html(r.item, prefs.n, C.missing(r, prefs.n, false), C.missing(r, prefs.n, true)) : '<div class="ui-empty">Escolha uma receita.</div>'; }
 
 // ---------------------------------------------------------------- fila, pedidos e nível
 function queueHtml() {
@@ -298,7 +261,7 @@ function queueHtml() {
 		C.plan(r, Math.min(most, job.n), taken);
 		return `<div class="cz-row">${slot(r.item)}<span class="nm"><b>${label(r.item)} ×${fmt(job.n)}</b><small>${esc(effect(r.item))}</small></span><span class="st">${job.st || (blocked(r) ? `<span class="cz-bad">${esc(blocked(r))}</span>` : most >= job.n ? 'pronto para fazer' : `<span class="cz-bad">ingrediente para ${fmt(most)}</span>`)}</span><button class="ui-iconbtn" data-del="${k}" title="Tirar da fila" ${run ? 'disabled' : ''}>×</button></div>`;
 	}).join('');
-	return `<div class="cz-head">${slot(100080)}<div><b>Vários pratos de uma vez</b><small>Faz um depois do outro. Se um parar por falta de ingrediente, passa para o próximo.</small></div></div>
+	return `<div class="ck-head">${slot(100080)}<div><b>Vários pratos de uma vez</b><small>Faz um depois do outro. Se um parar por falta de ingrediente, passa para o próximo.</small></div></div>
 		<div class="cz-queue cz-scroll">${list || '<div class="ui-empty">Fila vazia. Clique em "Pôr na fila" numa receita.</div>'}</div>
 		<div class="cz-go">${run ? '<button class="ui-btn lg danger main" data-act="stop">Parar</button>' : `<button class="ui-btn lg pri main" data-act="runq" ${queue.length ? '' : 'disabled'}>Cozinhar a fila</button>`}<button class="ui-btn lg side" data-act="clearq" ${queue.length && !run ? '' : 'disabled'}>Esvaziar</button></div>
 		<div class="cz-out">${out || idle('O resultado de cada prato aparece aqui.')}</div>`;
@@ -307,16 +270,16 @@ function ordersHtml() {
 	const p = data.ped;
 	if (!p) return '<div class="ui-empty">Os pedidos do dia estão desligados neste servidor.</div>';
 	const done = p.l.filter(o => o[2] >= o[1]).length;
-	return `<div class="cz-head">${slot(100075)}<div><b>Três pedidos por dia</b><small>Conta qualquer prato que der certo. Pedidos novos à meia-noite do servidor.</small></div></div>
+	return `<div class="ck-head">${slot(100075)}<div><b>Três pedidos por dia</b><small>Conta qualquer prato que der certo. Pedidos novos à meia-noite do servidor.</small></div></div>
 		${p.l.map(([i, want, got], k) => { const r = C.get(i), ok = got >= want; return r ? `<div class="ui-card cz-order">${slot(r.item)}<div class="g"><b>${label(r.item)}</b><small>nível ${r.level} · ${esc(familyName(r))}</small><div class="ui-progress ok" style="--v:${Math.min(100, got / want * 100)}%"><i></i></div></div>
 			<span class="q">${fmt(got)} de ${fmt(want)}</span><span class="ui-tag ${ok ? 'ok' : 'ac'}">${ok ? 'entregue' : `+${fmt(p.xp)} EXP`}</span><button class="ui-btn sm" data-see="${i}" data-want="${Math.max(1, want - got)}">Ver receita</button><button class="ui-btn sm ghost" data-swap="${k}" ${ok || !p.swap || run ? 'disabled' : ''} title="Sorteia outro pedido no lugar">Trocar</button></div>` : ''; }).join('')}
 		<div class="ui-card cz-order">${slot(23604)}<div class="g"><b>Os três no mesmo dia</b><small>bônus por entregar tudo</small><div class="ui-progress ok" style="--v:${done / 3 * 100}%"><i></i></div></div><span class="q">${done} de 3</span><span class="ui-tag ${done === 3 ? 'ok' : 'ac'}">${done === 3 ? 'recebido' : `+${fmt(p.all)} EXP`}</span></div>
 		<div class="cz-steps">Trocas que restam hoje: <b>${p.swap}</b>.</div>`;
 }
 function levelHtml() {
-	const [cooked, fine, burnt] = data.tot, next = C.recipes.filter(r => !r.open).sort((a, b) => a.level - b.level).slice(0, 12), tried = C.recipes.filter(r => r.count).length, stars = C.recipes.reduce((n, r) => n + r.stars, 0);
+	const [cooked, fine, burnt] = data.tot, next = C.recipes.filter(r => !r.open && !isClassic(r)).sort((a, b) => a.level - b.level).slice(0, 12), tried = C.recipes.filter(r => r.count).length, stars = C.recipes.reduce((n, r) => n + r.stars, 0);
 	return `<div class="cz-stats"><div class="ui-stat"><span>Pratos feitos</span><b>${fmt(cooked)}</b></div><div class="ui-stat"><span>Caprichados</span><b>${fmt(fine)}</b></div><div class="ui-stat"><span>Queimados</span><b>${fmt(burnt)}</b></div><div class="ui-stat"><span>Provadas</span><b>${tried} de ${C.recipes.length}</b></div><div class="ui-stat"><span>Estrelas</span><b>${stars} de ${C.recipes.length * 5}</b></div></div>
-		<div class="cz-two"><div class="ui-card cz-scroll"><h3 class="ui-sec">Técnicas</h3>${TECS.map(([lv, name, text]) => `<div class="cz-tec ${data.lv >= lv ? 'on' : ''}"><span class="lv">${lv}</span><div><b>${name}</b><small>${text}</small></div></div>`).join('')}</div>
+		<div class="cz-two"><div class="ui-card cz-scroll"><h3 class="ui-sec">Técnicas</h3>${OficioKit.tecnicas(TECS, data.lv)}</div>
 		<div class="ui-card cz-next"><h3 class="ui-sec">Próximas receitas</h3>${next.map(r => `<div class="cz-row" data-see="${r.i}"><span class="lv">${r.level}</span>${slot(r.item)}<span class="nm"><span>${label(r.item)}</span><small>${esc(effect(r.item))}</small></span></div>`).join('') || '<div class="ui-empty">Você já abriu todas.</div>'}</div></div>`;
 }
 
@@ -332,7 +295,7 @@ function verdict(x) {
 	if (!x.done) return ['Nada foi feito', strip(x.why)];
 	if (!g.ok) return [x.done === 1 ? 'Queimou!' : `As ${fmt(x.done)} panelas queimaram!`, `+${fmt(g.xp)} EXP mesmo assim`];
 	const main = x.made[x.r.item] || 0, fine = x.r.top ? x.made[x.r.top] || 0 : 0;
-	const bits = [g.caps && main && (fine ? `+${fmt(fine)} ${nameOf(x.r.top)} no capricho` : `${fmt(g.caps)} no capricho`), g.burnt && `${fmt(g.burnt)} ${g.burnt === 1 ? 'queimou' : 'queimaram'}`, g.saved && `${fmt(g.saved)} sem gastar`, `+${fmt(g.xp)} EXP`].filter(Boolean);
+	const bits = [g.caps && main && (fine ? `+${fmt(fine)} ${nameOf(x.r.top)} no capricho` : `${fmt(g.caps)} no capricho`), g.burnt && `${fmt(g.burnt)} ${g.burnt === 1 ? 'queimou' : 'queimaram'}`, g.saved && `${fmt(g.saved)} sem gastar`, `+${fmt(g.xp)} EXP`, g.noexp && `${fmt(g.noexp)} sem EXP`].filter(Boolean);
 	return [main ? `+${fmt(main)} ${nameOf(x.r.item)}` : `Caprichou! +${fmt(fine)} ${nameOf(x.r.top)}`, bits.join(' · ')];
 }
 function working(r, goal) {
@@ -353,7 +316,7 @@ function card(x) {
 	const places = Object.entries(x.from).map(([page, q]) => `${fmt(q)} ${+page ? `da Kafra p.${page}` : 'da Mochila'}`), kept = Object.entries(x.put).map(([page, q]) => `${fmt(q)} no depósito ${page}`);
 	if (places.length) parts.push(`Ingredientes: ${places.join(', ')}.`);
 	if (kept.length) parts.push(`Guardou na Kafra: ${kept.join(', ')}.`);
-	const sub = [total > 1 && `${fmt(g.ok)} de ${fmt(total)} deram certo`, g.caps && `${fmt(g.caps)} no capricho`, g.saved && `${fmt(g.saved)} sem gastar ingrediente`, g.xp && `+${fmt(g.xp)} EXP`].filter(Boolean).join(' · ');
+	const sub = [total > 1 && `${fmt(g.ok)} de ${fmt(total)} deram certo`, g.caps && `${fmt(g.caps)} no capricho`, g.saved && `${fmt(g.saved)} sem gastar ingrediente`, g.xp && `+${fmt(g.xp)} EXP`, g.noexp && `<span class="cz-warn">${fmt(g.noexp)} sem EXP: use os que já fez</span>`].filter(Boolean).join(' · ');
 	return `<div class="cz-res ${tone}"><b class="n">${n ? `+${fmt(n)}` : tone === 'bad' ? '✕' : '!'}</b><div class="t"><b>${items || `${label(x.r.item)}: ${esc(title.toLowerCase())}`}</b> <span>${sub}</span>${total > 1 ? `<div class="cz-split"><i style="width:${g.ok / total * 100}%"></i></div>` : ''}${parts.length ? `<small>${parts.join(' ')}</small>` : ''}</div></div>`;
 }
 function flash(tone) { const box = win.__active && $('.cz-out'); if (box && prefs.fx !== 'off') box.classList.add(`flash-${tone}`); }
@@ -362,12 +325,12 @@ function celebrate(list) {
 	const g = list.reduce((a, x) => ({ lv: [Math.min(a.lv[0], x.g.lv[0]), Math.max(a.lv[1], x.g.lv[1])], first: a.first + x.g.first.length, star: [...a.star, ...x.g.star], ped: [...a.ped, ...x.g.ped] }), { lv: [999, 0], first: 0, star: [], ped: [] });
 	const lines = [], up = g.lv[1] > g.lv[0];
 	if (up) {
-		const fresh = C.recipes.filter(r => r.level > g.lv[0] && r.level <= g.lv[1]), tec = TECS.filter(t => t[0] > g.lv[0] && t[0] <= g.lv[1]);
+		const fresh = (C?.recipes || []).filter(r => r.level > g.lv[0] && r.level <= g.lv[1]), tec = TECS.filter(t => t[0] > g.lv[0] && t[0] <= g.lv[1]);
 		for (const t of tec) lines.push(`Técnica nova: ${t[1]}`);
 		if (fresh.length) lines.push(fresh.length > 3 ? `${fresh.length} receitas novas` : `Receita nova: ${fresh.map(r => nameOf(r.item)).join(', ')}`);
 	}
 	if (g.ped.length) lines.push(g.ped.includes(3) ? 'Os três pedidos do dia entregues!' : `Pedido do dia entregue${g.ped.length > 1 ? ` (${g.ped.length})` : ''}`);
-	for (const [i, n] of g.star.slice(0, 2)) lines.push(`${nameOf(C.get(i)?.item)}: ${n} ${n === 1 ? 'estrela' : 'estrelas'}`);
+	for (const [i, n] of g.star.slice(0, 2)) lines.push(`${nameOf(C?.get(i)?.item)}: ${n} ${n === 1 ? 'estrela' : 'estrelas'}`);
 	if (g.first) lines.push(g.first === 1 ? 'Primeira vez deste prato: bônus de EXP' : `${g.first} pratos pela primeira vez: bônus de EXP`);
 	if (lines.length || up) NotifyCenter.aviso({ icon: '🍲', title: up ? `Cozinha nível ${g.lv[1]}!` : 'Cozinha', text: lines.join(' · ') || titleOf(g.lv[1]), cls: up ? 'fav' : 'rank', click: () => { tab = up ? 'lv' : 'ped'; win.open(); drawPane(); } });
 }
@@ -386,13 +349,13 @@ const craft = runner({
 	},
 	long(job) { if (job.short) { job.short = false; drawPane(); } },
 	answer(a) {
-		gain.xp += a.xp; gain.lv = [Math.min(gain.lv[0], a.lv[0]), Math.max(gain.lv[1], a.lv[1])];
+		gain.xp += a.xp; gain.noexp += a.noexp || 0; gain.lv = [Math.min(gain.lv[0], a.lv[0]), Math.max(gain.lv[1], a.lv[1])];
 		gain.first.push(...a.first); gain.star.push(...a.star); gain.ped.push(...a.ped);
 		for (const s of a.a) if (s[0] === run?.recipe) { gain.ok += s[4][0]; gain.caps += s[4][1]; gain.burnt += s[4][2]; gain.saved += s[4][3]; }
 	},
 });
 async function cook(r, n) {
-	gain = { xp: 0, lv: [999, 0], first: [], star: [], ped: [], ok: 0, caps: 0, burnt: 0, saved: 0 };
+	gain = { xp: 0, noexp: 0, lv: [999, 0], first: [], star: [], ped: [], ok: 0, caps: 0, burnt: 0, saved: 0 };
 	const x = await craft.make(r, n, run);
 	x.g = gain;
 	return x;
@@ -401,6 +364,16 @@ async function cook(r, n) {
 win.serverEvent = text => {
 	if (text === 'receitas') { rows.clear(); terms.clear(); globalThis.__cozinhaReceitas?.changed?.(); changed(200); return; }
 	if (text.startsWith('mesa ')) { Mesa.read(text.slice(5)); return; }
+	if (text.startsWith('salvou ')) {   // golpe fatal evitado por uma comida ou revestimento (#1401)
+		const s = Number(text.slice(7)) || 0;
+		NotifyCenter.aviso({ icon: '🛡', title: 'Golpe fatal evitado!', text: `Pode acontecer de novo em ${s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`}.`, cls: 'fav' });
+		return;
+	}
+	if (text.startsWith('nivel ')) {   // subiu usando um prato, não cozinhando (#1341)
+		celebrate([{ g: { lv: text.split(' ').slice(1).map(Number), first: [], star: [], ped: [] } }]);
+		changed(400);
+		return;
+	}
 	craft.serverEvent(text);
 };
 async function finish(list) { run = null; await refresh(); if (C) celebrate(list); if (deposits.length) loadDeposits(); }
@@ -491,7 +464,7 @@ async function swapOrder(k) {
 	try { await request(`troca ${k}`); setMessage('Pedido trocado.', 'ok'); } catch (error) { setMessage(error.message, 'bad'); }
 	refresh();
 }
-function see(i, n = 0) { sel = i; tab = 'rec'; out = ''; if (n) prefs.n = n; if (query) { query = ''; $('.cz-search').value = ''; } prefs.fam = 'all'; prefs.only = false; save(); drawFamilies(); drawList(); drawPane(); rows.get(i) && scrollRow(rows.get(i)); }
+function see(i, n = 0) { sel = i; tab = 'rec'; out = ''; if (n) prefs.n = n; if (query) { query = ''; $('.cz-search').value = ''; } prefs.fam = 'all'; prefs.book = isClassic(C.get(i)) ? 'old' : 'own'; prefs.only = false; save(); drawFamilies(); drawList(); drawPane(); rows.get(i) && scrollRow(rows.get(i)); }
 function scrollRow(row) { const box = $('.cz-list'); box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 60; }
 
 // ---------------------------------------------------------------- configurar (GM)
@@ -528,7 +501,7 @@ function onClick(event) {
 	if (d.act === 'pull') { pull(); return; }
 	if (d.act === 'stop') { if (run) { run.stop = true; b.disabled = true; b.textContent = 'Parando…'; } return; }
 	if (point || !C) return;
-	if (d.fam) { if (run) return; prefs.fam = d.fam; save(); query = ''; const box = $('.cz-search'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); drawFamilies(); drawList(); return; }
+	if (d.book || d.fam) { if (run) return; if (d.book) prefs.book = d.book; prefs.fam = d.fam || 'all'; save(); query = ''; const box = $('.cz-search'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); drawFamilies(); drawList(); return; }
 	if (b.classList.contains('cz-only')) { prefs.only = !prefs.only; save(); drawList(); return; }
 	if (d.map) { WorldData.actions?.open?.(d.map); return; }
 	if (run) return;
@@ -540,6 +513,7 @@ function onClick(event) {
 	else if (d.n) { prefs.n = d.n === 'max' ? Math.max(1, C.most(current())) : +d.n; save(); drawPane(); }
 	else if (d.del) { queue.splice(+d.del, 1); drawPane(); }
 	else if (d.swap) swapOrder(+d.swap);
+	else if (d.act === 'hunt') { const at = b.getBoundingClientRect(); UsarNaCacada.abrir(current().item, at.left, at.bottom + 2, win); }
 	else if (d.act === 'make') makeOne();
 	else if (d.act === 'point') startPoint();
 	else if (d.act === 'drops') drawPane();
@@ -562,9 +536,10 @@ win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.cz-title');
 	$('.cz-close').addEventListener('click', () => this.close());
-	$('.cz-help').addEventListener('click', () => { $('.cz-help-back').hidden = false; });
-	$('.cz-help-done').addEventListener('click', () => { $('.cz-help-back').hidden = true; });
-	$('.cz-refresh').addEventListener('click', () => { if (!run && !point) { drops = new Map(); refresh(); loadDeposits(); } });
+	const mapButton = m => `<button class="ui-btn sm" data-go="map:${m}" data-map="${m}">${esc(mapLabel(m))}</button>`;
+	guide = WinGuide.attach(win, { title: 'Como funciona a Cozinha', topics: () => topics(() => ({ data, C, name: label, map: mapButton })), paint: fillSlots, go: where => { if (where.startsWith('map:')) WorldData.actions?.open?.(where.slice(4)); else if (!run && !point && C) { tab = where; out = ''; drawPane(); } } });
+	$('.cz-help').addEventListener('click', () => guide.open());
+	$('.cz-refresh').addEventListener('click', () => { if (!run && !point) { hunt.limpar(); refresh(); loadDeposits(); } });
 	$('.cz-admin').addEventListener('click', openConfig);
 	$('.cz-recipes').addEventListener('click', () => UIManager.getComponent('CozinhaReceitas').open());
 	$('.cz-config-cancel').addEventListener('click', () => { $('.cz-config').hidden = true; });
@@ -586,7 +561,7 @@ win.init = function () {
 	keyControl = mountHotkeyControl({ root: r, record: $('.cz-key'), clear: $('.cz-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
 	MarketPrices.onChange(() => { if (win.__active && tab === 'rec' && !run && !point && C && !root().activeElement?.matches?.('.cz-n')) drawPane(); });
 	Mesa.onChange(drawMesa);
-	window.addEventListener('ro-drops', () => { drops = new Map(); });   // drop editado no jogo
+	window.addEventListener('ro-drops', () => hunt.limpar());   // drop editado no jogo
 };
 win.onAppend = function () { resizer?.apply(); hookInventory(); draw(); clearInterval(tick); tick = setInterval(drawMesa, 10000); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {

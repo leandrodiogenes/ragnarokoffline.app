@@ -1,9 +1,11 @@
 // Midgard -- Mesa (épico 81, #1252): espaços de buff próprios para comida e poção.
-// Quatro espaços: 1 prato principal, 2 bebida, 3 sobremesa, 4 poção. Um efeito por espaço: usar outro item do mesmo espaço troca, e o
-// mesmo item recomeça o tempo. Os quatro somam entre si, com a gum (SC_ITEMBOOST) e com o resto, porque são bonus_script do rAthena.
-// Saem ao morrer (BSF_REM_ON_DEAD). Não saem ao sair do jogo, com Dispell nem com o bonus_script_clear comum (BSF_PERMANENT).
+// Seis espaços: 1 prato principal, 2 bebida, 3 sobremesa, 4 poção, 5 lanche, 6 revestimento (#1342). Um efeito por espaço: usar outro item do
+// mesmo espaço troca, e o mesmo item recomeça o tempo. Os seis somam entre si, com a gum (SC_ITEMBOOST) e com o resto, porque são bonus_script do rAthena.
+// Bebida, sobremesa, poção e lanche servem também os outros personagens da sua conta no mapa, só onde o espaço deles está livre (#1342).
+// Morrer tira 5 min de cada efeito, não o efeito (DEC-67; "morte" no Configurar da Cozinha). Não saem ao sair do jogo, com Dispell nem com o
+// bonus_script_clear comum (BSF_PERMANENT). No Campo de Treino, morrer não tira nada.
 //
-// No script do item:   mesa <espaço>,<segundos>,"{ <bônus> }"{,<1 = todo o grupo no mapa>};
+// No script do item:   mesa <espaço>,<segundos>,"{ <bônus> }"{,<1 = banquete: todo o grupo no mapa, trocando o que estiver no espaço>};
 // O item e o espaço ficam gravados num comentário no começo do próprio script ("/*mesa1:59950*/"), que o char-server guarda e devolve.
 // Aviso ao client a cada mudança e a cada mapa: @@event cozinha mesa <espaço>:<item>:<ms que faltam>:<ms ao todo>,...   ("-" = tudo livre)
 
@@ -19,7 +21,7 @@ class map_session_data;
 
 namespace midgard {
 
-constexpr int32 MESA_SLOTS = 4;
+constexpr int32 MESA_SLOTS = 6;
 
 /// Comando de script `mesa`. false = pedido errado (o log diz por quê).
 bool mesa_use(map_session_data* sd, int32 slot, int32 seconds, const char* bonus, bool party);
@@ -31,7 +33,9 @@ int32 mesa_slot_of(t_itemid id);
 std::string mesa_text(const map_session_data& sd);
 /// Mapa carregado, ou efeitos que chegaram do char-server no login: ícones e estado.
 void mesa_map_loaded(map_session_data& sd);
-/// Manda o estado ao client do personagem. Também roda no pc_dead, depois de o rAthena tirar os efeitos (apply-midgard.py).
+/// pc_dead (apply-midgard.py): desconta o tempo da morte de cada efeito e avisa o client.
+void mesa_dead(map_session_data& sd);
+/// Manda o estado ao client do personagem.
 void mesa_tell(map_session_data& sd);
 
 }  // namespace midgard

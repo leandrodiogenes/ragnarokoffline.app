@@ -1,0 +1,17 @@
+/* Barra de buffs (BuffBar.js): espaços fixos de Cozinha e Alquimia no alto da primeira coluna. Ficam sobre o jogo: fundo próprio, sempre legível. */
+.bb { position: absolute; top: 0; right: 0; width: 32px; }
+.bb-seat { position: absolute; right: 0; box-sizing: border-box; width: 32px; height: 32px; padding: 0; overflow: hidden; border: 1px dashed var(--ui-line-2); border-radius: 5px; background: color-mix(in srgb, var(--ui-bg) 62%, transparent); cursor: pointer; }
+.bb-seat:hover { border-color: var(--ui-ac); }
+.bb-seat .art { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.bb-seat .art svg { width: 19px; height: 19px; fill: none; stroke: var(--ui-tx-2); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+.bb-seat.on { border-style: solid; border-color: var(--ui-ok); background: color-mix(in srgb, var(--ui-bg) 86%, transparent); }
+.bb-seat.on .art { bottom: 8px; }
+.bb-seat .art img { width: 22px; height: 22px; object-fit: contain; image-rendering: pixelated; }
+.bb-pie { position: absolute; inset: 0; pointer-events: none; background: conic-gradient(color-mix(in srgb, var(--ui-bg) 60%, transparent) var(--deg, 0deg), transparent 0); }
+.bb-seat .time { position: absolute; left: 0; right: 0; bottom: 0; height: 11px; font: bold 10px/11px var(--ui-font); text-align: center; color: var(--ui-tx); background: color-mix(in srgb, var(--ui-bg) 88%, transparent); font-variant-numeric: tabular-nums; pointer-events: none; }
+.bb-seat:not(.on) .time { background: none; }
+.bb-seat.low { border-color: var(--ui-warn); }
+.bb-seat.low .time { color: var(--ui-warn); }
+.bb-line { position: absolute; right: 4px; width: 24px; height: 1px; margin-top: 1px; background: var(--ui-line-2); }
+#StatusIcons .state.debuff canvas { box-sizing: border-box; border-radius: 3px; box-shadow: 0 0 0 2px var(--ui-bad); }
+#StatusIcons .state .description { display: none !important; } /* a caixa antiga; quem explica é o tooltip novo */

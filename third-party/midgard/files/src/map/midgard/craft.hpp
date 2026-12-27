@@ -77,6 +77,26 @@ int64 today();
 int32 used_today(const map_session_data* sd, const char* prefix, int32 recipe);
 void add_today(map_session_data* sd, const char* prefix, int32 recipe, int64 uses);
 
+/// Saldo de um item feito pela conta (#1341), no registro "<prefixo><item>". `pend` = feitos e ainda não usados, e cai `queda` por dia (é o que
+/// segura a EXP de fazer: vendido ou jogado fora não trava para sempre). `cred` = feitos que ainda podem dar EXP ao usar, sem prazo.
+struct s_saldo {
+	int64 pend = 0, cred = 0;
+};
+s_saldo saldo_of(const map_session_data* sd, const char* prefix, t_itemid id, int32 queda);
+void saldo_made(map_session_data* sd, const char* prefix, t_itemid id, int64 units, int32 queda);
+/// Usou `units`. Devolve quantos eram da conta: só esses dão EXP.
+int64 saldo_used(map_session_data* sd, const char* prefix, t_itemid id, int64 units, int32 queda);
+
+/// Nível de ofício da conta (Cozinha e Alquimia), de 1 a 100. A mesma conta do docs/cozinha/gerar.py.
+constexpr int32 OFICIO_MAX = 100;
+int64 oficio_exp(int32 lv);     ///< EXP de uma receita do nível `lv`
+int64 oficio_need(int32 lv);    ///< do nível `lv` para o seguinte
+int64 oficio_total(int32 lv);   ///< EXP acumulada para estar no nível
+int32 oficio_level(int64 exp);
+int32 oficio_stars(int64 count);   ///< estrelas da receita, de 0 a 5
+/// EXP guardada em centésimos vira inteiro: o resto é a chance de mais 1.
+int64 oficio_round(int64 cents);
+
 bool number(const std::string& v, int32 low, int32 high, int32& out);
 std::string pairs(const t_amounts& list);
 std::string json_esc(const char* in);

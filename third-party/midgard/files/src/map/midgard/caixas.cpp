@@ -30,6 +30,7 @@
 #include "affix_rule.hpp"
 #include "banco.hpp"
 #include "caixas_jogo.hpp"
+#include "efeitos.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
 #include "itemedit.hpp"
@@ -1432,6 +1433,7 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 		|| map_getmapflag(md.m, MF_NOMOBLOOT) || (md.get_bosstype() == BOSSTYPE_NONE && map_getmapflag(md.m, MF_NOLOOTNORMALMOB)))
 		return;
 	const int32 lv = md.level;
+	const int64 sorte = 100 + efeitos_de(*sd).caixas;   // só nas raras (#1401)
 	struct s_drop {
 		const char* p;
 		t_itemid item;
@@ -1441,7 +1443,7 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 		const std::string p = d.p;
 		if (cfg(p + "_on") == 0 || lv < cfg(p + "_mob"))
 			continue;
-		int64 rate = cfg(p + "_rate");
+		int64 rate = cfg(p + "_rate") * sorte / 100;
 		if (p == "cos" && cfg("cos_modo") == 1) {  // duas caixas: a rara tem a chance da comum vezes o % do raro
 			if (rnd_value<int64>(0, 99999) < rate * cfg("cos_raro") / 100)
 				give_box(sd, md, 59924);
@@ -1463,6 +1465,8 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 			rate = cfg(p + "_r");
 		else if (cfg(p + "_s") > 0 && lv >= cfg(p + "_c") && lv <= cfg(p + "_d"))
 			rate = cfg(p + "_s");
+		if (t == 6)
+			rate = rate * sorte / 100;
 		if (rate > 0 && rnd_value<int64>(0, 99999) < rate)
 			give_box(sd, md, static_cast<t_itemid>(54999 + t));
 	}

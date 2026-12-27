@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -23,6 +22,7 @@
 #include "../script.hpp"
 #include "cozinha_receitas.hpp"
 #include "craft.hpp"
+#include "grupo.hpp"
 #include "itemedit.hpp"
 #include "mesa.hpp"
 #include "midgard.hpp"
@@ -37,12 +37,12 @@ using namespace craft;
 
 constexpr const char* MODULE = "cozinha";
 constexpr const char* DIA = "#COZ_D";
+constexpr const char* SALDO = "#COZ_S";
 constexpr int32 ADMIN = 99;
 constexpr int32 LOTE = 100;                  ///< usos por pedido
-constexpr int32 MAX_LV = 100;
+constexpr int32 MAX_LV = OFICIO_MAX;
 constexpr int32 OWN = 1000, MAX_OWN = 300;   ///< receitas criadas: 1000 a 1299
 constexpr size_t MAX_MATS = 12;
-constexpr int32 STARS[] = { 10, 50, 150, 400, 1000 };   ///< pratos que deram certo para cada estrela da receita
 constexpr int32 MAX_CAP = 600;               ///< teto do capricho, em ‰
 
 constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
@@ -53,6 +53,11 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "ponto_bom", 80, 0, 500 },    // capricho a mais no ponto bom, em ‰
 	{ "ponto_perf", 150, 0, 500 },  // e no perfeito
 	{ "ponto_lote", 20, 1, 100 },   // pratos por vez no ponto
+	{ "usar", 60, 0, 90 },          // quanto da EXP vem de usar o prato, em %
+	{ "limite", 20, 0, 999 },       // feitos e não usados que ainda dão EXP; 0 = sem limite
+	{ "queda", 5, 0, 999 },         // quanto essa conta cai por dia
+	{ "estrela", 10, 0, 100 },      // duração a mais por estrela, em %
+	{ "morte", 5, 0, 600 },         // minutos que cada efeito da mesa perde quando o personagem morre
 };
 int32 cfg(const char* key) {
 	for (const auto& k : KEYS)
@@ -75,27 +80,6 @@ std::string count_reg(int32 recipe) { return "#COZ_N" + std::to_string(recipe); 
 
 // ------------------------------------------------------------------ nível e técnicas
 
-/// EXP de um prato do nível `lv`. A mesma conta do docs/cozinha/gerar.py.
-int64 dish_exp(int32 lv) { return std::llround(10 * std::pow(1.05, lv - 1)); }
-/// Do nível `lv` para o seguinte.
-int64 need_exp(int32 lv) { return std::llround((5 + 0.6 * lv) * 10 * std::pow(1.05, lv - 1)); }
-/// EXP acumulada para estar no nível (1 a 100).
-int64 total_exp(int32 lv) {
-	static const std::array<int64, MAX_LV + 1> table = [] {
-		std::array<int64, MAX_LV + 1> t{};
-		for (int32 i = 2; i <= MAX_LV; ++i)
-			t[i] = t[i - 1] + need_exp(i - 1);
-		return t;
-	}();
-	return table[std::clamp(lv, 1, MAX_LV)];
-}
-int32 level_at(int64 exp) {
-	int32 lv = 1;
-	while (lv < MAX_LV && exp >= total_exp(lv + 1))
-		++lv;
-	return lv;
-}
-
 /// Uma técnica a cada 10 níveis.
 struct s_tec {
 	bool half = false, legend = false;   ///< 10: queimou, metade dos ingredientes volta; 100: o capricho sai em dobro
@@ -109,10 +93,6 @@ struct s_tec {
 		legend = lv >= 100;
 	}
 };
-int32 stars_of(int64 count) {
-	return static_cast<int32>(std::count_if(std::begin(STARS), std::end(STARS), [&](int32 n) { return count >= n; }));
-}
-
 // ------------------------------------------------------------------ receitas
 
 struct s_rec {
@@ -123,6 +103,7 @@ struct s_rec {
 	std::vector<std::pair<t_itemid, int32>> mats;
 };
 std::map<int32, s_rec> g_recs;
+std::map<t_itemid, int32> g_by_item;   ///< prato -> receita que o faz; o caprichado, só se ele não tiver receita própria
 uint32 g_seen = UINT32_MAX;
 
 std::string key_of(int32 id) { return "r" + std::to_string(id); }
@@ -187,6 +168,11 @@ std::string parse(const std::string& text, s_rec& rec) {
 	rec.text = text;
 	return "";
 }
+/// Prato do jogo (aba Clássicos, #1343)? As famílias são as do docs/cozinha/gerar.py; receita criada pelo GM sem família não é.
+bool classic(const s_rec& r) {
+	static const std::set<std::string> families = { "str", "int", "vit", "agi", "dex", "luk", "lanche", "mix", "banq", "chef" };
+	return families.count(r.family) != 0;
+}
 /// Receita como veio pronta.
 bool original(int32 id, s_rec& rec) {
 	for (const s_cozinha_receita& r : COZINHA_RECEITAS) {
@@ -243,6 +229,13 @@ void load_recs() {
 		rec.text = text;
 		g_recs.emplace(i, std::move(rec));
 	}
+	g_by_item.clear();
+	for (const auto& [i, r] : g_recs)
+		if (r.on && r.nameid != 0)
+			g_by_item.emplace(r.nameid, i);
+	for (const auto& [i, r] : g_recs)
+		if (r.on && r.top != 0)
+			g_by_item.emplace(r.top, i);
 }
 const s_rec& rec_of(int32 i) {
 	static const s_rec none;
@@ -266,7 +259,7 @@ struct s_ctx {
 	int32 cap_pct;
 	explicit s_ctx(map_session_data* who) : sd(who), lv(cozinha_level(who)), tec(lv), burns(cfg("queima") != 0), cap_pct(cfg("capricho")) {}
 	bool open(int32 i) const { return lv >= rec_of(i).level; }
-	int32 stars(int32 i) const { return stars_of(get(sd, count_reg(i))); }
+	int32 stars(int32 i) const { return oficio_stars(get(sd, count_reg(i))); }
 	t_amounts mats(int32 i, int64 uses) const {
 		t_amounts out;
 		for (const auto& [id, n] : rec_of(i).mats)
@@ -325,8 +318,8 @@ struct s_orders {
 	int32 lv = 1, swaps = 0;
 	bool paid = false;
 	std::array<s_order, ORDERS> list;
-	int64 each() const { return std::max<int64>(1, need_exp(std::min(lv, MAX_LV - 1)) / 10); }
-	int64 all() const { return std::max<int64>(1, need_exp(std::min(lv, MAX_LV - 1)) * 15 / 100); }
+	int64 each() const { return std::max<int64>(1, oficio_need(std::min(lv, MAX_LV - 1)) / 10); }
+	int64 all() const { return std::max<int64>(1, oficio_need(std::min(lv, MAX_LV - 1)) * 15 / 100); }
 };
 void save_orders(map_session_data* sd, const s_orders& o) {
 	std::string text = std::to_string(o.date) + " " + std::to_string(o.lv) + " " + std::to_string(o.swaps) + " " + (o.paid ? "1" : "0");
@@ -334,17 +327,21 @@ void save_orders(map_session_data* sd, const s_orders& o) {
 		text += " " + std::to_string(x.recipe) + " " + std::to_string(x.want) + " " + std::to_string(x.done);
 	pc_setaccountregstr(sd, reg_of("#COZ_PED$"), text.c_str());
 }
-/// Sorteia um pedido entre as receitas liberadas dos últimos 25 níveis; sem opção, entre todas as liberadas.
+/// Sorteia um pedido entre as receitas liberadas dos últimos 25 níveis; sem opção, entre todas as liberadas; e só então entre os Clássicos (#1343).
 s_order draw_order(const s_ctx& c, const s_orders& o) {
-	std::vector<int32> near, any;
+	std::vector<int32> near, any, old;
 	for (const auto& [i, r] : g_recs) {
 		if (!usable(i) || !c.open(i) || r.zeny > 0 || r.day > 0 || std::any_of(o.list.begin(), o.list.end(), [&](const s_order& x) { return x.recipe == i; }))
 			continue;
+		if (classic(r)) {
+			old.push_back(i);
+			continue;
+		}
 		any.push_back(i);
 		if (r.level >= c.lv - 25)
 			near.push_back(i);
 	}
-	const std::vector<int32>& from = near.empty() ? any : near;
+	const std::vector<int32>& from = !near.empty() ? near : !any.empty() ? any : old;
 	if (from.empty())
 		return {};
 	const int32 pick = from[rnd() % from.size()];
@@ -380,7 +377,11 @@ s_orders orders_of(const s_ctx& c) {
 
 // ------------------------------------------------------------------ respostas
 
+/// Unidades sem usar que ainda dão EXP ao fazer: o limite é em pratos, e receita que rende mais por vez guarda mais.
+int64 room_of(const s_rec& r) { return static_cast<int64>(cfg("limite")) * std::max(1, (r.lo + r.hi + 1) / 2); }
+
 runs g_runs(MODULE);
+bool g_making = false;   ///< o prato gasto numa receita sobe o nível dentro do make, que já conta na resposta
 std::map<uint32, std::pair<std::string, std::string>> g_last;   ///< pedido repetido com a mesma senha não gasta de novo
 
 std::string list(map_session_data* sd, int32 src) {
@@ -404,10 +405,12 @@ std::string list(map_session_data* sd, int32 src) {
 		for (const auto& [id, n] : r.mats)
 			mats += (mats.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
 		out += out.empty() ? "[" : ",[";
-		for (const int64 v : { static_cast<int64>(i), static_cast<int64>(r.nameid), static_cast<int64>(r.level), dish_exp(r.level) * r.exp / 100, static_cast<int64>(c.chance(i)), static_cast<int64>(c.caprice(i, 0)),
+		for (const int64 v : { static_cast<int64>(i), static_cast<int64>(r.nameid), static_cast<int64>(r.level), (oficio_exp(r.level) * r.exp + 50) / 100, static_cast<int64>(c.chance(i)), static_cast<int64>(c.caprice(i, 0)),
 				 y.mean, static_cast<int64>(r.lo), static_cast<int64>(r.hi), static_cast<int64>(r.top), y.top, get(sd, count_reg(i)) })
 			out += std::to_string(v) + ",";
-		out += "\"" + r.family + "\"," + std::to_string(r.zeny) + ",[" + std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, DIA, i) : 0) + "]," + (r.own ? "1" : "0") + ",[" + mats + "]]";
+		out += "\"" + r.family + "\"," + std::to_string(r.zeny) + ",[" + std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, DIA, i) : 0) + "]," + (r.own ? "1" : "0") + ",[" + mats + "],";
+		const s_saldo s = saldo_of(sd, SALDO, r.nameid, cfg("queda"));
+		out += "[" + std::to_string(s.pend) + "," + std::to_string(room_of(r)) + "," + std::to_string(s.cred) + "]]";
 	}
 	t_amounts bag;
 	for (const auto& [id, s] : stock)
@@ -428,7 +431,7 @@ std::string list(map_session_data* sd, int32 src) {
 		ped = "null";
 	const int64 exp = get(sd, "#COZ_EXP");
 	const s_tec& t = c.tec;
-	return "ok|{\"exp\":" + std::to_string(exp) + ",\"lv\":" + std::to_string(c.lv) + ",\"next\":[" + std::to_string(exp - total_exp(c.lv)) + "," + std::to_string(c.lv < MAX_LV ? need_exp(c.lv) : 0) + "],\"max\":"
+	return "ok|{\"exp\":" + std::to_string(exp) + ",\"lv\":" + std::to_string(c.lv) + ",\"next\":[" + std::to_string(exp - oficio_total(c.lv)) + "," + std::to_string(c.lv < MAX_LV ? oficio_need(c.lv) : 0) + "],\"max\":"
 		+ std::to_string(MAX_LV) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"weight\":[" + std::to_string(sd->weight) + ","
 		+ std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"cfg\":{" + conf + "},\"tot\":[" + std::to_string(get(sd, "#COZ_TOT")) + ","
 		+ std::to_string(get(sd, "#COZ_CAP")) + "," + std::to_string(get(sd, "#COZ_QUE")) + "],\"tec\":[" + (t.half ? "1," : "0,") + std::to_string(t.cap) + "," + std::to_string(t.extra) + ","
@@ -525,7 +528,9 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	read_stock(sd, stock, kafra);
 	std::string done, stop, why, first, star, ped;
 	t_amounts made, spent, &mine = g_runs.of(sd->status.char_id, key);
-	int64 paid = 0, gained = 0;
+	int64 paid = 0, noexp = 0;
+	const int64 exp_was = get(sd, "#COZ_EXP");
+	struct s_flag { s_flag() { g_making = true; } ~s_flag() { g_making = false; } } making;
 	for (int32 budget = LOTE; stop.empty();) {
 		if (kafra && kafra_busy(sd)) {   // as páginas fora da memória não contam agora: esperar, não dizer que falta
 			stop = "wait";
@@ -613,9 +618,21 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 				mine[id] += amount;
 		}
 		deliver(sd, out, MODULE);
-		// EXP: 100% o prato, 150% o caprichado, 25% o que queimou; 5 pratos de bônus na primeira vez
-		const int64 each = dish_exp(r.level) * r.exp / 100, before = get(sd, count_reg(step.recipe));
-		int64 xp = each * ((x.ok - x.caps) * 100 + x.caps * 150 + x.burnt * 25) / 100;
+		// EXP: 100% o prato, 150% o caprichado, 25% o que queimou; 5 pratos de bônus na primeira vez. Aqui sai só a parte de fazer: a de usar vem no
+		// cozinha_usou. Com muitos sem usar, o que passa do limite não dá nada (#1341).
+		// Em centésimos até o fim: um Clássico de nível baixo vale menos de 1 de EXP por vez, e o resto vira chance (#1343).
+		const int64 each = oficio_exp(r.level) * r.exp, before = get(sd, count_reg(step.recipe));
+		const int32 queda = cfg("queda");
+		int64 xp = each * ((x.ok - x.caps) * 100 + x.caps * 150 + x.burnt * 25) * (100 - cfg("usar")) / 10000;
+		if (const int64 room = room_of(r); room > 0) {
+			const int64 left = std::max<int64>(0, room - saldo_of(sd, SALDO, r.nameid, queda).pend);
+			const auto common = x.out.find(r.nameid);
+			const int64 units = common == x.out.end() ? 1 : common->second, count = std::min(units, left);
+			xp = xp * count / units;
+			noexp += units - count;
+		}
+		for (const auto& [id, amount] : x.out)
+			saldo_made(sd, SALDO, id, amount, queda);
 		if (step.recipe == recipe && ponto > 0)
 			xp += xp * (ponto == 2 ? 25 : 10) / 100;
 		if (before == 0 && x.ok > 0) {
@@ -624,7 +641,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		}
 		xp += xp * c.tec.exp / 100;
 		bump(sd, count_reg(step.recipe), x.ok);
-		if (const int32 now = stars_of(before + x.ok); now > stars_of(before))
+		if (const int32 now = oficio_stars(before + x.ok); now > oficio_stars(before))
 			star += (star.empty() ? "[" : ",[") + std::to_string(step.recipe) + "," + std::to_string(now) + "]";
 		bump(sd, "#COZ_TOT", x.ok);
 		bump(sd, "#COZ_CAP", x.caps);
@@ -639,21 +656,21 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 				changed = true;
 				q.done = static_cast<int32>(std::min<int64>(q.want, q.done + x.ok));
 				if (q.done >= q.want) {
-					xp += o.each();
+					xp += o.each() * 100;
 					ped += (ped.empty() ? "" : ",") + std::to_string(k);
 				}
 			}
 			if (changed && !o.paid && std::all_of(o.list.begin(), o.list.end(), [](const s_order& q) { return q.recipe != 0 && q.done >= q.want; })) {
 				o.paid = true;
-				xp += o.all();
+				xp += o.all() * 100;
 				ped += ",3";
 			}
 			if (changed)
 				save_orders(sd, o);
 		}
-		xp = std::max<int64>(xp > 0 ? 1 : 0, xp * cfg("exp") / 100);
+		xp = xp * cfg("exp") / 100;
+		xp = oficio_round(xp);
 		bump(sd, "#COZ_EXP", xp);
-		gained += xp;
 		const auto plain = x.out.find(r.nameid);
 		const int64 got = plain == x.out.end() ? 0 : plain->second;
 		obs_workshop(*sd, "workshop", "cooking", std::to_string(r.nameid), n, got);
@@ -664,6 +681,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 			uses -= n;
 		read_stock(sd, stock, kafra);
 	}
+	const int64 gained = get(sd, "#COZ_EXP") - exp_was;   // com a parte de usar dos pratos que viraram ingrediente
 	if (!done.empty()) {
 		s_event e;
 		e.operation_id = new_operation_id(MODULE, sd->status.char_id);
@@ -673,7 +691,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		e.payload = "{\"r\":" + std::to_string(recipe) + ",\"use\":" + pairs(spent) + ",\"zeny\":" + std::to_string(paid) + ",\"made\":" + pairs(made) + ",\"xp\":" + std::to_string(gained) + "}";
 		value_save(sd, std::move(e));
 	}
-	last = { key, "ok|{\"a\":[" + done + "],\"made\":" + pairs(made) + ",\"left\":" + std::to_string(uses) + ",\"stop\":\"" + stop + "\",\"why\":\"" + why + "\",\"xp\":" + std::to_string(gained) + ",\"lv\":["
+	last = { key, "ok|{\"a\":[" + done + "],\"made\":" + pairs(made) + ",\"left\":" + std::to_string(uses) + ",\"stop\":\"" + stop + "\",\"why\":\"" + why + "\",\"noexp\":" + std::to_string(noexp) + ",\"xp\":" + std::to_string(gained) + ",\"lv\":["
 		+ std::to_string(was) + "," + std::to_string(cozinha_level(sd)) + "],\"first\":[" + first + "],\"star\":[" + star + "],\"ped\":[" + ped + "]}" };
 	return last.second;
 }
@@ -741,7 +759,7 @@ std::string set_level(map_session_data* sd, std::istringstream& in) {
 	in >> lv;
 	if (in.fail() || lv < 1 || lv > MAX_LV)
 		return "err|Use um nível de 1 a " + std::to_string(MAX_LV) + ".";
-	put(sd, "#COZ_EXP", total_exp(lv));
+	put(sd, "#COZ_EXP", oficio_total(lv));
 	return "ok|1";
 }
 std::string admin_list() {
@@ -804,11 +822,55 @@ std::string admin_hist(std::istringstream& in) {
 }  // namespace
 
 int32 cozinha_level(const map_session_data* sd) {
-	return level_at(get(sd, "#COZ_EXP"));
+	return oficio_level(get(sd, "#COZ_EXP"));
 }
+
+void cozinha_usou(map_session_data& sd, uint32 item, int64 units) {
+	if (units <= 0 || g_recs.empty() || !sd.vars_ok || !active() || population_engine_is_population_pc(sd.id))
+		return;
+	load_recs();
+	const auto hit = g_by_item.find(static_cast<t_itemid>(item));
+	if (hit == g_by_item.end())
+		return;
+	const int64 mine = saldo_used(&sd, SALDO, hit->first, units, cfg("queda"));
+	if (mine <= 0)
+		return;
+	const s_rec& r = rec_of(hit->second);
+	const int32 was = cozinha_level(&sd);
+	// Em centésimos: uma porção de receita que rende várias vale menos de 1 de EXP nos níveis baixos, e o resto vira chance.
+	int64 cents = oficio_exp(r.level) * r.exp * cfg("usar") / 100 * mine * 2 / (r.lo + r.hi);
+	if (item == r.top)
+		cents = cents * 3 / 2;
+	cents = cents * (100 + s_tec(was).exp) / 100 * cfg("exp") / 100;
+	bump(&sd, "#COZ_EXP", oficio_round(cents));
+	const int32 now = cozinha_level(&sd);
+	if (now == was || g_making)
+		return;
+	const map_session_data* seen = grupo_conexao_de(sd);
+	if (seen == nullptr)
+		seen = &sd;
+	if (seen->fd > 0)
+		clif_displaymessage(seen->fd, ("@@event cozinha nivel " + std::to_string(was) + " " + std::to_string(now)).c_str());
+}
+
+int32 cozinha_duracao(const map_session_data& sd, uint32 item) {
+	if (g_recs.empty() || !sd.vars_ok || !active())
+		return 0;
+	load_recs();
+	const auto hit = g_by_item.find(static_cast<t_itemid>(item));
+	return hit == g_by_item.end() ? 0 : oficio_stars(get(&sd, count_reg(hit->second))) * cfg("estrela");
+}
+
+int32 cozinha_morte() { return cfg("morte"); }
 
 void cozinha_init() {
 	load_recs();
+	// #1341: a EXP estava em 50% enquanto fazer dava tudo. Com a maior parte vindo do uso, volta ao normal uma vez; depois é do GM.
+	if (ready() && config_int(MODULE, "seed_usar", 0) == 0) {
+		if (config_int(MODULE, "exp", 100) == 50)
+			set_config_int(MODULE, "exp", 100, MODULE);
+		set_config_int(MODULE, "seed_usar", 1, MODULE);
+	}
 }
 void cozinha_final() {
 	g_last.clear();

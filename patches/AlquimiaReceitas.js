@@ -59,7 +59,7 @@ async function refresh() {
 		if (mine !== epoch) return;
 		own = raw.own.map(([id, text]) => ({ id, rec: read(text, { ...blank(), id }) }));
 		game = raw.game.map(([id, item, skill, book, first, text]) => {
-			const start = read(first, { ...blank(), id, own: false, on: 1, item, skill, book, mode: 'jogo' });
+			const start = read(first, { ...blank(), id, own: false, nova: id >= 600, on: 1, item, skill, book, mode: 'jogo' });
 			return { id, first: start, rec: text ? read(text, structuredClone(start)) : start, changed: !!text };
 		});
 		const id = want ?? edit.id, hit = find(id);
@@ -89,26 +89,28 @@ function drawList() {
 	const edited = game.filter(r => r.changed).length;
 	$('.ar-g').textContent = `(${edited} ${edited === 1 ? 'mudada' : 'mudadas'})`;
 	const list = (prefs.tab === 'own' ? own : game).filter(hit);
-	box.innerHTML = list.map(({ id, rec, changed }) => `<div class="ar-row${id === edit.id ? ' on' : ''}" data-id="${id}">${slot(rec.item)}<span class="nm"><b>${label(rec.item)}</b><small>${rec.own ? `${familyName(rec)} · ${rec.mats.length} ${rec.mats.length === 1 ? 'material' : 'materiais'}` : SKILL_NAME[rec.skill]}</small></span>${
+	box.innerHTML = list.map(({ id, rec, changed }) => `<div class="ar-row${id === edit.id ? ' on' : ''}" data-id="${id}">${slot(rec.item)}<span class="nm"><b>${label(rec.item)}</b><small>${rec.own ? `${familyName(rec)} · ${rec.mats.length} ${rec.mats.length === 1 ? 'material' : 'materiais'}` : rec.nova ? `Própria · nível ${rec.alq}` : SKILL_NAME[rec.skill]}</small></span>${
 		rec.own || changed ? `<span class="ui-tag ${rec.on ? 'ok' : ''}">${rec.own ? (rec.on ? 'No jogo' : 'Desligada') : rec.on ? 'Mudada' : 'Desligada'}</span>` : ''}</div>`).join('') || `<div class="ui-empty">${q ? 'Nada encontrado.' : 'Nenhuma receita criada ainda.'}</div>`;
 	fillSlots(box);
 	box.scrollTop = top;
 }
 function drawForm() {
 	const r = edit, box = $('.ar-form'), top = box.querySelector('.ar-mats')?.scrollTop || 0, limit = r.book ? 11 : 12, native = r.mode === 'jogo';
-	const families = [...(r.own ? [] : [['', 'A de sempre']]), ...FAMILIES.filter(f => f[3]).map(f => [f[0] === 'esp' ? (r.own ? '' : 'esp') : f[0], f[1]])];
-	box.innerHTML = `<div class="ui-card ar-prod">${slot(r.item)}<h3>${r.item ? label(r.item) : 'Escolha o que a receita produz'}</h3>${r.own ? `<button class="ui-btn sm" data-act="product">${r.item ? 'Trocar item…' : 'Escolher item…'}</button>` : `<span class="ui-tag">${SKILL_NAME[r.skill]}</span>`}
+	const families = [...(r.own || r.nova ? [] : [['', 'A de sempre']]), ...FAMILIES.filter(f => f[0] !== 'tw').map(f => [f[0] === 'esp' ? (r.own ? '' : 'esp') : f[0], f[1]])];
+	box.innerHTML = `<div class="ui-card ar-prod">${slot(r.item)}<h3>${r.item ? label(r.item) : 'Escolha o que a receita produz'}</h3>${r.own ? `<button class="ui-btn sm" data-act="product">${r.item ? 'Trocar item…' : 'Escolher item…'}</button>` : `<span class="ui-tag">${r.nova ? 'Receita própria' : SKILL_NAME[r.skill]}</span>`}
 			<span class="line">${native ? '<span title="Com chance fixa, você escolhe quantos saem">Sai o mesmo que na skill</span>' : `Sai de <input class="ui-input" data-k="lo" inputmode="numeric" value="${r.lo}"> a <input class="ui-input" data-k="hi" inputmode="numeric" value="${r.hi}"> por vez`}</span><span class="ar-dim">${r.item ? `#${r.item}${created(r.item) ? ' · criado' : ''}` : ''}</span></div>
 		<div class="ar-head"><b>Materiais por vez</b><span class="ar-dim">${r.mats.length} de ${limit}</span><span class="grow"></span><button class="ui-btn sm" data-act="mats" ${r.mats.length < limit ? '' : 'disabled'}>+ Adicionar materiais…</button></div>
 		<div class="ar-mats">${r.mats.map(([id, n], k) => `<div class="ar-row">${slot(id)}<span class="nm"><span>${label(id)}</span><small>#${id}${created(id) ? ' · criado' : ''} · ${fmt(ItemMeta.sellPrice(id))} z no NPC</small></span><input class="ui-input" data-m="${k}" inputmode="numeric" value="${n}"><button class="ui-iconbtn" data-cut="${k}" title="Tirar">×</button></div>`).join('') || '<div class="ui-empty">Sem materiais ainda.</div>'}</div>
 		<div class="ar-head"><b>Chance e regras</b></div>
 		<div class="ar-two">
-			<div class="ui-card ar-f"><span>Chance</span><span class="ui-seg">${(r.own ? [['fix', 'Fixa'], ['skill', 'Da skill']] : [['jogo', 'Do jogo'], ['fix', 'Fixa']]).map(([m, t]) => `<button data-mode="${m}" class="${r.mode === m ? 'on' : ''}">${t}</button>`).join('')}</span></div>
-			<div class="ui-card ar-f"><span>${r.mode === 'skill' ? 'Ajuste (±%)' : 'Dá certo em (%)'}</span><input class="ui-input" data-k="${r.mode === 'skill' ? 'adj' : 'chance'}" value="${native ? '' : String((r.mode === 'skill' ? r.adj : r.chance) / 10).replace('.', ',')}" ${native ? 'disabled title="A conta da skill, como no jogo"' : ''}></div>
+			<div class="ui-card ar-f"><span>Chance</span><span class="ui-seg">${(r.own ? [['fix', 'Fixa'], ['skill', 'Da skill']] : r.nova ? [['fix', 'Pelo nível']] : [['jogo', 'Do jogo'], ['fix', 'Fixa']]).map(([m, t]) => `<button data-mode="${m}" class="${r.mode === m ? 'on' : ''}">${t}</button>`).join('')}</span></div>
+			<div class="ui-card ar-f"><span>${r.mode === 'skill' ? 'Ajuste (±%)' : r.nova ? 'No nível dela (%)' : 'Dá certo em (%)'}</span><input class="ui-input" data-k="${r.mode === 'skill' ? 'adj' : 'chance'}" value="${native ? '' : String((r.mode === 'skill' ? r.adj : r.chance) / 10).replace('.', ',')}" ${native ? 'disabled title="A conta da skill, como no jogo"' : ''}></div>
 			<div class="ui-card ar-f"><span>Aparece em</span><span class="ui-select"><select data-k="family">${families.map(([k, t]) => `<option value="${k}" ${k === r.family ? 'selected' : ''}>${t}</option>`).join('')}</select></span></div>
 			<div class="ui-card ar-f"><span>Zeny por vez</span><input class="ui-input" data-k="zeny" value="${fmt(r.zeny)}"></div>
 			<div class="ui-card ar-f" title="0 = qualquer nível"><span>Nível de base mínimo</span><input class="ui-input" data-k="level" value="${r.level}"></div>
 			<div class="ui-card ar-f" title="0 = sem limite. Soma os personagens da conta e zera à meia-noite"><span>Limite por dia (conta)</span><input class="ui-input" data-k="day" value="${r.day}"></div>
+			<div class="ui-card ar-f" title="0 = não pede. O nível também diz quanto a EXP vale"><span>Nível de Alquimia</span><input class="ui-input" data-k="alq" value="${r.alq}" ${r.own || r.nova ? '' : 'disabled'}></div>
+			<div class="ui-card ar-f" title="Em relação a uma receita comum daquele nível; as próprias dão 200"><span>EXP (%)</span><input class="ui-input" data-k="exp" value="${r.own || r.nova ? r.exp : 25}" ${r.own || r.nova ? '' : 'disabled'}></div>
 		</div>`;
 	fillSlots(box);
 	box.querySelector('.ar-mats').scrollTop = top;
@@ -120,7 +122,7 @@ function drawSide() {
 	$('.ar-see').innerHTML = `<div class="t">${slot(r.item)}<div><h4>${r.item ? label(r.item) : '…'}</h4><span class="ar-dim">${familyName(r)}</span></div></div>
 		<div class="b"><b>${chance}</b><div class="ui-progress ok" style="--v:${r.mode === 'fix' ? r.chance / 10 : 0}%"><i></i></div><span class="ar-dim">${native ? 'como na skill' : `${r.lo === r.hi ? r.lo : `${r.lo} a ${r.hi}`} por vez`}</span></div>
 		<div class="m">${r.mats.map(([id, n]) => `${fmt(n)}× ${label(id)}`).join('<br>') || '…'}${r.zeny ? `<br>${fmt(r.zeny)} zeny` : ''}</div>
-		<div class="ar-dim">${[r.level && `Nível ${r.level}`, r.day && `${fmt(r.day)} por dia`].filter(Boolean).join(' · ') || 'Sem limite de nível nem de uso.'}</div>`;
+		<div class="ar-dim">${[r.alq && `Nível ${r.alq} de Alquimia`, r.level && `Nível de base ${r.level}`, r.day && `${fmt(r.day)} por dia`].filter(Boolean).join(' · ') || 'Sem limite de nível nem de uso.'}</div>`;
 	fillSlots($('.ar-see'));
 	$('.ar-money').innerHTML = `<div title="Pelo preço de venda ao NPC"><small>Custo por vez</small><b class="ui-zeny">${fmt(m.cost)} z</b></div><div title="Pelo preço de venda ao NPC"><small>Custo por unidade que sai</small><b class="ui-zeny">${m.each === null ? '—' : `${fmt(m.each)} z`}</b></div>`;
 	$('.ar-checks').innerHTML = list.map(([k, t]) => `<p class="${k}"><i>${k === 'ok' ? '✓' : k === 'warn' ? '!' : '×'}</i><span>${esc(t)}</span></p>`).join('');
@@ -206,7 +208,7 @@ async function openHistory() {
 		box.onclick = event => { const b = event.target.closest('[data-back]'); if (!b) return; $('.ar-hist').hidden = true; edit = { ...recs[+b.dataset.back], id: edit.id }; draw(); toast('Versão aberta. Clique em Salvar para valer.', ''); };
 	} catch (error) { box.innerHTML = `<div class="ui-empty">${esc(error.message)}</div>`; }
 }
-const NUM = { lo: [1, 9999], hi: [1, 9999], chance: [1, 1000], adj: [-600, 600], zeny: [0, 999999999], level: [0, 275], day: [0, 9999] };
+const NUM = { lo: [1, 9999], hi: [1, 9999], chance: [1, 1000], adj: [-600, 600], zeny: [0, 999999999], level: [0, 275], day: [0, 9999], alq: [0, 100], exp: [0, 5000] };
 function onChange({ target: n }) {
 	const k = n.dataset.k;
 	const num = (text, [low, high], tenths) => { const v = tenths ? Math.round(parseFloat(String(text).replace(',', '.')) * 10) : parseInt(String(text).replace(/[.\s]/g, ''), 10); return Math.max(low, Math.min(high, Number.isFinite(v) ? v : low < 0 ? 0 : low)); };
@@ -231,7 +233,7 @@ function onClick(event) {
 	else if (d.act === 'save') save();
 	else if (d.act === 'undo') { edit = structuredClone(base); draw(); }
 	else if (d.act === 'toggle') store({ ...base, on: base.on ? 0 : 1 }, base.on ? 'Desligada: some da Alquimia dos jogadores.' : 'No jogo: já aparece na Alquimia de todos.');
-	else if (d.act === 'dup') { if (dirty() && !isNew()) { toast('Salve ou descarte as mudanças antes de copiar.', 'warn'); return; } edit = { ...structuredClone(edit), id: null, own: true, on: 0, book: 0, mode: edit.mode === 'jogo' ? 'skill' : edit.mode, family: edit.own ? edit.family : '' }; base = blank(); draw(); toast('Cópia aberta. Mude o que quiser e salve.', ''); }
+	else if (d.act === 'dup') { if (dirty() && !isNew()) { toast('Salve ou descarte as mudanças antes de copiar.', 'warn'); return; } edit = { ...structuredClone(edit), id: null, own: true, nova: false, on: 0, book: 0, mode: edit.mode === 'jogo' ? 'skill' : edit.mode, family: edit.own ? edit.family : '' }; base = blank(); draw(); toast('Cópia aberta. Mude o que quiser e salve.', ''); }
 	else if (d.act === 'del') remove();
 	else if (d.act === 'hist') openHistory();
 	else if (d.act === 'hist-close') $('.ar-hist').hidden = true;

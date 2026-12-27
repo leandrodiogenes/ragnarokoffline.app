@@ -1,5 +1,6 @@
 // Drops editados no jogo (#942). Regras, formatos e tabelas: mobedit.hpp.
 #include "mobedit.hpp"
+#include "efeitos.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1020,6 +1021,7 @@ bool mobedit_mvp_roll(const mob_data& md, map_session_data& sd, std::vector<std:
 #if defined(RENEWAL_DROP)
 	penalty = pc_level_penalty_mod(&sd, PENALTY_MVP_DROP, nullptr, const_cast<mob_data*>(&md));
 #endif
+	const int32 sorte = 100 + efeitos_de(sd).mvp;   // comida de MVP (#1401)
 	t_drops left, won;
 	for (const auto& d : list)
 		if (d != nullptr && d->nameid != 0 && item_db.find(d->nameid) != nullptr)
@@ -1027,7 +1029,7 @@ bool mobedit_mvp_roll(const mob_data& md, map_session_data& sd, std::vector<std:
 	for (int32 i = 0; i < std::max(1, chosen) && !left.empty(); ++i) {
 		rnd_vector_order(left);
 		for (const auto& d : left) {
-			int64 rate = std::clamp<int64>(static_cast<int64>(d->rate) * penalty / 100, 0, RATE_MAX);
+			int64 rate = std::clamp<int64>(static_cast<int64>(d->rate) * penalty / 100 * sorte / 100, 0, RATE_MAX);
 			if (rate == 0 && !battle_config.drop_rate0item)
 				rate = 1;
 			if (static_cast<int64>(rnd() % RATE_MAX) >= rate)

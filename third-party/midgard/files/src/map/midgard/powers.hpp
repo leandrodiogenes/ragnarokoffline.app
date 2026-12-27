@@ -35,7 +35,7 @@ int32 power_skill(const map_session_data* sd, uint16 skill_id);
 bool power_alchemy(const map_session_data& sd);
 /// Nível do Biolo que libera (#1196): "nivel" do módulo alquimia; sem ele, o do rank marcado no Legado (padrão B, 200).
 int32 power_alchemy_level();
-/// % de velocidade, somada à maior aceleração ativa (Increase Agility, botas...).
+/// % de velocidade do Sky Emperor e da comida de movimento (efeitos.hpp), somada à maior aceleração ativa (Increase Agility, botas...).
 int32 power_speed(const map_session_data& sd);
 /// Chamado no começo do pc_dead. true = o personagem foi salvo e continua vivo.
 bool power_second_chance(map_session_data& sd, const block_list* src);

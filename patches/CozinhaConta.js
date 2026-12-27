@@ -7,9 +7,13 @@ import { MAX_USES, planner, stockOf } from 'UI/Components/CraftKit/CraftKit.js';
 export { MAX_USES };
 /** Famílias da coluna da esquerda: [chave, nome, item do ícone]. "esp" recebe a receita criada sem família. */
 export const FAMILIES = [
-	['esp', 'Especiais', 0], ['str', 'Força', 12075], ['agi', 'Agilidade', 12090], ['vit', 'Vitalidade', 12085], ['int', 'Inteligência', 12080], ['dex', 'Destreza', 12095], ['luk', 'Sorte', 12100],
-	['lanche', 'Lanches', 12646], ['mix', 'Pratos quentes', 12429], ['banq', 'Banquetes', 100080], ['chef', 'Obras do chef', 23604], ['caca', 'Pratos de caça', 59964], ['bebida', 'Bebidas', 59958], ['doce', 'Sobremesas', 59962],
+	['aguenta', 'Proteção', 59810], ['abate', 'Recuperar', 59955], ['dano', 'Dano', 59957], ['bebida', 'Bebidas', 59958], ['doce', 'Sobremesas', 59962], ['viagem', 'Lanches', 59815], ['banquete', 'Valhalla', 59964], ['esp', 'Especiais', 0],
+	['str', 'Força', 12075], ['agi', 'Agilidade', 12090], ['vit', 'Vitalidade', 12085], ['int', 'Inteligência', 12080], ['dex', 'Destreza', 12095], ['luk', 'Sorte', 12100],
+	['lanche', 'Petiscos', 12646], ['mix', 'Pratos quentes', 12429], ['banq', 'Banquetes', 100080], ['chef', 'Obras do chef', 23604],
 ];
+/** Pratos do jogo, na aba Clássicos (#1343): continuam valendo e guardam as estrelas, com 25% da EXP. A mesma lista do classic() no cozinha.cpp. */
+const CLASSICS = new Set(['str', 'agi', 'vit', 'int', 'dex', 'luk', 'lanche', 'mix', 'banq', 'chef']);
+export const isClassic = r => CLASSICS.has(r.family);
 export const familyOf = r => FAMILIES.some(f => f[0] === r.family) ? r.family : 'esp';
 export const familyName = r => FAMILIES.find(f => f[0] === familyOf(r))[1];
 
@@ -28,12 +32,12 @@ export const TECS = [
 	[90, 'Mão de mestre', 'Capricho +7%.'],
 	[100, 'Toque lendário', 'O capricho rende mais uma porção.'],
 ];
-export const STARS = [10, 50, 150, 400, 1000];
+export const STARS = [10, 30, 75, 150, 300];
 export const starsOf = n => STARS.filter(s => n >= s).length;
 
 /** Resposta do "list" → receitas por nome de campo. */
-export const shape = raw => raw.r.map(([i, item, level, exp, chance, cap, mean, low, high, top, topMean, count, family, zeny, [day, used], own, mats]) =>
-	({ i, item, level, exp, chance, cap, mean, low, high, top, topMean, count, stars: starsOf(count), family, zeny, day, used, own: !!own, mats, open: raw.lv >= level }));
+export const shape = raw => raw.r.map(([i, item, level, exp, chance, cap, mean, low, high, top, topMean, count, family, zeny, [day, used], own, mats, [pend, room, cred] = [0, 0, 0]]) =>
+	({ i, item, level, exp, chance, cap, mean, low, high, top, topMean, count, stars: starsOf(count), family, zeny, day, used, own: !!own, mats, pend, room, cred, open: raw.lv >= level }));
 
 /** Conta sobre um "list". kafra = a Kafra entra; chain = faz os intermediários. */
 export function conta(raw, { kafra, chain }) {
@@ -45,20 +49,4 @@ export function conta(raw, { kafra, chain }) {
 	/** O que falta para n pratos, já abrindo os intermediários; `empty` = como se não houvesse nada guardado. */
 	const missing = (r, n, empty) => planner({ have: empty ? () => 0 : stock.have, mats, maker: id => makers.get(id), top }).plan(r, n).lack;
 	return { recipes, get: i => byIndex.get(i), ...stock, mats, plan, most, missing };
-}
-
-/**
- * Onde caçar: junta o que falta com os mapas que dão cada item. need = { item: qtd }; drops = Map(item -> [[mapa, por 100 abates ×1000]]).
- * -> [{ map, items: [item], kills }] do que resolve mais ingredientes para o que resolve menos; kills = abates para juntar todos eles ali.
- */
-export function huntPlan(need, drops) {
-	const maps = new Map();
-	for (const [id, q] of Object.entries(need)) for (const [map, per] of drops.get(+id) || []) {
-		if (per <= 0) continue;
-		if (!maps.has(map)) maps.set(map, { map, items: [], kills: 0 });
-		const m = maps.get(map);
-		m.items.push(+id);
-		m.kills = Math.max(m.kills, Math.ceil(q * 100000 / per));
-	}
-	return [...maps.values()].sort((a, b) => b.items.length - a.items.length || a.kills - b.kills);
 }

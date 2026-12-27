@@ -573,6 +573,12 @@ inline const Row ROWS[] = {
 	{ 23733, BUF, SC_FLEEFOOD }, // E_Baldrs_Blessing
 	{ 23898, BUF, SC_LIMIT_POWER_BOOSTER }, // Comp_Power_Booster
 	{ 23899, BUF, SC_ALMIGHTY }, // Comp_Almighty
+	{ 59825, HP | AUTO, SC_NONE }, // Alq_Herbal_Draught
+	{ 59826, SP | AUTO, SC_NONE }, // Alq_Azure_Draught
+	{ 59832, HP | AUTO, SC_NONE }, // Alq_Greater_Herbal
+	{ 59833, SP | AUTO, SC_NONE }, // Alq_Greater_Azure
+	{ 59838, HP | SP, SC_NONE }, // Alq_Twin_Elixir
+	{ 59842, HP | SP, SC_NONE }, // Alq_Philosopher_Elixir
 	{ 100005, BUF, SC_S_MANAPOTION }, // G_Small_Mana_Potion
 	{ 100007, BUF, SC_LIMIT_POWER_BOOSTER }, // G_Limit_Power_Booster
 	{ 100008, BUF, SC_INFINITY_DRINK }, // G_Infinity_Drink

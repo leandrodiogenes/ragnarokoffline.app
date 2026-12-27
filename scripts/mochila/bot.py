@@ -10,6 +10,7 @@ ro-source/build-server.sh. Aqui só o client:
   4. UIScale.js: o ícone acompanha a escala da HUD e a janela a das outras janelas.
 Idempotente (guardas próprios); falha alto se uma âncora mudar. Doc: ro-source/BOT-PROJECT.md.
 """
+import re
 import shutil
 import sys
 
@@ -25,8 +26,14 @@ def _insert(source, anchor, text, guard, where, before=False):
 def apply(root, rb):
     dst = rb / "src/UI/Components/BotWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("BotWindow.js", "BotWindow.html", "BotWindow.css"):
+    for name in ("BotWindow.js", "BotWindow.html", "BotWindow.css", "UsarNaCacada.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
+    # Itens que o bot usa sozinho pela lista (velocidade, buff, EXP): a mesma tabela do servidor (#1340).
+    table = (root / "third-party/autocaca/files/src/map/autocaca/autocaca_itens.hpp").read_text(encoding="utf-8")
+    ids = [m[1] for m in re.finditer(r"^\t\{ (\d+), ([A-Z| ]+), SC_", table, re.M) if re.search(r"VEL|BUF|EXP", m[2])]
+    if len(ids) < 50:
+        raise SystemExit("bot.py: autocaca_itens.hpp mudou de formato")
+    (dst / "BotItens.js").write_text("/** Gerado por scripts/mochila/bot.py: itens que o Auto Caça usa sozinho. */\nexport default new Set([" + ", ".join(ids) + "]);\n", encoding="utf-8", newline="\n")
 
     path = rb / "src/Engine/MapEngine.js"
     s = path.read_text(encoding="utf-8")

@@ -13,6 +13,7 @@
 // Guardar replica o storage_additem (static no storage.cpp) SEM os pacotes de armazem: com a
 // janela fechada o cliente nao tem o que desenhar; ao abrir a Kafra ele recebe a lista inteira.
 #include "autoitens.hpp"
+#include "autocaca.hpp"  // #1340: comida que o bot repõe
 
 #include "../inventario/lote.hpp"  // #240
 #include "../inventario/casas.hpp"  // #1030: Auto Store pela receita do Organizar
@@ -967,10 +968,13 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 		g_jobs.erase(j);  // o char-server nao respondeu: recomeca
 	}
 	const std::vector<int32> order = page_order(sd);
+	std::vector<StoreRule> rules = store_rules(sd);
 	std::vector<Task> tasks;
-	for (const StoreRule& r : store_rules(sd)) {
+	for (StoreRule& r : rules) {
 		if (!r.on)
 			continue;
+		if (r.mode != 1)  // #1340: guardar a comida que o bot acabou de tirar da Kafra seria um vaivém sem fim
+			r.keep = std::max(r.keep, autocaca_piso(sd, r.id));
 		const int32 have = inv_have(sd, r.id);
 		bool st = false, rs = false;
 		if (r.mode == 0 || r.mode == 2) {
@@ -1219,6 +1223,13 @@ std::vector<std::pair<int32, int32>> autostore_pisos(map_session_data* sd) {
 	for (const StoreRule& r : store_rules(sd))
 		if (r.on)
 			out.push_back({ r.id, r.mode == 1 ? r.trig : r.mode == 2 ? std::max(r.keep, r.rmin) : r.keep });
+	for (const auto& [id, n] : autocaca_pisos(sd)) {  // #1340: comida do bot
+		auto hit = std::find_if(out.begin(), out.end(), [&](const auto& x) { return x.first == id; });
+		if (hit == out.end())
+			out.push_back({ id, n });
+		else
+			hit->second = std::max(hit->second, n);
+	}
 	g_mod = prev;
 	return out;
 }

@@ -1,5 +1,5 @@
 """Instala a Alquimia (épico 59, patches/AlquimiaWindow.*, AlquimiaConta.js e o admin de receitas AlquimiaReceitas.*, #1189): janela, ícone da HUD e ponte @alqui.
-Instala também o CraftKit (plano e produção em lote, comum à Cozinha).
+Instala também o CraftKit (plano e produção em lote) e o OficioKit (nível, espaços de buff e Onde caçar), comuns à Cozinha.
 Aplicado depois de dps.py (usa as linhas dele como âncora) e de item_grid.py (MarketPrices).
 Servidor: third-party/midgard (alquimia.cpp)."""
 from pathlib import Path
@@ -11,12 +11,13 @@ from selo import add_after, add_before
 def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/AlquimiaWindow'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('AlquimiaWindow.js', 'AlquimiaWindow.html', 'AlquimiaWindow.css', 'AlquimiaConta.js',
+    for name in ('AlquimiaWindow.js', 'AlquimiaWindow.html', 'AlquimiaWindow.css', 'AlquimiaConta.js', 'AlquimiaDados.js', 'AlquimiaGuia.js',
                  'AlquimiaReceitas.js', 'AlquimiaReceitas.html', 'AlquimiaReceitas.css', 'AlquimiaReceitaTexto.js'):
         shutil.copyfile(root / 'patches' / name, dst / name)
     kit = rb / 'src/UI/Components/CraftKit'
     kit.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(root / 'patches/CraftKit.js', kit / 'CraftKit.js')
+    for name in ('CraftKit.js', 'OficioKit.js'):
+        shutil.copyfile(root / 'patches' / name, kit / name)
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
         'src/Engine/MapEngine.js': [

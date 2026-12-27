@@ -1,5 +1,5 @@
 /**
- * UI/Components/CozinhaWindow/CozinhaMesa.js — os quatro espaços de buff das comidas e poções (#1252), sem janela própria.
+ * UI/Components/CozinhaWindow/CozinhaMesa.js — os seis espaços de buff das comidas e poções (#1252, #1342), sem janela própria.
  * O servidor manda o estado a cada mudança e a cada mapa ("@@event cozinha mesa <espaço>:<item>:<ms que faltam>:<ms ao todo>,..."; "-" = tudo livre).
  *
  *   import Mesa from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
@@ -19,7 +19,9 @@ import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js'
 import { SLOT } from './CozinhaDados.js';
 
 export { SLOT };
-export const SLOTS = ['', 'Prato principal', 'Bebida', 'Sobremesa', 'Poção'];
+export const SLOTS = ['', 'Prato principal', 'Bebida', 'Sobremesa', 'Poção', 'Lanche', 'Revestimento'];
+/** Espaços que servem todos os personagens da conta no mapa (mesa.cpp). */
+export const GRUPO = new Set([2, 3, 4, 5]);
 const GRACE = 6000;
 const prefs = Preferences.get('CozinhaMesa', { warn: true }, 1.0);
 const state = new Map(), clocks = new Map(), listeners = new Set();
@@ -35,7 +37,7 @@ function ended(slot, item) {
 		if (state.has(slot) || !prefs.warn) return;
 		const icon = document.createElement('span');
 		icon.append(ItemSlot.img(plain(item)));
-		NotifyCenter.aviso({ icon, title: `${SLOTS[slot]}: espaço livre`, text: `Acabou o efeito de ${itemName(plain(item))}.`, cls: 'fav', click: () => globalThis.__cozinhaWindow?.open() });
+		NotifyCenter.aviso({ icon, title: `${SLOTS[slot]}: espaço livre`, text: `Acabou o efeito de ${itemName(plain(item))}.`, cls: 'fav', click: () => (slot === 4 || slot === 6 ? globalThis.__alquimiaWindow : globalThis.__cozinhaWindow)?.open() });
 	}, GRACE));
 }
 function read(text) {
@@ -44,7 +46,7 @@ function read(text) {
 	state.clear();
 	for (const part of String(text).split(',')) {
 		const [slot, item, left, total] = part.split(':').map(Number);
-		if (!(slot >= 1 && slot <= 4) || !item || !(left > 0)) continue;
+		if (!(slot >= 1 && slot < SLOTS.length) || !item || !(left > 0)) continue;
 		state.set(slot, { item, end: Date.now() + left, total: Math.max(total || 0, left) });
 		clocks.set(slot, setTimeout(() => { clocks.delete(slot); ended(slot, item); }, left));
 	}
@@ -63,4 +65,4 @@ ItemTooltip.addSubtitle?.(item => {
 	return now.item === Number(item.ITID) ? `Ativo agora: faltam ${left}` : `${SLOTS[slot]} ocupado por ${itemName(plain(now.item))}: faltam ${left}`;
 });
 
-export default { read, active, leftText, onChange, prefs, SLOTS, SLOT };
+export default { read, active, leftText, onChange, prefs, SLOTS, SLOT, GRUPO };

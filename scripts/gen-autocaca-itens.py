@@ -10,6 +10,7 @@ Só entra item de script simples (cura, status, efeito visual). Quatro usos:
          (Semente de Yggdrasil, bolos de evento) e Geleia Real só quando escolhidas a dedo.
   VEL    poção de velocidade (aba Consumíveis, "Poções de velocidade").
   BUF    os demais buffs por item (comidas, ATK/MATK, HIT/FLEE...).
+  As poções de cura da Alquimia (patches/cozinha, #1347) entram também: as de um só tipo com AUTO; as que enchem HP e SP, só escolhidas.
   EXP    bônus de EXP e de drop (manuais e chicletes, qualquer que seja o nome). Ganha dos outros usos.
 """
 from pathlib import Path
@@ -122,6 +123,12 @@ for name in ('item_db_regional.yml', 'item_db_usable.yml', 'item_db_etc.yml'):
             rows[item['Id']] = (*got, item['AegisName'])
             if 'BUF' in got[0] and (all_sc := many(item)):
                 multi[item['Id']] = (all_sc, item['AegisName'])
+
+own = Path(__file__).parents[1] / 'patches/cozinha/server/db/item_db.yml'
+for item in yaml.load(own.read_text(encoding='utf-8'), yaml.CSafeLoader)['Body']:
+    if item['Type'] == 'Healing':
+        flags = {k for k, n in zip(('HP', 'SP'), re.fullmatch(r'percentheal (\d+),(\d+);\s*', item['Script']).groups()) if n != '0'}
+        rows[item['Id']] = (flags | ({'AUTO'} if len(flags) == 1 else set()), '', item['AegisName'])
 
 text = ['// Gerado por scripts/gen-autocaca-itens.py a partir do item_db do rAthena. Não edite à mão.', '#pragma once', '',
         '#include "../status.hpp"', '', 'namespace autocaca_itens {', '',

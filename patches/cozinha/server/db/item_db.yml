@@ -3,6 +3,463 @@ Header:
   Type: ITEM_DB
   Version: 3
 Body:
+  - Id: 59801
+    AegisName: Coz_Hunter_Skewer
+    Name: "Hunter Skewer"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bShortAtkRate,25; bonus bLongAtkRate,25; bonus2 bMagicAtkEle,Ele_All,25; }";
+  - Id: 59802
+    AegisName: Coz_Turtle_Broth
+    Name: "Turtle Broth"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bMaxHPrate,12; bonus2 bSubRace,RC_All,5; }";
+  - Id: 59803
+    AegisName: Coz_Herb_Rice_Ball
+    Name: "Herb Rice Ball"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 5,3600,"{ bonus2 bRegenPercentHP,1,10000;  }";
+  - Id: 59804
+    AegisName: Coz_Fruit_Punch
+    Name: "Fruit Punch"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus2 bRegenPercentSP,1,10000; }";
+  - Id: 59805
+    AegisName: Coz_Acorn_Cookie
+    Name: "Acorn Cookie"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bExpAddRace,RC_All,20; }";
+  - Id: 59806
+    AegisName: Coz_Vine_Soup
+    Name: "Vine Sap Soup"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ efeito \"abate\",5; }";
+  - Id: 59807
+    AegisName: Coz_Cloud_Pie
+    Name: "Cloud Pie"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,20; }";
+  - Id: 59808
+    AegisName: Coz_Fish_Jerky
+    Name: "Fish Jerky"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 5,3600,"{ efeito \"andar\",10; }";
+  - Id: 59809
+    AegisName: Coz_Wolf_Skewer
+    Name: "Wolf Skewer"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bShortAtkRate,40; bonus bLongAtkRate,40; bonus2 bMagicAtkEle,Ele_All,40; }";
+  - Id: 59810
+    AegisName: Coz_Iron_Turtle
+    Name: "Iron Turtle Stew"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bMaxHPrate,20; bonus2 bSubRace,RC_All,10; }";
+  - Id: 59811
+    AegisName: Coz_Honey_Tart
+    Name: "Honey Tart"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bExpAddRace,RC_All,40; }";
+  - Id: 59812
+    AegisName: Coz_Harpy_Wings
+    Name: "Spiced Harpy Wings"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ efeito \"abate\",10; }";
+  - Id: 59813
+    AegisName: Coz_Lucky_Crumble
+    Name: "Lucky Crumble"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,40; }";
+  - Id: 59814
+    AegisName: Coz_Basil_Espresso
+    Name: "Basil Espresso"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus bUseSPrate,-15; bonus2 bRegenPercentSP,2,10000; }";
+  - Id: 59815
+    AegisName: Coz_Traveler_Bento
+    Name: "Traveler Bento"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 5,3600,"{ efeito \"andar\",10; bonus2 bRegenPercentHP,1,10000; bonus2 bRegenPercentSP,1,10000; }";
+  - Id: 59816
+    AegisName: Coz_Explorer_Ration
+    Name: "Explorer Ration"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 5,3600,"{ efeito \"andar\",20; bonus2 bRegenPercentHP,2,10000; bonus2 bRegenPercentSP,2,10000; }";
+  - Id: 59817
+    AegisName: Alq_Homunculus_Serum
+    Name: "Homunculus Serum"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59818
+    AegisName: Alq_Rune_Ink
+    Name: "Rune Ink"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59819
+    AegisName: Alq_Clockwork_Oil
+    Name: "Clockwork Oil"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59820
+    AegisName: Alq_Dark_Essence
+    Name: "Dark Essence"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59821
+    AegisName: Alq_Fairy_Dew
+    Name: "Fairy Dew"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59822
+    AegisName: Alq_Magma_Salt
+    Name: "Magma Salt"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59823
+    AegisName: Alq_Divine_Ash
+    Name: "Divine Ash"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59824
+    AegisName: Alq_Sage_Mercury
+    Name: "Sage Mercury"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59825
+    AegisName: Alq_Herbal_Draught
+    Name: "Herbal Draught"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 3,0;
+  - Id: 59826
+    AegisName: Alq_Azure_Draught
+    Name: "Azure Draught"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 0,3;
+  - Id: 59827
+    AegisName: Alq_Mirror_Coat
+    Name: "Mirror Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ bonus bReduceDamageReturn,100; }";
+  - Id: 59828
+    AegisName: Alq_Minor_Veteran
+    Name: "Minor Veteran Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus2 bExpAddRace,RC_All,25; }";
+  - Id: 59829
+    AegisName: Alq_Ward_Coat
+    Name: "Ward Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ bonus2 bResEff,Eff_Stun,10000; bonus2 bResEff,Eff_Freeze,10000; bonus2 bResEff,Eff_Sleep,10000; bonus2 bResEff,Eff_Bleeding,10000; }";
+  - Id: 59830
+    AegisName: Alq_Minor_Treasure
+    Name: "Minor Treasure Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ efeito \"caixas\",25; }";
+  - Id: 59831
+    AegisName: Alq_Lifeline_Coat
+    Name: "Lifeline Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ efeito \"fatal\",180,30; }";
+  - Id: 59832
+    AegisName: Alq_Greater_Herbal
+    Name: "Greater Herbal Draught"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 6,0;
+  - Id: 59833
+    AegisName: Alq_Greater_Azure
+    Name: "Greater Azure Draught"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 0,6;
+  - Id: 59834
+    AegisName: Alq_Gem_Catalyst
+    Name: "Gem Catalyst"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus bNoGemStone; bonus bUseSPrate,-10; }";
+  - Id: 59835
+    AegisName: Alq_Minor_Kingslayer
+    Name: "Minor Kingslayer Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ efeito \"mvp\",50; }";
+  - Id: 59836
+    AegisName: Alq_Refined_Mirror
+    Name: "Refined Mirror Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ bonus bReduceDamageReturn,100; bonus2 bSubClass,Class_Boss,10; }";
+  - Id: 59837
+    AegisName: Alq_Refined_Lifeline
+    Name: "Refined Lifeline Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ efeito \"fatal\",60,50; }";
+  - Id: 59838
+    AegisName: Alq_Twin_Elixir
+    Name: "Twin Elixir"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 10,10;
+  - Id: 59839
+    AegisName: Alq_Kingslayer
+    Name: "Kingslayer Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ efeito \"mvp\",100; }";
+  - Id: 59840
+    AegisName: Alq_Master_Coat
+    Name: "Master Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ bonus bReduceDamageReturn,100; bonus2 bResEff,Eff_Stun,10000; bonus2 bResEff,Eff_Freeze,10000; bonus2 bResEff,Eff_Sleep,10000; bonus2 bResEff,Eff_Bleeding,10000; efeito \"fatal\",60,50; }";
+  - Id: 59841
+    AegisName: Alq_Grandmaster
+    Name: "Grandmaster Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus2 bExpAddRace,RC_All,100; bonus2 bDropAddRace,RC_All,100; efeito \"caixas\",100; }";
+  - Id: 59842
+    AegisName: Alq_Philosopher_Elixir
+    Name: "Philosopher Elixir"
+    Type: Healing
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      percentheal 25,25;
+  - Id: 59843
+    AegisName: Alq_Philosophers_Stone
+    Name: "Philosopher's Stone"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus2 bExpAddRace,RC_All,100; bonus2 bDropAddRace,RC_All,150; efeito \"caixas\",150; efeito \"mvp\",100; bonus bNoGemStone; }";
   - Id: 59940
     AegisName: Coz_Abyssal_Salt
     Name: "Abyssal Salt"
@@ -103,7 +560,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bMaxHPrate,25; bonus2 bSubEle,Ele_Water,20; }";
+      mesa 1,3600,"{ bonus bMaxHPrate,30; bonus2 bSubRace,RC_All,10; bonus2 bSubEle,Ele_Water,20; }";
   - Id: 59951
     AegisName: Coz_Wolf_Roast
     Name: "Gray Wolf Roast"
@@ -114,7 +571,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bShortAtkRate,50; }";
+      mesa 1,3600,"{ bonus bNearAtkDef,25; bonus bLongAtkDef,25; bonus bMaxHPrate,20; }";
   - Id: 59952
     AegisName: Coz_Glow_Soup
     Name: "Rudus Glow Soup"
@@ -125,7 +582,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus2 bMagicAtkEle,Ele_All,50; }";
+      mesa 1,3600,"{ bonus bMagicAtkDef,25; bonus bMaxHPrate,20; }";
   - Id: 59953
     AegisName: Coz_Dragon_Noodles
     Name: "Dragonbone Noodles"
@@ -136,7 +593,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus2 bAddClass,Class_Boss,20; bonus2 bMagicAddClass,Class_Boss,20; }";
+      mesa 1,3600,"{ bonus2 bSubClass,Class_Boss,25; bonus bMaxHPrate,20; }";
   - Id: 59954
     AegisName: Coz_Frozen_Hotpot
     Name: "Frozen Scale Hotpot"
@@ -147,7 +604,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bCritAtkRate,30; }";
+      mesa 1,3600,"{ bonus2 bSubEle,Ele_Water,30; bonus2 bSubEle,Ele_Wind,30; bonus2 bSubEle,Ele_Earth,30; bonus2 bSubEle,Ele_Fire,30; bonus bMaxHPrate,20; }";
   - Id: 59955
     AegisName: Coz_Rgan_Canapes
     Name: "Rgan Canapes"
@@ -158,7 +615,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bLongAtkRate,50; }";
+      mesa 1,3600,"{ efeito \"abate\",20; bonus bMaxHPrate,15; }";
   - Id: 59956
     AegisName: Coz_Nipper_Paella
     Name: "Nipper Paella"
@@ -169,7 +626,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bMaxHPrate,40; bonus2 bSubRace,RC_All,10; }";
+      mesa 1,3600,"{ bonus bMaxHPrate,40; bonus2 bSubRace,RC_All,20; }";
   - Id: 59957
     AegisName: Coz_Spirit_Barbecue
     Name: "Spirit Flame Barbecue"
@@ -180,7 +637,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 1,1800,"{ bonus bAtkRate,30; bonus bMatkRate,30; }";
+      mesa 1,3600,"{ bonus bShortAtkRate,60; bonus bLongAtkRate,60; bonus2 bMagicAtkEle,Ele_All,60; }";
   - Id: 59958
     AegisName: Coz_Coral_Tea
     Name: "Coral Iced Tea"
@@ -191,7 +648,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 2,3600,"{ bonus bMaxSPrate,30; bonus bUseSPrate,-15; }";
+      mesa 2,3600,"{ bonus bMaxSPrate,30; bonus bUseSPrate,-20; }";
   - Id: 59959
     AegisName: Coz_Wind_Smoothie
     Name: "Wind Leaf Smoothie"
@@ -202,7 +659,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 2,3600,"{ bonus bAspdRate,15; bonus bVariableCastrate,-15; }";
+      mesa 2,3600,"{ bonus bAspdRate,15; bonus bDelayrate,-10; }";
   - Id: 59960
     AegisName: Coz_Pear_Cider
     Name: "Amicitia Pear Cider"
@@ -213,7 +670,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 2,3600,"{ bonus bDelayrate,-10; }";
+      mesa 2,3600,"{ bonus bUseSPrate,-25; bonus bDelayrate,-10; bonus bMaxSPrate,15; }";
   - Id: 59961
     AegisName: Coz_Teddy_Cake
     Name: "Teddy Honey Cake"
@@ -224,7 +681,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 3,3600,"{ bonus2 bExpAddRace,RC_All,50; }";
+      mesa 3,3600,"{ bonus2 bExpAddRace,RC_All,60; }";
   - Id: 59962
     AegisName: Coz_Maple_Tart
     Name: "Maple Fruit Tart"
@@ -235,7 +692,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,50; }";
+      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,60; }";
   - Id: 59963
     AegisName: Coz_Crystal_Pudding
     Name: "Shining Crystal Pudding"
@@ -268,7 +725,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 4,1800,"{ bonus2 bDropAddRace,RC_All,50; }";
+      mesa 4,3600,"{ efeito \"caixas\",50; bonus2 bDropAddRace,RC_All,50; }";
   - Id: 59966
     AegisName: Coz_Greater_Treasure_Potion
     Name: "Greater Treasure Potion"
@@ -279,7 +736,7 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 4,1800,"{ bonus2 bDropAddRace,RC_All,100; }";
+      mesa 4,3600,"{ efeito \"caixas\",100; bonus2 bDropAddRace,RC_All,100; }";
   - Id: 59967
     AegisName: Coz_Veteran_Potion
     Name: "Veteran Potion"
@@ -290,4 +747,4 @@ Body:
       NoMail: true
       NoAuction: true
     Script: |
-      mesa 4,1800,"{ bonus2 bExpAddRace,RC_All,50; }";
+      mesa 4,3600,"{ bonus2 bExpAddRace,RC_All,60; }";

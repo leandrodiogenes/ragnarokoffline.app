@@ -52,6 +52,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <common/nullpo.hpp>
@@ -63,12 +64,14 @@
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
+#include "../midgard/alquimia.hpp"  // #1347: pocoes de cura em %
 #include "../midgard/bestiary.hpp"
 #include "../midgard/chefes.hpp"
 #include "../midgard/dpsmeter.hpp"
 #include "../midgard/grupo.hpp"
 #include "../midgard/lootfiltro.hpp"
 #include "../midgard/mesa.hpp"
+#include "../midgard/stock.hpp"
 #include "../midgard/treino.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
@@ -292,6 +295,10 @@ struct Bot {
 	bool use_token = true;
 	bool vel_on = false, cura_on = false, exp_on = false, buf_on = false;
 	std::vector<int32> vel, cura, exp, buf;
+	bool buf_kafra = true;                       // #1340: comida que acabou volta da Kafra
+	int32 buf_min = 3;                           // quantas de cada vez
+	std::unordered_map<int32, t_tick> kafra_skip; // sem estoque ou sem espaco: tenta de novo depois disso
+	std::unordered_set<int32> kafra_falta;       // ja avisou que acabou
 	int32 asa_mvp = 0, asa_dist = 14, asa_hp = 0, asa_cercado = 0, asa_semalvo = 0, asa_reserva = 0;
 	bool resting = false;
 	t_tick item_at = 0, wing_at = 0, no_target_since = 0;
@@ -3554,10 +3561,12 @@ bool item_skipped(const Bot& b, int32 nameid, t_tick now) {
 	return it != b.item_skip.end() && DIFF_TICK(it->second, now) > 0;
 }
 
-/// Indice da pocao a beber: a escolhida; se acabou e "qualquer compativel", a que voce tem mais. Nunca as de "Nunca usar".
+/// Indice da pocao a beber: a escolhida; se acabou e "qualquer compativel", a que voce tem mais, com as da Alquimia (em % do HP) na frente
+/// (#1347). Nunca as de "Nunca usar", nem uma da Alquimia na recarga: enquanto ela dura, vale outra.
 int32 pick_potion(map_session_data* sd, const Bot& b, const Bot::Pot& pot, uint8 kind, t_tick now) {
 	auto allowed = [&](int32 id) {
-		return std::find(b.pot_never.begin(), b.pot_never.end(), id) == b.pot_never.end() && !item_skipped(b, id, now);
+		return std::find(b.pot_never.begin(), b.pot_never.end(), id) == b.pot_never.end() && !item_skipped(b, id, now)
+			&& !midgard::alquimia_espera(*sd, static_cast<uint32>(id));
 	};
 	const int32 idx = allowed(pot.item) ? inv_find(sd, pot.item) : -1;
 	if (idx >= 0 || !pot.any)
@@ -3565,11 +3574,12 @@ int32 pick_potion(map_session_data* sd, const Bot& b, const Bot::Pot& pot, uint8
 	int32 best = -1, most = 0;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const item& it = sd->inventory.u.items_inventory[i];
-		if (it.nameid == 0 || it.amount <= most)
+		if (it.nameid == 0 || it.amount <= 0)
 			continue;
 		const int32 id = static_cast<int32>(it.nameid);
-		if (cons_is(id, kind | autocaca_itens::AUTO) && allowed(id)) {
-			most = it.amount;
+		const int32 rank = it.amount + (midgard::alquimia_cura(it.nameid) ? MAX_AMOUNT + 1 : 0);
+		if (rank > most && cons_is(id, kind | autocaca_itens::AUTO) && allowed(id)) {
+			most = rank;
 			best = i;
 		}
 	}
@@ -3705,6 +3715,70 @@ bool buff_free(const map_session_data* sd, const item_data* id) {
 	return true;
 }
 
+/// Nome do personagem dentro de um JSON.
+std::string nome_json(const char* nome) {
+	std::string out;
+	for (const char* c = nome; *c; ++c) {
+		if (*c == '"' || *c == '\\')
+			out += '\\';
+		out += *c;
+	}
+	return out;
+}
+
+constexpr t_tick KAFRA_VAZIA_MS = 60000;       // nao ha na Kafra
+constexpr t_tick KAFRA_OCUPADA_MS = 30000;     // sem espaco ou Kafra ocupada
+
+/// Busca `n` do item para `sd`; anota a falta e avisa uma vez. Membro sem client nao mexe na Kafra: quem tem a conexao do grupo tira por ele.
+bool repor_da_kafra(map_session_data* sd, Bot& b, int32 id, int32 n, t_tick now) {
+	map_session_data* dono = midgard::grupo_conexao_de(*sd);
+	if (dono == nullptr)
+		dono = sd;
+	const int64 got = midgard::kafra_para(dono, sd, static_cast<t_itemid>(id), n);
+	if (got > 0) {
+		b.moc_restocked += static_cast<int32>(got);
+		b.kafra_falta.erase(id);
+		return true;
+	}
+	b.kafra_skip[id] = now + (got == 0 ? KAFRA_VAZIA_MS : KAFRA_OCUPADA_MS);
+	if (got == 0 && b.kafra_falta.insert(id).second && dono->fd > 0) {
+		char line[CHAT_SIZE_MAX];
+		safesnprintf(line, sizeof(line), "@@event botui {\"falta\":[%u,%d,\"%s\"]}", sd->status.char_id, id, nome_json(sd->status.name).c_str());
+		clif_displaymessage(dono->fd, line);
+	}
+	return false;
+}
+
+constexpr int32 POCAO_REPOR = 100;   // pocoes de cura da Alquimia por viagem a Kafra
+
+/// #1347: a pocao da Alquimia escolhida para HP ou SP volta da Kafra quando acaba, na hora de beber.
+void repor_pocao(map_session_data* sd, Bot& b, const Bot::Pot& pot, t_tick now) {
+	if (!b.buf_kafra || pot.item == 0 || !midgard::alquimia_cura(static_cast<uint32>(pot.item)) || midgard::treino_here(*sd))
+		return;
+	if (const auto it = b.kafra_skip.find(pot.item); it != b.kafra_skip.end() && DIFF_TICK(it->second, now) > 0)
+		return;
+	if (inv_find(sd, pot.item) < 0)
+		repor_da_kafra(sd, b, pot.item, POCAO_REPOR, now);
+}
+
+/// #1340: a comida da lista que acabou volta da Kafra, so quando vai ser usada (efeito livre).
+void repor_buffs(map_session_data* sd, Bot& b, t_tick now) {
+	if (!b.buf_kafra)
+		return;
+	for (int32 id : b.buf) {
+		// Roda a cada tique: a espera de quem falhou vem primeiro, e a Kafra so e lida quando o efeito esta livre e nao ha o item.
+		if (const auto it = b.kafra_skip.find(id); item_skipped(b, id, now) || (it != b.kafra_skip.end() && DIFF_TICK(it->second, now) > 0))
+			continue;
+		const std::shared_ptr<item_data> food = item_db.find(static_cast<t_itemid>(id));
+		if (food == nullptr || !buff_free(sd, food.get()))
+			continue;
+		if (inv_find(sd, id) >= 0 || midgard::treino_here(*sd))
+			return;   // ha uma na mochila para este efeito: usa antes de buscar a reserva
+		if (repor_da_kafra(sd, b, id, b.buf_min, now))
+			return;
+	}
+}
+
 /// Um tick de sobrevivencia. Verdadeiro = usou o tick (bebeu, descansa, usou asa): nao caca agora.
 bool survive(map_session_data* sd, Bot& b, t_tick now) {
 	const status_data* st = status_get_status_data(*sd);
@@ -3720,6 +3794,10 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 	}
 
 	// Pocoes de HP e SP.
+	if (item_ok && b.pot_hp.on && hp < b.pot_hp.pct)
+		repor_pocao(sd, b, b.pot_hp, now);
+	if (item_ok && b.pot_sp.on && sp < b.pot_sp.pct)
+		repor_pocao(sd, b, b.pot_sp, now);
 	if (item_ok && b.pot_hp.on && hp < b.pot_hp.pct
 		&& use_item(sd, b, pick_potion(sd, b, b.pot_hp, autocaca_itens::HP, now), now)) {
 		++b.potions;
@@ -3762,6 +3840,8 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 			}
 		}
 	// Buffs por item (comidas, ATK/MATK...): do mesmo efeito, vale o primeiro da lista que voce tem.
+	if (b.buf_on && !b.resting)
+		repor_buffs(sd, b, now);
 	if (DIFF_TICK(now, b.item_at) >= ITEM_GAP_MS && b.buf_on && !b.resting)
 		for (int32 id : b.buf) {
 			const int32 idx = inv_find(sd, id);
@@ -4706,6 +4786,15 @@ void parse_onlist(const std::string& t, bool& on, std::vector<int32>& ids) {
 		ids.resize(MAX_ITEM_LIST);
 }
 
+/// "ligado:quantidade" (con.kafra). Nada salvo: ligado, 3 de cada vez.
+void parse_kafra(const std::string& t, bool& on, int32& n) {
+	int32 v[2] = { 1, 3 };
+	if (!t.empty())
+		sscanf(t.c_str(), "%d:%d", &v[0], &v[1]);
+	on = v[0] != 0;
+	n = std::clamp(v[1], 1, 50);
+}
+
 std::vector<SupSlot> parse_sups(const std::string& text) {
 	std::vector<SupSlot> out;
 	size_t i = 0;
@@ -4862,6 +4951,8 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	parse_onlist(cfg_str(sd, "con.cura"), b.cura_on, b.cura);
 	parse_onlist(cfg_str(sd, "con.exp"), b.exp_on, b.exp);
 	parse_onlist(cfg_str(sd, "con.buf"), b.buf_on, b.buf);
+	parse_kafra(cfg_str(sd, "con.kafra"), b.buf_kafra, b.buf_min);
+	b.kafra_skip.clear();
 	b.pot_never = parse_ids(cfg_str(sd, "sob.nao"));
 	b.item_skip.clear();
 	{
@@ -4912,7 +5003,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
+	"con.vel", "con.cura", "con.exp", "con.buf", "con.kafra", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
 	"cls.zeny", "cls.endow", "cls.hide", "cls.hom", "cls.hate", "cls.feel" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -5812,6 +5903,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"sit\":[" + std::to_string(tmp.sit_hp) + "," + std::to_string(tmp.sit_sp) + "," + std::to_string(tmp.stand_at) + "]"
 		+ ",\"nao\":[" + join_ids(tmp.pot_never) + "],\"token\":" + (tmp.use_token ? "1" : "0") + "}"
 		+ ",\"con\":{\"vel\":" + onlist_json("con.vel") + ",\"cura\":" + onlist_json("con.cura") + ",\"exp\":" + onlist_json("con.exp") + ",\"buf\":" + onlist_json("con.buf")
+		+ ",\"kafra\":[" + (tmp.buf_kafra ? "1" : "0") + "," + std::to_string(tmp.buf_min) + "]"
 		+ ",\"asa\":[" + std::to_string(tmp.asa_mvp) + "," + std::to_string(tmp.asa_dist) + "," + std::to_string(tmp.asa_hp) + ","
 		+ std::to_string(tmp.asa_cercado) + "," + std::to_string(tmp.asa_semalvo) + "," + std::to_string(tmp.asa_reserva) + "]}"
 		+ ",\"inv\":{\"hp\":[" + inv_hp + "],\"sp\":[" + inv_sp + "],\"full\":[" + inv_full + "],\"vel\":[" + inv_vel + "],\"cura\":[" + inv_cura
@@ -6054,6 +6146,13 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			if (!item_list(colon == std::string::npos ? "" : v.substr(colon + 1), ids, problem))
 				return false;
 			f5.emplace_back("con." + k, on + ":" + ids);
+		} else if (k == "kafra") {
+			std::vector<int32> v2;
+			if (!nums(v, v2) || v2.size() != 2 || v2[0] > 1 || v2[1] < 1 || v2[1] > 50) {
+				problem = "repor da Kafra: de 1 a 50 por vez";
+				return false;
+			}
+			f5.emplace_back("con.kafra", v);
 		} else if (k == "asa") {
 			std::vector<int32> v6;
 			if (!nums(v, v6) || v6.size() != 6 || v6[0] > 1 || v6[1] < 14 || v6[1] > 400 || v6[2] > 80
@@ -7702,6 +7801,159 @@ std::string resumo_fila(map_session_data* sd) {
 
 } // namespace autocaca
 
+// ---------------------------------------------------------------- Usar na caçada (#1340)
+
+namespace autocaca {
+
+/// Lista do bot onde o item entra ("con.buf"...); nullptr = o bot nao usa este item sozinho.
+const char* usar_lista(const item_data* id) {
+	switch (item_cat(id)) {
+		case Cat::Vel: return "con.vel";
+		case Cat::Cura: return "con.cura";
+		case Cat::Exp: return "con.exp";
+		case Cat::Buf: return "con.buf";
+		default: return nullptr;
+	}
+}
+
+/// #1347: pocao de cura da Alquimia: vira a escolhida para HP, SP ou os dois. `papel` = prefixo do outro papel, ou nada.
+constexpr const char* USAR_POCAO = "sob.pocao";
+struct s_pote { const char* path; uint8 kind; };
+constexpr s_pote POTES[] = { { "sob.hp", autocaca_itens::HP }, { "sob.sp", autocaca_itens::SP } };
+void usar_pocao(map_session_data* sd, const std::string& papel, int32 item, bool on) {
+	for (const s_pote& p : POTES) {
+		if (!cons_is(item, p.kind))
+			continue;
+		const std::string path = papel.empty() ? p.path : papel_path(papel, p.path);
+		Bot::Pot pot;
+		parse_pot(cfg_str(sd, path), pot);
+		if (on) {
+			pot.on = true;
+			pot.item = item;
+		} else if (pot.item == item)
+			pot.item = 0;
+		cfg_put_str(sd, path, std::string(pot.on ? "1:" : "0:") + (pot.any ? "1:" : "0:") + std::to_string(pot.pct) + ":" + std::to_string(pot.item));
+	}
+}
+bool usa_pocao(map_session_data* sd, int32 item) {
+	for (const s_pote& p : POTES) {
+		Bot::Pot pot;
+		parse_pot(cfg_str(sd, p.path), pot);
+		if (cons_is(item, p.kind) && pot.on && pot.item == item)
+			return true;
+	}
+	return false;
+}
+
+/// Liga ou desliga o item na lista gravada em `path`. Comida nova passa na frente da que ocupa o mesmo espaco. false = lista cheia.
+bool usar_gravar(map_session_data* sd, const std::string& path, int32 item, bool on) {
+	bool ligada = false;
+	std::vector<int32> ids;
+	parse_onlist(cfg_str(sd, path), ligada, ids);
+	const auto at = std::find(ids.begin(), ids.end(), item);
+	if (on) {
+		if (at == ids.end()) {
+			if (ids.size() >= MAX_ITEM_LIST)
+				return false;
+			const int32 slot = midgard::mesa_slot_of(static_cast<t_itemid>(item));
+			ids.insert(slot == 0 ? ids.end() : std::find_if(ids.begin(), ids.end(), [&](int32 x) { return midgard::mesa_slot_of(static_cast<t_itemid>(x)) == slot; }), item);
+		}
+		ligada = true;
+	} else if (at != ids.end())
+		ids.erase(at);
+	std::string text = ligada && !ids.empty() ? "1:" : "0:";
+	for (size_t i = 0; i < ids.size(); ++i)
+		text += (i ? "," : "") + std::to_string(ids[i]);
+	cfg_put_str(sd, path, text);
+	return true;
+}
+
+}  // namespace autocaca
+
+std::string autocaca_usar(map_session_data* sd, int32 item, uint32 cid, int32 on) {
+	using namespace autocaca;
+	const std::shared_ptr<item_data> data = item_db.find(static_cast<t_itemid>(std::max(item, 0)));
+	const bool cura = data != nullptr && midgard::alquimia_cura(data->nameid);
+	const char* lista = cura ? USAR_POCAO : data != nullptr ? usar_lista(data.get()) : nullptr;
+	if (lista == nullptr)
+		return "erro|O Auto Caça não usa este item sozinho.";
+	std::vector<map_session_data*> grupo{ sd };
+	s_mapiterator* iter = mapit_getallusers();
+	for (map_session_data* o = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); o = reinterpret_cast<map_session_data*>(mapit_next(iter)))
+		if (o != sd && midgard::grupo_mesmo(*sd, *o))
+			grupo.push_back(o);
+	mapit_free(iter);
+	if (cid != 0) {
+		const auto hit = std::find_if(grupo.begin(), grupo.end(), [&](const map_session_data* o) { return o->status.char_id == cid; });
+		if (hit == grupo.end())
+			return "erro|Este personagem não está no seu grupo agora.";
+		map_session_data* o = *hit;
+		if (cura)
+			usar_pocao(o, "", item, on != 0);
+		else if (!usar_gravar(o, lista, item, on != 0))
+			return std::string("erro|A lista de ") + o->status.name + " já tem 16 itens. Tire um na aba Consumíveis do Auto Caça.";
+		// O outro papel (jogo ou membro) come igual: senao a comida parava ao trocar de personagem. Ainda nao usado, nasce como copia.
+		const std::string outro = papel_atual(o) == "jogo" ? "membro" : "jogo";
+		if (cfg_int(o, "papel." + outro + ".ok", 0) != 0) {
+			if (cura)
+				usar_pocao(o, outro, item, on != 0);
+			else
+				usar_gravar(o, papel_path(outro, lista), item, on != 0);
+		}
+		cfg_put_int(o, "cfg.rev", cfg_int(o, "cfg.rev", 0) + 1);
+		cfg_put_str(o, "cfg.perfil", "");
+		if (auto it = g_bots.find(o->status.char_id); it != g_bots.end() && it->second.mode != Mode::None)
+			load_cfg(o, it->second);
+	}
+	midgard::t_stock stock = { { data->nameid, {} } };
+	map_session_data* dono = midgard::grupo_conexao_de(*sd);
+	midgard::read_stock(dono != nullptr ? dono : sd, stock, true);
+	std::string out = std::string("ok|{\"l\":\"") + (lista + 4) + "\",\"e\":" + std::to_string(midgard::mesa_slot_of(data->nameid))
+		+ ",\"kafra\":" + std::to_string(stock[data->nameid].kafra()) + ",\"g\":[";
+	for (size_t i = 0; i < grupo.size(); ++i) {
+		bool ligada = false, repor = false;
+		int32 n = 0;
+		std::vector<int32> ids;
+		if (!cura)
+			parse_onlist(cfg_str(grupo[i], lista), ligada, ids);
+		parse_kafra(cfg_str(grupo[i], "con.kafra"), repor, n);
+		const bool usa = cura ? usa_pocao(grupo[i], item) : ligada && std::find(ids.begin(), ids.end(), item) != ids.end();
+		out += std::string(i ? ",[" : "[") + std::to_string(grupo[i]->status.char_id) + ",\"" + nome_json(grupo[i]->status.name) + "\"," + (usa ? "1" : "0") + ","
+			+ std::to_string(inv_count(grupo[i], item)) + "," + (repor && (cura || strcmp(lista, "con.buf") == 0) ? "1" : "0") + "]";
+	}
+	return out + "]}";
+}
+
+std::vector<std::pair<int32, int32>> autocaca_pisos(map_session_data* sd) {
+	using namespace autocaca;
+	std::vector<std::pair<int32, int32>> out;
+	bool on = false, repor = false;
+	int32 n = 0;
+	std::vector<int32> ids;
+	if (sd == nullptr)
+		return out;
+	parse_onlist(cfg_str(sd, "con.buf"), on, ids);
+	parse_kafra(cfg_str(sd, "con.kafra"), repor, n);
+	if (on && repor)
+		for (int32 id : ids)
+			out.push_back({ id, n });
+	if (repor)
+		for (const s_pote& p : POTES) {   // #1347
+			Bot::Pot pot;
+			parse_pot(cfg_str(sd, p.path), pot);
+			if (pot.on && midgard::alquimia_cura(static_cast<uint32>(pot.item)))
+				out.push_back({ pot.item, POCAO_REPOR });
+		}
+	return out;
+}
+
+int32 autocaca_piso(map_session_data* sd, int32 item) {
+	for (const auto& [id, n] : autocaca_pisos(sd))
+		if (id == item)
+			return n;
+	return 0;
+}
+
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	using namespace autocaca;
 	nullpo_retr(-1, sd);
@@ -7896,6 +8148,11 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 
 	if (strcmp(verb, "get") == 0) {
 		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "usar") == 0) {   // #1340: Usar na caçada
+		int32 item = 0, on = 0;
+		unsigned int cid = 0;
+		const int32 got = sscanf(rest, "%d %u %d", &item, &cid, &on);
+		ui_reply(sd, req, got == 1 || got == 3 ? autocaca_usar(sd, item, cid, on) : "erro|Pedido invalido.");
 	} else if (strcmp(verb, "set") == 0) {
 		int32 rev = -1, used = 0;
 		if (sscanf(rest, "%d %n", &rev, &used) < 1) {

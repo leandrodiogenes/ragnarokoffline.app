@@ -18,6 +18,7 @@
 #include "../population_engine.hpp"
 #include "../status.hpp"
 #include "attributes_edit.hpp"
+#include "efeitos.hpp"
 #include "observatory.hpp"
 
 #ifdef RENEWAL_ASPD
@@ -225,6 +226,12 @@ void collect(map_session_data& sd, const status_data& st, Rows& r) {
 	r.one("aspdrate", sd.base_status.aspd_rate2);
 	r.one("aspdflat", -b.aspd_add / 10);
 	r.one("speed", -(b.speed_rate + b.speed_add_rate));
+	const s_efeitos& fx = efeitos_de(sd);   // efeitos próprios de item (#1401)
+	r.one("fxandar", fx.andar);
+	r.one("fxabate", fx.abate);
+	r.one("fxcaixas", fx.caixas);
+	r.one("fxmvp", fx.mvp);
+	r.add("fxfatal", -1, fx.fatal, fx.fatal_hp);
 	r.one("weight", sd.add_max_weight / 10);
 	r.one("steal", b.add_steal_rate);
 	r.add("zeny", -1, b.get_zeny_rate, b.get_zeny_num);
@@ -380,6 +387,7 @@ std::string attributes_snapshot(map_session_data& sd) { return "{\"v\":" + packe
 void attributes_quiet(bool on) { g_quiet = on; }
 
 void trace_begin(map_session_data& sd) {
+	efeitos_zerar(sd);   // antes da primeira peça: os efeitos próprios são refeitos junto com os bônus (#1401)
 	if (g_trace.sd != &sd)
 		return;
 	g_trace.done = false;

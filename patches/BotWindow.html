@@ -500,11 +500,21 @@
 						<div>
 							<b>Comidas e outros buffs</b>
 							<p class="bw-hint">Manter os marcados sempre ativos (atributos, ATK/MATK, HIT/FLEE, resistência...). Se dois dão o mesmo
-								efeito, o bot usa o primeiro da ordem e só passa ao outro quando ele acabar na mochila.
-								Comidas da Cozinha têm espaço próprio (prato, bebida, sobremesa e poção): o bot só usa com o espaço livre, nunca
+								efeito, o bot usa o primeiro da ordem e só passa ao outro quando ele acabar.
+								Comidas da Cozinha têm espaço próprio (prato, bebida, sobremesa, lanche, revestimento e poção): o bot só usa com o espaço livre, nunca
 								por cima do que você comeu, e guarda essas comidas no Campo de Treino.</p>
 						</div>
 						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Repor da Kafra</b>
+							<p class="bw-hint">Quando um marcado acabar na mochila, tira da Kafra (qualquer página), sem abrir a janela. Vale também para os
+								membros do grupo. O Guardar e o Auto Store deixam essa quantidade na mochila.
+								A poção de cura da Alquimia escolhida para HP ou SP também volta, de 100 em 100.</p>
+						</div>
+						<span><input type="number" class="bw-num bw-kafra-n" min="1" max="50"> de cada vez</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-kafra-on"><i></i></label>
 					</div>
 					<div class="bw-items"></div>
 				</div>

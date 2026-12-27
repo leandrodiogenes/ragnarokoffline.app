@@ -42,6 +42,7 @@
 #include "bestiary.hpp"
 #include "caixas.hpp"
 #include "caixas_jogo.hpp"
+#include "alquimia.hpp"
 #include "cozinha.hpp"
 #include "craft.hpp"
 #include "grupo.hpp"
@@ -800,6 +801,8 @@ void build() {
 			craft(item, "Criar flechas", { { id, 1 } });
 	for (const s_prato& p : cozinha_pratos())
 		craft(p.item, "Cozinha", p.need);
+	for (const s_prato& p : alquimia_proprias())
+		craft(p.item, "Alquimia", p.need);
 
 	// ---- NPCs, conquistas e quests
 	for (const s_give& g : g_scan.gives) {

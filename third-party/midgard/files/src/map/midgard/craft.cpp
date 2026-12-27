@@ -3,9 +3,12 @@
 #include "craft.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 
+#include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 
@@ -166,6 +169,70 @@ int32 used_today(const map_session_data* sd, const char* prefix, int32 recipe) {
 void add_today(map_session_data* sd, const char* prefix, int32 recipe, int64 uses) {
 	pc_setaccountreg(sd, day_reg(prefix, recipe), today() + used_today(sd, prefix, recipe) + uses);
 }
+
+// O registro guarda dia (contado de 1970) × 10^12 + pend × 10^6 + cred.
+namespace {
+constexpr int64 SALDO_MAX = 999999, SALDO_PEND = 1000000, SALDO_DIA = SALDO_PEND * 1000000;
+int64 day_index() {
+	const time_t t = time(nullptr);
+	struct tm noon = *localtime(&t);
+	noon.tm_hour = 12;
+	noon.tm_min = noon.tm_sec = 0;
+	return mktime(&noon) / 86400;
+}
+void saldo_put(map_session_data* sd, const char* prefix, t_itemid id, const s_saldo& s) {
+	const int64 pend = std::clamp<int64>(s.pend, 0, SALDO_MAX), cred = std::clamp<int64>(s.cred, 0, SALDO_MAX);
+	pc_setaccountreg(sd, day_reg(prefix, static_cast<int32>(id)), pend == 0 && cred == 0 ? 0 : day_index() * SALDO_DIA + pend * SALDO_PEND + cred);
+}
+}  // namespace
+s_saldo saldo_of(const map_session_data* sd, const char* prefix, t_itemid id, int32 queda) {
+	const int64 v = pc_readaccountreg(sd, day_reg(prefix, static_cast<int32>(id)));
+	if (v <= 0)
+		return {};
+	const int64 days = std::max<int64>(0, day_index() - v / SALDO_DIA);
+	return { std::max<int64>(0, v % SALDO_DIA / SALDO_PEND - days * queda), v % SALDO_PEND };
+}
+void saldo_made(map_session_data* sd, const char* prefix, t_itemid id, int64 units, int32 queda) {
+	if (units <= 0)
+		return;
+	s_saldo s = saldo_of(sd, prefix, id, queda);
+	s.pend += units;
+	s.cred += units;
+	saldo_put(sd, prefix, id, s);
+}
+int64 saldo_used(map_session_data* sd, const char* prefix, t_itemid id, int64 units, int32 queda) {
+	s_saldo s = saldo_of(sd, prefix, id, queda);
+	const int64 mine = std::min(units, s.cred);
+	if (mine <= 0)
+		return 0;
+	s.cred -= mine;
+	s.pend -= mine;
+	saldo_put(sd, prefix, id, s);
+	return mine;
+}
+
+int64 oficio_exp(int32 lv) { return std::llround(10 * std::pow(1.05, lv - 1)); }
+int64 oficio_need(int32 lv) { return std::llround((5 + 0.6 * lv) * 10 * std::pow(1.05, lv - 1)); }
+int64 oficio_total(int32 lv) {
+	static const std::array<int64, OFICIO_MAX + 1> table = [] {
+		std::array<int64, OFICIO_MAX + 1> t{};
+		for (int32 i = 2; i <= OFICIO_MAX; ++i)
+			t[i] = t[i - 1] + oficio_need(i - 1);
+		return t;
+	}();
+	return table[std::clamp(lv, 1, OFICIO_MAX)];
+}
+int32 oficio_level(int64 exp) {
+	int32 lv = 1;
+	while (lv < OFICIO_MAX && exp >= oficio_total(lv + 1))
+		++lv;
+	return lv;
+}
+int32 oficio_stars(int64 count) {
+	constexpr int32 STARS[] = { 10, 30, 75, 150, 300 };
+	return static_cast<int32>(std::count_if(std::begin(STARS), std::end(STARS), [&](int32 n) { return count >= n; }));
+}
+int64 oficio_round(int64 cents) { return cents / 100 + (static_cast<int64>(rnd() % 100) < cents % 100 ? 1 : 0); }
 
 bool number(const std::string& v, int32 low, int32 high, int32& out) {
 	if (v.empty() || v.size() > 10 || v.find_first_not_of("0123456789", v[0] == '-' ? 1 : 0) != std::string::npos)

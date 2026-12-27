@@ -1,6 +1,7 @@
 // Só entra no build de teste (build-test.sh); nunca no servidor do jogo.
 // Recicla itens de um personagem falso e confere mochila, saldos e recusas. Chamado por `@midgard selftest`.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -54,9 +55,13 @@
 #include "alquimia.hpp"
 #include "banco.hpp"
 #include "armario.hpp"
+#include "alquimia_receitas.hpp"
 #include "cozinha.hpp"
 #include "cozinha_receitas.hpp"
+#include "craft.hpp"
+#include "efeitos.hpp"
 #include "mesa.hpp"
+#include "stock.hpp"
 #include "forge.hpp"
 #include "grupo.hpp"
 #include "legacy.hpp"
@@ -67,6 +72,7 @@
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
+#include "../instance.hpp"
 #include "quest_guide.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
@@ -1231,6 +1237,111 @@ void midgard_selftest() {
 			sd->group = group_was;
 			sd->status.zeny = zeny_was;
 		}
+		{   // Alquimia própria (#1344, #1345): nível, EXP por usar, falha, técnicas e recarga
+			auto reg = [](const std::string& name) { return pc_readaccountreg(sd, reference_uid(add_str(name.c_str()), 0)); };
+			auto set_reg = [](const std::string& name, int64 v) { pc_setaccountreg(sd, reference_uid(add_str(name.c_str()), 0), v); };
+			auto level = [&](int32 lv) { set_reg("#ALQ_EXP", midgard::craft::oficio_total(lv)); };
+			auto mats_of = [](int32 id, int32 n) {
+				std::vector<std::pair<t_itemid, int32>> out;
+				for (const midgard::s_alquimia_receita& r : midgard::ALQUIMIA_RECEITAS)
+					if (r.id == id)
+						for (const auto& [mat, q] : r.mats)
+							out.emplace_back(static_cast<t_itemid>(mat), q * n);
+				return out;
+			};
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			sd->group = player_group_db.find(99);
+			gm("falha", 0);
+			set_reg("#ALQ_EXP", 0);
+			fill(mats_of(604, 2));
+			alq("340 make 604 1 0 0 n1");
+			const bool shut = has("err|Precisa do nível 5 de Alquimia") && bag(7347) == 70;
+			fill(mats_of(601, 30));
+			alq("341 make 601 5 0 0 n2");   // 5 x 20 x 40% + primeira vez (5 x 20)
+			const bool first = part("left") == 0 && bag(59825) == 50 && bag(509) == 200 && part("xp") == 140 && has("\"al\":[1,3]") && has("\"first\":[601]") && reg("#ALQ_N601") == 5;
+			ShowInfo("MGT alquimia propria: %s\n", midgard::ui_last_reply.c_str());
+			const int64 e0 = reg("#ALQ_EXP");
+			pc_delitem(sd, pc_search_inventory(sd, 59825), 10, 0, 0, LOG_TYPE_CONSUME);   // dez poções = uma receita: 20 x 60%
+			const int64 drank = reg("#ALQ_EXP") - e0;
+			alq("342 make 601 20 0 0 n3");  // 40 sem usar, cabem mais 160 das 200
+			const bool cap = part("noexp") == 40 && part("xp") == 128;
+			alq("343 list 0");
+			const bool shown = has("[601,59825,228,0,1,10000,1000,10,10,") && has("\"v\":1,\"n\":1,\"x\":[200,25,240,200,240,10]");
+			const int64 e1 = reg("#ALQ_EXP");
+			midgard::alquimia_usou(*sd, 501, 30);   // Red Potion: só dá EXP o que a conta fez
+			set_reg("#ALQ_S501", 0);
+			const int64 e2 = reg("#ALQ_EXP");
+			midgard::alquimia_usou(*sd, 501, 30);
+			const bool foreign = reg("#ALQ_EXP") == e2;
+			ShowInfo("MGT alquimia propria: nivel %d primeira %d beber %d limite %d mostra %d poção do jogo %d alheio %d\n", shut, first, static_cast<int32>(drank), cap, shown, static_cast<int32>(e2 - e1), foreign);
+			check("alquimia propria: nivel, 40% ao fazer e 60% ao usar, limite de 20 vezes e so o que a conta fez", shut && first && drank == 12 && cap && shown && foreign);
+			// Falha: metade do material comum volta; reagente raro e item da cadeia nunca se perdem
+			gm("falha", 1);
+			int32 out = 0, coats = 0, common = 0, rare = 0;
+			for (int32 k = 0; k < 20; ++k) {
+				level(40);
+				set_reg("#ALQ_N613", 1);
+				fill(mats_of(613, 50));
+				alq("344 make 613 50 0 0 f" + std::to_string(k));
+				out += bag(59836);
+				coats += 100 - bag(59827);
+				common += 2000 - bag(25127);
+				rare += 50 - bag(59817);
+			}
+			// 90%: 80 da receita e 10 da técnica do 40. Rende 2, ou 4 em 10% das vezes; 10% poupam o reagente
+			const int32 good = coats / 2, lost = 1000 - good;
+			ShowInfo("MGT alquimia propria: 1000 vezes: certas %d, saiu %d, material %d, reagente %d\n", good, out, common, rare);
+			check("alquimia propria: falha devolve metade, poupa o reagente e a cadeia", std::abs(good - 900) < 40 && common == good * 40 + lost * 20 && std::abs(out - good * 2.2) < 90 && std::abs(rare - good * 0.9) < 45);
+			// Nível 100: poção de cura com dose a mais e em dobro; a Philosopher's Stone é uma por dia
+			gm("falha", 0);
+			level(100);
+			alq("345 list 0");
+			const bool brew = has("[601,59825,228,0,1,10000,3120,24,24,") && has("[603,717,228,0,1,10000,300,3,3,");
+			set_reg("#ALQ_D623", 0);
+			fill(mats_of(623, 3));
+			alq("346 make 623 2 0 0 p1");
+			const bool stone = has("\"stop\":\"day\"") && part("left") == 1 && bag(59843) >= 1 && bag(59843) <= 2;
+			set_reg("#ALQ_N605", 80);
+			const bool longer = midgard::alquimia_duracao(*sd, 59828) == 30 && midgard::alquimia_duracao(*sd, 501) == 0;
+			check("alquimia propria: tecnicas do 100, uma obra por dia e estrelas na duracao", brew && stone && longer);
+			// Cadeia: o Refined Mirror faz antes o Mirror Coat
+			fill({ { 7347, 100 }, { 7345, 100 }, { 25127, 40 }, { 59817, 1 } });
+			alq("347 make 613 1 0 1 c1");
+			const bool chain = part("left") == 0 && bag(59836) >= 2 && has("[[604,1,");
+			// Do GM: muda a própria, volta, e cria uma que pede nível de Alquimia
+			alq("348 recset 601 on=1;c=fix;p=800;lo=3;hi=3;z=0;l=0;d=0;n=2;e=200;f=cura;m=909.1");
+			fill({ { 909, 5 } });
+			gm("exp", 100);
+			alq("349 make 601 1 0 0 g1");
+			const bool edited = bag(59825) >= 10 && bag(909) >= 4;
+			alq("350 recset 601 on=1;c=jogo;m=909.1");
+			const bool wrong = has("err|");
+			alq("351 rec");
+			const bool listed = has("[601,59825,0,0,\"on=1;c=fix;p=800;lo=10;hi=10;");
+			alq("352 recdel 601");
+			alq("353 list 0");
+			const bool back = has("[601,59825,228,0,1,10000,3120,24,24,");
+			ShowInfo("MGT alquimia propria: tecnicas %d obra %d estrela %d cadeia %d mudada %d errada %d lista %d volta %d\n", brew, stone, longer, chain, edited, wrong, listed, back);
+			check("alquimia propria: cadeia, e o GM muda e volta", chain && edited && wrong && listed && back);
+			// Recarga comum: beber uma segura todas as da Alquimia, e nenhuma outra
+			const bool before = !midgard::alquimia_espera(*sd, 59825);
+			midgard::alquimia_bebeu(*sd, 501);
+			const bool plain = !midgard::alquimia_espera(*sd, 59825);
+			midgard::alquimia_bebeu(*sd, 59825);
+			const bool wait = midgard::alquimia_espera(*sd, 59825) && midgard::alquimia_espera(*sd, 59838) && !midgard::alquimia_espera(*sd, 501) && !midgard::alquimia_espera(*sd, 59827);
+			fill({ { 59825, 5 } });
+			const int32 used = pc_useitem(sd, 0);
+			const bool refused = used == 0 && bag(59825) == 5;
+			gm("recarga", 0);
+			midgard::alquimia_bebeu(*sd, 59825);
+			sd->canuseitem_tick = 0;
+			const int32 drunk = pc_useitem(sd, 0);   // a cura em si é conferida com os efeitos, onde o personagem já está no mapa
+			gm("recarga", 20);
+			ShowInfo("MGT alquimia propria: recarga %d%d%d recusada %d bebeu %d resta %d\n", before, plain, wait, refused, drunk, bag(59825));
+			check("alquimia propria: recarga comum das pocoes de cura", before && plain && wait && refused && drunk == 1 && bag(59825) == 4);
+			set_reg("#ALQ_EXP", 0);
+			sd->group = group_was;
+		}
 		{   // Twilight Pharmacy (#893): com a Pharmacy 10, na árvore, no nível 1, sem Soul Link e fora da conta de pontos
 			const auto was = std::make_unique<mmo_charstatus>(sd->status);
 			const auto was_2nd = sd->change_level_2nd;
@@ -1287,6 +1398,9 @@ void midgard_selftest() {
 			cz("pedidos", 0);
 			cz("queima", 0);
 			cz("capricho", 0);
+			cz("usar", 0);     // os casos antigos contam só a EXP de fazer, sem limite; a de usar tem o bloco dela (#1341)
+			cz("limite", 0);
+			coz("399 recset 1 on=1;i=12041;n=1;e=100;lo=1;hi=1;t=12042;p=750;f=str;m=940.5,7031.1,7457.1");   // Clássico dá 25%: os casos contam com 100%
 			fill(mats_of(1, 100));
 			coz("400 list 0");
 			check("cozinha: conta nova comeca no nivel 1, sem pedir classe nem Legado", has("\"lv\":1") && has("\"exp\":0") && has("[1,12041,1,10,1000,0,100,") && has("\"ped\":null"));
@@ -1378,7 +1492,7 @@ void midgard_selftest() {
 			coz("421 troca 2");
 			const bool no_swap = has("err|As trocas de hoje");
 			int32 paid = 0, all = 0;
-			for (int32 id = 1; id <= 6; ++id) {
+			for (const int32 id : { 1, 2, 3, 4, 5, 6, 101, 102, 103 }) {   // os Clássicos só entram quando faltam próprias: as trocas gastam as três do nível 1
 				fill(mats_of(id, 40));
 				coz("422 nivel 1");
 				coz("423 make " + std::to_string(id) + " 16 0 0 0 d" + std::to_string(id) + ".0");
@@ -1390,6 +1504,66 @@ void midgard_selftest() {
 			coz("424 troca 0");
 			check("cozinha: tres pedidos do dia, trocas e bonus dos tres", orders && swapped && no_swap && paid == 3 && all == 1 && has("err|Esse pedido"));
 			cz("pedidos", 0);
+			{   // EXP por usar, saldo e estrelas (#1341)
+				coz("440 nivel 1");
+				set_reg("#COZ_N1", 5);
+				set_reg("#COZ_S12041", 0);
+				cz("usar", 60);
+				cz("limite", 20);
+				cz("capricho", 0);
+				fill(mats_of(1, 100));
+				coz("441 make 1 30 0 0 0 u1");   // 20 contam: 20 x 10 x 40%; os outros 10 não dão EXP
+				const bool cap = part("xp") == 80 && part("noexp") == 10 && reg("#COZ_EXP") == 80 && has("\"star\":[[1,2]]");
+				coz("442 make 1 5 0 0 0 u2");
+				const bool full = part("xp") == 0 && part("noexp") == 5;
+				coz("443 list 0");
+				const bool shown = has(",[35,20,35]]");
+				const int32 at_item = pc_search_inventory(sd, 12041);
+				const int64 before_use = reg("#COZ_EXP");
+				if (at_item >= 0)
+					pc_delitem(sd, at_item, 15, 0, 0, LOG_TYPE_CONSUME);   // comer: 15 x 10 x 60%
+				const int64 ate = reg("#COZ_EXP") - before_use;
+				coz("444 make 1 5 0 0 0 u3");    // 20 sem usar: ainda no limite
+				const bool still = part("xp") == 0;
+				if (at_item >= 0)
+					pc_delitem(sd, at_item, 7, 0, 0, LOG_TYPE_CONSUME);
+				coz("445 make 1 2 0 0 0 u4");
+				const bool again = part("noexp") == 0 && part("xp") == 8;
+				const int64 v = reg("#COZ_S12041");
+				set_reg("#COZ_S12041", v - 3LL * 1000000000000LL);   // três dias depois: caem 15 dos que faltam usar; o que dá EXP ao usar não cai
+				coz("446 list 0");
+				const bool falls = has(",[5,20,20]]");
+				const int64 sold = reg("#COZ_EXP");
+				pc_delitem(sd, at_item, 1, 0, 0, LOG_TYPE_NPC);
+				set_reg("#COZ_S12041", 0);
+				pc_delitem(sd, at_item, 1, 0, 0, LOG_TYPE_CONSUME);   // comprado ou ganho: sem crédito, sem EXP
+				const bool foreign = reg("#COZ_EXP") == sold;
+				ShowInfo("MGT cozinha usar: teto %d cheio %d mostra %d comer %d parado %d volta %d cai %d alheio %d\n", cap, full, shown, static_cast<int32>(ate), still, again, falls, foreign);
+				check("cozinha usar: 40% ao fazer, 60% ao usar, limite de 20, queda por dia e so o que a conta fez", cap && full && shown && ate == 90 && still && again && falls && foreign);
+				// Prato gasto numa receita também conta; estrela alonga o efeito
+				set_reg("#COZ_N54", 0);
+				midgard::craft::saldo_made(sd, "#COZ_S", 59955, 2, 5);
+				const int64 e0 = reg("#COZ_EXP");
+				midgard::cozinha_usou(*sd, 59955, 3);   // só 2 eram da conta
+				const int64 used = reg("#COZ_EXP") - e0;
+				int32 rec59955 = 0;
+				int64 want = 0;
+				for (const midgard::s_cozinha_receita& r : midgard::COZINHA_RECEITAS)
+					if (r.item == 59955) {
+						rec59955 = r.id;
+						want = std::llround(10 * std::pow(1.05, r.level - 1)) * r.exp / 100 * 2 * 60 / 100 * 2 / (r.lo + r.hi);   // rende 2 por vez: cada unidade vale metade
+					}
+				const std::string count = "#COZ_N" + std::to_string(rec59955);
+				const int64 count_was = reg(count);
+				set_reg(count, 80);
+				const int32 longer = midgard::cozinha_duracao(*sd, 59955);
+				set_reg(count, count_was);
+				ShowInfo("MGT cozinha usar: receita %d deu %d, esperado %d; duracao +%d\n", rec59955, static_cast<int32>(used), static_cast<int32>(want), longer);
+				check("cozinha usar: so o que e da conta, e tres estrelas dao 30% de duracao", std::abs(used - want) <= 2 && longer == 30);
+				cz("usar", 0);
+				cz("limite", 0);
+				cz("capricho", 100);
+			}
 			// Receitas do admin
 			coz("425 recset 0 on=0;i=12041;n=1;e=100;lo=1;hi=2;t=0;p=1000;z=0;d=0;f=;m=507.1");
 			const bool made = has("ok|1000");
@@ -1412,7 +1586,7 @@ void midgard_selftest() {
 			coz("433 recdel 1");
 			coz("434 recdel 1000");
 			coz("435 list 0");
-			const bool back = has("[1,12041,1,10,") && !has("[1000,12041,");
+			const bool back = has("[1,12041,1,3,") && !has("[1000,12041,");
 			coz("436 rechist 1");
 			const bool hist = has("n=3;") && has("\"x\"");
 			sd->group = player_group_db.find(0);
@@ -1572,6 +1746,29 @@ void midgard_selftest() {
 	stat("292 bfree");
 	sc_start(sd, sd, SC_BLESSING, 100, 10, 60000);
 	check("buffs: liberado volta", sd->sc.getSCE(SC_BLESSING) != nullptr);
+	{   // Quanto um efeito muda (#1429): mede sem e com, e devolve tudo como estava
+		status_change_entry* e = sd->sc.getSCE(SC_BLESSING);
+		const status_change_entry was = *e;
+		const int32 str = sd->battle_status.str, dex = sd->battle_status.dex;
+		const uint32 hp = sd->battle_status.hp;
+		const size_t n = sd->sc.size();
+		stat("296 efeito " + std::to_string(status_db.find(SC_BLESSING)->icon));
+		const status_change_entry* now = sd->sc.getSCE(SC_BLESSING);
+		const std::string st = "\"st\":[[" + std::to_string(str - 10) + ",", with = "],[" + std::to_string(str) + ",";
+		const bool measured = has(("ok|{\"skill\":" + std::to_string(AL_BLESSING) + ",\"lv\":10,\"deb\":0,").c_str()) && has(st.c_str()) && has(with.c_str());
+		const bool same = now != nullptr && now->timer == was.timer && now->val1 == was.val1 && now->val2 == was.val2 && sd->sc.size() == n && sd->battle_status.str == str && sd->battle_status.dex == dex && sd->battle_status.hp == hp;
+		status_change_start(sd, sd, SC_DECREASEAGI, 10000, 1, 0, 0, 0, 60000, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF);
+		std::string bad;
+		if (sd->sc.getSCE(SC_DECREASEAGI) != nullptr) {
+			stat("297 efeito " + std::to_string(status_db.find(SC_DECREASEAGI)->icon));
+			bad = midgard::ui_last_reply.substr(0, 40);
+			status_change_end(sd, SC_DECREASEAGI);
+		}
+		stat("298 efeito 99999");
+		const bool gone = has("err|Esse efeito");
+		ShowInfo("MGT efeito: mede %d igual %d ruim [%s] acabou %d\n", measured, same, bad.c_str(), gone);
+		check("buffs: diz quanto o efeito muda e deixa tudo como estava", measured && same && gone && bad.find("\"deb\":1") != std::string::npos);
+	}
 	stat("293 bdrop 0 " + bless);
 	check("buffs: remover sem impedir", sd->sc.getSCE(SC_BLESSING) == nullptr && has("\"off\":[]"));
 	sd->status.skill[0].id = WH_GALESTORM;
@@ -1598,12 +1795,12 @@ void midgard_selftest() {
 		for (const auto& [id, slot] : std::map<t_itemid, int32>{ { 59950, 1 }, { 59960, 2 }, { 59963, 3 }, { 59966, 4 }, { 501, 0 }, { 12075, 0 } })
 			slots = slots && midgard::mesa_slot_of(id) == slot;
 		eat(59950);
-		const bool one = midgard::mesa_active(*sd, 1) == 59950 && sd->hprate == hp0 + 25;
+		const bool one = midgard::mesa_active(*sd, 1) == 59950 && sd->hprate == hp0 + 30;
 		int64 left = 0;
-		eat(59955);   // outro prato: troca
-		const bool swap = midgard::mesa_active(*sd, 1, &left) == 59955 && sd->hprate == hp0 && sd->bonus.long_attack_atk_rate == long0 + 50 && left > 1700000 && sd->bonus_script.count == 1;
-		eat(59955);   // o mesmo: recomeça o tempo, não soma
-		const bool same = sd->bonus.long_attack_atk_rate == long0 + 50 && sd->bonus_script.count == 1;
+		eat(59957);   // outro prato: troca
+		const bool swap = midgard::mesa_active(*sd, 1, &left) == 59957 && sd->hprate == hp0 && sd->bonus.long_attack_atk_rate == long0 + 60 && left > 1700000 && sd->bonus_script.count == 1;
+		eat(59957);   // o mesmo: recomeça o tempo, não soma
+		const bool same = sd->bonus.long_attack_atk_rate == long0 + 60 && sd->bonus_script.count == 1;
 		eat(59963);   // sobremesa: drop 100 e EXP 50
 		eat(59966);   // poção: drop 100
 		const bool sum = drop() == drop0 + 200 && sd->indexed_bonus.expaddrace[RC_ALL] == exp0 + 50 && sd->bonus_script.count == 3;
@@ -1613,17 +1810,25 @@ void midgard_selftest() {
 		const bool gum = plain == 100 && all == 100 * (100 + 200 + drop()) / 100;
 		status_change_end(sd, SC_ITEMBOOST);
 		eat(59962);   // sobremesa mais fraca troca a forte: quem escolhe é o jogador
-		const bool weaker = drop() == drop0 + 150;
+		const bool weaker = drop() == drop0 + 160;
 		pc_bonus_script_clear(sd, BSF_REM_ON_DISPELL);
 		pc_bonus_script_clear(sd, BSF_REM_ALL);
-		const bool stay = midgard::mesa_active(*sd, 1) == 59955 && midgard::mesa_active(*sd, 3) == 59962 && midgard::mesa_active(*sd, 4) == 59966 && midgard::mesa_active(*sd, 2) == 0;
+		const bool stay = midgard::mesa_active(*sd, 1) == 59957 && midgard::mesa_active(*sd, 3) == 59962 && midgard::mesa_active(*sd, 4) == 59966 && midgard::mesa_active(*sd, 2) == 0;
 		const std::string text = midgard::mesa_text(*sd);
 		midgard::cozinha_ui(0, sd, "440 mesa");
-		const bool told = has("ok|\"") && text.find("1:59955:") != std::string::npos && text.find("4:59966:") != std::string::npos;
+		const bool told = has("ok|\"") && text.find("1:59957:") != std::string::npos && text.find("4:59966:") != std::string::npos;
 		eat(59964);   // banquete
 		const bool feast = midgard::mesa_active(*sd, 1) == 59964 && sd->hprate == hp0 + 40 && sd->battle_status.str >= str0 + 40;
-		pc_bonus_script_clear(sd, BSF_REM_ON_DEAD);   // o que o pc_dead faz: os quatro espaços ficam livres e o bônus sai
-		const bool dead = midgard::mesa_text(*sd) == "-" && sd->bonus_script.count == 0 && sd->hprate == hp0 && drop() == drop0;
+		// Morrer (o que o pc_dead faz): cada efeito perde 5 min e continua; com menos que isso, acaba (#1342)
+		int64 t0 = 0, t1 = 0;
+		midgard::mesa_active(*sd, 1, &t0);
+		pc_bonus_script_clear(sd, BSF_REM_ON_DEAD);
+		midgard::mesa_dead(*sd);
+		const bool keeps = midgard::mesa_active(*sd, 1, &t1) == 59964 && std::abs((t0 - t1) - 300000) < 3000 && sd->hprate == hp0 + 40;
+		midgard::set_config_int("cozinha", "morte", 600, "teste");
+		midgard::mesa_dead(*sd);
+		midgard::set_config_int("cozinha", "morte", 5, "teste");
+		const bool dead = keeps && midgard::mesa_text(*sd) == "-" && sd->bonus_script.count == 0 && sd->hprate == hp0 && drop() == drop0;
 		bool native = true;   // pratos do jogo: saem na morte, como no original
 		for (const sc_type sc : { SC_STRFOOD, SC_LUKFOOD, SC_HITFOOD, SC_FLEEFOOD, SC_INFINITY_DRINK })
 			native = native && !status_db.find(sc)->flag[SCF_NOREMOVEONDEAD];
@@ -1633,11 +1838,84 @@ void midgard_selftest() {
 		if (spice != nullptr)
 			for (const auto& [k, d] : spice->globals)
 				rare = rare || (d->nameid == 59948 && d->rate == 250);
-		const bool brew = skill_produce_db[298].nameid == 59966 && skill_produce_db[298].req_skill == AM_PHARMACY;
+		const bool brew = std::none_of(std::begin(skill_produce_db), std::end(skill_produce_db), [](const auto& p) { return p.nameid >= 59965 && p.nameid <= 59967; });   // só na janela, com nível (#1345)
 		ShowInfo("MGT mesa: espacos %d um %d troca %d repete %d soma %d gum %d (%d) fraca %d fica %d texto %d banquete %d morte %d pratos %d tempero %d pocao %d\n", slots, one, swap, same, sum, gum, all, weaker, stay, told, feast, dead, native, rare, brew);
-		check("cozinha mesa: um por espaco, soma com a gum, sai ao morrer", slots && one && swap && same && sum && gum && weaker && stay && told && feast && dead && native);
-		check("cozinha mesa: temperos raros no mapa e pocoes na Alquimia", rare && brew);
+		check("cozinha mesa: um por espaco, soma com a gum, morrer tira 5 min", slots && one && swap && same && sum && gum && weaker && stay && told && feast && dead && native);
+		check("cozinha mesa: temperos raros no mapa, e pocoes fora da Pharmacy do jogo", rare && brew);
 		pc_bonus_script_clear(sd, BSF_PERMANENT);
+		{   // Pratos em cadeia (#1343): o efeito escrito é o que o servidor aplica
+			const auto& b = sd->bonus;
+			const auto& x = sd->indexed_bonus;
+			const int32 perto = b.near_attack_def_rate, longe = b.long_attack_def_rate, magia = b.magic_def_rate, chefe = x.subclass[CLASS_BOSS], todos = x.subrace[RC_ALL], curto = b.short_attack_atk_rate,
+				sp = sd->dsprate, pos = b.delayrate, exp1 = x.expaddrace[RC_ALL];
+			auto fogo = [&] { return x.subele[ELE_FIRE] + x.subele_script[ELE_FIRE]; };
+			const int32 fogo0 = fogo();
+			auto regen = [](const std::vector<s_regen>& v) { int32 n = 0; for (const s_regen& r : v) if (r.rate == 10000) n += r.value; return n; };
+			auto come = [&](t_itemid id) { pc_bonus_script_clear(sd, BSF_PERMANENT); status_calc_pc(sd, SCO_FORCE); eat(id); return midgard::mesa_active(*sd, midgard::mesa_slot_of(id)) == id; };
+			const auto& fx = midgard::efeitos_de;
+			std::string bad;
+			auto prova = [&](t_itemid id, auto ok) { if (!come(id) || !ok()) bad += (bad.empty() ? "" : ",") + std::to_string(id); };
+			prova(59801, [&] { return b.short_attack_atk_rate == curto + 25 && b.long_attack_atk_rate == long0 + 25; });
+			prova(59802, [&] { return sd->hprate == hp0 + 12 && x.subrace[RC_ALL] == todos + 5; });
+			prova(59803, [&] { return regen(sd->percent_hp_regen) == 1 && regen(sd->percent_sp_regen) == 0; });
+			prova(59804, [&] { return regen(sd->percent_sp_regen) == 1; });
+			prova(59805, [&] { return x.expaddrace[RC_ALL] == exp1 + 20; });
+			prova(59806, [&] { return fx(*sd).abate == 5; });
+			prova(59807, [&] { return drop() == drop0 + 20; });
+			prova(59808, [&] { return fx(*sd).andar == 10; });
+			prova(59809, [&] { return b.short_attack_atk_rate == curto + 40; });
+			prova(59810, [&] { return sd->hprate == hp0 + 20 && x.subrace[RC_ALL] == todos + 10; });
+			prova(59811, [&] { return x.expaddrace[RC_ALL] == exp1 + 40; });
+			prova(59812, [&] { return fx(*sd).abate == 10; });
+			prova(59813, [&] { return drop() == drop0 + 40; });
+			prova(59814, [&] { return sd->dsprate == sp - 15 && regen(sd->percent_sp_regen) == 2; });
+			prova(59815, [&] { return fx(*sd).andar == 10 && regen(sd->percent_hp_regen) == 1 && regen(sd->percent_sp_regen) == 1; });
+			prova(59816, [&] { return fx(*sd).andar == 20 && regen(sd->percent_hp_regen) == 2 && regen(sd->percent_sp_regen) == 2; });
+			prova(59951, [&] { return b.near_attack_def_rate == perto + 25 && b.long_attack_def_rate == longe + 25; });
+			prova(59952, [&] { return b.magic_def_rate == magia + 25; });
+			prova(59953, [&] { return x.subclass[CLASS_BOSS] == chefe + 25; });
+			prova(59954, [&] { return fogo() == fogo0 + 30; });
+			prova(59955, [&] { return fx(*sd).abate == 20 && sd->hprate == hp0 + 15; });
+			prova(59956, [&] { return x.subrace[RC_ALL] == todos + 20 && sd->hprate == hp0 + 40; });
+			prova(59958, [&] { return sd->dsprate == sp - 20; });
+			prova(59959, [&] { return std::abs(b.delayrate - pos) == 10; });
+			prova(59960, [&] { return sd->dsprate == sp - 25 && std::abs(b.delayrate - pos) == 10; });
+			prova(59961, [&] { return x.expaddrace[RC_ALL] == exp1 + 60; });
+			prova(59962, [&] { return drop() == drop0 + 60; });
+			auto imune = [&] { return std::count_if(sd->reseff.begin(), sd->reseff.end(), [](const auto& r) { return r.val >= 10000 && (r.id == SC_STUN || r.id == SC_FREEZE || r.id == SC_SLEEP || r.id == SC_BLEEDING); }) == 4; };
+			const int32 volta = b.reduce_damage_return;
+			auto fatal = [&](int32 s, int32 hp) { return fx(*sd).fatal == s && fx(*sd).fatal_hp == hp; };
+			prova(59827, [&] { return b.reduce_damage_return == volta + 100; });
+			prova(59828, [&] { return x.expaddrace[RC_ALL] == exp1 + 25; });
+			prova(59829, [&] { return imune(); });
+			prova(59830, [&] { return fx(*sd).caixas == 25; });
+			prova(59831, [&] { return fatal(180, 30); });
+			prova(59834, [&] { return sd->special_state.no_gemstone != 0 && sd->dsprate == sp - 10; });
+			prova(59835, [&] { return fx(*sd).mvp == 50; });
+			prova(59836, [&] { return b.reduce_damage_return == volta + 100 && x.subclass[CLASS_BOSS] == chefe + 10; });
+			prova(59837, [&] { return fatal(60, 50); });
+			prova(59839, [&] { return fx(*sd).mvp == 100; });
+			prova(59840, [&] { return b.reduce_damage_return == volta + 100 && imune() && fatal(60, 50); });
+			prova(59841, [&] { return x.expaddrace[RC_ALL] == exp1 + 100 && drop() == drop0 + 100 && fx(*sd).caixas == 100; });
+			prova(59843, [&] { return x.expaddrace[RC_ALL] == exp1 + 100 && drop() == drop0 + 150 && fx(*sd).caixas == 150 && fx(*sd).mvp == 100 && sd->special_state.no_gemstone != 0; });
+			prova(59965, [&] { return drop() == drop0 + 50 && fx(*sd).caixas == 50; });
+			prova(59966, [&] { return drop() == drop0 + 100 && fx(*sd).caixas == 100; });
+			prova(59967, [&] { return x.expaddrace[RC_ALL] == exp1 + 60; });
+			pc_bonus_script_clear(sd, BSF_PERMANENT);
+			status_calc_pc(sd, SCO_FORCE);
+			for (const auto& [id, cura] : std::map<t_itemid, std::pair<int32, int32>>{ { 59825, { 3, 0 } }, { 59826, { 0, 3 } }, { 59832, { 6, 0 } }, { 59833, { 0, 6 } }, { 59838, { 10, 10 } }, { 59842, { 25, 25 } } }) {
+				status_data& st = sd->battle_status;
+				const status_data st0 = st;
+				st.max_hp = st.max_sp = 100000;
+				st.hp = st.sp = 1000;
+				eat(id);
+				if (st.hp != 1000u + cura.first * 1000 || st.sp != 1000u + cura.second * 1000)
+					bad += (bad.empty() ? "" : ",") + std::to_string(id) + ":" + std::to_string(st.hp) + "/" + std::to_string(st.sp);
+				st = st0;
+			}
+			ShowInfo("MGT pratos: errados [%s]\n", bad.c_str());
+			check("cozinha pratos: cada um faz o que diz", bad.empty());
+		}
 		// O Auto Caça com tudo marcado, 200 rodadas: cada efeito uma vez só, sem um prato apagar o outro
 		for (const sc_type sc : { SC_STRFOOD, SC_FOOD_STR_CASH, SC_INTFOOD, SC_AGIFOOD, SC_VITFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_ATKPOTION })
 			status_change_end(sd, sc);
@@ -1665,6 +1943,163 @@ void midgard_selftest() {
 		for (const sc_type sc : { SC_STRFOOD, SC_FOOD_STR_CASH, SC_INTFOOD, SC_AGIFOOD, SC_VITFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_ATKPOTION })
 			status_change_end(sd, sc);
 		pc_bonus_script_clear(sd, BSF_PERMANENT);
+		{   // Efeitos próprios de item (#1401), pelo caminho do jogo: script de bônus e recálculo
+			auto serve = [](int32 slot, const char* bonus) { sd->itemid = 59950 + slot; return midgard::mesa_use(sd, slot, 600, bonus, false); };
+			auto fx = [] { return midgard::efeitos_de(*sd); };
+			sd->special_state = {};
+			const int32 andar0 = midgard::power_speed(*sd), speed0 = status_get_speed(sd);
+			serve(1, "{ efeito \"abate\",5; bonus bMaxHPrate,10; }");
+			serve(2, "{ efeito \"andar\",10; efeito \"abate\",10; }");
+			serve(3, "{ efeito \"caixas\",50; efeito \"mvp\",100; }");
+			serve(4, "{ efeito \"fatal\",180,30; efeito \"fatal\",60,50; }");
+			const midgard::s_efeitos now = fx();
+			status_calc_pc(sd, SCO_FORCE);
+			status_calc_pc(sd, SCO_FORCE);
+			const bool soma = now.abate == 15 && now.andar == 10 && now.caixas == 50 && now.mvp == 100 && now.fatal == 60 && now.fatal_hp == 50 && fx().abate == 15 && fx().andar == 10;
+			// movimento soma com o buff, que é o ponto dele
+			const int32 speed1 = status_get_speed(sd);
+			sc_start(sd, sd, SC_INCREASEAGI, 100, 10, 60000);
+			const int32 speed2 = status_get_speed(sd);
+			status_change_end(sd, SC_INCREASEAGI);
+			const bool anda = midgard::power_speed(*sd) == andar0 + 10 && speed0 == 127 && speed1 == 112 && speed2 == 75;   // 150 x 85%, 75% e 50%: Sky Emperor 15, comida 10, Increase AGI 25
+			// abate: 1,5% do HP e do SP; morto por script não conta
+			static mob_data* alvo;
+			alvo = nullptr;
+			map_foreachmob([](mob_data* m, va_list) { if (m->status.hp > 0 && m->prev != nullptr && m->special_state.ai == AI_NONE) alvo = m; return 0; });
+			sd->battle_status.hp = sd->battle_status.max_hp / 2;
+			sd->battle_status.sp = sd->battle_status.max_sp / 2;
+			const int32 hp0 = sd->battle_status.hp, sp0 = sd->battle_status.sp;
+			int32 hp1 = 0, hp2 = 0, sp1 = 0;
+			if (alvo != nullptr) {
+				midgard::efeito_abate(*alvo, sd, true);
+				hp1 = sd->battle_status.hp;
+				midgard::efeito_abate(*alvo, sd, false);
+				hp2 = sd->battle_status.hp;
+				sp1 = sd->battle_status.sp;
+			}
+			const bool abate = alvo != nullptr && hp1 == hp0 && hp2 - hp0 == static_cast<int64>(sd->battle_status.max_hp) * 15 / 1000 && sp1 - sp0 == static_cast<int64>(sd->battle_status.max_sp) * 15 / 1000;
+			// drop: só de MVP, somando com o resto
+			const std::shared_ptr<s_mob_db> comum = mob_db.find(1002), chefe = mob_db.find(1039);
+			const int32 outros = sd->indexed_bonus.dropaddrace[RC_ALL];
+			const bool drop = mob_getdroprate(sd, comum, 100, 100) == 100 + outros && mob_getdroprate(sd, chefe, 100, 100) == 200 + outros;
+			// caixas raras e prêmio de MVP: 1 em 4 vira 3 em 8 com +50%, e 1 em 2 com +100%. O prêmio é sorteado sem entregar nada.
+			int32 cx0 = 0, cx1 = 0, pr0 = 0, pr1 = 0;
+			if (alvo != nullptr) {
+				midgard::set_config_int("caixas", "ars_rate", 25000, "teste");
+				midgard::set_config_int("caixas", "ars_mob", 1, "teste");
+				const int32 peso = sd->max_weight, vagas = sd->status.inventory_slots;
+				sd->max_weight = 2000000000;
+				sd->status.inventory_slots = MAX_INVENTORY;
+				auto caixa = [&] {
+					midgard::caixas_kill(*alvo, sd, 0, false);
+					int32 n = 0;
+					for (int32 i = 0; i < MAX_INVENTORY; ++i)
+						if (const int32 a = sd->inventory.u.items_inventory[i].nameid == 59921 ? sd->inventory.u.items_inventory[i].amount : 0; a > 0) {
+							n += a;
+							pc_delitem(sd, i, a, 0, 0, LOG_TYPE_NONE);
+						}
+					return n;
+				};
+				auto premio = std::make_shared<s_mob_drop>();
+				premio->nameid = 501;
+				premio->rate = 2500;
+				auto sorteia = [&] {
+					std::vector<std::shared_ptr<s_mob_drop>> l{ premio };
+					midgard::mobedit_mvp_roll(*alvo, *sd, l);
+					return static_cast<int32>(l.size());
+				};
+				for (int32 i = 0; i < 1000; ++i) {
+					cx1 += caixa();
+					pr1 += sorteia();
+				}
+				midgard::efeitos_zerar(*sd);
+				for (int32 i = 0; i < 1000; ++i) {
+					cx0 += caixa();
+					pr0 += sorteia();
+				}
+				status_calc_pc(sd, SCO_FORCE);
+				midgard::set_config_int("caixas", "ars_rate", 100, "teste");
+				midgard::set_config_int("caixas", "ars_mob", 100, "teste");
+				sd->max_weight = peso;
+				sd->status.inventory_slots = vagas;
+			}
+			ShowInfo("MGT efeitos sorte: caixas %d -> %d (+50%%), premio %d -> %d (+100%%)\n", cx0, cx1, pr0, pr1);
+			check("efeitos: mais caixas raras e mais premio de MVP", std::abs(cx0 - 250) < 60 && std::abs(cx1 - 375) < 65 && pr0 > 0 && std::abs(pr1 - 2 * pr0) < 110);
+			// golpe fatal: salva uma vez, espera, e o Legado continua com o dele
+			const bool sem_dono = !midgard::power_second_chance(*sd, nullptr);
+			sd->battle_status.hp = 1;
+			const bool salva = midgard::efeito_fatal(*sd);
+			const int32 pct = static_cast<int32>(static_cast<int64>(sd->battle_status.hp) * 100 / sd->battle_status.max_hp);
+			const bool espera = !midgard::efeito_fatal(*sd);
+			const bool erro = !midgard::efeito_soma(*sd, "nada", 5, 0) && !midgard::efeito_soma(*sd, "fatal", 60, 0) && !midgard::efeito_soma(*sd, "abate", 0, 0);
+			stat("450 get");
+			const bool mostra = has("[\"fxabate\",-1,15]") && has("[\"fxandar\",-1,10]") && has("[\"fxcaixas\",-1,50]") && has("[\"fxmvp\",-1,100]") && has("[\"fxfatal\",-1,60,50]");
+			pc_bonus_script_clear(sd, BSF_PERMANENT);
+			status_calc_pc(sd, SCO_FORCE);
+			const bool sai = fx().abate == 0 && fx().fatal == 0 && midgard::power_speed(*sd) == andar0 && status_get_speed(sd) == speed0;
+			ShowInfo("MGT efeitos: soma %d anda %d (%d %d %d) abate %d (%d %d %d) drop %d fatal %d %d %d%% %d erro %d mostra %d sai %d\n", soma, anda, speed0, speed1, speed2, abate, hp0, hp1, hp2, drop, sem_dono, salva, pct, espera, erro, mostra, sai);
+			check("efeitos: somam entre fontes, saem com a comida e aparecem nos Atributos", soma && mostra && sai && erro);
+			check("efeitos: movimento soma com o buff", anda);
+			check("efeitos: recupera a cada abate e aumenta so o drop de MVP", abate && drop);
+			check("efeitos: golpe fatal salva uma vez e espera", sem_dono && salva && pct >= 48 && pct <= 55 && espera);
+		}
+		{   // Usar na caçada e repor da Kafra (#1340)
+			const uint32 cid = sd->status.char_id;
+			auto usar = [&](t_itemid id, int32 on) { return autocaca_usar(sd, static_cast<int32>(id), cid, on); };
+			auto le = [&](t_itemid id) { return autocaca_usar(sd, static_cast<int32>(id), 0, 0); };
+			auto tem = [](const std::string& s, const char* text) { return s.find(text) != std::string::npos; };
+			auto pisos = [&] {
+				std::string s;
+				for (const auto& [id, n] : autocaca_pisos(sd))
+					s += (s.empty() ? "" : ",") + std::to_string(id) + "x" + std::to_string(n);
+				return s;
+			};
+			const std::string vazio = le(59955), liga = usar(59955, 1), prato = pisos();
+			usar(59958, 1);
+			usar(59950, 1);   // outro prato: passa na frente do que ocupa o mesmo espaço
+			const std::string ordem = pisos();
+			usar(59955, 0);
+			const std::string depois = pisos(), material = usar(909, 1), manual = le(12208), alheio = autocaca_usar(sd, 59955, cid + 1, 1);
+			int32 cheia = 0;
+			for (const t_itemid id : { 12041, 12042, 12043, 12044, 12045, 12046, 12047, 12048, 12049, 12050, 12051, 12052, 12053, 12054, 12055, 12056 })
+				cheia += tem(usar(id, 1), "erro|") ? 1 : 0;
+			ShowInfo("MGT usar: [%s] liga [%s] piso %s ordem %s depois %s cheia %d\n", vazio.c_str(), liga.c_str(), prato.c_str(), ordem.c_str(), depois.c_str(), cheia);
+			ShowInfo("MGT usar: material [%s] manual [%s] alheio [%s]\n", material.c_str(), manual.c_str(), alheio.c_str());
+			check("usar na cacada: liga, desliga, ordem por espaco e recusas", tem(vazio, ",0,0,") && tem(liga, "\"l\":\"buf\",\"e\":1") && tem(liga, ",1,0,1]") && prato == "59955x3"
+				&& ordem == "59950x3,59955x3,59958x3" && depois == "59950x3,59958x3" && tem(material, "erro|") && tem(manual, "\"l\":\"exp\"") && tem(alheio, "erro|") && cheia == 2);
+			// #1347: poção em % vira a escolhida para HP, SP ou os dois, e o Auto Store respeita a reserva
+			const std::string cura = usar(59832, 1), azul = usar(59833, 1), reserva = pisos(), dois = usar(59838, 1), troca = le(59832), pisos2 = pisos();
+			usar(59838, 0);
+			const std::string fim = pisos();
+			ShowInfo("MGT usar cura: [%s] [%s] reserva %s troca [%s] %s fim %s\n", cura.c_str(), azul.c_str(), reserva.c_str(), troca.c_str(), pisos2.c_str(), fim.c_str());
+			check("usar na cacada: pocao de cura da Alquimia para HP e SP", tem(cura, "\"l\":\"pocao\",\"e\":0") && tem(cura, ",1,0,1]") && tem(azul, ",1,0,1]") && tem(reserva, "59832x100,59833x100")
+				&& tem(dois, ",1,0,1]") && tem(troca, ",0,0,1]") && tem(pisos2, "59838x100,59838x100") && !tem(fim, "59838"));
+			// Kafra: principal na memória e uma página extra no banco
+			const s_storage before = sd->storage;
+			const auto bag = sd->inventory;
+			const int32 max0 = sd->max_weight;
+			memset(&sd->storage.u, 0, sizeof(sd->storage.u));
+			sd->storage.max_amount = 100;
+			sd->storage.amount = 1;
+			sd->storage.u.items_storage[4].nameid = 59955;
+			sd->storage.u.items_storage[4].amount = 5;
+			sd->storage.u.items_storage[4].identify = 1;
+			sd->max_weight = 1000000;
+			const int64 a = midgard::kafra_para(sd, sd, 59955, 3), b = midgard::kafra_para(sd, sd, 59955, 3), c = midgard::kafra_para(sd, sd, 59955, 3);
+			const int32 slot = pc_search_inventory(sd, 59955);
+			const int32 na_mochila = slot >= 0 ? sd->inventory.u.items_inventory[slot].amount : 0;
+			sd->storage.u.items_storage[4].nameid = 59955;
+			sd->storage.u.items_storage[4].amount = 5;
+			sd->max_weight = sd->weight;
+			const int64 pesado = midgard::kafra_para(sd, sd, 59955, 3);
+			ShowInfo("MGT kafra_para: %d %d %d mochila %d pesado %d sobra %d\n", static_cast<int32>(a), static_cast<int32>(b), static_cast<int32>(c), na_mochila, static_cast<int32>(pesado), sd->storage.u.items_storage[4].amount);
+			check("repor da Kafra: tira o que ha, nao duplica e respeita o peso", a == 3 && b == 2 && c == 0 && na_mochila == 5 && pesado == -1 && sd->storage.u.items_storage[4].amount == 5);
+			sd->storage = before;
+			sd->inventory = bag;
+			sd->max_weight = max0;
+			for (const t_itemid id : { 59950, 59958, 12041, 12042, 12043, 12044, 12045, 12046, 12047, 12048, 12049, 12050, 12051, 12052, 12053, 12054, 12055, 12056 })
+				usar(id, 0);
+		}
 
 		status_calc_pc(sd, SCO_FORCE);
 	}
@@ -4504,6 +4939,47 @@ void midgard_selftest() {
 		m2->m = campo;
 		midgard::armario_tick(gettick());
 		check("armario: troca sozinha do membro na cidade e na caca, pelo servidor", fica && foi && m2->status.head_top == look(h2) && m2->status.robe == look(capa));
+		{   // Comida que serve os personagens da conta (#1342)
+			const int16 m_sd = sd->m;
+			const uint32 party = sd->status.party_id;
+			sd->m = campo;
+			sd->status.party_id = 0;
+			m2->status.base_level = 200;   // o recálculo dele precisa de nível e classe
+			m2->status.job_level = 1;
+			m2->regen.sregen = &m2->sregen;
+			m2->regen.ssregen = &m2->ssregen;
+			m2->class_ = sd->class_;
+			m2->status.class_ = sd->status.class_;
+			auto usa = [](map_session_data* who, t_itemid id) {
+				const std::shared_ptr<item_data> d = item_db.find(id);
+				who->itemid = id;
+				if (d != nullptr && d->script != nullptr)
+					run_script(d->script, 0, who->id, fake_nd->id);
+			};
+			usa(sd, 59961);   // sobremesa: os dois
+			const bool juntos = midgard::mesa_active(*sd, 3) == 59961 && midgard::mesa_active(*m2, 3) == 59961;
+			usa(m2, 59958);   // o membro já tem a bebida dele: a minha não passa por cima
+			usa(sd, 59960);
+			const bool respeita = midgard::mesa_active(*sd, 2) == 59960 && midgard::mesa_active(*m2, 2) == 59958;
+			usa(sd, 59955);   // prato principal: só quem come
+			const bool prato = midgard::mesa_active(*sd, 1) == 59955 && midgard::mesa_active(*m2, 1) == 0;
+			m2->m = cidade;
+			usa(sd, 59966);   // em outro mapa não chega
+			const bool longe = midgard::mesa_active(*sd, 4) == 59966 && midgard::mesa_active(*m2, 4) == 0;
+			m2->m = campo;
+			usa(sd, 59964);   // banquete continua servindo todos, com o prato que tiverem
+			const bool todos = midgard::mesa_active(*m2, 1) == 59964;
+			midgard::mesa_use(sd, 5, 60, "{ bonus bMaxHPrate,1; }", false);
+			midgard::mesa_use(sd, 6, 60, "{ bonus bMaxHPrate,1; }", false);
+			const bool novos = midgard::mesa_active(*sd, 5) != 0 && midgard::mesa_active(*m2, 5) != 0 && midgard::mesa_active(*sd, 6) != 0 && midgard::mesa_active(*m2, 6) == 0
+				&& !midgard::mesa_use(sd, 7, 60, "{ bonus bMaxHPrate,1; }", false);
+			ShowInfo("MGT mesa grupo: juntos %d respeita %d prato %d longe %d todos %d novos %d\n", juntos, respeita, prato, longe, todos, novos);
+			check("cozinha mesa: bebida, sobremesa, pocao e lanche servem a conta no mapa, so no espaco livre", juntos && respeita && prato && longe && todos && novos);
+			pc_bonus_script_clear(sd, BSF_PERMANENT);
+			pc_bonus_script_clear(m2, BSF_PERMANENT);
+			sd->m = m_sd;
+			sd->status.party_id = party;
+		}
 		ar(sd, "22 vestir 150998 0 0 0 0");
 		midgard::armario_tick(gettick());
 		const bool manual = m2->status.head_top == 0;
@@ -4768,11 +5244,6 @@ void midgard_selftest() {
 			ShowInfo("MGT armario: mil conferencias de sprite em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t2)));
 			sd->group = player_group_db.find(0);
 		}
-		{   // custo do gancho para quem usa
-			const t_tick t0 = gettick_nocache();
-			for (int32 i = 0; i < 200000; ++i) midgard::armario_view(*sd);
-			ShowInfo("MGT armario: 200 mil ganchos em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
-			const t_tick t1 = gettick_nocache();
 		{   // registrar sozinho (#1386)
 			auto q = [](const std::string& s) { Sql_QueryStr(mmysql_handle, s.c_str()); };
 			auto conta = [&]() {   // visuais gravados no banco
@@ -4874,6 +5345,11 @@ void midgard_selftest() {
 			for (int32 i = 0; i < 10; ++i) put(i, 0, 0, 0);
 			sd->group = player_group_db.find(0);
 		}
+		{   // custo do gancho para quem usa
+			const t_tick t0 = gettick_nocache();
+			for (int32 i = 0; i < 200000; ++i) midgard::armario_view(*sd);
+			ShowInfo("MGT armario: 200 mil ganchos em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
+			const t_tick t1 = gettick_nocache();
 			ar(sd, "41 tenho");
 			ShowInfo("MGT armario: tenho em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t1)));
 		}

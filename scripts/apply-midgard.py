@@ -532,7 +532,7 @@ ACMD_FUNC(bancoui)
 	return midgard::banco_ui(fd, sd, message);
 }
 ''')
-# mesa: espaços de buff das comidas e poções (#1252, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
+# mesa: espaços de buff das comidas e poções (#1252, #1342, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mesa', 'BUILDIN_DEF(mesa, "iis?"), // Midgard: espaços de buff da Cozinha (#1252)')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(mesa)', '''
 /* mesa <espaço 1 a 4>,<segundos>,"{ <bônus> }"{,<1 = todo o grupo no mapa>} -- Marker: BUILDIN_FUNC(mesa) */
@@ -544,6 +544,19 @@ BUILDIN_FUNC(mesa)
 		return SCRIPT_CMD_FAILURE;
 	const bool ok = midgard::mesa_use(sd, script_getnum(st, 2), script_getnum(st, 3), script_getstr(st, 4), script_hasdata(st, 5) && script_getnum(st, 5) != 0);
 	return ok ? SCRIPT_CMD_SUCCESS : SCRIPT_CMD_FAILURE;
+}
+''')
+# efeito: o que as comidas fazem e o rAthena não tem (#1401, efeitos.hpp). Só dentro de script de bônus: efeito "<nome>",<valor>{,<valor 2>};
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(efeito', 'BUILDIN_DEF(efeito, "si?"), // Midgard: efeitos próprios de item (#1401)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(efeito)', '''
+/* efeito "abate|andar|caixas|mvp|fatal",<valor>{,<% do HP, no fatal>} -- Marker: BUILDIN_FUNC(efeito) */
+#include "../map/midgard/efeitos.hpp"
+BUILDIN_FUNC(efeito)
+{
+	map_session_data* sd;
+	if (!script_rid2sd(sd))
+		return SCRIPT_CMD_FAILURE;
+	return midgard::efeito_soma(*sd, script_getstr(st, 2), script_getnum(st, 3), script_hasdata(st, 4) ? script_getnum(st, 4) : 0) ? SCRIPT_CMD_SUCCESS : SCRIPT_CMD_FAILURE;
 }
 ''')
 # Os efeitos da mesa chegam do char-server depois do login: avisa o client (#1252).
@@ -1113,6 +1126,10 @@ for name, edits in {
         # Caixas do épico 50 (caixas.hpp): Arsenal, Relicário, Costume, Shadow e, com arpg=1, as Caixas ARPG.
         ('#include "midgard/caixas.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/caixas.hpp" // Midgard\n'),
         ('midgard::caixas_kill(*md, first_sd, type', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
+        # Efeitos próprios de item (#1401): recuperar a cada abate e o drop de MVP.
+        ('#include "midgard/efeitos.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
+        ('midgard::efeito_abate(', kill, kill + '\t\tmidgard::efeito_abate(*md, first_sd, md->state.npc_killmonster); // Midgard: recupera a cada abate (#1401)\n'),
+        ('midgard::efeito_drop(', '\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +=', '\t\t\tdrop_rate_bonus += midgard::efeito_drop(*sd, *mob); // Midgard: drop de MVP (#1401)\n\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +='),
         # Drops editados no jogo (#942): o mob_reload relê o mob_db; as edições voltam antes de os monstros vivos apontarem para ele.
         ('#include "midgard/mobedit.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
         # Fases por HP do Editor de monstros (#1051): no fim do mob_damage, com o HP já descido, venha o dano de onde vier.
@@ -1159,7 +1176,16 @@ for name, edits in {
         ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
         # Os efeitos da mesa saem ao morrer: o client precisa saber que os espaços ficaram livres (#1252).
         ('#include "midgard/mesa.hpp"', '#include "pc.hpp"\n', '#include "pc.hpp"\n#include "midgard/mesa.hpp" // Midgard\n'),
-        ('midgard::mesa_tell(', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n\tmidgard::mesa_tell(*sd); // Midgard: mesa (#1252)\n'),
+        ('*sd); // Midgard: mesa (#1252)', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n\tmidgard::mesa_tell(*sd); // Midgard: mesa (#1252)\n'),
+        # Recarga comum das poções de cura da Alquimia (#1345): pergunta antes de gastar e marca quando bebeu.
+        ('#include "midgard/alquimia.hpp"', '#include "pc.hpp"\n', '#include "pc.hpp"\n#include "midgard/alquimia.hpp" // Midgard\n'),
+        ('midgard::alquimia_espera(', '\tif( id->delay.duration > 0 && !pc_has_permission(sd,PC_PERM_ITEM_UNCONDITIONAL) && pc_itemcd_check(sd, id, tick, n))\n\t\treturn 0;\n',
+         '\tif (midgard::alquimia_espera(*sd, nameid)) // Midgard: recarga das poções da Alquimia (#1345)\n\t\treturn 0;\n'
+         '\tif( id->delay.duration > 0 && !pc_has_permission(sd,PC_PERM_ITEM_UNCONDITIONAL) && pc_itemcd_check(sd, id, tick, n))\n\t\treturn 0;\n'),
+        ('midgard::alquimia_bebeu(', '\tsd->itemid = item.nameid;\n\tsd->itemindex = n;\n\tamount = item.amount;\n',
+         '\tmidgard::alquimia_bebeu(*sd, nameid); // Midgard (#1345)\n\tsd->itemid = item.nameid;\n\tsd->itemindex = n;\n\tamount = item.amount;\n'),
+        # Desde a #1342 a morte só desconta tempo. Em dois passos: o vendor do build incremental já tem a linha antiga.
+        ('midgard::mesa_dead(', '\tmidgard::mesa_tell(*sd); // Midgard: mesa (#1252)\n', '\tmidgard::mesa_dead(*sd); // Midgard: mesa (#1252)\n'),
         # #615: Hatred recusado dizia so "falhou"; agora diz o motivo (tamanho ou HP minimo da vaga).
         ('Midgard: motivo do Hatred', hate_why, hate_why_new),
         # Grupo de personagens (#795): variável # que muda num personagem muda nos outros online da mesma conta principal.

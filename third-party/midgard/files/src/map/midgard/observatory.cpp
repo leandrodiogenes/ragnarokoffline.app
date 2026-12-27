@@ -3,6 +3,8 @@
 // servidor cair, perde-se no máximo o último minuto de medição.
 
 #include "observatory.hpp"
+#include "alquimia.hpp"
+#include "cozinha.hpp"
 #include "grupo.hpp"  // conta principal (contas ligadas, #797)
 #include "ponte.hpp"
 
@@ -269,6 +271,10 @@ void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount) {
 }
 
 void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it) {
+	if (it != nullptr && amount < 0 && (log_type == LOG_TYPE_CONSUME || log_type == LOG_TYPE_PRODUCE)) {   // #1341, #1344: usar também dá EXP, mesmo com o Observatório desligado
+		cozinha_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
+		alquimia_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
+	}
 	if (it == nullptr || amount == 0 || !counts(sd))
 		return;
 	switch (log_type) {

@@ -6,7 +6,7 @@
   "desc": [
    "Sal grosso do fundo do mar.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em iz_d05_i.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Abyssal Seafood Stew^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -17,7 +17,7 @@
   "desc": [
    "Pimenta em flor da floresta dos lobos cinzentos.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em gw_fild01, gw_fild02.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Gray Wolf Roast, Spirit Flame Barbecue^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -28,7 +28,7 @@
   "desc": [
    "Cogumelo que brilha no escuro de Rudus.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em sp_rudus2, sp_rudus3.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Rudus Glow Soup^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -39,7 +39,7 @@
   "desc": [
    "Osso com tutano, para caldo forte.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em abyss_04.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Dragonbone Noodles^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -50,7 +50,7 @@
   "desc": [
    "Erva que nunca descongela.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em jor_back1, jor_back2, jor_back3.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Frozen Scale Hotpot, Coral Iced Tea^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -61,7 +61,7 @@
   "desc": [
    "Ovas alaranjadas, salgadas e caras.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em jor_dun01, jor_dun02.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Rgan Canapes^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -72,7 +72,7 @@
   "desc": [
    "Açafrão que cresce onde não há sol.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em jor_ab01, jor_ab02.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Nipper Paella^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -83,7 +83,7 @@
   "desc": [
    "Pimenta em brasa dos espíritos.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em for_dun01, for_dun02.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Spirit Flame Barbecue, Wind Leaf Smoothie^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -94,7 +94,7 @@
   "desc": [
    "Flor doce de Amicitia.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em amicitia1, amicitia2.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Amicitia Pear Cider, Maple Fruit Tart, Shining Crystal Pudding, Greater Treasure Potion^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -105,7 +105,95 @@
   "desc": [
    "Calda escura, com cheiro de mel e de fábrica.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em ein_d02_i.",
-   "Usado na Cozinha.",
+   "Ingrediente de: ^777777Teddy Honey Cake, Explorer Ration^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59817,
+  "nome": "Homunculus Serum",
+  "arte": "가축의피",
+  "desc": [
+   "Soro dos laboratórios de Lighthalzen.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em lhz_dun02, lhz_dun03, lhz_dun04.",
+   "Ingrediente de: ^777777Refined Mirror Coat, Philosopher Elixir, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59818,
+  "nome": "Rune Ink",
+  "arte": "먹물볼",
+  "desc": [
+   "Tinta dos selos do santuário de Rachel.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em ra_san04, ra_san05.",
+   "Ingrediente de: ^777777Kingslayer Potion, Grandmaster Potion, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59819,
+  "nome": "Clockwork Oil",
+  "arte": "Watch_lubricant",
+  "desc": [
+   "Óleo fino das engrenagens da torre do relógio.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em c_tower2_, c_tower3_.",
+   "Ingrediente de: ^777777Treasure Potion, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59820,
+  "nome": "Dark Essence",
+  "arte": "여명의정수",
+  "desc": [
+   "Escuridão engarrafada na fenda de Morroc.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em moc_fild21, moc_fild22.",
+   "Ingrediente de: ^777777Minor Kingslayer Potion, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59821,
+  "nome": "Fairy Dew",
+  "arte": "안실라",
+  "desc": [
+   "Orvalho colhido pelas fadas.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em ecl_fild01, spl_fild02.",
+   "Ingrediente de: ^777777Master Coat, Philosopher Elixir, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59822,
+  "nome": "Magma Salt",
+  "arte": "Ball_Of_RasenHuuma",
+  "desc": [
+   "Cristal de sal ainda quente do vulcão.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em mag_dun02, mag_dun03.",
+   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59823,
+  "nome": "Divine Ash",
+  "arte": "나비날개분",
+  "desc": [
+   "Cinza das oferendas do templo de Odin.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em odin_tem02, odin_tem03.",
+   "Ingrediente de: ^777777Veteran Potion, Grandmaster Potion, Philosopher's Stone^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59824,
+  "nome": "Sage Mercury",
+  "arte": "페이욘수용액",
+  "desc": [
+   "Mercúrio puro, guardado pelos sábios de Barmund.",
+   "Reagente raro: ^0000CC1 em 400^000000 abates em ba_lib, ba_pw01.",
+   "Ingrediente de: ^777777Twin Elixir, Philosopher's Stone^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -114,9 +202,10 @@
   "nome": "Abyssal Seafood Stew",
   "arte": "똠양꿍",
   "desc": [
-   "^0000CCHP máximo +25%, resistência a Água +20% por 30 min.^000000",
+   "^0000CCHP máximo +30%, dano recebido -10%, resistência a Água +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Frozen Scale Hotpot, Nipper Paella, Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -125,9 +214,10 @@
   "nome": "Gray Wolf Roast",
   "arte": "E_Deli_BBQ",
   "desc": [
-   "^0000CCDano físico corpo a corpo +50% por 30 min.^000000",
+   "^0000CCDano físico recebido -25%, HP máximo +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Dragonbone Noodles, Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -136,9 +226,10 @@
   "nome": "Rudus Glow Soup",
   "arte": "떡국",
   "desc": [
-   "^0000CCDano mágico +50% por 30 min.^000000",
+   "^0000CCDano mágico recebido -25%, HP máximo +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -147,9 +238,10 @@
   "nome": "Dragonbone Noodles",
   "arte": "천하일품라면",
   "desc": [
-   "^0000CCDano em chefes e MVPs +20% por 30 min.^000000",
+   "^0000CCDano recebido de chefes e MVPs -25%, HP máximo +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -158,9 +250,10 @@
   "nome": "Frozen Scale Hotpot",
   "arte": "E_Winter_Stew",
   "desc": [
-   "^0000CCDano crítico +30% por 30 min.^000000",
+   "^0000CCResistência a Água, Vento, Terra e Fogo +30%, HP máximo +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -169,9 +262,10 @@
   "nome": "Rgan Canapes",
   "arte": "캐비어팬케이크",
   "desc": [
-   "^0000CCDano físico à distância +50% por 30 min.^000000",
+   "^0000CCCada abate recupera 2% do HP e do SP, HP máximo +15% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -180,9 +274,10 @@
   "nome": "Nipper Paella",
   "arte": "행운의떡",
   "desc": [
-   "^0000CCHP máximo +40%, dano recebido -10% por 30 min.^000000",
+   "^0000CCHP máximo +40%, dano recebido -20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -191,9 +286,10 @@
   "nome": "Spirit Flame Barbecue",
   "arte": "힘요리07",
   "desc": [
-   "^0000CCATK e MATK +30% por 30 min.^000000",
+   "^0000CCDano físico e mágico +60% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Valhalla Banquet^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -202,9 +298,11 @@
   "nome": "Coral Iced Tea",
   "arte": "모라힙티",
   "desc": [
-   "^0000CCSP máximo +30%, custo de SP -15% por 60 min.^000000",
+   "^0000CCSP máximo +30%, custo de SP -20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Amicitia Pear Cider^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -213,9 +311,10 @@
   "nome": "Wind Leaf Smoothie",
   "arte": "카옹",
   "desc": [
-   "^0000CCVelocidade de ataque +15%, conjuração variável -15% por 60 min.^000000",
+   "^0000CCVelocidade de ataque +15%, pós-conjuração -10% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -224,9 +323,10 @@
   "nome": "Amicitia Pear Cider",
   "arte": "Heros_Yellow_H_Jam",
   "desc": [
-   "^0000CCPós-conjuração -10% por 60 min.^000000",
+   "^0000CCCusto de SP -25%, pós-conjuração -10%, SP máximo +15% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -235,9 +335,11 @@
   "nome": "Teddy Honey Cake",
   "arte": "호박케이크",
   "desc": [
-   "^0000CCEXP de monstros +50% por 60 min.^000000",
+   "^0000CCEXP de monstros +60% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Shining Crystal Pudding^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -246,9 +348,11 @@
   "nome": "Maple Fruit Tart",
   "arte": "딸기크림케이크",
   "desc": [
-   "^0000CCDrop de itens +50% por 60 min.^000000",
+   "^0000CCDrop de itens +60% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Shining Crystal Pudding^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -259,7 +363,8 @@
   "desc": [
    "^0000CCDrop de itens +100%, EXP de monstros +50% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -270,7 +375,319 @@
   "desc": [
    "^0000CCDano físico e mágico +60%, HP e SP máximos +40%, todos os atributos +40; vale para o grupo no mapa por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59801,
+  "nome": "Hunter Skewer",
+  "arte": "꼬치구이",
+  "desc": [
+   "^0000CCDano físico e mágico +25% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Wolf Skewer^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59802,
+  "nome": "Turtle Broth",
+  "arte": "바탈요리03",
+  "desc": [
+   "^0000CCHP máximo +12%, dano recebido -5% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Iron Turtle Stew^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59803,
+  "nome": "Herb Rice Ball",
+  "arte": "주먹밥",
+  "desc": [
+   "^0000CCRecupera 1% do HP a cada 10 s por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700lanche^000000: um por vez.",
+   "Ingrediente de: ^777777Traveler Bento^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59804,
+  "nome": "Fruit Punch",
+  "arte": "덱요리01",
+  "desc": [
+   "^0000CCRecupera 1% do SP a cada 10 s por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "Ingrediente de: ^777777Coral Iced Tea, Basil Espresso^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59805,
+  "nome": "Acorn Cookie",
+  "arte": "월병",
+  "desc": [
+   "^0000CCEXP de monstros +20% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Ingrediente de: ^777777Honey Tart^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59806,
+  "nome": "Vine Sap Soup",
+  "arte": "향긋한허브무침",
+  "desc": [
+   "^0000CCCada abate recupera 0,5% do HP e do SP por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Spiced Harpy Wings^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59807,
+  "nome": "Cloud Pie",
+  "arte": "벌꿀팬케이크",
+  "desc": [
+   "^0000CCDrop de itens +20% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Ingrediente de: ^777777Lucky Crumble^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59808,
+  "nome": "Fish Jerky",
+  "arte": "VR_Jerky",
+  "desc": [
+   "^0000CCMovimento +10%, somando com qualquer buff por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700lanche^000000: um por vez.",
+   "Ingrediente de: ^777777Traveler Bento^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59809,
+  "nome": "Wolf Skewer",
+  "arte": "럭요리07",
+  "desc": [
+   "^0000CCDano físico e mágico +40% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Spirit Flame Barbecue^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59810,
+  "nome": "Iron Turtle Stew",
+  "arte": "아무거나전골",
+  "desc": [
+   "^0000CCHP máximo +20%, dano recebido -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Abyssal Seafood Stew, Gray Wolf Roast, Rudus Glow Soup^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59811,
+  "nome": "Honey Tart",
+  "arte": "초콜렛타르트",
+  "desc": [
+   "^0000CCEXP de monstros +40% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Ingrediente de: ^777777Teddy Honey Cake^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59812,
+  "nome": "Spiced Harpy Wings",
+  "arte": "Fried_Chicken",
+  "desc": [
+   "^0000CCCada abate recupera 1% do HP e do SP por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Rgan Canapes^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59813,
+  "nome": "Lucky Crumble",
+  "arte": "호박파이",
+  "desc": [
+   "^0000CCDrop de itens +40% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Ingrediente de: ^777777Maple Fruit Tart^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59814,
+  "nome": "Basil Espresso",
+  "arte": "핀귀베리쥬스",
+  "desc": [
+   "^0000CCCusto de SP -15%, recupera 2% do SP a cada 10 s por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "Ingrediente de: ^777777Wind Leaf Smoothie^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59815,
+  "nome": "Traveler Bento",
+  "arte": "음식보자기",
+  "desc": [
+   "^0000CCMovimento +10% (soma com buffs), recupera 1% do HP e do SP a cada 10 s por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700lanche^000000: um por vez.",
+   "Ingrediente de: ^777777Explorer Ration^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59816,
+  "nome": "Explorer Ration",
+  "arte": "주머니",
+  "desc": [
+   "^0000CCMovimento +20% (soma com buffs), recupera 2% do HP e do SP a cada 10 s por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700lanche^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59827,
+  "nome": "Mirror Coat",
+  "arte": "레지스트_수",
+  "desc": [
+   "^0000CCNenhum dano refletido volta em você por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Refined Mirror Coat^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59828,
+  "nome": "Minor Veteran Potion",
+  "arte": "최하급직업비약",
+  "desc": [
+   "^0000CCEXP de monstros +25% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Veteran Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59829,
+  "nome": "Ward Coat",
+  "arte": "레지스트_지",
+  "desc": [
+   "^0000CCImune a atordoar, congelar, sono e sangramento por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Master Coat^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59830,
+  "nome": "Minor Treasure Potion",
+  "arte": "비타타500",
+  "desc": [
+   "^0000CCCaixas raras +25% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Treasure Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59831,
+  "nome": "Lifeline Coat",
+  "arte": "레지스트_화",
+  "desc": [
+   "^0000CCO golpe que mataria deixa com 30% do HP (1 vez a cada 3 min) por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Refined Lifeline Coat^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59834,
+  "nome": "Gem Catalyst",
+  "arte": "마법의호리병",
+  "desc": [
+   "^0000CCHabilidades não gastam gema, custo de SP -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59835,
+  "nome": "Minor Kingslayer Potion",
+  "arte": "바바야가의비약",
+  "desc": [
+   "^0000CCDrops e prêmio de MVP +50% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Kingslayer Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59836,
+  "nome": "Refined Mirror Coat",
+  "arte": "마카푸노",
+  "desc": [
+   "^0000CCNenhum dano refletido volta, dano recebido de chefes -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Master Coat^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59837,
+  "nome": "Refined Lifeline Coat",
+  "arte": "굴라만",
+  "desc": [
+   "^0000CCO golpe que mataria deixa com 50% do HP (1 vez a cada 60 s) por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Master Coat^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -279,20 +696,11 @@
   "nome": "Treasure Potion",
   "arte": "최하급성장비약",
   "desc": [
-   "^0000CCDrop de itens +50% por 30 min.^000000",
+   "^0000CCCaixas raras +50%, drop de itens +50% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
-   "^0000CCPeso:^000000 1"
-  ]
- },
- {
-  "id": 59966,
-  "nome": "Greater Treasure Potion",
-  "arte": "Tonics",
-  "desc": [
-   "^0000CCDrop de itens +100% por 30 min.^000000",
-   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Greater Treasure Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -301,9 +709,139 @@
   "nome": "Veteran Potion",
   "arte": "라플레치노",
   "desc": [
-   "^0000CCEXP de monstros +50% por 30 min.^000000",
+   "^0000CCEXP de monstros +60% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
-   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "Ingrediente de: ^777777Grandmaster Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59839,
+  "nome": "Kingslayer Potion",
+  "arte": "충절의증거",
+  "desc": [
+   "^0000CCDrops e prêmio de MVP +100% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Philosopher's Stone^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59966,
+  "nome": "Greater Treasure Potion",
+  "arte": "Tonics",
+  "desc": [
+   "^0000CCCaixas raras +100%, drop de itens +100% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Grandmaster Potion^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59840,
+  "nome": "Master Coat",
+  "arte": "랑카",
+  "desc": [
+   "^0000CCNenhum dano refletido volta, imune a atordoar, congelar, sono e sangramento, e o golpe que mataria deixa com 50% do HP (1 vez a cada 60 s) por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Philosopher's Stone^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59841,
+  "nome": "Grandmaster Potion",
+  "arte": "All_In_One_buff",
+  "desc": [
+   "^0000CCEXP de monstros, drop de itens e caixas raras +100% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Ingrediente de: ^777777Valhalla Banquet, Philosopher's Stone^000000.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59843,
+  "nome": "Philosopher's Stone",
+  "arte": "현자의돌",
+  "desc": [
+   "^0000CCEXP de monstros +100%, drop e caixas raras +150%, drops e prêmio de MVP +100%, habilidades sem gastar gema por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59825,
+  "nome": "Herbal Draught",
+  "arte": "상급포션-빨강",
+  "desc": [
+   "^0000CCCura 3% do HP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "Ingrediente de: ^777777Greater Herbal Draught^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59826,
+  "nome": "Azure Draught",
+  "arte": "상급포션-파랑",
+  "desc": [
+   "^0000CCCura 3% do SP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "Ingrediente de: ^777777Greater Azure Draught^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59832,
+  "nome": "Greater Herbal Draught",
+  "arte": "Concentrated_R_P",
+  "desc": [
+   "^0000CCCura 6% do HP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "Ingrediente de: ^777777Twin Elixir^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59833,
+  "nome": "Greater Azure Draught",
+  "arte": "Concentrated_B_P",
+  "desc": [
+   "^0000CCCura 6% do SP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "Ingrediente de: ^777777Twin Elixir^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59838,
+  "nome": "Twin Elixir",
+  "arte": "All_In_One_Healing",
+  "desc": [
+   "^0000CCCura 10% do HP e do SP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "Ingrediente de: ^777777Philosopher Elixir^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59842,
+  "nome": "Philosopher Elixir",
+  "arte": "용병용빨간포션",
+  "desc": [
+   "^0000CCCura 25% do HP e do SP.^000000",
+   "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
    "^0000CCPeso:^000000 1"
   ]
  }

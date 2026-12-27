@@ -52,6 +52,10 @@ int64 have_material(map_session_data* sd, t_itemid id, int32 src);
 std::string stock_json(const t_stock& stock);
 /// Tira `n` do material na ordem pedida. Confere antes: faltando, nada é tirado e devolve false.
 bool take_stock(map_session_data* sd, t_itemid id, int64 n, int32 src, e_log_pick_type type, t_taken& from);
+/// Tira até `n` de um item empilhável da Kafra (todas as páginas) de `dono` e põe na mochila de `quem`, da mesma conta principal: é como um
+/// membro sem client, que não mexe na Kafra, recebe a comida dele (#1340). Devolve quantos entraram; 0 = não há; -1 = não pode agora
+/// (peso, espaço, Kafra ocupada por outro personagem).
+int64 kafra_para(map_session_data* dono, map_session_data* quem, t_itemid id, int64 n);
 std::string taken_json(const t_taken& from);
 
 }  // namespace midgard

@@ -6,15 +6,17 @@
 //            "cfg":{chaves de configuração},"tot":[pratos,caprichados,queimados],
 //            "tec":[queima devolve metade 0|1,capricho +‰,porção a mais %,não gasta %,EXP +%,capricho em dobro 0|1],
 //            "r":[[receita,item,nível,EXP por prato,chance ‰,capricho ‰,média por uso ×100,mín.,máx.,prato caprichado ou 0,média dele ×100,pratos feitos,família,zeny,[limite por dia,usos de hoje],criada 0|1,
-//                  [[material,qtd por uso]]]],
+//                  [[material,qtd por uso]],[feitos sem usar,limite que ainda dá EXP ou 0 = sem limite,feitos que dão EXP ao usar]]],
+//        A EXP por prato é a soma das duas partes: fazer dá (100 - cfg.usar)% e usar dá cfg.usar% (#1341).
 //            "bag":{item:qtd},"kafra":{item:[[página,qtd]]},"ped":{"l":[[receita,pedidos,feitos]],"xp":EXP de cada um,"all":EXP dos três,"swap":trocas que restam hoje},"mesa":"espaços ativos, como no mesa.hpp"}
 //        Capricho: sai o prato caprichado; sem ele, a porção vem em dobro. A janela soma o bônus do ponto certo.
 //   @cozui <req> plan <receita> <usos> <origem> <cadeia 0|1>
 //     -> ok|{"steps":[[receita,usos,esperado ×100]],"use":{},"lack":{},"max":n,"why":motivo ou ""}
 //   @cozui <req> make <receita> <usos> <origem> <cadeia> <ponto 0|1 bom|2 perfeito> <senha>
 //     -> ok|{"a":[[receita,usos,saiu,[[material,[[0 = mochila ou página,qtd]]]],[deram certo,caprichados,queimados,sem gastar]]],"made":{item:qtd},"left":n,"stop":motivo,"why":texto,
-//            "xp":EXP ganha,"lv":[antes,depois],"first":[receitas feitas pela 1ª vez],"star":[[receita,estrelas]],"ped":[pedidos que fechou, 0 a 2; 3 = os três]}
+//            "noexp":unidades que não deram EXP por já haver muitas sem usar,"xp":EXP ganha,"lv":[antes,depois],"first":[receitas feitas pela 1ª vez],"star":[[receita,estrelas]],"ped":[pedidos que fechou, 0 a 2; 3 = os três]}
 //        Motivos e senha: iguais aos da Alquimia (alquimia.hpp). O ponto vale só para a receita pedida, até ponto_lote usos, e é a janela que mede: o servidor confia nela.
+//   Aviso @@event cozinha nivel <antes> <depois>: subiu de nível usando um prato (não cozinhando).
 //   @cozui <req> guardar <produção> <página>   -> ok|1 e, no fim, @@event cozinha guardou <produção> <página> <unidades> <erro ou nada>
 //   @cozui <req> troca <0 a 2>                 -> ok|1; troca um pedido do dia ainda não feito (3 por dia)
 //   @cozui <req> mesa   -> ok|"<espaço>:<item>:<ms que faltam>:<ms ao todo>,..." ou "-"
@@ -26,7 +28,7 @@
 //        z=zeny;d=limite por dia da conta;f=família;m=material.qtd,...
 //   @cozui <req> recdel <id>   exclui a criada; na que veio pronta, volta à original.      @cozui <req> rechist <id> -> ok|[["data","autor","texto"]]
 //        Vale na hora e manda @@event cozinha receitas a todos. Criadas: 1000 a 1299, que não se repetem.
-// Na conta principal: #COZ_EXP, #COZ_TOT, #COZ_CAP, #COZ_QUE, #COZ_N<receita> (pratos que deram certo: a maestria), #COZ_D<receita> (limite do dia), #COZ_PED$ (pedidos).
+// Na conta principal: #COZ_EXP, #COZ_TOT, #COZ_CAP, #COZ_QUE, #COZ_N<receita> (pratos que deram certo: a maestria), #COZ_D<receita> (limite do dia), #COZ_S<item> (saldo, craft.hpp), #COZ_PED$ (pedidos).
 // midgard_config, módulo 'cozinha' (ligado por padrão): ver KEYS no .cpp; receitas nas chaves r<id>.
 
 #ifndef MIDGARD_COZINHA_HPP
@@ -47,6 +49,12 @@ void cozinha_final();
 /// Pratos ligados e o que cada um gasta (Banco de itens, #1310).
 struct s_prato { uint32 item; std::vector<std::pair<uint32, uint32>> need; };
 std::vector<s_prato> cozinha_pratos();
+/// Item gasto (comido, bebido) ou posto numa receita: dá a parte da EXP que fica para o uso, se foi a conta que fez (#1341). Chamado pelo obs_item.
+void cozinha_usou(map_session_data& sd, uint32 item, int64 units);
+/// Quanto a duração deste prato aumenta com as estrelas da receita, em % (mesa.cpp).
+int32 cozinha_duracao(const map_session_data& sd, uint32 item);
+/// Minutos que cada efeito da mesa perde na morte (mesa.cpp).
+int32 cozinha_morte();
 /// Nível de Cozinha da conta.
 int32 cozinha_level(const map_session_data* sd);
 

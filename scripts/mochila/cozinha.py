@@ -9,8 +9,9 @@ from selo import add_after, add_before
 
 
 GUARD = 'Cozinha (#1250)'
-# Ícones dos espaços de buff (22911 a 22914, mesa.cpp), com figuras que o jogo já tem. A faixa 20000-22999 é a que o client reserva para mods.
-SEATS = [('gogi.tga', 'Prato principal'), ('\\xbf\\xa1\\xc0\\xcc\\xb6\\xf3\\x31.tga', 'Bebida'), ('\\xbf\\xf4\\xc0\\xbd\\xb9\\xf6\\xbc\\xb8.tga', 'Sobremesa'), ('item.tga', 'Poção')]
+# Ícones dos espaços de buff (22911 a 22916, mesa.cpp), com figuras que o jogo já tem. A faixa 20000-22999 é a que o client reserva para mods.
+SEATS = [('gogi.tga', 'Prato principal'), ('\\xbf\\xa1\\xc0\\xcc\\xb6\\xf3\\x31.tga', 'Bebida'), ('\\xbf\\xf4\\xc0\\xbd\\xb9\\xf6\\xbc\\xb8.tga', 'Sobremesa'), ('item.tga', 'Poção'),
+         ('str_gogi.tga', 'Lanche'), ('efst_def.tga', 'Revestimento')]
 
 
 def items(root: Path, rb: Path):
@@ -44,7 +45,7 @@ def apply(root: Path, rb: Path):
     items(root, rb)
     dst = rb / 'src/UI/Components/CozinhaWindow'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('CozinhaWindow.js', 'CozinhaWindow.html', 'CozinhaWindow.css', 'CozinhaConta.js', 'CozinhaDados.js', 'CozinhaMesa.js',
+    for name in ('CozinhaWindow.js', 'CozinhaWindow.html', 'CozinhaWindow.css', 'CozinhaConta.js', 'CozinhaDados.js', 'CozinhaGuia.js', 'CozinhaMesa.js',
                  'CozinhaReceitas.js', 'CozinhaReceitas.html', 'CozinhaReceitaTexto.js'):
         shutil.copyfile(root / 'patches' / name, dst / name)
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"

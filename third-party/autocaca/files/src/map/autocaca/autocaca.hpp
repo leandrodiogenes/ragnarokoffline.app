@@ -3,6 +3,8 @@
 #pragma once
 
 #include <common/cbasetypes.hpp>
+#include <string>
+#include <utility>
 #include <vector>
 
 class map_session_data;
@@ -72,3 +74,9 @@ bool autocaca_blocks_touch(map_session_data* sd, const npc_data* nd);
 
 /// O bot poderia usar esta comida ou poção de buff agora (efeito livre, espaço livre)? A mesma conta do bot, para o autoteste (#1252).
 bool autocaca_food_free(const map_session_data* sd, uint32 item);
+
+/// #1340: quanto o Auto Caça quer deixar na mochila de cada comida da lista "Comidas e outros buffs" (com "Repor da Kafra" ligado).
+std::vector<std::pair<int32, int32>> autocaca_pisos(map_session_data* sd);
+int32 autocaca_piso(map_session_data* sd, int32 item);
+/// `@botui <id> usar <item> [<cid> 0|1]`: quem do grupo usa o item na caçada; com cid, liga ou desliga. "ok|{...}" ou "erro|motivo".
+std::string autocaca_usar(map_session_data* sd, int32 item, uint32 cid, int32 on);

@@ -6,6 +6,8 @@
 //     Até 20 por personagem: MG_ATRP$ (presets) e MG_ATRL (em uso, vaga + 1).
 //   compare <12 valores> <12 valores> -> ok|[retrato A, retrato B] (attributes_snapshot). Aplica um, lê, aplica o outro, lê e devolve tudo, HP e SP inclusive.
 //   buffs                            -> ok|{"on":[[sc,ícone EFST,habilidade,pode ser de item 0|1]],"off":[[sc,ícone,habilidade]]}   Só buffs com tempo; off = impedidos de voltar.
+//   efeito <ícone EFST>               -> ok|{"skill":habilidade ou 0,"lv":nível ou 0,"deb":0|1 efeito ruim,"speed":[sem,com],"st":[[12 atributos sem],[com]],"s":[retrato sem, com]}
+//     Quanto o efeito ativo muda agora: recalcula duas vezes, sem ele e com ele. Usado pelo tooltip da barra de buffs (#1429).
 //   bdrop <0|1 impede de voltar> <sc,sc...> -> a lista nova
 //   bfree                            -> libera os impedidos, com a lista nova.  keep -> ok|1, renova o impedimento (vale 30 s sem renovar).
 //   casts                            -> ok|[[habilidade,nível,variável base,agora,fixa base,agora,pós base,agora,recarga base,agora]] em ms, só habilidades aprendidas

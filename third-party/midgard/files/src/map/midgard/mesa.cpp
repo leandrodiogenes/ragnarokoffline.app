@@ -18,8 +18,11 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../status.hpp"
+#include "alquimia.hpp"
+#include "cozinha.hpp"  // estrelas da receita: duração a mais (#1341)
 #include "grupo.hpp"
 #include "itemedit.hpp"
+#include "treino.hpp"
 /// pc.cpp; não está no pc.hpp.
 void pc_bonus_script_free_entry(map_session_data* sd, s_bonus_script_entry* entry);
 
@@ -29,6 +32,8 @@ namespace {
 
 /// Ícones próprios na coluna de buffs: números da faixa que o client reserva para mods (scripts/mochila/cozinha.py).
 constexpr int32 ICON = 22910;
+/// Espaços que servem os personagens da conta: tudo, menos o prato principal e o revestimento, que cada um escolhe o seu.
+bool shared(int32 slot) { return slot >= 2 && slot <= 5; }
 
 /// "/*mesa<espaço>:<item>:<ms ao todo>*/"; false = não é da mesa.
 bool read_mark(const char* text, int32& slot, uint32& item, uint32& total) {
@@ -72,7 +77,7 @@ void serve(map_session_data* sd, int32 slot, t_itemid item, int32 seconds, const
 	};
 	clear(true);   // o rAthena recusa script repetido: o mesmo prato sai antes de voltar com o tempo cheio
 	// Outro prato: o novo entra antes de o velho sair, e script com erro não tira o efeito que já valia.
-	s_bonus_script_entry* entry = pc_bonus_script_add(sd, text.c_str(), static_cast<t_tick>(seconds) * 1000, static_cast<efst_type>(ICON + slot), BSF_REM_ON_DEAD | BSF_PERMANENT, 0);
+	s_bonus_script_entry* entry = pc_bonus_script_add(sd, text.c_str(), static_cast<t_tick>(seconds) * 1000, static_cast<efst_type>(ICON + slot), BSF_PERMANENT, 0);
 	if (entry == nullptr)
 		return;
 	linkdb_insert(&sd->bonus_script.head, reinterpret_cast<void*>(reinterpret_cast<intptr_t>(entry)), entry);
@@ -89,14 +94,16 @@ bool mesa_use(map_session_data* sd, int32 slot, int32 seconds, const char* bonus
 		return false;
 	}
 	const t_itemid item = sd->itemid;
+	seconds = std::min(86400, seconds * (100 + cozinha_duracao(*sd, item) + alquimia_duracao(*sd, item)) / 100);
 	serve(sd, slot, item, seconds, bonus);
-	if (!party)
+	if (!party && !shared(slot))
 		return true;
-	// Banquete: também para quem está no mesmo mapa e é do seu grupo, ou da sua conta (grupo de personagens).
+	// Banquete: também para quem está no mesmo mapa e é do seu grupo, ou da sua conta (grupo de personagens). Os espaços de grupo (#1342): só
+	// os seus personagens, e nunca por cima do que eles já têm.
 	s_mapiterator* it = mapit_getallusers();
 	for (map_session_data* pl = (map_session_data*)mapit_first(it); mapit_exists(it); pl = (map_session_data*)mapit_next(it))
 		if (pl != nullptr && pl != sd && pl->m == sd->m && !pc_isdead(pl) && !population_engine_is_population_pc(pl->id)
-			&& ((sd->status.party_id != 0 && pl->status.party_id == sd->status.party_id) || conta_de(*pl) == conta_de(*sd)))
+			&& (conta_de(*pl) == conta_de(*sd) ? party || mesa_active(*pl, slot) == 0 : party && sd->status.party_id != 0 && pl->status.party_id == sd->status.party_id))
 			serve(pl, slot, item, seconds, bonus);
 	mapit_free(it);
 	return true;
@@ -135,6 +142,31 @@ void mesa_map_loaded(map_session_data& sd) {
 		if (e->tid != INVALID_TIMER)   // a troca de personagem do grupo recarrega o client sem os ícones
 			clif_status_change(&sd, ICON + slot, 1, left_of(*e), 1, 0, 0);
 	});
+	mesa_tell(sd);
+}
+
+void mesa_dead(map_session_data& sd) {
+	const int64 lose = treino_here(sd) ? 0 : cozinha_morte() * 60000LL;
+	std::vector<s_bonus_script_entry*> over;
+	if (lose > 0)
+		each(sd, [&](int32 slot, t_itemid, int64, s_bonus_script_entry* e) {
+			if (left_of(*e) <= lose) {
+				over.push_back(e);
+				return;
+			}
+			e->tick -= lose;
+			if (e->tid == INVALID_TIMER)
+				return;
+			settick_timer(e->tid, e->tick);
+			if (sd.fd > 0)
+				clif_status_change(&sd, ICON + slot, 1, left_of(*e), 1, 0, 0);
+		});
+	for (s_bonus_script_entry* e : over) {
+		linkdb_erase(&sd.bonus_script.head, reinterpret_cast<void*>(reinterpret_cast<intptr_t>(e)));
+		pc_bonus_script_free_entry(&sd, e);
+	}
+	if (!over.empty())
+		status_calc_pc(&sd, SCO_NONE);
 	mesa_tell(sd);
 }
 

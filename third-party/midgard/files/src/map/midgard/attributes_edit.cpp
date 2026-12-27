@@ -262,6 +262,60 @@ std::string drop_buffs(map_session_data& sd, std::istringstream& in) {
 	return buffs(sd);
 }
 
+/// Quanto um efeito ativo muda no personagem: calcula sem ele e com ele. O efeito só sai da lista durante a conta; tempo e valores voltam iguais.
+std::string effect(map_session_data& sd, std::istringstream& in) {
+	int32 icon = 0;
+	in >> icon;
+	if (in.fail() || icon <= EFST_BLANK)
+		return "err|Pedido inválido.";
+	if (!sd.state.active || sd.prev == nullptr || status_isdead(sd))
+		return "err|Espere o personagem estar vivo e no mapa.";
+	std::vector<std::pair<sc_type, status_change_entry>> mine;   // mais de um efeito pode ter o mesmo ícone
+	std::shared_ptr<s_status_change_db> info;
+	for (const auto& it : sd.sc)
+		if (const std::shared_ptr<s_status_change_db> db = status_db.find(it.first); db != nullptr && db->icon == icon) {
+			mine.emplace_back(it.first, it.second);
+			if (info == nullptr || (info->skill_id == 0 && db->skill_id != 0))
+				info = db;
+		}
+	if (mine.empty())
+		return "err|Esse efeito já acabou.";
+	const uint32 hp = sd.battle_status.hp, sp = sd.battle_status.sp, ap = sd.battle_status.ap;
+	std::string shot[2], stats[2];
+	int32 speed[2] = {};
+	attributes_quiet(true);
+	for (int32 i = 0; i < 2; ++i) {
+		for (const auto& [type, entry] : mine) {
+			if (i == 0)
+				sd.sc.deleteSCE(type);
+			else
+				*sd.sc.createSCE(type) = entry;
+		}
+		status_calc_pc(&sd, SCO_FORCE);
+		shot[i] = attributes_snapshot(sd);
+		speed[i] = sd.battle_status.speed;
+		const status_data& st = sd.battle_status;
+		for (const int32 v : { st.str, st.agi, st.vit, st.int_, st.dex, st.luk, st.pow, st.sta, st.wis, st.spl, st.con, st.crt })
+			stats[i] += (stats[i].empty() ? "" : ",") + std::to_string(v);
+	}
+	attributes_quiet(false);
+	sd.battle_status.hp = std::min(hp, sd.battle_status.max_hp);
+	sd.battle_status.sp = std::min(sp, sd.battle_status.max_sp);
+	sd.battle_status.ap = std::min(ap, sd.battle_status.max_ap);
+	clif_updatestatus(sd, SP_HP);
+	clif_updatestatus(sd, SP_SP);
+#ifdef RENEWAL
+	clif_updatestatus(sd, SP_AP);
+#endif
+	const uint16 skill = info->skill_id;
+	int32 lv = 0;
+	for (const auto& [type, entry] : mine)   // val1 é o nível só quando o efeito vem de uma habilidade
+		if (const std::shared_ptr<s_status_change_db> db = status_db.find(type); skill != 0 && db->skill_id == skill && entry.val1 > 0 && entry.val1 <= skill_get_max(skill))
+			lv = entry.val1;
+	return "ok|{\"skill\":" + std::to_string(skill) + ",\"lv\":" + std::to_string(lv) + ",\"deb\":" + (info->flag[SCF_DEBUFF] ? "1" : "0") + ",\"speed\":[" + std::to_string(speed[0]) + "," + std::to_string(speed[1])
+		+ "],\"st\":[[" + stats[0] + "],[" + stats[1] + "]],\"s\":[" + shot[0] + "," + shot[1] + "]}";
+}
+
 // ---------------------------------------------------------------- tempos
 
 std::string casts(map_session_data& sd) {
@@ -336,6 +390,8 @@ std::string attributes_edit(map_session_data& sd, const std::string& verb, std::
 		return compare(sd, in);
 	if (verb == "buffs")
 		return buffs(sd);
+	if (verb == "efeito")
+		return effect(sd, in);
 	if (verb == "bdrop")
 		return drop_buffs(sd, in);
 	if (verb == "bfree") {

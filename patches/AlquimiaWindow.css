@@ -1,16 +1,17 @@
 /* Janela da Alquimia (épico 59). Só layout; cor por token. Blocos do detalhe com altura fixa: nada empurra nada. */
-:host { width: 1080px; --ui-mod: #6fae7c; }
-#AlquimiaWindow { position: relative; height: 740px; display: flex; flex-direction: column; overflow: hidden; font-size: calc(var(--ui-fs) - 1px); }
+:host { width: 1140px; --ui-mod: #6fae7c; }
+#AlquimiaWindow { position: relative; height: 760px; display: flex; flex-direction: column; overflow: hidden; font-size: calc(var(--ui-fs) - 1px); }
 #AlquimiaWindow * { box-sizing: border-box; }
 #AlquimiaWindow [hidden] { display: none !important; }
-.aq-top { display: flex; gap: 14px; align-items: center; padding: 8px 12px; flex: none; border-bottom: 1px solid var(--ui-line); }
+.aq-top { display: flex; gap: 12px; align-items: center; height: 58px; padding: 0 12px; flex: none; border-bottom: 1px solid var(--ui-line); white-space: nowrap; }
 .aq-top .grow { flex: 1; }
-.aq-who { flex: 0 1 320px; min-width: 0; color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.aq-who b { color: var(--ui-tx); }
-.aq-main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(250px, 310px) minmax(440px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
+.aq-main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 158px minmax(290px, 350px) minmax(500px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
 .aq-main > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .aq-lock { position: absolute; inset: 0; display: grid; place-items: center; padding: 40px; text-align: center; line-height: 1.6; color: var(--ui-tx-2); background: var(--ui-bg); z-index: 100; }
-.aq-fam { gap: 2px; overflow: auto; }
+.aq-side { gap: 8px; }
+.aq-book { flex: none; }
+.aq-book button { flex: 1; padding: 0 6px; }
+.aq-fam { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
 .aq-fam button { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; flex: none; padding: 0 8px; border: 0; border-left: 3px solid transparent; border-radius: 4px; background: none; color: var(--ui-tx-2); text-align: left; cursor: pointer; font: inherit; }
 .aq-fam button:hover { background: var(--ui-tile); }
 .aq-fam button.on { background: var(--ui-sel); border-left-color: var(--ui-ac); color: var(--ui-tx); }
@@ -30,26 +31,32 @@
 .aq-row .nm > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-row small { color: var(--ui-tx-3); }
 .aq-row .can { width: 62px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ui-tx-3); }
-.aq-row .can.y { color: var(--ui-ok); font-weight: 600; }
+.aq-row .can > * { display: block; height: 16px; font-weight: normal; font-style: normal; }
+.aq-row .can i { font-size: 10px; color: var(--ui-gold); }
+.aq-row .can.y b { color: var(--ui-ok); font-weight: 600; }
+.aq-row .lv { flex: none; width: 24px; margin-left: -4px; text-align: center; font-size: calc(var(--ui-fs) - 2px); font-weight: 600; color: var(--ui-gold); font-variant-numeric: tabular-nums; }
+.aq-list.old .lv { display: none; }
 .aq-queue .aq-row { cursor: default; }
 .aq-queue .st { width: 170px; text-align: right; color: var(--ui-tx-2); }
 .aq-tabs { flex: none; margin-bottom: 6px; }
 .aq-count { font-variant-numeric: tabular-nums; }
 .aq-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* por cima da bancada (ou dos kits, na Fila): nada se mexe e o redesenho do painel não apaga (#1201) */
-.aq-scene { position: absolute; left: 0; right: 0; top: 0; height: 104px; pointer-events: none; }
+.aq-scene { position: absolute; left: 0; right: 0; top: 0; height: 116px; pointer-events: none; }
 .aq-scene.queue { height: 62px; }
 .aq-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .aq-pane > * { flex: none; }
-.aq-stage { position: relative; display: grid; grid-template-columns: 84px 1fr; gap: 2px 16px; height: 104px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--ui-line); overflow: hidden; isolation: isolate; background: radial-gradient(circle at 56px 50%, color-mix(in srgb, var(--ui-mod) 30%, transparent), transparent 120px), var(--ui-tile); }
-.aq-pot { grid-row: 1 / 4; width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, color-mix(in srgb, var(--ui-mod) 24%, transparent), transparent 70%); }
+.aq-stage { position: relative; display: grid; grid-template-columns: 84px 1fr; gap: 1px 16px; height: 116px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ui-line); overflow: hidden; isolation: isolate; background: radial-gradient(circle at 56px 50%, color-mix(in srgb, var(--ui-mod) 30%, transparent), transparent 120px), var(--ui-tile); }
+.aq-pot { grid-row: 1 / 5; align-self: center; width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, color-mix(in srgb, var(--ui-mod) 24%, transparent), transparent 70%); }
 .aq-pot .islot { width: 56px; height: 56px; background: none; border-color: transparent; }
 .aq-pot .islot > img.is-img { width: 44px; height: 44px; }
-.aq-stage h3 { margin: 0; align-self: center; font: bold calc(var(--ui-fs) + 3px) var(--ui-font); color: var(--ui-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aq-stage > .usar-cacada { position: absolute; right: 12px; top: 10px; width: 128px; }
+.aq-stage h3 { margin: 0 138px 0 0; align-self: center; font: bold calc(var(--ui-fs) + 3px) var(--ui-font); color: var(--ui-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-chance { display: flex; gap: 10px; align-items: center; }
 .aq-chance b { min-width: 52px; color: var(--ui-gold); font-variant-numeric: tabular-nums; }
 .aq-chance .ui-progress { flex: 1; }
-.aq-chance .per { width: 130px; text-align: right; white-space: nowrap; color: var(--ui-tx-2); }
+.aq-chance .per { width: 210px; overflow: hidden; text-overflow: ellipsis; text-align: right; white-space: nowrap; color: var(--ui-tx-2); }
+.aq-note.eff { color: var(--ui-ok); font-weight: 600; }
 .aq-note { color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-qty { display: flex; align-items: center; gap: 6px; height: 32px; }
 .aq-qty .ui-input { flex: none; width: 62px; text-align: right; }
@@ -75,7 +82,10 @@
 .aq-go { display: flex; gap: 8px; }
 .aq-go .main { flex: 1; }
 .aq-go .side { width: 132px; }
-.aq-out { height: 92px; padding: 6px 10px; overflow: auto; border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-tx-2); line-height: 1.5; }
+.aq-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.aq-pane > .aq-two { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 8px; }
+.aq-two > .ui-card { min-height: 0; overflow: auto; }
+.aq-out { height: 82px; padding: 6px 10px; overflow: auto; border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-tx-2); line-height: 1.5; }
 .aq-out .ui-progress { margin: 4px 0; }
 .aq-res { --t1: var(--ui-ok); display: flex; align-items: center; gap: 12px; }
 .aq-res + .aq-res { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ui-line); }
@@ -107,6 +117,5 @@
 .aq-message.ok { color: var(--ui-ok); }
 .aq-message.bad { color: var(--ui-bad); }
 .aq-message.warn { color: var(--ui-warn); }
-.aq-config input { width: 90px; text-align: right; }
-.aq-help-box { max-width: 620px; }
-.aq-help-box p { margin: 0 0 8px; line-height: 1.5; }
+.aq-config input { width: 80px; text-align: right; }
+.aq-config > .box { width: min(460px, 94%); }

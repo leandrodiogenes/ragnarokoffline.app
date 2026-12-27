@@ -128,7 +128,7 @@ std::string stock_json(const t_stock& stock) {
 
 /// Tira `rest` de uma página. Na memória: como a Kafra faria (fica suja e é gravada no próximo save). Fora dela:
 /// direto na tabela, linha a linha, conferindo a quantidade lida (a página não está com ninguém: kafra_busy).
-static int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest, e_log_pick_type type) {
+static int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest, e_log_pick_type type, std::vector<item>* out = nullptr) {
 	int64 taken = 0;
 	if (s_storage* st = page_memory(sd, page)) {
 		for (int32 k = 0; k < MAX_STORAGE && rest > 0; ++k) {
@@ -139,6 +139,10 @@ static int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest
 			if (storage_delitem(sd, st, k, take) != 0)
 				continue;
 			log_pick_pc(sd, type, -take, &it);
+			if (out != nullptr) {
+				out->push_back(it);
+				out->back().amount = static_cast<int16>(take);
+			}
 			rest -= take;
 			taken += take;
 		}
@@ -187,6 +191,8 @@ static int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest
 			continue;  // mudou entre a leitura e a escrita: pula a linha
 		it.amount = static_cast<int16>(take);
 		log_pick_pc(sd, type, -take, &it);
+		if (out != nullptr)
+			out->push_back(it);
 		rest -= take;
 		taken += take;
 	}
@@ -234,6 +240,35 @@ bool take_stock(map_session_data* sd, t_itemid id, int64 n, int32 src, e_log_pic
 	if (rest > 0)
 		ShowWarning("Midgard: materiais: saíram %lld de %lld do item %u (CID %u); o resto mudou de lugar.\n", static_cast<long long>(n - rest), static_cast<long long>(n), id, sd->status.char_id);
 	return rest <= 0;
+}
+/// Da Kafra de `dono` para a mochila de `quem` (o mesmo, ou um membro do grupo dele). Ver stock.hpp.
+int64 kafra_para(map_session_data* dono, map_session_data* quem, t_itemid id, int64 n) {
+	const std::shared_ptr<item_data> data = item_db.find(id);
+	if (dono == nullptr || quem == nullptr || data == nullptr || !itemdb_isstackable2(data.get()) || conta_de(*dono) != conta_de(*quem) || !grupo_kafra_livre(*dono))
+		return -1;
+	// O que cabe: peso, pilha e espaço. Conferido antes, para nada sair da Kafra sem ter onde entrar.
+	if (data->weight > 0)
+		n = std::min<int64>(n, (static_cast<int64>(quem->max_weight) - quem->weight) / data->weight);
+	if (n <= 0)
+		return -1;
+	const char room = pc_checkadditem(quem, id, static_cast<int32>(n));
+	if (room == CHKADDITEM_OVERAMOUNT || (room == CHKADDITEM_NEW && pc_inventoryblank(quem) == 0))
+		return -1;
+	t_stock stock = { { id, {} } };
+	read_stock(dono, stock, true);
+	std::vector<item> out;
+	int64 rest = n;
+	for (const auto& [page, amount] : stock[id].pages)
+		if (rest > 0 && amount > 0)
+			rest -= take_page(dono, page, id, std::min(rest, amount), LOG_TYPE_STORAGE, &out);
+	int64 given = 0;
+	for (item& it : out) {
+		if (pc_additem(quem, &it, it.amount, LOG_TYPE_STORAGE) == ADDITEM_SUCCESS)
+			given += it.amount;
+		else if (pc_additem(dono, &it, it.amount, LOG_TYPE_STORAGE) != ADDITEM_SUCCESS)
+			map_addflooritem(&it, it.amount, dono->m, dono->x, dono->y, dono->status.char_id, 0, 0, 4, 0);  // nunca some: cai no chão, só do dono
+	}
+	return given;
 }
 std::string taken_json(const t_taken& from) {
 	std::string out;
