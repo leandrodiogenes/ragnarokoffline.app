@@ -5158,6 +5158,113 @@ void midgard_selftest() {
 							a_ok = a_ok && has("err|");
 						}
 						check("npcedit: artes com nome, trocar e apagar", a_ok);
+						// vários lugares (#1505): um NPC só; os limites são os mesmos em todos, e a loja é uma só
+						ne("580 lista");
+						const std::string spots = "e=1;n=Modelo;m=" + home + ";p=" + std::to_string(cx + 2) + "." + std::to_string(cy) + ";d=4;z=0;s=744;", more = ";P=" + home + "." + std::to_string(cx + 3) + "." + std::to_string(cy) + ".2," + home + "." + std::to_string(cx + 4) + "." + std::to_string(cy) + ".6";
+						const auto at_of = [&](int32 k) { return npc_name2id(("midgard_npc_" + mid + "_" + std::to_string(k)).c_str()); };
+						const int32 k_count = md.npc_num;
+						const bool k_ok = save(spots + "f=conversa;b=u=7&t=a&g=z:500&l=1" + more) && has((more + "\",\"11\"]").c_str()) && md.npc_num == k_count + 2 && at_of(1) != nullptr && at_of(1)->x == cx + 3 && at_of(1)->ud.dir == 2 && at_of(2) != nullptr && at_of(2)->x == cx + 4;
+						const int32 k_sd = sd->id, k_zeny = sd->status.zeny;
+						const bool k_db = map_id2sd(sd->id) == sd;
+						if (!k_db) {
+							sd->id = sd->status.account_id;
+							sd->type = BL_PC;
+							map_addiddb(sd);
+						}
+						sd->status.zeny = 1000;
+						for (npc_data* who_npc : { at_of(1), nd_of(mid), at_of(2) }) {   // "uma vez" vale para os três juntos
+							if (who_npc != nullptr)
+								run_script(who_npc->u.scr.script, 0, sd->id, who_npc->id);
+							if (sd->st != nullptr)
+								script_free_state(sd->st);
+						}
+						const bool k_run = sd->status.zeny == 1500;
+						sd->status.zeny = k_zeny;
+						if (!k_db) {
+							map_deliddb(sd);
+							sd->id = k_sd;
+						}
+						bool k_no = true;
+						for (const std::string& bad : std::initializer_list<std::string>{ ";P=nao_existe.5.5.4", ";P=" + home + "." + std::to_string(cx + 2) + "." + std::to_string(cy) + ".4", ";P=" + home + ".9000.5.4", ";P=" + home + ".5.5", ";P=" + home + ".5.5.8", ";P=" + home + "." + std::to_string(cx + 1) + "." + std::to_string(cy) + ".4" }) {
+							if (save(spots + "f=enfeite" + bad)) {
+								k_no = false;
+								ShowInfo("MGT lugares aceitou: %s\n", bad.c_str());
+							}
+						}
+						if (at_of(1) != nullptr)
+							npc_unload(at_of(1), true);
+						const bool k_back = at_of(1) == nullptr && midgard::npcedit_step() == 1 && at_of(1) != nullptr && midgard::npcedit_step() == 0;
+						ne("581 ir " + mid + " 3");
+						k_no = k_no && has("err|");
+						ne("586 quem " + std::to_string(at_of(2) != nullptr ? at_of(2)->id : 0));
+						const bool k_who_is = has(("ok|{\"id\":" + mid + ",\"k\":2}").c_str()) && (ne("587 quem 110000000"), has("ok|{\"id\":0,\"k\":0}"));
+						const bool k_less = save(spots + "f=loja;l=0,501:50;P=" + home + "." + std::to_string(cx + 3) + "." + std::to_string(cy) + ".2") && at_of(1) != nullptr && at_of(2) == nullptr && md.npc_num == k_count + 1 && midgard::npcedit_step() == 0;
+						midgard::s_oficio_npc k_who;
+						const bool k_shop = shop() != nullptr && midgard::npcedit_loja("midgard_shop_" + mid, k_who) && k_who.name == "Modelo" && !midgard::npcedit_loja("nada", k_who);
+						// as cópias da primeira versão viram lugares do original; a que o GM tinha mudado vira um NPC à parte
+						Sql_QueryStr(mmysql_handle, ("INSERT INTO `midgard_npcedit` (`x`, `por`, `at`) VALUES ('e=1;n=Modelo;m=" + home + ";p=" + std::to_string(cx + 4) + "." + std::to_string(cy) + ";d=6;z=0;s=744;f=copia;I=" + mid + "','npcedit',UTC_TIMESTAMP()),('e=1;n=Outro;m=" + home + ";p=" + std::to_string(cx + 5) + "." + std::to_string(cy) + ";d=6;z=0;s=744;f=copia;I=" + mid + "','npcedit',UTC_TIMESTAMP())").c_str());
+						ne("582 lista");
+						midgard::npcedit_init();
+						midgard::npcedit_step();
+						ne("583 lista");
+						const bool k_join = at_of(2) != nullptr && at_of(2)->x == cx + 4 && at_of(2)->ud.dir == 6 && !has("f=copia") && has("n=Outro;") && has((";p=" + std::to_string(cx + 5) + "." + std::to_string(cy) + ";d=6;z=0;s=744;f=loja;l=0,501:50\"").c_str());
+						{   // tira o "Outro"
+							const std::string& r = midgard::ui_last_reply;
+							const size_t o_at = r.rfind('[', r.find("n=Outro;"));
+							const std::string oid = std::to_string(std::atoi(r.c_str() + o_at + 1));
+							ne("584 apagar " + oid + " " + nrev(oid));
+						}
+						ShowInfo("MGT lugares: por %d rodar %d recusas %d volta %d tirar %d loja %d juntar %d\n", k_ok, k_run, k_no, k_back, k_less, k_shop, k_join);
+						check("npcedit: um NPC em varios lugares", k_ok && k_run && k_no && k_back && k_who_is && k_less && k_shop && k_join);
+						ne("585 lista");
+						save(spots + "f=enfeite");
+						// NPCs do arpg_hub (#1506): todos no mundo, com script que compila, e o Master Buffer achado pelo nome antigo
+						{
+							const char* const names[] = { "Master Buffer", "Tool Dealer", "Reset Girl", "Plagiarism Master", "Kafra", "Return to Prontera" };
+							bool h_all = true;
+							const int16 hm = map_mapname2mapid("arpg_hub");
+							const auto on_map = [](int16 at_m, const char* what) {
+								const map_data* there = at_m >= 0 ? map_getmapdata(at_m) : nullptr;
+								for (int32 i = 0; there != nullptr && i < there->npc_num; ++i)
+									if (std::strcmp(there->npc[i]->name, what) == 0 && std::strncmp(there->npc[i]->exname, "midgard_npc_", 12) == 0)
+										return true;
+								return false;
+							};
+							for (const char* what : names)
+								if (!on_map(hm, what)) {
+									h_all = false;
+									ShowInfo("MGT hub falta: %s\n", what);
+								}
+							const int16 pm = map_mapname2mapid("prontera");
+							for (const char* what : { "Master Buffer", "Tool Dealer", "Reset Girl", "Plagiarism Master", "ARPG Hub Teleporter" })
+								if (!on_map(pm, what)) {
+									h_all = false;
+									ShowInfo("MGT prontera falta: %s\n", what);
+								}
+							npc_data* buf = midgard::npcedit_acha(midgard::NPC_BUFFER);
+							const bool h_buf = buf != nullptr && buf->m == hm && midgard::npcedit_acha("Master Buffer") != nullptr && midgard::npcedit_acha("nada disso") == nullptr;
+							const bool h_run = buf != nullptr && [&]() {
+								const int32 old_id = sd->id;
+								const bool db = map_id2sd(sd->id) == sd;
+								if (!db) {
+									sd->id = sd->status.account_id;
+									sd->type = BL_PC;
+									map_addiddb(sd);
+								}
+								sd->battle_status.hp = std::max<uint32>(sd->battle_status.hp, 1);
+								run_script(buf->u.scr.script, 0, sd->id, buf->id);
+								const bool got = sd->sc.getSCE(SC_BLESSING) != nullptr && sd->sc.getSCE(SC_ANGELUS) != nullptr;
+								if (sd->st != nullptr)
+									script_free_state(sd->st);
+								if (!db) {
+									map_deliddb(sd);
+									sd->id = old_id;
+								}
+								return got;
+							}();
+							ShowInfo("MGT hub: todos %d nome antigo %d buffs %d\n", h_all, h_buf, h_run);
+							check("npcedit: NPCs do arpg_hub", h_all && h_buf && h_run);
+						}
 						ne("564 lista");
 						ne("565 apagar " + pid + " " + nrev(pid));
 						ne("566 apagar " + mid + " " + nrev(mid));

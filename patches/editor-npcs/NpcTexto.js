@@ -1,6 +1,6 @@
 /**
  * NpcTexto — o texto de um NPC do editor, igual ao do servidor (npcedit.hpp), sem nada da tela: `read(texto)` e `write(npc)`.
- * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
+ * npc: { on, name, map, x, y, dir, places: [{ map, x, y, dir }] os outros lugares dele (#1505), size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
  *        'placa' | 'script' | 'enfeite', window, talk, art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página],
  *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life,
  *        crafts: null = os das janelas que ele abre | [ofício] marcado à mão (#1437) }
@@ -13,7 +13,7 @@
  */
 /** Ordem do campo `a` do servidor, com os nomes do CharSprite. */
 export const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'accessory2', 'accessory3', 'accessory', 'robe', 'weapon', 'shield', 'sit'];
-export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, BALLOON_BYTES = 120, SHOP = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, MOMENTS = 12, POINTS = 30, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 28000;
+export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, BALLOON_BYTES = 120, SHOP = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, MOMENTS = 12, POINTS = 30, PLACES = 60, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 28000;
 export const bytes = s => new TextEncoder().encode(s).length;
 const encode = s => encodeURIComponent(s).replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const decode = s => { try { return decodeURIComponent(s || ''); } catch { return ''; } };
@@ -32,6 +32,9 @@ export const blankGesture = (more = {}) => ({ pose: -1, secs: 0, emote: -1, text
 export const hasGesture = g => g.pose >= 0 || g.emote >= 0 || !!g.text.trim();
 export const blankPage = u => ({ u, talk: '', art: null, gesture: blankGesture(), cost: [], give: [], limit: 0, opts: [], go: blankGo() });
 export const blankLife = () => ({ base: 0, turn: false, mute: false, quiet: [], click: blankGesture(), bye: blankGesture(), range: 5, stop: 0, look: true, again: 30, greets: [], every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: [3, 3], circle: true, points: [] });
+/** Os lugares do NPC (#1505). O primeiro é ele mesmo; só esse anda. */
+export const placeAt = (n, i) => (i > 0 ? n.places[i - 1] : n);
+export const allPlaces = n => [n, ...n.places];
 /** Ofícios (#1437), como o OFICIOS do servidor (oficio_npc.hpp): quem fala com o NPC pode fabricar enquanto estiver perto dele. Ofício novo: uma linha aqui e uma lá. */
 export const OFICIOS = [
 	{ key: 'alquimia', nome: 'Alquimista', janela: 'Alquimia', faz: 'fazer alquimia' },
@@ -45,7 +48,7 @@ export const opens = (n, janela) => (n.kind === 'janela' ? n.window === janela :
 export const autoCrafts = n => OFICIOS.filter(o => opens(n, o.janela)).map(o => o.key);
 export const craftsOf = n => n.crafts ?? autoCrafts(n);
 /** O que só alguns tipos usam; todo NPC tem, para trocar de tipo sem perder o que já foi feito. */
-export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', crafts: null, life: blankLife() });
+export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', places: [], crafts: null, life: blankLife() });
 function readGesture(s) {
 	const [pose, secs, emote, ...text] = String(s || '-.0.-.').split('.');
 	return { pose: pose === '-' ? -1 : Number(pose), secs: Number(secs) || 0, emote: emote === '-' ? -1 : Number(emote), text: decode(text.join('.')) };
@@ -76,7 +79,7 @@ function readMore(f) {
 	if (f.l) { const [only, ...items] = f.l.split(','); m.shop = { only: only === '1', items: items.map(x => { const [id, price] = x.split(':').map(Number); return { id, price }; }) }; }
 	if (f.g) m.goes = f.g.split(',').map(x => { const [price, map, px, py, ...name] = x.split('.'); return { price: Number(price), map, x: Number(px), y: Number(py), name: decode(name.join('.')) }; });
 	if (f.h) { const [h, ...buffs] = f.h.split(','), [fee, heals, minutes] = h.split('.'); m.heal = { fee: Number(fee), heals: heals === '1', minutes: Number(minutes), buffs }; }
-	return Object.assign(m, { script: decode(f.k), scene: decode(f.q), crafts: f.O ? (f.O === '-' ? [] : f.O.split(',')) : null, life: readLife(f) });
+	return Object.assign(m, { script: decode(f.k), scene: decode(f.q), places: f.P ? f.P.split(',').map(p => { const [map, px, py, dir] = p.split('.'); return { map, x: Number(px), y: Number(py), dir: Number(dir) }; }) : [], crafts: f.O ? (f.O === '-' ? [] : f.O.split(',')) : null, life: readLife(f) });
 }
 const MODEL = {
 	loja: n => `;l=${n.shop.only ? 1 : 0}${n.shop.items.map(x => `,${x.id}:${whole(x.price, ZENY)}`).join('')}`,
@@ -115,9 +118,9 @@ export function write(n) {
 	return `e=${n.on ? 1 : 0};n=${encode(n.name.trim())};m=${n.map};p=${n.x}.${n.y};d=${n.dir};z=${n.size};s=${n.sprite}`
 		+ (n.look ? `;a=${LOOK.map(k => Math.max(0, Math.trunc(Number(n.look[k]) || 0))).join('.')}` : '')
 		+ `;f=${n.kind}${n.kind === 'janela' ? `;w=${n.window}` : ''}${talk ? `;t=${encode(talk)}` : ''}${n.art && n.kind !== 'enfeite' && n.kind !== 'script' ? `;c=${writeArt(n.art)}` : ''}`
-		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '') + (MODEL[n.kind]?.(n) || '') + (n.scene.trim() ? `;q=${encode(n.scene.trim())}` : '') + (n.crafts ? `;O=${n.crafts.join(',') || '-'}` : '') + writeLife(n.life);
+		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '') + (MODEL[n.kind]?.(n) || '') + (n.scene.trim() ? `;q=${encode(n.scene.trim())}` : '') + (n.places.length ? `;P=${n.places.map(p => `${p.map}.${p.x}.${p.y}.${p.dir}`).join(',')}` : '') + (n.crafts ? `;O=${n.crafts.join(',') || '-'}` : '') + writeLife(n.life);
 }
-export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages), shop: structuredClone(n.shop), goes: structuredClone(n.goes), heal: structuredClone(n.heal), crafts: n.crafts && [...n.crafts], life: structuredClone(n.life) });
+export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages), places: structuredClone(n.places), shop: structuredClone(n.shop), goes: structuredClone(n.goes), heal: structuredClone(n.heal), crafts: n.crafts && [...n.crafts], life: structuredClone(n.life) });
 
 const goMissing = (g, all) => (g.t === 'w' && !g.window ? 'escolha a janela que abre.' : g.t === 'm' && !(g.map && g.x > 0 && g.y > 0) ? 'escolha o destino.' : g.t === 'p' && !all.some(q => q.u === g.page) ? 'escolha o que vem depois.' : '');
 /** O que falta numa fala: null ou { why, opt: número da opção (-1 = a própria fala) }. */
@@ -147,6 +150,7 @@ export function problem(n) {
 	if (/[#:"\\]/.test(n.name)) return no('O nome não pode ter # : " nem \\.', 'name');
 	if (!n.sprite && !n.look) return no('Escolha a aparência.', 'look');
 	if (!n.map) return no('Escolha o lugar.', 'place');
+	if (new Set(allPlaces(n).map(p => `${p.map} ${p.x} ${p.y}`)).size <= n.places.length) return no('Dois lugares estão na mesma célula.', 'place');
 	if (n.kind === 'janela' && !n.window) return no('Escolha a janela que ele abre.', 'does');
 	if (n.kind === 'fala' && !n.talk.trim()) return no('Escreva a fala.', 'does');
 	if (n.kind === 'placa' && !n.talk.trim()) return no('Escreva o texto da placa.', 'does');

@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <tuple>
 #include <vector>
 
 #include <common/showmsg.hpp>
@@ -31,6 +32,7 @@
 #include "../unit.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
+#include "npcedit_hub.hpp"
 #include "npctexto.hpp"
 #include "npcvida.hpp"
 #include "observatory.hpp"
@@ -42,7 +44,7 @@ namespace {
 using namespace npctexto;
 
 constexpr int32 FLOW = 60, LIFE = 500;               // ms entre um passo e outro de quem anda e faz gestos
-constexpr size_t SHOP_MAX = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40;
+constexpr size_t SHOP_MAX = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, PLACES = 60;
 constexpr int32 CHECK = 3000;             // ms entre uma conferência e outra
 constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
 constexpr int32 MAP_ROOM = 8;             // vagas de NPC que o mapa guarda para o próprio jogo
@@ -65,7 +67,9 @@ struct s_page {
 	char after = '-';                     // sem opções: p página, w janela, m mapa
 };
 struct s_go { int32 price = 0, x = 0, y = 0; std::string map, name; };
+struct s_place { std::string map; int32 x = 0, y = 0, dir = 4; };
 struct s_npc {
+	std::vector<s_place> places;          // os outros lugares dele (#1505); o primeiro é map, x, y, dir
 	s_art art;
 	std::vector<s_page> pages;
 	s_life life;
@@ -89,7 +93,8 @@ std::map<int32, s_saved> g_saved;
 std::map<int32, s_sprite> g_sprites;
 struct s_file { std::string name; bool gone = false; };   // nome em encodeURIComponent
 std::map<std::string, s_file> g_arts;     // artes de canto enviadas (#1240)
-std::map<int32, std::string> g_live;    // texto que está no mundo
+std::map<std::pair<int32, int32>, std::string> g_live;   // (NPC, lugar) -> texto que está no mundo
+std::map<int32, std::string> g_shops;   // o mesmo, da loja escondida dele
 std::set<int32> g_broken;                 // avisados no log
 bool g_timer = false;
 
@@ -121,7 +126,8 @@ std::string rev_of(const std::string& text) {   // FNV-1a
 		h = (h ^ c) * 16777619u;
 	return std::to_string(h);
 }
-std::string exname_of(int32 id) { return "midgard_npc_" + std::to_string(id); }
+/// `k`: qual dos lugares dele, 0 o primeiro.
+std::string exname_of(int32 id, int32 k = 0) { return "midgard_npc_" + std::to_string(id) + (k != 0 ? "_" + std::to_string(k) : ""); }
 
 // ---------------------------------------------------------------- texto
 
@@ -418,7 +424,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwtcblghkqOouixvjry", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcblghkqPOouixvjry", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -481,6 +487,14 @@ std::string parse(const std::string& text, s_npc& o) {
 	for (const unsigned char c : o.scene)
 		if (c < 32)
 			return "Nome de cena inválido: use até 40 letras.";
+	for (const std::string& one : split(f["P"], ',')) {
+		const std::vector<std::string> v = split(one, '.');
+		if (v.size() != 4 || !map_ok(v[0]) || !digits(v[1], 4) || !digits(v[2], 4) || !digits(v[3], 1) || num(v[3]) > 7)
+			return "Confira os outros lugares dele.";
+		o.places.push_back({ v[0], num(v[1]), num(v[2]), num(v[3]) });
+	}
+	if (o.places.size() > PLACES)
+		return "Cabem até 60 lugares além do primeiro.";
 	if (f.count("O") != 0) {
 		o.crafts_set = true;
 		if (f["O"] != "-" && !oficio_lista(f["O"], o.crafts))
@@ -535,6 +549,10 @@ std::string normal(const s_npc& o) {
 	s += model_text(o);
 	if (!o.scene.empty())
 		s += ";q=" + pct(o.scene);
+	for (size_t i = 0; i < o.places.size(); ++i) {
+		const s_place& p = o.places[i];
+		s += (i == 0 ? ";P=" : ",") + p.map + "." + std::to_string(p.x) + "." + std::to_string(p.y) + "." + std::to_string(p.dir);
+	}
 	if (o.crafts_set) {
 		std::string list;
 		for (const std::string& key : o.crafts)
@@ -554,17 +572,27 @@ bool sprite_ok(const s_npc& o) {
 	return (npcdb_checkid(o.sprite) && o.sprite != JT_INVISIBLE && o.sprite != JT_HIDDEN_WARP_NPC) || mobdb_checkid(o.sprite) || homdb_checkid(o.sprite);
 }
 /// Pelo nome interno, que é único: nenhum ponteiro ou número fica guardado, então o @reloadscript não deixa referência morta.
-npc_data* live_of(int32 id) { return npc_name2id(exname_of(id).c_str()); }
-e_state state_of(int32 id, const s_npc& o) {
+npc_data* live_of(int32 id, int32 k = 0) { return npc_name2id(exname_of(id, k).c_str()); }
+int32 places_of(const s_npc& o) { return 1 + static_cast<int32>(o.places.size()); }
+s_place place_of(const s_npc& o, int32 k) { return k == 0 ? s_place{ o.map, o.x, o.y, o.dir } : o.places[k - 1]; }
+/// O primeiro lugar em que ele está no mundo.
+npc_data* any_of(int32 id, const s_npc& o) {
+	for (int32 k = 0; k < places_of(o); ++k)
+		if (npc_data* nd = live_of(id, k); nd != nullptr)
+			return nd;
+	return nullptr;
+}
+e_state state_of(int32 id, const s_npc& o, int32 k = 0) {
 	if (!o.on)
 		return HIDDEN;
-	const int16 m = map_mapname2mapid(o.map.c_str());
+	const s_place p = place_of(o, k);
+	const int16 m = map_mapname2mapid(p.map.c_str());
 	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
-	if (mapdata == nullptr || o.x >= mapdata->xs || o.y >= mapdata->ys)
+	if (mapdata == nullptr || p.x >= mapdata->xs || p.y >= mapdata->ys)
 		return NO_MAP;
 	if (!sprite_ok(o))
 		return NO_SPRITE;
-	const npc_data* nd = live_of(id);
+	const npc_data* nd = live_of(id, k);
 	return (nd == nullptr || nd->m != m) && mapdata->npc_num >= MAX_NPC_PER_MAP - MAP_ROOM ? FULL : SHOWN;
 }
 /// O rAthena não aceita a barra de escape logo depois de um byte acima de 0x7e (metade de uma letra coreana): ali o texto é partido em dois, somados.
@@ -704,17 +732,22 @@ std::string body_of(int32 id, const s_npc& o) {
 	return s + "\tend;\n}\n";
 }
 /// Quem conversa com ele veria a caixa presa na tela: o script acaba junto com o NPC.
-void take_out(int32 id) {
-	if (npc_data* nd = live_of(id); nd != nullptr) {
+int32 life_key(int32 id, int32 k) { return id + k * 1000000; }   // no npcvida, cada lugar é um
+void take_out(int32 id, int32 k) {
+	if (npc_data* nd = live_of(id, k); nd != nullptr) {
 		s_mapiterator* iter = mapit_getallusers();
 		for (map_session_data* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter)))
 			if (sd->npc_id == nd->id)
 				clif_scriptclose(*sd, nd->id);
 		mapit_free(iter);
-		npcvida_drop(id, nd);
+		npcvida_drop(life_key(id, k), nd);
 		npc_unload(nd, true);
 	} else
-		npcvida_drop(id, nullptr);
+		npcvida_drop(life_key(id, k), nullptr);
+	g_live.erase({ id, k });
+}
+void drop_shop(int32 id) {
+	g_shops.erase(id);
 	if (npc_data* shop = npc_name2id(shop_of(id).c_str()); shop != nullptr) {
 		s_mapiterator* iter = mapit_getallusers();
 		for (map_session_data* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter)))
@@ -723,17 +756,32 @@ void take_out(int32 id) {
 		mapit_free(iter);
 		npc_unload(shop, true);
 	}
-	g_live.erase(id);
 }
-bool put_in(int32 id, const s_npc& o, const std::string& text) {
+/// Tira de todos os lugares a partir do `from`.
+int32 take_all(int32 id, int32 from = 0) {
+	std::vector<int32> list;
+	for (const auto& [key, text] : g_live)
+		if (key.first == id && key.second >= from)
+			list.push_back(key.second);
+	for (const int32 k : list)
+		take_out(id, k);
+	if (from == 0)
+		drop_shop(id);
+	return static_cast<int32>(list.size());
+}
+bool put_in(int32 id, int32 k, const s_npc& o, const std::string& text) {
 	const std::string body = body_of(id, o);
 	script_code* code = parse_script(body.c_str(), "midgard/npcedit", 1, 0);
 	if (code == nullptr)
 		return false;
 	script_free_code(code);
-	take_out(id);
-	const std::string ex = exname_of(id);
-	if (o.kind == "loja") {
+	take_out(id, k);
+	const std::string ex = exname_of(id, k);
+	const s_place at = place_of(o, k);
+	if (o.kind != "loja")
+		drop_shop(id);
+	else if (g_shops[id] != text || npc_name2id(shop_of(id).c_str()) == nullptr) {   // uma loja só, para todos os lugares
+		drop_shop(id);
 		std::string s1 = "-", s2 = "shop", s3 = shop_of(id), s4 = "-1,no";
 		for (const auto& [item, price] : o.shop)
 			s4 += "," + std::to_string(item) + ":" + std::to_string(price);
@@ -741,8 +789,9 @@ bool put_in(int32 id, const s_npc& o, const std::string& text) {
 		npc_midgard_shop(s1.data(), s2.data(), s3.data(), s4.data(), line.c_str());
 		if (npc_name2id(s3.c_str()) == nullptr)
 			return false;
+		g_shops[id] = text;
 	}
-	std::string w1 = o.map + "," + std::to_string(o.x) + "," + std::to_string(o.y) + "," + std::to_string(o.dir), w2 = "script", w3 = o.name + "::" + ex, w4 = std::to_string(o.sprite) + ",{";
+	std::string w1 = at.map + "," + std::to_string(at.x) + "," + std::to_string(at.y) + "," + std::to_string(at.dir), w2 = "script", w3 = o.name + "::" + ex, w4 = std::to_string(o.sprite) + ",{";
 	const std::string all = w1 + "\t" + w2 + "\t" + w3 + "\t" + w4 + body.substr(1);
 	npc_midgard_parse(w1.data(), w2.data(), w3.data(), w4.data(), all.c_str());
 	npc_data* nd = npc_name2id(ex.c_str());
@@ -759,10 +808,13 @@ bool put_in(int32 id, const s_npc& o, const std::string& text) {
 	}
 	if (o.person || o.size != 0)
 		unit_refresh(nd);
-	npcvida_put(id, *nd, o.life);
+	s_life life = o.life;
+	if (k != 0)
+		life.walk = '-';   // a rota é do primeiro lugar
+	npcvida_put(life_key(id, k), *nd, life);
 	if (o.kind == "script" && o.script.find("OnInit:") != std::string::npos)
 		npc_event_do((ex + "::OnInit").c_str());
-	g_live[id] = text;
+	g_live[{ id, k }] = text;
 	return true;
 }
 TIMER_FUNC(npcedit_timer) {
@@ -782,7 +834,10 @@ TIMER_FUNC(npcflow_timer) {
 // ---------------------------------------------------------------- respostas
 
 std::string row_json(int32 id, const s_saved& s) {
-	return "[" + std::to_string(id) + "," + std::to_string(state_of(id, s.npc)) + ",\"" + rev_of(s.text) + "\",\"" + s.by + "\",\"" + s.text + "\"]";
+	std::string more;
+	for (int32 k = 1; k < places_of(s.npc); ++k)
+		more += std::to_string(state_of(id, s.npc, k));
+	return "[" + std::to_string(id) + "," + std::to_string(state_of(id, s.npc)) + ",\"" + rev_of(s.text) + "\",\"" + s.by + "\",\"" + s.text + "\",\"" + more + "\"]";
 }
 std::string answer(const map_session_data& sd, int32 id = 0, const std::string& warn = "") {
 	std::string rows;
@@ -872,34 +927,49 @@ std::string compile_why(int32 id, const s_npc& o) {
 	const std::string why = itemedit_script_why(body_of(id, o), "midgard/npcedit");
 	return why.empty() ? "" : o.kind == "script" ? why : "O servidor não entendeu a fala. O NPC continua como estava.";
 }
+/// Dá para pôr o NPC no lugar `k`? "" = sim. `mine`: quem não conta como ocupando a célula.
+std::string check_place(int32 id, const s_npc& o, int32 k, const std::set<const npc_data*>& mine) {
+	const s_place p = place_of(o, k);
+	const int16 m = map_mapname2mapid(p.map.c_str());
+	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
+	if (mapdata == nullptr)
+		return o.on ? "O mapa " + p.map + " não existe no servidor." : "";
+	if (mapdata->instance_id > 0)
+		return "Este mapa é de instância: os NPCs dele vêm do evento.";
+	if (p.x < 1 || p.y < 1 || p.x >= mapdata->xs || p.y >= mapdata->ys)
+		return "Esse lugar fica fora do mapa.";
+	for (int32 i = 0; i < k; ++i)
+		if (const s_place q = place_of(o, i); q.map == p.map && q.x == p.x && q.y == p.y)
+			return "Este lugar está repetido.";
+	if (!o.on)
+		return "";
+	if (state_of(id, o, k) == FULL)
+		return "O mapa já tem NPCs demais.";
+	for (int32 i = 0; i < mapdata->npc_num; ++i)
+		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && nd->x == p.x && nd->y == p.y && nd->class_ != JT_FAKENPC && nd->state == NPCVIEW_ENABLE)
+			return std::string("Já existe um NPC nesse lugar: ") + std::string(nd->name).substr(0, std::string(nd->name).find('#')) + ".";
+	return "";
+}
 /// "" = pode gravar assim. `moving`: os que mudam de lugar junto (cena) não contam como ocupando a célula.
 std::string check(int32 id, const s_npc& o, const std::set<int32>& moving = {}) {
 	if (const std::string why = check_pages(o); !why.empty())
 		return why;
 	if (const std::string why = check_model(o); !why.empty())
 		return why;
+	std::set<const npc_data*> mine;
+	for (const auto& [key, text] : g_live)
+		if (key.first == id || moving.count(key.first) != 0)
+			mine.insert(live_of(key.first, key.second));
 	const int16 m = map_mapname2mapid(o.map.c_str());
-	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
-	if (mapdata == nullptr)
-		return o.on ? "O mapa " + o.map + " não existe no servidor." : "";
-	if (mapdata->instance_id > 0)
-		return "Este mapa é de instância: os NPCs dele vêm do evento.";
-	if (o.x < 1 || o.y < 1 || o.x >= mapdata->xs || o.y >= mapdata->ys)
-		return "Esse lugar fica fora do mapa.";
-	if (!sprite_ok(o))
+	if (m >= 0 && !sprite_ok(o))
 		return "Este servidor não tem esse desenho.";
-	if (const std::string why = life_check(o.life, m, o.x, o.y); !why.empty())
-		return why;
-	if (!o.on)
-		return "";
-	if (state_of(id, o) == FULL)
-		return "O mapa já tem NPCs demais.";
-	std::set<const npc_data*> mine = { live_of(id) };
-	for (const int32 n : moving)
-		mine.insert(live_of(n));
-	for (int32 i = 0; i < mapdata->npc_num; ++i)
-		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && nd->x == o.x && nd->y == o.y && nd->class_ != JT_FAKENPC && nd->state == NPCVIEW_ENABLE)
-			return std::string("Já existe um NPC nesse lugar: ") + std::string(nd->name).substr(0, std::string(nd->name).find('#')) + ".";
+	for (int32 k = 0; k < places_of(o); ++k) {
+		if (const std::string why = check_place(id, o, k, mine); !why.empty())
+			return (k != 0 ? place_of(o, k).map + " " + std::to_string(place_of(o, k).x) + ", " + std::to_string(place_of(o, k).y) + ": " : "") + why;
+		if (k == 0 && m >= 0)
+			if (const std::string why = life_check(o.life, m, o.x, o.y); !why.empty())
+				return why;
+	}
 	return "";
 }
 /// Grava com histórico. x1 vazio = apagado. Devolve o id (0 = falhou).
@@ -931,7 +1001,7 @@ std::string old_rows(const std::string& sql) {
 		o += (o.empty() ? "[" : ",[") + r[0] + ",\"" + r[1] + "\",\"" + r[2] + "\",\"" + r[3] + "\"]";
 	return "ok|{\"rows\":[" + o + "]}";
 }
-std::string go_there(map_session_data& sd, const s_npc& o) {
+std::string go_there(map_session_data& sd, const s_place& o) {
 	const int16 m = map_mapname2mapid(o.map.c_str());
 	map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
 	if (mapdata == nullptr)
@@ -1092,7 +1162,7 @@ std::string move_scene(map_session_data& sd, int32 id, const std::string& map, i
 		const std::string clean = quote_free(normal(npc));
 		if (store(n, clean, by) == 0)
 			return "err|Não consegui gravar; veja o log do servidor.";
-		take_out(n);
+		take_all(n);
 		g_saved[n] = { clean, by, npc };
 		g_broken.erase(n);
 	}
@@ -1133,9 +1203,17 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		const std::string body = body_of(num(word), npc);
 		return "ok|{\"s\":\"" + pct(npc.kind == "script" ? npc.script : body.substr(2, body.rfind('}') - 2)) + "\"}";
 	}
-	if (!(in >> word) || !digits(word))
+	if (!(in >> word) || !digits(word, 10))
 		return "err|Pedido inválido.";
 	const int32 id = num(word);
+	if (verb == "quem") {
+		const npc_data* nd = map_id2nd(id);
+		int32 who = 0, k = 0;
+		for (const auto& [key, live] : g_live)
+			if (nd != nullptr && live_of(key.first, key.second) == nd)
+				std::tie(who, k) = key;
+		return "ok|{\"id\":" + std::to_string(who) + ",\"k\":" + std::to_string(k) + "}";
+	}
 	if (verb == "hist")
 		return old_rows("SELECT `id`, `at`, `por`, `x1` FROM `midgard_npcedit_hist` WHERE `id` = " + std::to_string(id) + " AND `x1` <> '' ORDER BY `hid` DESC LIMIT 30");
 	if (verb == "desenho" || verb == "tirardesenho") {
@@ -1149,8 +1227,10 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	const auto it = g_saved.find(id);
 	if (id != 0 && it == g_saved.end())
 		return "err|Esse NPC não existe mais. Feche e abra a janela.";
-	if (verb == "ir")
-		return id == 0 ? "err|Pedido inválido." : go_there(sd, it->second.npc);
+	if (verb == "ir") {
+		const int32 k = in >> text ? num(text) : 0;
+		return id == 0 || k < 0 || k >= places_of(it->second.npc) ? "err|Pedido inválido." : go_there(sd, place_of(it->second.npc, k));
+	}
 	if (!(in >> rev))
 		return "err|Pedido inválido.";
 	if (id != 0 && rev != rev_of(it->second.text))
@@ -1161,7 +1241,7 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 			return "err|Pedido inválido.";
 		if (store(id, "", by) == 0)
 			return "err|Não consegui gravar; veja o log do servidor.";
-		take_out(id);
+		take_all(id);
 		g_saved.erase(id);
 		return answer(sd);
 	}
@@ -1206,30 +1286,168 @@ int32 npcedit_step() {
 		return 0;
 	int32 n = 0;
 	for (const auto& [id, s] : g_saved) {
-		const bool here = live_of(id) != nullptr, want = state_of(id, s.npc) == SHOWN;
-		if (!want) {
-			if (here) {
-				take_out(id);
-				++n;
+		n += take_all(id, places_of(s.npc));   // lugares que ele não tem mais
+		bool shown = false;
+		for (int32 k = 0; k < places_of(s.npc); ++k) {
+			const bool here = live_of(id, k) != nullptr;
+			if (state_of(id, s.npc, k) != SHOWN) {
+				if (here) {
+					take_out(id, k);
+					++n;
+				}
+				continue;
 			}
-			continue;
+			shown = true;
+			if ((here && g_live[{ id, k }] == s.text) || g_broken.count(id) != 0)
+				continue;
+			if (put_in(id, k, s.npc, s.text))
+				++n;
+			else {
+				g_broken.insert(id);
+				ShowWarning("Midgard: o NPC %d do editor não compilou e ficou como estava.\n", id);
+			}
 		}
-		if ((here && g_live[id] == s.text) || g_broken.count(id) != 0)
-			continue;
-		if (put_in(id, s.npc, s.text))
-			++n;
-		else {
-			g_broken.insert(id);
-			ShowWarning("Midgard: o NPC %d do editor não compilou e ficou como estava.\n", id);
-		}
+		if (!shown && g_shops.count(id) != 0)
+			drop_shop(id);
 	}
 	return n;
+}
+
+namespace {
+/// A primeira versão da #1506 punha um NPC por lugar ("f=copia;I=<original>"). Cada um vira um lugar do original; o que o GM tinha mudado (nome ou desenho)
+/// vira um NPC à parte, com o que o original faz.
+void join_copies() {
+	std::map<int32, s_npc> to;
+	std::vector<int32> gone;
+	for (const auto& r : rows_of("SELECT `id`, `x`, `por` FROM `midgard_npcedit` WHERE `x` LIKE '%;f=copia;I=%' ORDER BY `id`", 3)) {
+		const size_t at = r[1].find(";f=copia;I="), end = r[1].find(';', at + 11);
+		const int32 id = num(r[0]), from = num(r[1].substr(at + 11, end == std::string::npos ? end : end - at - 11));
+		s_npc me;
+		if (!parse(r[1].substr(0, at) + ";f=enfeite" + (end == std::string::npos ? "" : r[1].substr(end)), me).empty())
+			continue;
+		if (to.count(from) == 0) {
+			const auto x = rows_of("SELECT `x` FROM `midgard_npcedit` WHERE `id` = " + std::to_string(from), 1);
+			if (x.empty() || !parse(x[0][0], to[from]).empty()) {
+				to.erase(from);
+				continue;
+			}
+		}
+		s_npc& all = to[from];
+		if (me.name == all.name && me.sprite == all.sprite && me.on && all.places.size() < PLACES) {
+			all.places.push_back({ me.map, me.x, me.y, me.dir });
+			gone.push_back(id);
+			continue;
+		}
+		s_npc own = all;
+		own.places.clear();
+		own.on = me.on;
+		own.name = me.name;
+		own.map = me.map;
+		own.x = me.x;
+		own.y = me.y;
+		own.dir = me.dir;
+		own.size = me.size;
+		own.sprite = me.sprite;
+		own.person = me.person;
+		own.look = me.look;
+		own.life = me.life;
+		own.scene = me.scene;
+		store(id, normal(own), "npcedit");
+	}
+	for (const auto& [id, npc] : to)
+		if (!npc.places.empty() && store(id, normal(npc), "npcedit") == 0)
+			return;   // as cópias continuam lá, e a próxima subida tenta de novo
+	std::string list;
+	for (const int32 id : gone)
+		list += (list.empty() ? "" : ",") + std::to_string(id);
+	if (!list.empty() && run("DELETE FROM `midgard_npcedit` WHERE `id` IN (" + list + ")") && run("DELETE FROM `midgard_npcedit_hist` WHERE `id` IN (" + list + ")"))
+		ShowStatus("Midgard: %u copia(s) de NPC viraram lugares do original.\n", static_cast<uint32>(gone.size()));
+}
+/// Os NPCs do arpg_hub (#1506), uma vez só: depois disso são NPCs comuns do editor, para mudar ou apagar.
+void hub_seed() {
+	if (config_int("npcedit", "seed_hub", 0) != 0)
+		return;
+	bool ok = true;
+	int32 n = 0;
+	const auto put = [&](s_npc o, const char* name, const s_place& at, int32 sprite, const std::vector<s_place>& more = {}) {
+		if (map_mapname2mapid(at.map.c_str()) < 0)
+			return 0;
+		for (const auto& [id, s] : g_saved)   // uma subida interrompida no meio
+			if (s.npc.name == name && s.npc.map == at.map && s.npc.x == at.x && s.npc.y == at.y)
+				return id;
+		o.name = name;
+		o.map = at.map;
+		o.x = at.x;
+		o.y = at.y;
+		o.dir = at.dir;
+		o.sprite = sprite;
+		for (const s_place& p : more)
+			if (map_mapname2mapid(p.map.c_str()) >= 0)
+				o.places.push_back(p);
+		const std::string text = normal(o);
+		const int32 id = store(0, text, "npcedit");
+		ok = ok && id != 0;
+		if (id != 0) {
+			g_saved[id] = { text, "npcedit", o };
+			++n;
+		}
+		return id;
+	};
+	const auto script = [](const char* body) { s_npc o; o.kind = "script"; o.script = body; return o; };
+	const auto go = [](const char* talk, const char* name, const char* map, int32 x, int32 y) { s_npc o; o.kind = "teleporte"; o.talk = talk; o.goes.push_back({ 0, x, y, map, name }); return o; };
+	s_npc tools;
+	tools.kind = "loja";
+	for (const auto& [id, price] : hub::TOOLS)
+		if (const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id)); it != nullptr)
+			tools.shop.emplace_back(id, std::max(1, price != 0 ? price : static_cast<int32>(it->value_buy)));
+	std::vector<s_place> towns;
+	for (const hub::s_lugar& p : hub::BUFFERS)
+		towns.push_back({ p.map, p.x, p.y, p.dir });
+
+	const int32 buffer = put(script(hub::BUFFER), "Master Buffer", { "arpg_hub", 153, 120, 4 }, 936, towns);
+	put(tools, "Tool Dealer", { "arpg_hub", 153, 116, 4 }, 497, { { "prontera", 143, 178, 4 } });
+	put(script(hub::RESET), "Reset Girl", { "arpg_hub", 153, 112, 4 }, 124, { { "prontera", 154, 195, 5 } });
+	put(script(hub::PLAGIO), "Plagiarism Master", { "arpg_hub", 153, 104, 4 }, 747, { { "prontera", 171, 182, 4 } });
+	put(script(hub::KAFRA), "Kafra", { "arpg_hub", 153, 108, 4 }, 117);
+	put(go("Quer voltar para Prontera?", "Prontera", "prontera", 156, 180), "Return to Prontera", { "arpg_hub", 157, 124, 4 }, 404);
+	put(go("Quer ir para o ARPG Hub?", "ARPG Hub", "arpg_hub", 159, 120), "ARPG Hub Teleporter", { "prontera", 140, 174, 4 }, 404);
+	if (buffer != 0)
+		set_config_int("npcedit", "buffer", buffer, "npcedit");
+	if (ok)
+		set_config_int("npcedit", "seed_hub", 1, "npcedit");
+	ShowStatus("Midgard: %d NPC(s) do arpg_hub no Editor de NPCs.\n", n);
+}
+}  // namespace
+
+npc_data* npcedit_acha(const char* name) {
+	if (npc_data* nd = npc_name2id(name); nd != nullptr)
+		return nd;
+	std::string want = name;
+	if (want == NPC_BUFFER)
+		if (const auto it = g_saved.find(static_cast<int32>(config_int("npcedit", "buffer", 0))); it != g_saved.end())
+			if (npc_data* nd = any_of(it->first, it->second.npc); nd != nullptr)
+				return nd;
+	want = want.substr(0, want.find('#'));
+	for (const auto& [id, s] : g_saved)
+		if (s.npc.name == want)
+			if (npc_data* nd = any_of(id, s.npc); nd != nullptr)
+				return nd;
+	return nullptr;
+}
+bool npcedit_loja(const std::string& shop, s_oficio_npc& out) {
+	for (const auto& [id, s] : g_saved)
+		if (shop == shop_of(id)) {
+			out = { s.npc.name, s.npc.map, s.npc.x, s.npc.y };
+			return true;
+		}
+	return false;
 }
 
 void npcedit_init() {
 	g_saved.clear();
 	g_sprites.clear();
 	g_live.clear();
+	g_shops.clear();
 	g_broken.clear();
 	npcvida_clear();
 	oficio_clear();
@@ -1240,6 +1458,7 @@ void npcedit_init() {
 	g_arts.clear();
 	for (const auto& r : rows_of("SELECT `arquivo`, `nome`, `fora` FROM `midgard_npcedit_arte`", 3))
 		g_arts[r[0]] = { r[1], r[2] == "1" };
+	join_copies();
 	for (const auto& r : rows_of("SELECT `id`, `x`, `por` FROM `midgard_npcedit`", 3)) {
 		s_npc npc;
 		if (const std::string why = parse(r[1], npc); !why.empty()) {
@@ -1248,6 +1467,7 @@ void npcedit_init() {
 		}
 		g_saved[num(r[0])] = { r[1], r[2], npc };
 	}
+	hub_seed();
 	if (!g_saved.empty())
 		ShowStatus("Midgard: %u NPC(s) do editor.\n", static_cast<uint32>(g_saved.size()));
 	if (!g_timer) {
@@ -1308,6 +1528,7 @@ void npcedit_final() {
 	g_saved.clear();
 	g_sprites.clear();
 	g_live.clear();
+	g_shops.clear();
 	g_broken.clear();
 	npcvida_clear();
 	oficio_clear();
@@ -1316,15 +1537,20 @@ void npcedit_final() {
 std::vector<std::string> npcedit_oficios(int32 gid) {
 	const npc_data* nd = map_id2nd(gid);
 	for (const auto& [id, s] : g_saved)
-		if (nd != nullptr && nd == live_of(id))
-			return crafts_of(s.npc);
+		for (int32 k = 0; nd != nullptr && k < places_of(s.npc); ++k)
+			if (nd == live_of(id, k))
+				return crafts_of(s.npc);
 	return {};
 }
 std::vector<s_oficio_npc> npcedit_quem(const std::string& key) {
 	std::vector<s_oficio_npc> out;
 	for (const auto& [id, s] : g_saved)
-		if (const std::vector<std::string> list = crafts_of(s.npc); std::find(list.begin(), list.end(), key) != list.end() && live_of(id) != nullptr)
-			out.push_back({ s.npc.name, s.npc.map, s.npc.x, s.npc.y });
+		if (const std::vector<std::string> list = crafts_of(s.npc); std::find(list.begin(), list.end(), key) != list.end())
+			for (int32 k = 0; k < places_of(s.npc); ++k)
+				if (live_of(id, k) != nullptr) {
+					const s_place p = place_of(s.npc, k);
+					out.push_back({ s.npc.name, p.map, p.x, p.y });
+				}
 	return out;
 }
 

@@ -352,7 +352,7 @@ function drawFoot() {
 	$('.tr-go').textContent = data?.in ? 'Sair do campo' : 'Entrar no campo';
 	$('.tr-heal').disabled = !data?.in;
 	$('.tr-buff').disabled = !data?.in || !data?.buffer;
-	$('.tr-buff').title = data?.buffer ? 'Os buffs do Master Buffer (arpg_hub), só dentro do campo' : 'Master Buffer não encontrado (mod arpg-equipments desligado?)';
+	$('.tr-buff').title = data?.buffer ? 'Os buffs do Master Buffer (arpg_hub), só dentro do campo' : 'O Master Buffer não está no jogo: um GM pode trazê-lo de volta no Editor de NPCs';
 	const sets = $('.tr-sets'), names = Object.keys(prefs.sets || {});
 	sets.innerHTML = `<option value="">Conjuntos…</option>${names.map(n => `<option value="l:${encodeURIComponent(n)}">Carregar: ${n.replace(/[<&]/g, '')}</option>`).join('')}`
 		+ `<option value="s">+ Salvar as vagas como conjunto…</option>${names.map(n => `<option value="d:${encodeURIComponent(n)}">Apagar: ${n.replace(/[<&]/g, '')}</option>`).join('')}`;

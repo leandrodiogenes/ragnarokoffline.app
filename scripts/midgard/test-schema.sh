@@ -63,6 +63,8 @@ mkdir -p "$DBT/conf"; NAT="db/re/map_cache.dat db/map_index.txt conf/maps_athena
 for f in $NAT; do pull "/rathena/$f" "$DBT/$f"; done
 for s in mapas eventos; do python "$(cygpath -w "$HERE/../apply-$s-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-$s-server"; exit 1; }; done
 for f in $NAT db/re/item_db_nativo.yml db/re/mob_db_nativo.yml; do slim exec -i "$MAPC" sh -c "cat > /rathena/$f" < "$DBT/$f"; done
+# NPCs do arpg_hub (#1506): moram no Editor de NPCs; os da imagem instalada podem ser os antigos.
+slim exec "$MAPC" sh -c "sed -i '/native_mods.arpg/d' /rathena/npc/scripts_custom.conf"
 # NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
 slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /rathena/npc/native_mods/caixa/caixa.txt && echo "npc: npc/native_mods/caixa/caixa.txt" >> /rathena/conf/import/map_conf.txt' < "$DBT/npc/native_mods/caixa/caixa.txt"
 rm -rf "$DBT"

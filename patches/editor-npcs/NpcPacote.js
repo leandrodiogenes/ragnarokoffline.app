@@ -111,7 +111,7 @@ export async function save(n) {
 	}
 	if (wait) entries.push({ name: 'desenho/npc.spr', data: wait.spr }, { name: 'desenho/npc.act', data: wait.act });   // do Studio, ainda não salvo
 	if (n.art && Arte.isMine(n.art.file)) { const data = await bytes(`${DB.INTERFACE_PATH}illust/${n.art.file}`); if (data) entries.push({ name: 'arte.png', data }); }
-	const order = { v: 1, origem: 'editor-de-npcs', chave: `npc:${n.name.trim() || 'sem-nome'}`, tipo: 'npc', nome: n.name.trim() || 'NPC', npc: write(n) };
+	const order = { v: 1, origem: 'editor-de-npcs', chave: `npc:${n.name.trim() || 'sem-nome'}`, tipo: 'npc', nome: n.name.trim() || 'NPC', npc: write({ ...n, places: [] }) };
 	entries.unshift({ name: 'pedido.json', data: new TextEncoder().encode(JSON.stringify(order, null, 2)) });
 	const a = document.createElement('a');
 	a.href = URL.createObjectURL(zip(entries));

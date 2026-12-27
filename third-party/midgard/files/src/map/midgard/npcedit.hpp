@@ -6,7 +6,8 @@
 //   apagar <id> <rev>          tira do jogo; volta por "apagados"
 //   hist <id>                  versões gravadas, da mais nova para a mais velha
 //   apagados                   os últimos apagados
-//   ir <id>                    leva o GM para a frente do NPC
+//   ir <id> [n]                leva o GM para a frente do NPC; n = qual dos lugares (0, o primeiro)
+//   quem <gid>                 {"id","k"}: que NPC do editor é este do mapa, e em qual dos lugares; id 0 = não é do editor (menu do botão direito, #1513)
 //   levar <id> <rev> <mapa> <x> <y>   muda de lugar; com cena (q), leva todos dela, com a mesma distância entre eles
 //   script <id> <texto>        {"s": o script que esse texto gera, em encodeURIComponent}, sem gravar nada
 //   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,0 com som | 1 sem nenhum | "sons calados"]]}
@@ -17,14 +18,15 @@
 //   tirardesenho <id>          só se nenhum NPC usa
 //   desenhos                   qualquer jogador: o client precisa saber que arquivo é cada número. {"d":[[id,arquivo,nome,anda]]}
 //      desenho e tirardesenho devolvem {"id","d"} e avisam todos com "@@event npcvisual"
-//   -> lista: {"map","x","y","rows":[[id,estado,rev,quem,texto]]}; salvar devolve o mesmo com "id" e "warn" (aviso em encodeURIComponent, ou vazio)
+//   -> lista: {"map","x","y","rows":[[id,estado,rev,quem,texto,estados dos outros lugares]]}; salvar devolve o mesmo com "id" e "warn" (aviso em encodeURIComponent, ou vazio)
+//      estados dos outros lugares: um algarismo por lugar do campo P, na ordem dele
 //      estado: 0 escondido, 1 no mapa, 2 o mapa não existe, 3 o desenho não existe, 4 o mapa está cheio de NPCs
 //      hist e apagados: {"rows":[[id,quando (UTC),quem,texto]]}
 //
 // Texto de um NPC, campos separados por ";" sempre nesta ordem (nome e fala em encodeURIComponent; o resto é número ou letra simples):
 //   e=<0 escondido|1 no mapa>;n=<nome>;m=<mapa>;p=<x>.<y>;d=<direção 0 norte, 2 oeste, 4 sul, 6 leste>;z=<tamanho 0 normal|1 pequeno|2 grande>;
 //   s=<desenho: ID de NPC, monstro, homúnculo ou classe>[;a=<aparência, só quando s é classe>];f=<janela|fala|conversa|loja|teleporte|curandeiro|placa|script|enfeite>[;w=<janela>][;t=<fala>]
-//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;O=<ofícios>][;<vida: o u i x v j r y, no npcvida.hpp>]
+//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;P=<outros lugares>][;O=<ofícios>][;<vida: o u i x v j r y, no npcvida.hpp>]
 //   Modelos (#1211, #1212), um campo cada:
 //     loja        l=<0 compra e vende|1 só vende ao jogador>,<item>:<preço>,...            até 100 itens
 //     teleporte   g=<preço>.<mapa>.<x>.<y>.<nome>,...                                       até 20 destinos
@@ -32,6 +34,8 @@
 //     script      k=<script livre, sem as chaves de fora>
 //   O = ofícios que ele atende (#1437, oficio_npc.hpp): "alquimia,cozinha", ou "-" para nenhum. Sem o campo, vale o que ele abre: quem abre a janela
 //       Alquimia é alquimista. Quem fala com ele pode fabricar enquanto estiver perto.
+//   P = os outros lugares do mesmo NPC (#1505): <mapa>.<x>.<y>.<direção>,... até 60. É um NPC só: tudo o mais vale para todos, inclusive os limites da
+//       conversa. Só o do primeiro lugar (m, p, d) anda; os gestos valem em todos.
 //   placa = como fala, sem o nome dele em cima.   q = nome da cena: NPCs com a mesma cena mudam de lugar juntos
 //   s de 19123 a 19998 = desenho próprio, arquivo ro_n_<hash> em data/sprite/npc/ (o launcher grava). O número nunca é reusado.
 //   a = sexo.cabelo.cor do cabelo.cor da roupa.roupa alternativa.topo.meio.baixo.capa.arma.escudo.sentado
@@ -76,5 +80,11 @@ std::vector<s_oficio_npc> npcedit_quem(const std::string& key);
 /// Ofício novo (épico 88): na primeira subida, põe um NPC dele perto do que já atende outro ofício, para a janela não nascer sem ninguém.
 /// Uma vez só: apagado ou mudado pelo GM, não volta.
 void npcedit_garante(const std::string& key, const std::string& name, int32 sprite, const std::string& talk);
+/// NPC pelo nome interno do rAthena ou, sendo do editor, pelo nome que aparece no jogo ("Master Buffer"). O nome antigo "Master Buffer#hub", gravado nos
+/// perfis do Auto Caça, leva ao que veio dele (#1506), mesmo que o GM o renomeie. Com vários lugares, o primeiro. nullptr = não está no jogo.
+npc_data* npcedit_acha(const char* name);
+constexpr const char* NPC_BUFFER = "Master Buffer#hub";
+/// De quem é a loja escondida `shop` (midgard_shop_<id>)? false = não é do editor.
+bool npcedit_loja(const std::string& shop, s_oficio_npc& out);
 
 }  // namespace midgard

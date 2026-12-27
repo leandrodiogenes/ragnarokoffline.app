@@ -4,8 +4,8 @@
 
 - Itens 55000-55005 (Caixas ARPG, abrem pelo módulo caixas) e 56000-56005 (Essence e pergaminhos) no db/re e no db/pre-re
   (patches/arpg/server/db/item_db.yml), como os Cartões de EXP: o db/import é dos mods e é refeito a cada start.
-- NPCs do hub (patches/arpg/server/npc/*.txt) em npc/native_mods/arpg/, com os MESMOS nomes do mod ("Master Buffer#hub"
-  é usado pelo Campo de Treino). O mapa arpg_hub é um mapa nativo (patches/mapas/arpg_hub, apply-mapas-server.py).
+- Regras do mapa do hub (patches/arpg/server/npc/*.txt) em npc/native_mods/arpg/. Os NPCs moram no Editor de NPCs (#1506,
+  npcedit_hub.hpp). O mapa arpg_hub é um mapa nativo (patches/mapas/arpg_hub, apply-mapas-server.py).
 - Afixos: as 249 opções do mod existem na tabela base do rAthena, mas 6 o mod define com outro efeito (resistência no lugar
   de dano). Para os itens que o jogador já tem continuarem iguais, essas 6 ficam como no mod (ARPG_OPTIONS abaixo).
 O grupo de afixos 200 (GLOBAL_POOL) do mod não é usado por nada e não vem. Chamado pelo bake-bounty-image.py e pelo
@@ -110,8 +110,14 @@ if not conf.is_file():  # sem o conf, os NPCs ficariam copiados e nunca carregar
 if True:
     source = conf.read_text(encoding='utf-8')
     lines = [f'npc: npc/native_mods/arpg/{n}' for n in names]
+    # arquivo que saiu do repositório (#1506, #1507): some do conf e da pasta, senão o NPC velho continuaria no mapa
+    source = NL.join(l for l in source.split(NL) if not l.startswith('npc: npc/native_mods/arpg/') or l.strip() in lines)
+    for old in target.glob('*.txt'):
+        if old.name not in names:
+            old.unlink()
     missing = [l for l in lines if l not in source]
-    if missing:
-        conf.write_text(source.rstrip() + NL + NL.join(missing) + NL, encoding='utf-8', newline=NL)
+    source = source.rstrip() + NL + (NL.join(missing) + NL if missing else '')
+    if source != conf.read_text(encoding='utf-8'):
+        conf.write_text(source, encoding='utf-8', newline=NL)
 
-print(f'installed ARPG nativo (épico 50, #714): 12 itens, {len(ARPG_OPTIONS)} afixos como no mod, {len(names)} NPCs')
+print(f'installed ARPG nativo (épico 50, #714): 12 itens, {len(ARPG_OPTIONS)} afixos como no mod, {len(names)} arquivo(s) de mapa')

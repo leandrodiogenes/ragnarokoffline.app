@@ -50,6 +50,7 @@
 #include "grupo.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
+#include "npcedit.hpp"  // lojas do Editor de NPCs
 #include "observatory.hpp"
 
 extern std::vector<std::string> npc_src_files;  // npc.cpp: os arquivos que o servidor carregou
@@ -716,6 +717,8 @@ void build() {
 		if (nd->m < 0)
 			if (const auto o = g_scan.opens.find(nd->exname); o != g_scan.opens.end())
 				s = { o->second.name, o->second.map, o->second.x, o->second.y, 0, 0 };
+			else if (s_oficio_npc who; npcedit_loja(nd->exname, who))
+				s = { who.name, who.map, who.x, who.y, 0, 0 };
 		s.price = nd->u.shop.shop_item[i].value;
 		s.coin = nd->subtype == NPCTYPE_CASHSHOP ? 1 : nd->subtype == NPCTYPE_POINTSHOP ? 2 : 0;
 		if (nd->subtype == NPCTYPE_ITEMSHOP) {  // cobra em item: é uma troca

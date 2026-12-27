@@ -36,6 +36,7 @@
 #include "chefes.hpp"
 #include "midgard.hpp"
 #include "mobedit.hpp"
+#include "npcedit.hpp"  // Master Buffer (#1506)
 #include "observatory.hpp"
 
 namespace midgard {
@@ -44,7 +45,6 @@ constexpr const char* INSTANCE = "Campo de Treino";
 constexpr int32 INSTANCE_DB_ID = 11019;
 constexpr const char* BASE_MAP = "guild_vs2";
 constexpr const char* EVENT = "treino_ctrl::OnDummy";
-constexpr const char* BUFFER = "Master Buffer#hub";
 constexpr int32 SLOTS = 10, FIELDS = 21, GROUP_MAX = 20, FIELD_MAX = 100, MIN_RANK = 2, NEAR_MAX = 40;
 constexpr int16 ENTER_X = 50, ENTER_Y = 10;
 constexpr t_tick RESPAWN = 2000, EMPTY_CLOSE = 120000;
@@ -475,7 +475,7 @@ std::string state(map_session_data* sd) {
 	const Field* f = field_of(sd);
 	std::ostringstream out;
 	out << "ok|{\"in\":" << (f != nullptr && sd->m == f->m ? 1 : 0) << ",\"best\":" << (bestiary_on() ? 1 : 0)
-		<< ",\"buffer\":" << (npc_name2id(BUFFER) != nullptr ? 1 : 0) << ",\"max\":[" << GROUP_MAX << ',' << FIELD_MAX << "],\"slots\":[";
+		<< ",\"buffer\":" << (npcedit_acha(NPC_BUFFER) != nullptr ? 1 : 0) << ",\"max\":[" << GROUP_MAX << ',' << FIELD_MAX << "],\"slots\":[";
 	for (int32 i = 0; i < SLOTS; ++i) {
 		const Cfg c = read_cfg(sd, i);
 		out << (i ? "," : "") << '[';
@@ -936,11 +936,11 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 			out = "ok|1";
 		}
 	} else if (verb == "buff") {
-		npc_data* nd = npc_name2id(BUFFER);
+		npc_data* nd = npcedit_acha(NPC_BUFFER);
 		if (!inside(sd))
 			out = "err|Só dentro do Campo de Treino.";
 		else if (nd == nullptr || nd->subtype != NPCTYPE_SCRIPT || nd->u.scr.script == nullptr)
-			out = "err|Master Buffer não encontrado (mod arpg-equipments desligado?).";
+			out = "err|O Master Buffer não está no jogo. Um GM pode trazê-lo de volta no Editor de NPCs.";
 		else {
 			run_script(nd->u.scr.script, 0, sd->id, nd->id);
 			out = "ok|1";

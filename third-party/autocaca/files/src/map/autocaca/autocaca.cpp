@@ -71,6 +71,7 @@
 #include "../midgard/grupo.hpp"
 #include "../midgard/lootfiltro.hpp"
 #include "../midgard/mesa.hpp"
+#include "../midgard/npcedit.hpp"  // #1506: o NPC de preparo mora no Editor de NPCs
 #include "../midgard/stock.hpp"
 #include "../midgard/treino.hpp"
 #include "../midgard/dungeon_motor.hpp"
@@ -6336,8 +6337,8 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			}
 			f5.emplace_back("prep.map", v);
 		} else if (k == "pnpc") {
-			if (v.empty() || v.size() > 50 || npc_name2id(v.c_str()) == nullptr) {
-				problem = "NPC de preparo \"" + v + "\" nao existe (use o nome completo, ex. Master Buffer#hub)";
+			if (v.empty() || v.size() > 50 || midgard::npcedit_acha(v.c_str()) == nullptr) {
+				problem = "NPC de preparo \"" + v + "\" nao existe (use o nome que aparece no jogo, ex. Master Buffer)";
 				return false;
 			}
 			f5.emplace_back("prep.npc", v);
@@ -6785,7 +6786,7 @@ struct Prep {
 std::unordered_map<int32, Prep> g_prep;  // char_id -> rotina em andamento
 
 void start_prep(map_session_data* sd, Bot& b, const char* why) {
-	npc_data* nd = npc_name2id(b.prep_npc.c_str());
+	npc_data* nd = midgard::npcedit_acha(b.prep_npc.c_str());
 	struct map_data* md = map_getmapdata(sd->m);
 	if (nd == nullptr || nd->m < 0) {
 		char out[160];
@@ -6849,7 +6850,7 @@ void prep_step(t_tick now) {
 			it = g_prep.erase(it);
 			continue;
 		}
-		npc_data* nd = npc_name2id(p.npc.c_str());
+		npc_data* nd = midgard::npcedit_acha(p.npc.c_str());
 		if (nd == nullptr || nd->m < 0) {
 			prep_fail(sd, "o NPC sumiu");
 			it = g_prep.erase(it);
@@ -6980,7 +6981,7 @@ void prep_step(t_tick now) {
 /// Vai grindar no mapa de fallback (revive se estiver caido). Verdadeiro = foi.
 /// Sem alvo no fallback: vai para perto do NPC do preparo (ou para o mapa dele) e desliga o bot.
 void go_rest(map_session_data* sd, Bot& b) {
-	npc_data* nd = npc_name2id(b.prep_npc.c_str());
+	npc_data* nd = midgard::npcedit_acha(b.prep_npc.c_str());
 	int16 m = nd != nullptr && nd->m >= 0 ? nd->m : map_mapname2mapid(b.prep_map.c_str());
 	int16 x = 0, y = 0;
 	if (nd != nullptr && nd->m == m)

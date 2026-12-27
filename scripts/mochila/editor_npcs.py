@@ -3,6 +3,7 @@
 - UI/Components/NpcEditor/: a janela (só GM 99), de patches/editor-npcs/.
 - UI/Components/JanelaHub/: abre qualquer janela pelo nome, de patches/JanelaHub.js. O Menu Esc usa a mesma abertura.
 - Engine/MapEngine/NPC.js: a arte de canto do centro ficava torta quando a imagem ainda não tinha tamanho (#1209).
+- Controls/MapControl.js: o botão direito num NPC pergunta ao NpcMenu (#1513).
 - MapEngine: prepara a janela e a reabre a cada mapa pronto. ExtensionBridge: transporte @npcedui e "@@event janela <nome>".
 Servidor: módulo Midgard `npcedit` (third-party/midgard/.../npcedit.hpp). Telas: ro-source/docs/editor-npcs/tela-*.jpg.
 """
@@ -16,7 +17,7 @@ CENTER = "img.style.marginLeft = '-' + Math.floor(img.width / 2) + 'px';"
 MIDDLE = "img.style.marginTop = '-' + Math.floor(img.height / 2) + 'px';"
 
 FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js', 'NpcCabelo.js',
-         'NpcPose.js', 'NpcGesto.js', 'NpcModelos.js', 'NpcVida.js', 'NpcPacote.js', 'NpcAnim.js', 'NpcSom.js', 'NpcStudio.js')
+         'NpcPose.js', 'NpcGesto.js', 'NpcModelos.js', 'NpcVida.js', 'NpcPacote.js', 'NpcAnim.js', 'NpcSom.js', 'NpcStudio.js', 'NpcMenu.js')
 
 
 def apply(root: Path, rb: Path):
@@ -43,6 +44,11 @@ def apply(root: Path, rb: Path):
              "        if (command === 'npcvisual') component('NpcEditorWindow')?.serverEvent?.(text); // desenho próprio de NPC (#1210)\n", "command === 'npcvisual'"),
             (add_before, '        Runtime.serverEvent(command, text);',
              "        if (command === 'npcpose') component('NpcEditorWindow')?.poseEvent?.(text); // gesto de NPC (#1213)\n", "command === 'npcpose'"),
+        ],
+        'src/Controls/MapControl.js': [   # antes do atalho de skill no botão direito, que senão comeria o clique
+            (add_after, "\t\t\tif (_rightClickPosition[0] === Mouse.screen.x && _rightClickPosition[1] === Mouse.screen.y) {",
+             "\n\t\t\t\tif (!cancelledSkill && !KEYS.SHIFT && globalThis.__npcMenu?.(EntityManager.getOverEntity(), Mouse.screen.x, Mouse.screen.y)) break; // menu do NPC (#1513)",
+             '__npcMenu'),
         ],
         'src/UI/UIScale.js': [
             (add_after, '\tMapaMonstrosWindow: TOP_LEFT,', '\n\tNpcEditorWindow: TOP_LEFT,', 'NpcEditorWindow: TOP_LEFT'),

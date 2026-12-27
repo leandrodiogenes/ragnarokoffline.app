@@ -16,7 +16,7 @@
 //                        os atributos do rascunho (texto do mobedit.hpp). Fora do campo, entra nele. Morreu, acabou: só renasce (em 2 s) com a opção 2. Outro pedido troca o alvo.
 //   prova 0              tira o alvo do teste e não deixa renascer
 //   opcoes <opções>      muda as opções do alvo que já está lá (se o jeito de lutar mudou, ele entra de novo)
-//   buff                 roda o Master Buffer (mod arpg-equipments) em você (só dentro do campo)
+//   buff                 roda o Master Buffer (Editor de NPCs, #1506) em você (só dentro do campo)
 //
 // Vaga (21 números, nesta ordem): monstro, ativo, revida, usa skills, vida (0 real, 1 ×N, 2 imortal), multiplicador (2-10000),
 //   elemento (-1 original, senão elemento×10 + nível 1-4), formação (0 anel, 1 espalhado, 2 fila), raio (1-5), seguem o principal,
