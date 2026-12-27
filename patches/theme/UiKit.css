@@ -673,3 +673,7 @@
 @keyframes ui-fx-smoke { 0% { transform: scale(.3); opacity: 0; } 20% { opacity: .95; } 100% { transform: translate(var(--dx), -76px) scale(2); opacity: 0; } }
 .ui-fx-dust .shard { border-radius: 1px; background: var(--ui-bad); clip-path: polygon(50% 0, 100% 100%, 0 75%); animation: ui-fx-shard var(--t) linear forwards; }
 @keyframes ui-fx-shard { 0% { transform: none; opacity: 1; animation-timing-function: ease-out; } 40% { transform: translate(calc(var(--dx) * .5), var(--up)) rotate(calc(var(--r) * .5)); opacity: 1; animation-timing-function: ease-in; } 100% { transform: translate(var(--dx), 60px) rotate(var(--r)); opacity: 0; } }
+
+/* ---- CardGrid (#1496): cards em quantas colunas couberem, com as fileiras alinhadas. `two` vem do JS. ---- */
+.ui-cards { --min: 306px; --gap: 10px; display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(min(var(--min), 100%), 1fr)); grid-auto-flow: dense; }
+.ui-cards.two > .wide { grid-column: span 2; }

@@ -36,6 +36,9 @@ import WorldData from 'UI/Components/Tooltips/WorldData.js';   // #1023: "Onde d
 import html from './AlbumWindow.html?raw';
 import css from './AlbumWindow.css?raw';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
+import CardGrid from 'UI/Components/UiTheme/CardGrid.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';
+import WinMax from 'UI/Components/UiTheme/WinMax.js';
 /** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
 const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
 const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
@@ -79,7 +82,11 @@ icon.render = () => '<button class="ui-hudbtn" title="Álbum de Cartas"><svg vie
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', comboSort: 'close', w: 0, mh: 0, dw: 0 }, 1.0);
+const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', comboSort: 'close', comboView: 'grid', comboFavs: [], comboClosed: [], w: 0, h: 0, mh: 0, dw: 0, max: false }, 1.0);
+// Até 2026-12-27 guardava a altura só do miolo (mh); o resto da janela tinha uns CHROME px.
+const CHROME = 225;
+if (prefs.mh) { prefs.h ||= prefs.mh + CHROME; prefs.mh = 0; }
+let resizer = null, maxer = null;
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, combos = null, cfg = null, data = null, here = null, picked = 0, info = null, pickLater = 0, openMaps = new Set();
 
@@ -109,9 +116,9 @@ const comboBonus = (k, level = comboLevel(k)) => k.bonus.map(([n, v]) => [n, CRE
 /** A linha do nível tem sempre a mesma forma; o que falta fazer vai no title. */
 function levelLine(k) {
 	const level = Math.max(1, comboLevel(k)), commons = comboCommons(k), line = el('small', `al-lvl l${level}`);
-	line.textContent = commons.length ? `Nível ${level} de 3 · ${level > 1 ? 'bônus' : 'próximo'} +${evoPct(Math.max(2, level))}%` : 'Só cartas de MVP: não evolui';
+	line.textContent = commons.length ? `Nível ${level} de 3${level > 1 ? ` (+${evoPct(level)}%)` : ''}` : 'Só MVP';
 	const falta = times => commons.filter(id => have(id) < need(id) * times).length;
-	line.title = !commons.length ? 'Combo só com cartas de MVP fica sempre no mesmo nível.'
+	line.title = !commons.length ? 'Combo só com cartas de MVP não evolui.'
 		: `Nível 2 (+${evoPct(2)}%): todas as cartas comuns e de chefe completas no álbum${falta(1) ? `, faltam ${falta(1)}` : ' ✓'}.\nNível 3 (+${evoPct(3)}%): o dobro dessas cópias${falta(2) ? `, faltam ${falta(2)}` : ' ✓'}.\nCresce o bônus de atributo e de dano; os outros efeitos ficam iguais.`;
 	return line;
 }
@@ -645,88 +652,289 @@ const comboProgress = k => {
 	return need ? got / need : 0;
 };
 const comboCanDeposit = k => k.cards.some(id => bag(id) && have(id) < comboNeed(k, id));
-// filtros da aba (#372): um ligado por vez; o número de cada um segue a busca
+// filtros da aba (#372): o número de cada um segue a busca
 const COMBO_FILTERS = [
-	['all', 'Todos', () => true, 'Todos os combos'],
-	['done', 'Completos', k => !comboMissing(k), 'Todas as cartas com as cópias pedidas'],
-	['partial', 'Parciais', k => comboMissing(k) > 0 && k.cards.some(id => have(id)), 'Já tem alguma carta, mas falta completar'],
-	['one', 'Falta 1 carta', k => comboShort(k) === 1, 'Só uma carta do combo ainda não chegou nas cópias pedidas'],
-	['none', 'Sem nenhuma', k => !k.cards.some(id => have(id)), 'Nenhuma carta do combo no álbum'],
-	['bag', 'Na mochila', comboCanDeposit, 'A mochila tem carta que falta neste combo: dá para depositar agora'],
-	['active', 'Ativos', k => data.active.includes(k.id), 'Ligados (inclui os pausados por falta de carta)'],
-	['ready', 'Prontos para ativar', k => !comboMissing(k) && !data.active.includes(k.id), 'Completos e ainda desligados'],
+	['all', 'Todos', () => true],
+	['done', 'Completos', k => !comboMissing(k)],
+	['ready', 'Prontos para ativar', k => !comboMissing(k) && !data.active.includes(k.id)],
+	['one', 'Falta 1 carta', k => comboShort(k) === 1],
+	['bag', 'Na mochila', comboCanDeposit],
+	['partial', 'Já comecei', k => comboMissing(k) > 0 && k.cards.some(id => have(id))],
+	['none', 'Sem nenhuma', k => !k.cards.some(id => have(id))],
+	['active', 'Ativos', k => data.active.includes(k.id)],
 ];
-const COMBO_SORTS = [['close', 'Mais perto de completar'], ['name', 'Nome'], ['size', 'Menos cartas']];
-let comboQ = '';
+const COMBO_SORTS = [['close', 'Mais perto de completar'], ['name', 'Nome'], ['size', 'Menos cartas'], ['level', 'Maior nível']];
+const COMBO_VIEWS = [['grid', 'Alinhados', 'Combo de 9 cartas ou mais ocupa duas colunas'], ['cols', 'Encaixados', 'Todos os cards com a mesma largura']];
+/** Assunto do bônus (#1496): o filtro e a cor da etiqueta. Todo tipo do KINDS está em um só; o test-album-combos.mjs confere. */
+const COMBO_TIPOS = [
+	['fis', 'Ataque físico', '--ui-bad', ['ATK', 'HIT', 'STR', 'CRIT', 'ASPD %', 'ATK %', 'Dano crítico %', 'Dano corpo a corpo %', 'Ignora DEF %', 'Dano em todos os tamanhos %', 'Área do ataque básico', 'Dano em monstro com pouca vida %', 'ATK e MATK de dia %']],
+	['dist', 'À distância', '--ui-warn', ['Dano à distância %', 'DEX']],
+	['mag', 'Mágico', '--ui-info', ['MATK', 'INT', 'MATK %', 'Ignora MDEF %', 'Dano mágico %', 'Conjuração variável %', 'Pós-conjuração %', 'Meteor Storm no ataque (0,1%)']],
+	['alvo', 'Contra tipos', '--ui-trait', ['Dano contra Demônio %', 'Dano contra Morto-vivo %', 'Dano contra Dragão %', 'Dano contra chefes %', 'Dano mágico contra Dragão %']],
+	['def', 'Defesa e vida', '--ui-ok', ['Max HP', 'DEF', 'MDEF', 'FLEE', 'VIT', 'Perfect Dodge', 'Max HP %', 'Regeneração de HP %', 'Redução de dano de chefes %', 'Segunda chance (min)', 'Max HP à noite %', 'Redução de dano de chefes à noite %']],
+	['sup', 'SP, cura e movimento', '--ui-ac', ['Max SP', 'AGI', 'Max SP %', 'Regeneração de SP %', 'Velocidade de movimento %', 'Poder de cura %', 'Custo de SP %', 'HP por abate', 'SP por abate', 'HP e SP por abate (0,1%)']],
+	['caca', 'Caça e ganhos', '--ui-spark', ['Chance de drop %', 'EXP %', 'Dust de MVP %', 'Caixas raras %', 'Drops de MVP %', 'Chance de carta %', 'Etel Dust por monstro (0,01%)', 'Material poupado %', 'Dust da Reciclagem %', 'Peso por carta repetida', 'Peso extra']],
+	['todos', 'Todos os atributos', '--ui-tx-3', ['Todos os atributos', 'LUK']],
+];
+const TIPO_DE = new Map(COMBO_TIPOS.flatMap(t => t[3].map(n => [n, t])));
+const comboTipos = k => new Set(k.bonus.map(([n]) => TIPO_DE.get(n)?.[0]));
+/** Combo de 9 cartas ou mais ocupa duas colunas: assim nenhum passa de duas fileiras e a grade fica alinhada. */
+const comboWide = k => k.cards.length > 8;
+/** Seções da aba (#1509): o que está ligado, os favoritos, o que já dá para ligar e o que ainda pede carta. Cada combo está em uma só. */
+const COMBO_SECTIONS = [
+	['on', 'Ativos', k => data.active.includes(k.id)],
+	['fav', 'Favoritos', k => isFav(k)],
+	['ready', 'Prontos para ativar', k => !comboMissing(k)],
+	['miss', 'Faltam cartas', () => true],
+];
+const comboSection = k => COMBO_SECTIONS.find(([, , fn]) => fn(k))[0];
+const isFav = k => prefs.comboFavs.includes(k.id);
+function toggleFav(k) {
+	prefs.comboFavs = isFav(k) ? prefs.comboFavs.filter(id => id !== k.id) : [...prefs.comboFavs, k.id];
+	prefs.save?.();
+	updateCombos();
+}
+function favButton(k) {
+	const on = isFav(k), b = btn(on ? '★' : '☆', () => toggleFav(k), `al-fav${on ? ' on' : ''}`);
+	b.title = on ? 'Tirar dos favoritos' : 'Favoritar: aparece antes dos outros';
+	b.setAttribute('aria-pressed', on);
+	return b;
+}
+let comboFav = false;   // só favoritos
+let comboQ = '', comboTipo = '', comboTroca = 0, comboUm = 0, comboLista = [];
+const comboNodes = new Map();   // id -> { sig, node }: o card só é refeito quando algo dele muda
 const comboText = k => `${k.name} ${k.cards.map(id => cat.get(id)?.name || '').join(' ')} ${bonusText(k.bonus)} ${k.bonus.map(([n]) => n).join(' ')}`.toLowerCase();
+const comboOf = id => combos.find(k => k.id === id);
+
+/** Etiqueta de estado: [texto, classe]. */
+function comboState(k) {
+	const missing = comboMissing(k), on = data.active.includes(k.id);
+	return on && !comboSlot(k) ? ['Acima do limite', ''] : on ? (missing ? ['Pausado', 'off'] : ['Ativo', 'on']) : missing ? [`Faltam ${missing}`, ''] : ['Pronto', 'ok'];
+}
+function comboBonusTags(k) {
+	const box = el('div', 'al-kbonus');
+	for (const pair of comboBonus(k)) {
+		const tag = el('span', FRASE[pair[0]] ? 'fx' : '', bonusText([pair]));
+		tag.style.setProperty('--c', `var(${TIPO_DE.get(pair[0])?.[2] || '--ui-line'})`);
+		box.append(tag);
+	}
+	if (k.script || !k.bonus.length) box.append(el('span', '', k.script ? 'Script próprio' : 'Sem bônus'));
+	return box;
+}
+function comboProgressLine(k) {
+	const row = el('div', 'al-kline'), prog = el('div', `ui-progress${comboMissing(k) ? '' : ' ok'}`), fill = el('i');
+	fill.style.setProperty('--v', `${Math.round(comboProgress(k) * 100)}%`);
+	prog.append(fill);
+	row.append(levelLine(k), prog, el('small', 'al-dim', `${k.cards.length - comboShort(k)} de ${k.cards.length} cartas`));
+	return row;
+}
+function comboMini(k, id, big = false) {
+	const n = comboNeed(k, id), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}${cat.get(id)?.tier === 3 ? ' mvp' : ''}`);
+	mini.append(hover(art(id, 'al-art', true), id));
+	if (big) mini.append(el('b', '', cat.get(id)?.name.replace(/ Card$/, '') || `#${id}`));
+	mini.append(el('div', have(id) >= n ? 'al-good' : '', `${Math.min(have(id), n)}/${n}`));
+	mini.addEventListener('click', () => { comboClose(false); prefs.tab = 'cards'; draw(); pick(id); });
+	return mini;
+}
+/** Botões do combo. O lugar do "Depositar" é o mesmo do texto das cópias: nada anda quando a mochila muda. */
+function comboActions(k) {
+	const row = el('div', 'al-kacts'), on = data.active.includes(k.id), waiting = comboTroca === k.id;
+	const left = comboCanDeposit(k) ? Object.assign(btn('Depositar', () => bagAsk(k)), { title: 'Depositar as cartas da mochila que faltam neste combo' }) : el('small', 'al-dim', `${k.need} ${k.need > 1 ? 'cópias' : 'cópia'} de cada`);
+	row.append(left, el('p'));
+	if (cfg.gm) row.append(btn('Editar', () => comboEditor(k)));
+	const locked = !on && comboMissing(k) > 0;   // cinza, e não a cor do tema apagada: de longe tem de dar para ver o que dá para ligar
+	row.append(Object.assign(btn(on ? 'Desativar' : waiting ? 'Cancelar' : 'Ativar', () => toggleCombo(k, !on), on || waiting || locked ? 'main' : 'main al-primary'), { disabled: locked }));
+	return row;
+}
+function comboCard(k) {
+	const [state, tone] = comboState(k);
+	const sig = JSON.stringify([k.name, k.need, k.cards.map(id => Math.min(have(id), comboNeed(k, id))), bonusText(comboBonus(k)), comboLevel(k), state, comboCanDeposit(k), comboTroca === k.id, isFav(k), cfg.gm, cfg.extra]);
+	const old = comboNodes.get(k.id);
+	if (old?.sig === sig) return old.node;
+	const node = el('div', `al-kcard ${tone === 'on' ? 'active' : comboMissing(k) ? 'miss' : 'done'}${comboWide(k) ? ' wide' : ''}`), head = el('div', 'al-khead'), name = el('b', '', k.name), row = el('div', 'al-row');
+	name.title = `${k.name}: ver grande, um a um`;
+	name.addEventListener('click', () => comboOpen(k));
+	head.append(favButton(k), name, el('span', `al-kstate ${tone}`, state));
+	row.append(...k.cards.map(id => comboMini(k, id)));
+	node.append(head, comboBonusTags(k), comboProgressLine(k), row, comboActions(k));
+	comboNodes.set(k.id, { sig, node });
+	return node;
+}
 
 function drawCombos() {
 	if (!COMBO_FILTERS.some(([v]) => v === prefs.comboShow)) prefs.comboShow = 'all';
-	const sum = el('div', 'al-csum'), bar = el('div', 'al-toolbar al-ctool'), chips = el('div', 'al-cchips'), list = el('div', 'al-combos');
-	// resumo: quantos combos completos (#372)
-	const done = combos.filter(k => !comboMissing(k)).length, used = data.active.length, limit = comboLimit();
-	const prog = el('div', 'ui-progress ok al-cprog'), fill = el('i');
-	fill.style.setProperty('--v', `${combos.length ? Math.round(done * 100 / combos.length) : 0}%`);
-	prog.append(fill);
-	sum.append(el('b', 'al-cdone', `${done} / ${combos.length}`), el('span', '', 'combos completos'), prog,
-		Object.assign(el('span', `al-con${used >= limit ? ' full' : used ? ' on' : ''}`, `${used} / ${limit} ativos`), { title: `Dá para ter ${limit} combos ativos ao mesmo tempo. Pausado também ocupa a vaga.` }));
-	const help = el('p', 'al-dim al-chelp', 'Combos não gastam cartas: usam as cópias guardadas no álbum (carta de MVP, 1). Se uma sair, o combo pausa (e segura a vaga) até você depositar de novo.');
-	// busca e ordem
-	const search = el('input'), sort = el('select');
-	search.type = 'search'; search.placeholder = 'Buscar combo, carta ou bônus'; search.value = comboQ;
-	for (const [v, t] of COMBO_SORTS) { const o = el('option', '', t); o.value = v; sort.append(o); }
-	sort.value = COMBO_SORTS.some(([v]) => v === prefs.comboSort) ? prefs.comboSort : 'close';
-	sort.title = 'Ordem';
-	search.addEventListener('input', () => { comboQ = search.value; drawComboList(list, chips); });
-	sort.addEventListener('change', () => { prefs.comboSort = sort.value; prefs.save?.(); drawComboList(list, chips); });
-	bar.append(UiTheme.search(search), sort);
-	if (cfg.gm) bar.append(btn('+ Novo combo', () => comboEditor(), 'al-primary'));
-	$('.al-wide').replaceChildren(sum, help, bar, chips, list);
-	drawComboList(list, chips);
+	if (!COMBO_SORTS.some(([v]) => v === prefs.comboSort)) prefs.comboSort = 'close';
+	if (!COMBO_VIEWS.some(([v]) => v === prefs.comboView)) prefs.comboView = 'grid';
+	if (!$('.al-kscroll')) buildCombos();
+	updateCombos();
 }
-function drawComboList(list, chips) {
-	const q = comboQ.trim().toLowerCase();
-	const found = q ? combos.filter(k => comboText(k).includes(q)) : combos.slice();
-	chips.replaceChildren(...COMBO_FILTERS.map(([v, t, fn, tip]) => {
-		const c = btn('', () => { prefs.comboShow = v; prefs.save?.(); drawComboList(list, chips); }, `ui-chip${prefs.comboShow === v ? ' on' : ''}`);
-		c.append(el('span', '', t), el('em', '', fmt(found.filter(fn).length)));
-		c.title = tip;
-		return c;
-	}));
-	const keep = COMBO_FILTERS.find(([v]) => v === prefs.comboShow)[2];
-	const shown = found.filter(keep);
-	const sort = prefs.comboSort || 'close';
-	if (sort === 'name') shown.sort((a, b) => a.name.localeCompare(b.name));
-	else if (sort === 'size') shown.sort((a, b) => a.cards.length - b.cards.length || a.name.localeCompare(b.name));
-	else shown.sort((a, b) => comboProgress(b) - comboProgress(a) || comboMissing(a) - comboMissing(b) || a.name.localeCompare(b.name));
-	list.replaceChildren();
-	for (const k of shown) {
-		const missing = comboMissing(k), on = data.active.includes(k.id), over = on && !comboSlot(k), live = on && !missing && !over;
-		const box = el('div', `al-combo${live ? ' active' : ''}${!missing ? ' done' : ''}`), infoBox = el('div', 'al-info'), row = el('div', 'al-row'), btns = el('div', 'al-btns');
-		const pct = Math.round(comboProgress(k) * 100), prog = el('div', `ui-progress${!missing ? ' ok' : ''} al-kprog`), fill = el('i');
-		fill.style.setProperty('--v', `${pct}%`);
-		prog.append(fill);
-		prog.title = `${pct}% das cópias`;
-		infoBox.append(el('b', '', k.name), el('span', `al-state${live ? ' on' : !missing && !on ? ' ready' : ''}`, over ? 'Acima do limite' : on ? (missing ? 'Pausado' : 'Ativo') : missing ? `Faltam ${missing} cópias` : 'Pronto para ativar'), prog,
-			el('span', 'al-good', bonusText(comboBonus(k)) || (k.script ? 'Script próprio' : 'Sem bônus')), levelLine(k), el('small', 'al-dim', `${k.cards.length} cartas · ${k.need} cópia${k.need > 1 ? 's' : ''} de cada`));
-		for (const id of k.cards) {
-			const n = comboNeed(k, id), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}`);
-			mini.append(hover(art(id, 'al-art', true), id), el('div', have(id) >= n ? 'al-good' : '', `${Math.min(have(id), n)}/${n}`));
-			mini.addEventListener('click', () => { prefs.tab = 'cards'; draw(); pick(id); });
-			row.append(mini);
-		}
-		if (on) btns.append(btn('Desativar', () => toggleCombo(k, false)));
-		else btns.append(Object.assign(btn('Ativar', () => toggleCombo(k, true), 'al-primary'), { disabled: missing > 0 }));
-		if (comboCanDeposit(k)) btns.append(btn('Depositar da mochila', () => bagAsk(k)));
-		if (cfg.gm) btns.append(btn('Editar', () => comboEditor(k)));
-		infoBox.append(btns);
-		box.append(infoBox, row);
-		list.append(box);
+/** Monta a aba uma vez só; daí em diante o updateCombos troca o que mudou. Rolagem, busca e foco continuam onde estavam. */
+function buildCombos() {
+	const slots = el('div', 'al-slots'), bar = el('div', 'al-toolbar al-ctool'), chips = el('div', 'al-cchips'), scroll = el('div', 'al-kscroll'), one = el('div', 'al-um'), search = el('input');
+	const select = (cls, title, list, value, set) => {
+		const s = el('select', cls);
+		s.title = title;
+		for (const [v, t] of list) { const o = el('option', '', t); o.value = v; s.append(o); }
+		s.value = value;
+		s.addEventListener('change', () => { set(s.value); prefs.save?.(); updateCombos(true); });
+		return s;
+	};
+	search.type = 'search'; search.placeholder = 'Buscar combo, carta ou bônus'; search.value = comboQ;
+	search.addEventListener('input', () => { comboQ = search.value; updateCombos(true); });
+	const views = el('span', 'ui-seg al-kviews');
+	for (const [v, t, tip] of COMBO_VIEWS) {
+		const b = btn(t, () => { prefs.comboView = v; prefs.save?.(); updateCombos(); });
+		b.dataset.view = v; b.title = tip;
+		views.append(b);
 	}
-	if (!list.children.length) list.append(el('div', 'al-empty', q ? 'Nenhum combo com essa busca neste filtro.' : 'Nenhum combo com esse filtro.'));
+	bar.append(UiTheme.search(search), select('al-kshow', 'Mostrar', COMBO_FILTERS, prefs.comboShow, v => { prefs.comboShow = v; }), select('al-ksort', 'Ordem', COMBO_SORTS, prefs.comboSort, v => { prefs.comboSort = v; }), views);
+	if (cfg.gm) bar.append(Object.assign(btn('+ Novo', () => comboEditor(), 'al-primary'), { title: 'Criar um combo' }));
+	const fav = btn('', () => { comboFav = !comboFav; updateCombos(true); }, 'ui-chip al-favchip');
+	fav.title = 'Mostrar só os favoritos';
+	fav.append(el('span', '', '★ Favoritos'), el('em'));
+	chips.append(fav);
+	for (const [v, t] of [['', 'Todos'], ...COMBO_TIPOS]) {
+		const b = btn('', () => { comboTipo = v; updateCombos(true); }, 'ui-chip');
+		b.dataset.tipo = v;
+		b.append(el('span', '', t), el('em'));
+		chips.append(b);
+	}
+	for (const [id, title] of COMBO_SECTIONS) {
+		const section = el('section', `al-sec ${id}`), h = el('h4');
+		h.title = 'Recolher ou abrir';
+		h.append(el('i'), el('span', '', title), el('em'));
+		h.addEventListener('click', () => { prefs.comboClosed = prefs.comboClosed.includes(id) ? prefs.comboClosed.filter(x => x !== id) : [...prefs.comboClosed, id]; prefs.save?.(); updateCombos(); });
+		section.append(h, el('div', 'al-kcards'));
+		scroll.append(section);
+	}
+	scroll.append(el('div', 'al-empty'));
+	comboNodes.clear();
+	$('.al-wide').replaceChildren(slots, bar, chips, scroll, one);
+}
+/** O primeiro card à vista que vai continuar na mesma seção: a lista se ajusta por ele, e o que se está olhando não anda. */
+function comboAnchor() {
+	const scroll = $('.al-kscroll'), top = scroll.getBoundingClientRect().top;
+	if (!scroll.scrollTop) return null;
+	for (const k of comboLista) {
+		const node = comboNodes.get(k.id)?.node, box = node?.isConnected && node.getBoundingClientRect();
+		if (box && box.bottom > top + 40 && node.closest('.al-sec').classList.contains(comboSection(k))) return { id: k.id, y: box.top };
+	}
+	return null;
+}
+/** `top`: a lista mudou por escolha do jogador (busca, filtro, ordem), então começa do alto. */
+function updateCombos(top = false) {
+	const q = comboQ.trim().toLowerCase(), wide = $('.al-wide'), scroll = wide.querySelector('.al-kscroll'), anchor = top ? null : comboAnchor();
+	const base = combos.filter(k => (!q || comboText(k).includes(q)) && (!comboFav || isFav(k)));
+	const show = wide.querySelector('.al-kshow');
+	COMBO_FILTERS.forEach(([, t, fn], i) => { show.options[i].textContent = `${t} (${fmt(base.filter(fn).length)})`; });
+	const found = base.filter(COMBO_FILTERS.find(([v]) => v === prefs.comboShow)[2]);
+	for (const b of wide.querySelectorAll('.al-cchips [data-tipo]')) {
+		b.classList.toggle('on', b.dataset.tipo === comboTipo);
+		b.querySelector('em').textContent = fmt(b.dataset.tipo ? found.filter(k => comboTipos(k).has(b.dataset.tipo)).length : found.length);
+	}
+	const favs = wide.querySelector('.al-favchip');
+	favs.classList.toggle('on', comboFav);
+	favs.querySelector('em').textContent = fmt(combos.filter(isFav).length);
+	for (const b of wide.querySelectorAll('.al-kviews button')) b.classList.toggle('on', b.dataset.view === prefs.comboView);
+	const name = (a, b) => a.name.localeCompare(b.name), close = (a, b) => comboProgress(b) - comboProgress(a) || comboMissing(a) - comboMissing(b) || name(a, b);
+	const sorted = found.filter(k => !comboTipo || comboTipos(k).has(comboTipo))
+		.sort({ name, size: (a, b) => a.cards.length - b.cards.length || name(a, b), level: (a, b) => comboLevel(b) - comboLevel(a) || close(a, b) }[prefs.comboSort] || close);
+	comboLista = [];
+	for (const [id] of COMBO_SECTIONS) {
+		const list = sorted.filter(k => comboSection(k) === id), section = wide.querySelector(`.al-sec.${id}`);
+		section.hidden = !list.length;
+		section.classList.toggle('closed', prefs.comboClosed.includes(id));
+		section.querySelector('em').textContent = id === 'on' ? `${data.active.length} de ${comboLimit()}` : fmt(list.length);
+		CardGrid.show(section.querySelector('.al-kcards'), list.map(comboCard), { wide: prefs.comboView === 'grid' && id !== 'on' });   // ativos sempre com a mesma largura: cabem numa linha só
+		comboLista.push(...list);
+	}
+	wide.querySelector('.al-empty').textContent = comboLista.length ? '' : comboFav && !prefs.comboFavs.length ? 'Nenhum favorito ainda: clique na estrela de um combo.' : q ? 'Nenhum combo com essa busca neste filtro.' : 'Nenhum combo com esse filtro.';
+	if (top) scroll.scrollTop = 0;
+	else if (anchor) scroll.scrollTop += comboNodes.get(anchor.id).node.getBoundingClientRect().top - anchor.y;
+	drawSlots();
+	if (comboUm) { const k = comboOf(comboUm); if (k) drawOne(k); else comboClose(); }
+}
+/** Vagas dos combos ativos: sempre todas no lugar, cheias ou não. */
+function drawSlots() {
+	const box = $('.al-slots'), active = data.active.map(comboOf).filter(Boolean), total = Math.max(comboLimit(), active.length);
+	if (comboTroca && (!comboFull() || !comboOf(comboTroca))) comboTroca = 0;
+	box.classList.toggle('troca', !!comboTroca);
+	box.style.setProperty('--n', Math.min(total, 6));
+	box.replaceChildren(...Array.from({ length: total }, (_, i) => {
+		const k = active[i], slot = el('div', `al-slot${k ? '' : ' free'}`), name = el('span', '', k ? k.name : 'Vaga livre');
+		slot.append(name);
+		if (!k) return slot;
+		const paused = comboMissing(k) > 0, over = !comboSlot(k);
+		if (paused || over) slot.classList.add('off');
+		name.title = `${k.name}${paused ? ' (pausado: falta carta)' : over ? ' (acima do limite, não conta)' : ''}: ${bonusText(comboBonus(k)) || 'script próprio'}`;
+		name.addEventListener('click', () => comboFind(k));
+		slot.append(btn(comboTroca ? 'Trocar' : 'Tirar', () => (comboTroca ? swapCombo(k, comboOf(comboTroca)) : toggleCombo(k, false))));
+		return slot;
+	}));
+}
+/** Leva a lista até o card (tirando os filtros, se ele estiver escondido) e o destaca por um instante. */
+function comboFind(k) {
+	if (!comboLista.includes(k)) {
+		comboQ = ''; comboTipo = ''; comboFav = false; prefs.comboShow = 'all';
+		const input = $('.al-ctool input');
+		input.value = ''; $('.al-kshow').value = 'all';
+		updateCombos();
+	}
+	const node = comboNodes.get(k.id)?.node, scroll = $('.al-kscroll'), shut = comboSection(k);
+	if (prefs.comboClosed.includes(shut)) { prefs.comboClosed = prefs.comboClosed.filter(x => x !== shut); prefs.save?.(); updateCombos(); }
+	if (!node?.isConnected) return;
+	scroll.scrollTop += node.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 10;
+	node.classList.add('found');
+	setTimeout(() => node.classList.remove('found'), 1500);
+}
+// ---- um a um: o combo grande no lugar da lista, com ← e →
+function comboOpen(k) { comboUm = k.id; ItemTooltip.hide(); $('.al-wide').classList.add('um'); drawOne(k); $('.al-um-body').scrollTop = 0; }
+function comboClose(find = true) {
+	if (!comboUm) return;
+	const k = comboOf(comboUm);
+	comboUm = 0;
+	ItemTooltip.hide();
+	$('.al-wide').classList.remove('um');
+	$('.al-um')?.replaceChildren();
+	if (find && k) comboFind(k);
+}
+function comboStep(step) {
+	const i = comboLista.findIndex(k => k.id === comboUm), k = comboLista[(i + step + comboLista.length) % comboLista.length];
+	if (k) comboOpen(k);
+}
+function drawOne(k) {
+	const [state, tone] = comboState(k), head = el('div', 'al-um-head'), body = el('div', 'al-um-body'), row = el('div', 'al-row'), i = comboLista.indexOf(k), top = $('.al-um-body')?.scrollTop || 0;
+	head.append(Object.assign(btn('←', () => comboStep(-1)), { title: 'Anterior (seta para a esquerda)' }), el('span', 'n', i < 0 ? '' : `${i + 1} de ${comboLista.length}`), Object.assign(btn('→', () => comboStep(1)), { title: 'Próximo (seta para a direita)' }),
+		favButton(k), el('b', '', k.name), el('span', `al-kstate ${tone}`, state), Object.assign(btn('Voltar', () => comboClose()), { title: 'Voltar aos cards (Esc)' }));
+	row.append(...k.cards.map(id => comboMini(k, id, true)));
+	body.append(comboBonusTags(k), comboProgressLine(k), comboActions(k), row);
+	$('.al-um').replaceChildren(head, body);
+	body.scrollTop = top;
 }
 const comboFull = () => data.active.length >= comboLimit();
-const toggleCombo = (k, on) => on && comboFull() ? setMessage(`Limite de ${comboLimit()} combos ativos. Desative um para ativar ${k.name}.`, 'error') : act(async () => { data.active = (await request(`combo ${on ? 'on' : 'off'} ${k.id}`)).active; setMessage(on ? `${k.name} ativado.` : `${k.name} desativado.`, 'good'); busy = false; await refresh(true); });
+/** Com as vagas cheias, "Ativar" pede para escolher nas vagas quem sai; clicar de novo desiste. */
+function toggleCombo(k, on) {
+	if (on && comboFull()) {
+		comboTroca = comboTroca === k.id ? 0 : k.id;
+		updateCombos();
+		if (comboTroca) { if (comboUm) comboClose(); setMessage(`${comboLimit() > 1 ? `As ${comboLimit()} vagas estão cheias` : 'A vaga está cheia'}. Escolha em cima quem sai para ${k.name} entrar.`, 'warn'); }
+		return;
+	}
+	act(async () => { data.active = (await request(`combo ${on ? 'on' : 'off'} ${k.id}`)).active; setMessage(on ? `${k.name} ativado.` : `${k.name} desativado.`, 'good'); busy = false; await refresh(true); });
+}
+/** Tira um e põe o outro. Se o segundo pedido falhar, o que saiu volta. */
+function swapCombo(out, into) {
+	act(async () => {
+		comboTroca = 0;
+		data.active = (await request(`combo off ${out.id}`)).active;
+		try { data.active = (await request(`combo on ${into.id}`)).active; } catch (error) {
+			try { data.active = (await request(`combo on ${out.id}`)).active; } catch (_e) { /* o erro que importa é o primeiro */ }
+			updateCombos();
+			throw error;
+		}
+		setMessage(`${into.name} entrou no lugar de ${out.name}.`, 'good'); busy = false; await refresh(true);
+	});
+}
 /** Linhas [tipo, valor] editáveis. Devolve o contêiner; `.read()` lê os pares. */
 function bonusRows(list) {
 	const box = el('div', 'al-rows');
@@ -862,6 +1070,8 @@ function draw() {
 	root().querySelectorAll('.al-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
 	$('.al-left').hidden = $('.al-detail').hidden = tab !== 'cards';
 	$('.al-wide').hidden = tab === 'cards';
+	$('.al-wide').classList.toggle('combos', tab === 'combos');
+	if (tab !== 'combos') { comboTroca = 0; comboClose(false); }
 	$('.al-split').hidden = tab !== 'cards';
 	$('.al-filters').style.display = tab === 'cards' ? '' : 'none';   // só a aba Cartas tem filtros: nas outras a barra some sem deixar espaço
 	$('.al-show').value = prefs.show; $('.al-sort').value = prefs.sort;
@@ -886,36 +1096,32 @@ function draw() {
 // Alça no canto: largura da janela e altura da área principal. Divisória: largura do detalhe.
 // Ao mudar a janela, só a lista de cartas acompanha (o detalhe tem largura própria). Tudo fica salvo.
 const clamp = (min, v, max) => Math.max(min, Math.min(v, Math.max(min, max)));
-function applySize(host) {
-	if (prefs.w) host.style.width = `${prefs.w}px`;
-	if (prefs.mh) $('.al-main').style.height = `${prefs.mh}px`;
-	if (prefs.dw) $('.al-detail').style.width = `${prefs.dw}px`;
+/** Largura do detalhe da aba Cartas: a guardada, sem deixar a lista com menos de ~1 coluna grande. */
+function fitDetail() {
+	const width = $('#AlbumWindow').offsetWidth;
+	if (width) $('.al-detail').style.width = `${clamp(320, prefs.dw || 480, Math.max(320, width - 420))}px`;
 }
-function resizable(host) {
-	applySize(host);
-	const drag = (handle, onMove) => handle.addEventListener('pointerdown', event => {
+/** Divisória entre a lista e o detalhe. O tamanho da janela é do WinResize e do WinMax. */
+function splitter() {
+	const handle = $('.al-split');
+	handle.addEventListener('pointerdown', event => {
 		if (event.button !== 0) return;
 		event.preventDefault(); event.stopPropagation();
 		handle.setPointerCapture(event.pointerId);
-		const start = { x: event.clientX, y: event.clientY, w: host.offsetWidth, h: $('.al-main').offsetHeight, d: $('.al-detail').offsetWidth };
-		const move = e => { onMove(e.clientX - start.x, e.clientY - start.y, start); applySize(host); };
+		const x = event.clientX, from = $('.al-detail').offsetWidth;
+		const move = e => { prefs.dw = clamp(320, from - (e.clientX - x), $('#AlbumWindow').offsetWidth - 420); fitDetail(); };
 		const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); prefs.save?.(); };
 		handle.addEventListener('pointermove', move);
 		handle.addEventListener('pointerup', up);
 		handle.addEventListener('pointercancel', up);
 	});
-	drag($('.al-grip'), (dx, dy, s) => {
-		prefs.w = clamp(900, s.w + dx, window.innerWidth - host.offsetLeft - 4);
-		prefs.mh = clamp(300, s.h + dy, window.innerHeight - host.offsetTop - 190);
-		prefs.dw = clamp(320, prefs.dw || s.d, prefs.w - 420);  // a lista nunca fica menor que ~1 coluna grande
-	});
-	drag($('.al-split'), (dx, _dy, s) => { prefs.dw = clamp(320, s.d - dx, host.offsetWidth - 420); });
 }
 
 function help() {
 	dialog('Como funciona', [
 		el('p', '', `Deposite cartas para completá-las: carta normal precisa de ${cfg?.need[1] ?? 10} cópias, de chefe ${cfg?.need[2] ?? 3} e de MVP ${cfg?.need[3] ?? 1}. Completa, ela dá um bônus pequeno e permanente para todos os personagens da conta.`),
-		el('p', '', 'Os marcos do álbum e a coleção de MVPs somam bônus maiores, inclusive chance de drop. Os combos usam as cartas já guardadas, sem gastar nada; dá para ter ' + comboLimit() + ' ativos ao mesmo tempo.'),
+		el('p', '', 'Os marcos do álbum e a coleção de MVPs somam bônus maiores, inclusive chance de drop. Os combos usam as cartas já guardadas, sem gastar nada; dá para ter ' + comboLimit() + ' ativos ao mesmo tempo. Se uma carta sair do álbum, o combo pausa, segura a vaga e volta quando você depositar de novo.'),
+		el('p', '', 'Na aba Combos, clique no nome de um combo para ver grande e passe para o próximo com ← e →. Com as vagas cheias, Ativar deixa você escolher em cima quem sai. A estrela favorita um combo: ele aparece antes dos outros.'),
 		el('p', '', `Combo evolui: com todas as cartas comuns e de chefe dele completas, o bônus de atributo e de dano sobe ${evoPct(2)}%; com o dobro das cópias, ${evoPct(3)}%. Carta de MVP não conta para o nível.`),
 		el('p', '', 'Passe o mouse numa carta para ver o efeito dela; clique direito abre o detalhe do jogo; clique na arte do detalhe para ver a carta grande. Cartas com o selo verde estão na sua mochila.'),
 		el('p', '', 'Sacar devolve a carta para a mochila; se ela deixar de estar completa, o bônus sai até você depositar de novo. Cópias além da meta saem sem tirar bônus.')], []);
@@ -942,7 +1148,10 @@ win.init = function () {
 	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.al-title');
-	resizable(this._host);
+	splitter();
+	const box = () => $('#AlbumWindow');
+	resizer = WinResize.attach(this, { box, prefs, min: { w: 900, h: 560 }, onResize: fitDetail });
+	maxer = WinMax.attach(this, { box, prefs, restore: () => resizer.apply(), onChange: fitDetail });
 	const options = (sel, label, list, from = 0) => $(sel).append(...[['', label], ...list.map((text, i) => [i + from, text]).filter(([, t]) => t)].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
 	options('.al-ftier', 'Todos os tipos', TIERS.slice(1), 1);
 	options('.al-cat', 'Qualquer lugar', CATS);
@@ -963,16 +1172,26 @@ win.init = function () {
 		get: hotkey.key, set: hotkey.set
 	});
 };
-win.onAppend = function () { hookInventory(); draw(); };
+win.onAppend = function () { resizer.apply(); maxer.apply(); hookInventory(); draw(); };
 win.onKeyDown = function (event) {
+	const one = comboUm && $('.al-over').hidden && prefs.tab === 'combos';
+	if (one && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.composedPath?.()[0]?.tagName || '')) {
+		comboStep(event.key === 'ArrowLeft' ? -1 : 1);
+		event.preventDefault();
+		return false;
+	}
 	if (event.key !== 'Escape') return true;
-	if (!$('.al-over').hidden) closeDialog(); else this.close();
+	if (!$('.al-over').hidden) closeDialog();
+	else if (one) comboClose();
+	else if (comboTroca) { comboTroca = 0; updateCombos(); }
+	else this.close();
 	return false;
 };
 win.onRemove = function () {
 	keyControl?.cancel?.();
 	ItemTooltip.hide();
-	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
+	if (!maxer.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
+	prefs.save?.();
 };
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');

@@ -6,24 +6,35 @@ const cut = re => { const m = re.exec(A); if (!m) throw Error(`não achei ${re}`
 let bad = 0;
 const ck = (n, ok, x = '') => { if (!ok) bad++; console.log(ok ? 'OK   ' : 'FALHA', n, ok ? '' : JSON.stringify(x)); };
 const janela = (cfg, active) => new Function('cfg', 'data', `
-	const msgs = [], pedidos = [];
-	let busy = false;
-	const setMessage = (t, tom) => { msgs.push([t, tom]); }, refresh = async () => {}, act = fn => fn();
-	const request = async linha => { pedidos.push(linha); return { active: data.active }; };
-	${cut(/const comboLimit = [^\n]*\n/)}${cut(/const comboSlot = [^\n]*\n/)}${cut(/const comboFull = [^\n]*\n/)}${cut(/const toggleCombo = [^\n]*\n/)}
-	return { comboLimit, comboSlot, comboFull, toggleCombo, msgs, pedidos };`)(cfg, { active });
+	const msgs = [], pedidos = [], fechou = [];
+	let busy = false, comboTroca = 0, comboUm = 0, falha = 0;
+	const setMessage = (t, tom) => { msgs.push([t, tom]); }, refresh = async () => {}, updateCombos = () => {}, comboClose = () => fechou.push(1);
+	const act = async fn => { try { await fn(); } catch (e) { setMessage(e.message, 'error'); } };
+	const request = async linha => { pedidos.push(linha); const [, op, id] = linha.split(' '); if (op === 'on' && falha) { falha = 0; throw Error('caiu'); } data.active = op === 'on' ? [...data.active, +id] : data.active.filter(x => x !== +id); return { active: data.active }; };
+	${cut(/const comboLimit = [^\n]*\n/)}${cut(/const comboSlot = [^\n]*\n/)}${cut(/const comboFull = [^\n]*\n/)}${cut(/function toggleCombo[\s\S]*?\n}\n/)}${cut(/function swapCombo[\s\S]*?\n}\n/)}
+	return { comboLimit, comboSlot, toggleCombo, swapCombo, msgs, pedidos, data, troca: () => comboTroca, cair: () => { falha = 1; } };`)(cfg, { active });
+const vez = () => new Promise(r => setTimeout(r, 5));
 ck('sem resposta do servidor: 4', janela({}, []).comboLimit() === 4);
 ck('usa o limite configurado', janela({ combos: 6 }, []).comboLimit() === 6);
-const cheia = janela({ combos: 4 }, [1000, 1006, 1011, 1022]);
-cheia.toggleCombo({ id: 1015, name: 'Niflheim' }, true);
-ck('cheio: avisa e não manda pedido', cheia.pedidos.length === 0 && /Limite de 4/.test(cheia.msgs[0]?.[0]) && cheia.msgs[0][1] === 'error', cheia.msgs);
-cheia.toggleCombo({ id: 1000, name: 'Campos' }, false);
-ck('cheio: desativar continua funcionando', cheia.pedidos.join() === 'combo off 1000', cheia.pedidos);
-const vaga = janela({ combos: 4 }, [1000, 1006, 1011]);
-vaga.toggleCombo({ id: 1015, name: 'Niflheim' }, true);
+const cheia = janela({ combos: 4 }, [1000, 1006, 1011, 1022]), niflheim = { id: 1015, name: 'Niflheim' }, campos = { id: 1000, name: 'Campos' };
+cheia.toggleCombo(niflheim, true);
+ck('cheio: pede quem sai e não manda pedido', cheia.pedidos.length === 0 && cheia.troca() === 1015 && /4 vagas estão cheias/.test(cheia.msgs[0]?.[0]) && cheia.msgs[0][1] === 'warn', cheia.msgs);
+cheia.toggleCombo(niflheim, true);
+ck('cheio: clicar de novo desiste', cheia.troca() === 0 && cheia.pedidos.length === 0);
+cheia.swapCombo(campos, niflheim); await vez();
+ck('troca: tira um e põe o outro', cheia.pedidos.join() === 'combo off 1000,combo on 1015' && cheia.data.active.join() === '1006,1011,1022,1015', cheia.pedidos);
+const cai = janela({ combos: 4 }, [1000, 1006, 1011, 1022]); cai.cair(); cai.swapCombo(campos, niflheim); await vez();
+ck('troca que falha no meio devolve quem saiu', cai.data.active.includes(1000) && cai.data.active.length === 4 && cai.msgs.at(-1)[1] === 'error', cai.data.active);
+const vaga = janela({ combos: 4 }, [1000, 1006, 1011]); vaga.toggleCombo(niflheim, true); await vez();
 ck('com vaga: manda o pedido', vaga.pedidos.join() === 'combo on 1015', vaga.pedidos);
 const baixou = janela({ combos: 2 }, [1000, 1006, 1011]);
 ck('limite baixado: só os dois primeiros contam', [1000, 1006, 1011, 1015].map(id => baixou.comboSlot({ id })).join() === 'true,true,false,false');
+// Cards (#1496): assunto de cada bônus e a arrumação das colunas
+const { columnsFor } = await import('../../patches/theme/CardGrid.js');
+ck('colunas pela largura', [300, 612, 622, 938, 2600].map(w => columnsFor(w, 306, 10)).join() === '1,1,2,3,8', [300, 612, 622, 938, 2600].map(w => columnsFor(w, 306, 10)));
+const tipos = new Function(`${cut(/const KINDS = \[[\s\S]*?\];/)}\n${cut(/const COMBO_TIPOS = \[[\s\S]*?\n\];/)} const n = COMBO_TIPOS.flatMap(t => t[3]); return { falta: KINDS.filter(k => !n.includes(k)), sobra: n.filter(k => !KINDS.includes(k)), dobro: n.filter((k, i) => n.indexOf(k) !== i) };`)();
+ck('todo tipo de bônus está em um assunto, e em um só', !tipos.falta.length && !tipos.sobra.length && !tipos.dobro.length, tipos);
+
 // Tipos de bônus (#1479): o servidor grava o índice, então as duas listas têm de ser iguais.
 const cpp = fs.readFileSync(new URL('../../third-party/midgard/files/src/map/midgard/album.cpp', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const servidor = [.../const s_kind KINDS\[\] = \{([\s\S]*?)\n\};/.exec(cpp)[1].matchAll(/\{ "([^"]+)"/g)].map(m => m[1]);
