@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import io
 import json
+import socket
 import struct
 import sys
 import tempfile
@@ -62,6 +63,16 @@ class Studio(BaseHTTPRequestHandler):
     listas, packs, refuse, log, tipos = {}, {}, set(), [], ['cabeca', 'capa', 'arma', 'escudo', 'monstro', 'npc']
     limites = {'fio': 8388608, 'aberto': 41943040, 'arquivos': 800, 'itens': 6000, 'versoes': 60}
     fail, ask, busy, overlap, after = [], 3000, 0, False, None
+    protocol_version = 'HTTP/1.1'
+    links, cut = [], []   # ligações abertas; `cut` = o que fazer com os próximos pacotes: 'corpo', 'resposta', 'depois', 'morre'
+
+    def setup(self):
+        super().setup()
+        type(self).links.append(self.connection)
+
+    def drop(self):
+        self.close_connection = True
+        self.connection.shutdown(socket.SHUT_RDWR)
 
     def log_message(self, *_):
         pass
@@ -88,6 +99,12 @@ class Studio(BaseHTTPRequestHandler):
         cls.busy += 1
         cls.overlap |= cls.busy > 1
         try:
+            cut = cls.cut.pop(0) if cls.cut and '/pacote/' in self.path else ''
+            if cut in ('corpo', 'morre'):   # a ligação cai com o pacote pela metade
+                self.rfile.read(int(self.headers['Content-Length']) // 2)
+                if cut == 'morre':
+                    threading.Thread(target=cls.die, daemon=True).start()
+                return self.drop()
             raw = self.rfile.read(int(self.headers.get('Content-Length') or 0))
             url = urlsplit(self.path)
             cls.log.append((self.command, url.path.rsplit('acervo', 1)[-1]))
@@ -116,9 +133,14 @@ class Studio(BaseHTTPRequestHandler):
                 cls.refuse.add(h)
                 return self.answer(400, {'ok': False, 'erro': 'não abre'})
             cls.packs[h] = raw
-            self.answer(200, {'ok': True})
-            if cls.after:
+            if cls.after:   # antes da resposta: o launcher já manda o seguinte assim que ela chega
                 cls.after(h)
+            if cut == 'resposta':   # guardou, mas a resposta não chega inteira
+                self.wfile.write(b'HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\n{"ok"')
+                return self.drop()
+            self.answer(200, {'ok': True})
+            if cut == 'depois':   # responde certo e fecha calado, como o nginx com uma ligação parada
+                self.drop()
         finally:
             cls.busy -= 1
 
@@ -319,6 +341,84 @@ job, log = run(url, BANK)
 check('Studio de antes: não insiste', job.state['fase'] == 'antigo' and len(log) == 1, log)
 Studio.fail = [409]
 Studio.packs.clear(), Studio.listas.clear()
+
+# ---- uma ligação só, e o que acontece quando ela cai (#1467)
+def load(cut=(), sleep=None) -> tuple[acervo.Trabalho, list, list]:
+    """Uma carga inteira num Studio vazio: (trabalho, esperas que ele fez, pacotes mandados)."""
+    Studio.packs.clear(), Studio.listas.clear(), Studio.refuse.clear(), Studio.fail.clear(), Studio.log.clear(), Studio.links.clear()
+    Studio.cut[:] = cut
+    waits = []
+
+    def rest(seconds):
+        if seconds != acervo.PAUSE:
+            waits.append(seconds)
+            if sleep:
+                sleep()
+    job = acervo.Trabalho(home, data, project, url, CODE, lambda: json.loads(json.dumps(BANK)), None, sleep=rest)
+    job.run()
+    return job, waits, [p.rsplit('/', 1)[1] for _, p in Studio.log if '/pacote/' in p]
+
+
+whole = lambda job: job.state['fase'] == 'ok' and len(Studio.listas) == 6 and all(not Studio.missing(t) for t in Studio.listas)
+job, waits, packs = load()
+check('a carga inteira vai por uma ligação só', whole(job) and len(Studio.links) == 1 and not waits, (job.state, len(Studio.links)))
+for cut, name in (('corpo', 'caiu no meio de um pacote'), ('resposta', 'caiu no meio da resposta'), ('depois', 'o servidor fechou a ligação calado')):
+    job, waits, packs = load([cut])
+    check(f'{name}: tenta de novo na hora, em outra ligação', whole(job) and not waits and len(Studio.links) == 2, (job.state, waits, len(Studio.links)))
+job, waits, packs = load(['corpo'] * 4)
+check('caindo várias vezes seguidas: passa a esperar, e termina', whole(job) and waits == [5, 10], (job.state, waits))
+
+
+def die():   # o servidor cai de verdade: fecha a porta e todas as ligações
+    global server
+    server.shutdown()
+    server.server_close()
+    for link in Studio.links:
+        try:
+            link.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    down.set()
+
+
+def back():
+    global server
+    if down.wait(10) and server.fileno() == -1:
+        server = ThreadingHTTPServer(('127.0.0.1', int(url.rsplit(':', 1)[1])), Studio)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+down, Studio.die = threading.Event(), staticmethod(die)
+job, waits, packs = load(['', '', 'morre'], back)
+check('servidor reiniciado no meio da carga: segue de onde parou', whole(job) and waits == [5] and len(packs) == len(set(packs)), (job.state, waits, packs))
+
+real, tries = acervo.http.client.HTTPConnection.connect, []
+
+
+def deaf(self):   # a resposta da ligação não chega ao PC
+    tries.append(self.timeout)
+    if len(tries) <= lost:
+        raise TimeoutError('timed out')
+    real(self)
+
+
+acervo.http.client.HTTPConnection.connect, lost = deaf, 1
+job, waits, packs = load()
+check('ligação sem resposta: desiste em 5 s e tenta de novo na hora', whole(job) and not waits and tries == [acervo.CONNECT] * 2 and acervo.CONNECT <= 5, (waits, tries))
+tries.clear()
+lost = 99
+job, waits, packs = load()
+check('sem rede de verdade: as esperas longas, e sai dizendo por quê', job.state['fase'] == 'erro' and waits == list(acervo.RETRY) and len(tries) == acervo.FAST + 1 + len(acervo.RETRY), (job.state, waits, len(tries)))
+acervo.http.client.HTTPConnection.connect = real
+link = acervo.Ligacao(url)
+Studio.fail[:] = [302, 503]
+check('redirecionamento não é seguido; recusa não derruba a ligação', [link.ask('GET', '/api/entrada/acervo?v=1', None, {'Authorization': 'Bearer ' + CODE})[0] for _ in range(3)] == [302, 503, 200] and link.opened == 1, link.opened)
+check('o limite curto é só para ligar', link.conn.sock.gettimeout() == acervo.TIMEOUT)
+link.used -= acervo.IDLE + 1
+link.ask('GET', '/api/entrada/acervo?v=1', None, {'Authorization': 'Bearer ' + CODE})
+check('ligação parada há muito tempo: abre outra', link.opened == 2)
+link.close()
+check('https confere o certificado e o nome', (lambda c: c.verify_mode == 2 and c.check_hostname)(acervo.Ligacao('https://exemplo.invalid').make()._context))
 
 # ---- quem chama o trabalho
 class Proc:
