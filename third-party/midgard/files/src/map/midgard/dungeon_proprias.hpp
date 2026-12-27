@@ -19,12 +19,150 @@ vida=110000,180000,260000
 reviver=3,3,1
 tempo=900,1200,1500
 reacao=2600,2000,1600
+golpe=12,18,24
+calor=15,20,25
 etapa=ondas;n=3;mob=30906;qtd=12;vida=800,1500,2500;em=58.82,94.82,58.45,94.45;fala=Quem ousa pisar nas minhas cinzas?
-etapa=chefe;ate=75;usa=brasa;fala=O trono ainda queima. Venha.
-etapa=selos;prazo=45000,38000,32000;vida=12;m=30902@76.76,30903@87.64,30904@76.52,30905@65.64;fala=Meus guardiões não vão deixar você me tocar!
-etapa=chefe;ate=50;usa=chuva,ajudantes;fala=Então que tudo vire cinza!
+etapa=chefe;ate=75;usa=brasa,golpe;fala=O trono ainda queima. Venha.
+etapa=selos;prazo=45000,38000,32000;vida=30,20,12;m=30902@76.76,30903@87.64,30904@76.52,30905@65.64;fala=Meus guardiões não vão deixar você me tocar!
+etapa=chefe;ate=50;usa=chuva,ajudantes,golpe,calor;fala=Então que tudo vire cinza!
 etapa=escudo;prazo=20000;vida=60;segura=92.80.4;fala=Eclipse!
-etapa=chefe;ate=0;usa=brasa,coroa,ajudantes;fala=Vocês vão queimar comigo...
+etapa=chefe;ate=0;usa=brasa,coroa,ajudantes,golpe,calor;fala=Vocês vão queimar comigo...
+)" },
+	{ 90002, R"(
+nome=Frozen Requiem
+mapa=dg_frost
+entra=99,92
+centro=99,109
+nivel=250
+chefe=30910
+elem=gelo
+vida=100000,165000,240000
+reviver=3,3,1
+tempo=900,1200,1500
+reacao=2600,2100,1700
+golpe=10,15,20
+calor=10,14,18
+fogo=85.109,113.109,99.123,99.95
+ajudante=30913
+ajudante_vida=350
+ajuda_em=81.109,117.109,99.129,99.89
+etapa=ondas;n=2;mob=30911;qtd=10;vida=900,1700,2800;em=84.118,114.118,84.100,114.100;fala=Quem traz calor para dentro do meu silêncio?
+etapa=chefe;ate=75;usa=frio,linha,golpe;fala=Ajoelhe-se. O frio faz o resto.
+etapa=selos;livre=1;acende=1;usa=frio;prazo=50000,44000,38000;vida=25,16,11;m=30912@87.121,30912@111.121,30912@87.97,30912@111.97;fala=Apaguem-se, todas as chamas!
+etapa=chefe;ate=40;usa=frio,linha,ajudantes,golpe,calor;fala=Meus mortos ainda cantam. Escutem.
+etapa=chefe;ate=0;usa=frio,linha,grade,golpe,calor;fala=Então que tudo pare. Até a última respiração.
+)" },
+	{ 90003, R"(
+nome=Clockwork Verdict
+mapa=dg_clock
+entra=50,33
+centro=50,50
+nivel=250
+chefe=30920
+elem=tempo
+parado=1
+sala=42
+relogio=13
+vida=105000,170000,245000
+reviver=3,3,1
+tempo=900,1200,1500
+reacao=2600,2100,1700
+golpe=10,15,20
+calor=12,16,20
+etapa=ondas;n=3;mob=30921;qtd=8;vida=900,1700,2800;em=50.72,72.50,50.28,28.50;fala=Vocês chegaram atrasados. Todos chegam.
+etapa=chefe;ate=70;usa=ponteiro,brasa,golpe;fala=Os ponteiros não esperam por ninguém.
+etapa=salvos;n=3,4,5;tipo=horas;prazo=8500,7000,6000;some=0,1,1;pct=90;fala=O tribunal está reunido. Digam-me: que horas são?
+etapa=chefe;ate=35;usa=ponteiro,grade,golpe,calor;fala=Protesto negado.
+etapa=chefe;ate=0;usa=ponteiro,salvos,brasa,golpe,calor;tipo=horas;prazo=8500,7000,6000;some=0,1,1;pct=90;fala=A sentença é a mesma para todos: o fim do tempo.
+)" },
+	{ 90004, R"(
+nome=Dawn and Dusk
+mapa=dg_twins
+entra=49,36
+centro=49,50
+nivel=250
+chefe=30930
+chefe2=30931
+elem=luz
+sala=44
+vida=110000,180000,260000
+reviver=3,3,1
+tempo=900,1200,1500
+reacao=2600,2100,1700
+golpe=7,10,13
+calor=12,16,20
+etapa=ondas;n=2;mob=30932;mob2=30933;qtd=10;vida=900,1700,2800;em=36.58,62.58,36.42,62.42;fala=Irmã, temos visitas. Que o dia e a noite os recebam.
+etapa=chefe;ate=70;usa=brasa,golpe;fala=O que fere uma, a outra carrega.
+etapa=ondas;n=2;mob=30932;mob2=30933;qtd=14;vida=1100,2100,3400;em=36.58,62.58,36.42,62.42;fala=Guardas do céu, de pé!
+etapa=chefe;ate=35;usa=polar,linha,golpe;fala=Escolham um lado. Ou nós escolhemos por vocês.
+etapa=chefe;ate=0;usa=polar,bomba,linha,golpe,calor;fala=Se uma cair, a outra a levanta. Sempre foi assim.
+)" },
+	{ 90005, R"(
+nome=Heart of the Grove
+mapa=dg_grove
+entra=100,90
+centro=100,106
+nivel=250
+chefe=30940
+elem=fogo
+sala=30
+vida=110000,175000,250000
+reviver=3,3,1
+tempo=960,1260,1560
+reacao=2600,2100,1700
+golpe=12,17,22
+calor=12,16,20
+coracao=30943@100.98
+coracao_vida=12,10,8
+coracao_fim=A flor queimou.
+ajudante=30942
+ajudante_vida=300
+ajuda_em=100.150,150.98,100.46,50.98
+etapa=defender;n=3,3,4;mob=30941;mob2=30942;qtd=8;vida=350,600,900;em=100.150,150.98,100.46,50.98;cada=16000,14000,13000;usa=brasa;fala=Queimem tudo. Comecem pela flor.
+etapa=chefe;ate=60;usa=partilha,ajudantes,golpe;fala=Então o bosque tem guardiões. Melhor assim.
+etapa=defender;n=3,4,4;mob=30941;mob2=30942;qtd=12;vida=350,600,900;em=100.150,150.98,100.46,50.98;cada=17000,15000,13500;usa=brasa;fala=Quatro pontes, quatro fogueiras. Avancem!
+etapa=chefe;ate=0;usa=partilha,bomba,ajudantes,golpe,calor;fala=Se eu cair, caio em cima dela!
+)" },
+	{ 90006, R"(
+nome=Bone Gambit
+mapa=dg_chess
+entra=69,56
+centro=69,70
+nivel=250
+chefe=30950
+elem=trevas
+tab=52,52,6,6
+vida=100000,165000,240000
+reviver=3,3,1
+tempo=900,1200,1500
+reacao=2700,2200,1800
+golpe=10,15,20
+calor=12,16,20
+etapa=defender;n=3;mob=30951;qtd=6;vida=1100,2000,3300;em=55.85,61.85,67.85,73.85,79.85,85.85;para=55.54,61.54,67.54,73.54,79.54,85.54;chega=35,45,55;cada=14000,12000,11000;fala=Peões na frente. É assim que toda guerra começa.
+etapa=chefe;ate=70;usa=xadrez,golpe;fala=Minha vez.
+etapa=selos;livre=1;usa=xadrez;prazo=50000,44000,38000;vida=22,14,10;m=30952@55.55,30952@84.55,30952@55.84,30952@84.84;fala=Torres, protejam a sua rainha.
+etapa=chefe;ate=40;usa=xadrez,golpe,calor;fala=Você joga como quem já perdeu.
+etapa=salvos;n=3,4,4;tipo=casas;ilhas=5,4,3;prazo=7500,6500,5500;some=0,2800,2000;pct=90;fala=Xeque.
+etapa=chefe;ate=0;usa=xadrez,salvos,golpe,calor;tipo=casas;ilhas=5,4,3;prazo=7500,6500,5500;some=0,2800,2000;pct=90;fala=Uma rainha não se rende. Ela derruba o tabuleiro.
+)" },
+	{ 90007, R"(
+nome=The Drowned Core
+mapa=dg_core
+entra=62,250
+centro=149,57
+nivel=250
+chefe=30960
+elem=mar
+vida=100000,165000,240000
+reviver=3,3,1
+tempo=960,1260,1560
+reacao=2600,2100,1700
+golpe=11,16,21
+calor=12,16,20
+etapa=fuga;ate=149.57;portoes=27.196.9,75.150.7,149.89.15;mob=30961;mob2=30962;qtd=6,7,8;vida=900,1700,2700;folga=11000,9500,8000;passo=1500,1300,1150;largura=11;fala=Ouviram? É o mar. Ele veio buscar vocês.
+etapa=chefe;ate=60;usa=puxao,brasa,golpe;fala=Fiquem. Lá embaixo é tão quieto.
+etapa=salvos;n=3,4,5;tipo=ilhas;ilhas=3,2,2;raio=3;em=137.65,149.67,162.65,137.52,162.52,149.48,149.38;prazo=8500,7200,6200;some=0;pct=90;fala=Subam nas pedras. Vai durar pouco.
+etapa=chefe;ate=0;usa=puxao,salvos,linha,golpe,calor;tipo=ilhas;ilhas=3,2,2;raio=3;em=137.65,149.67,162.65,137.52,162.52,149.48;prazo=8500,7200,6200;some=0;pct=90;fala=Minha canção só termina quando a sua respiração termina.
 )" },
 };
 

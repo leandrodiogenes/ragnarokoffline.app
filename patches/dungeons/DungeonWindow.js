@@ -6,6 +6,7 @@
  * - O quadro na tela (DungeonTrack, do EventKit) mostra o prazo para entrar ou o tempo que falta. Quem avisa que algo mudou é o pacote do
  *   jogo que abria a Memorial Dungeon (dungeons.py desvia para `memorialChanged`); sem dungeon aberta, nada é pedido na troca de mapa.
  * - Aba Nossas (#1415): DungeonNossas.js (ficha e guia), DungeonLuta.js (painel, resultado e áreas no chão); o motor é o dungeon_motor.hpp.
+ * - Configurar (#1486, só GM): DungeonConfig.js. Vida, reviver e tempo da ficha vêm do servidor (`nossas`), já com o que foi configurado.
  * - Ficha com cabeçalho, abas e rodapé de altura fixa: trocar de aba ou de dungeon não move nada em volta.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -31,6 +32,7 @@ import OFICIAIS from './DungeonDados.js';
 import GUIAS_OFICIAIS from './DungeonGuias.js';
 import { DIFS, GUIAS, NOSSAS, situacaoNossa } from './DungeonNossas.js';
 import * as Luta from './DungeonLuta.js';
+import { montar as montarConfig } from './DungeonConfig.js';
 import { asks, clock, situation } from './DungeonEstado.js';
 import html from './DungeonWindow.html?raw';
 import css from './DungeonWindow.css?raw';
@@ -49,7 +51,7 @@ const TABS = [['n', 'Nossas'], ['o', 'Oficiais'], ['h', 'História'], ['f', '★
 const ASK = asks(OFICIAIS), byId = new Map(DATA.map(d => [d.id, d]));
 const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 21h16M6 21V9a6 6 0 0 1 12 0v12M12 13v.01"/></svg>';
 
-let nossas = null;   // resposta do @dungui nossas
+let nossas = null, config = null;   // resposta do @dungui nossas; tela Configurar
 let ask = null, state = null, failed = '', keepOpen = false, resizer = null, maxer = null, keyControl = null, busy = false;
 let q = '', ready = false, step = 0, boss = 0;
 
@@ -59,6 +61,7 @@ const $$ = s => [...root().querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmt = n => Math.round(Number(n) || 0).toLocaleString('pt-BR');
+const dec = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
 const itemName = id => DB.getItemName?.({ ITID: id, IsIdentified: 1 }, { showItemRefine: false, showItemSlots: false, showItemGrade: false, showItemOptions: false }) || DB.getItemInfo(id)?.identifiedDisplayName || `Item #${id}`;
 /** 1.234.567.890 -> "1,2 bilhão". */
@@ -68,7 +71,7 @@ function big(n) {
 }
 const M = ([id, name, lv, hp, taken, ele, eleLv, race, size, mvp]) => ({ id, name, lv, hp, taken, ele, eleLv, race, size, mvp, real: hp * 100 / Math.max(1, taken) });
 /** A vida do chefe nosso é a da dificuldade escolhida. */
-const hpOf = (d, b, i) => (d.vida && !i ? { ...b, hp: d.vida[prefs.dif] * 1e9, real: d.vida[prefs.dif] * 1e9 } : b);
+const hpOf = (d, b, i) => { const hp = d.vida && i <= (d.duas || 0) ? d.vida[prefs.dif] * 1e9 / (d.duas ? 2 : 1) : 0; return hp ? { ...b, hp, real: hp } : b; };   // duas: gêmeas, metade para cada
 const bossName = b => { const n = mobLabel(b.id); return /^Monstro #/.test(n) ? b.name : n; };
 const top = d => (d.b.length ? d.b.map(M).reduce((a, b) => (b.real > a.real ? b : a)) : null);
 const sit = d => (d.k === 'n' ? situacaoNossa(d, state, nossas) : state ? situation(d, state, performance.now()) : { tone: '', label: failed ? '?' : '…', why: failed || 'Lendo do servidor', ready: false, reqs: [] });
@@ -86,6 +89,7 @@ const read = () => (reading ||= readNow().finally(() => { reading = null; }));
 async function readNow() {
 	const [s, own] = await Promise.all([call(`estado ${ASK}`), call('nossas').catch(() => null)]);   // servidor antigo não tem as nossas
 	nossas = own || { l: [], g: [], in: 0 };
+	for (const [id, , , , , vida, reviver, tempo] of nossas.l) if (vida) Object.assign(byId.get(id) || {}, { vida: vida.map(n => n / 1000), reviver, tempo: tempo.map(n => n / 60) });
 	s.at = performance.now();
 	state = s;
 	failed = '';
@@ -254,7 +258,7 @@ function fitPins() {
 	L.forEach((o, i) => { tags[i].style.translate = `${(o.now.l - (o.r.left - box.left)) * k}px ${(o.now.u - (o.r.top - box.top)) * k}px`; });
 }
 /** As três dificuldades da dungeon nossa: escolher aqui vale para o Entrar. */
-const difs = d => `<h4>Dificuldade</h4><div class="dg-difs">${DIFS.map((n, i) => `<button class="dg-dif ${i === prefs.dif ? 'on' : ''}" data-dif="${i}"><b>${n}</b><span>${d.vida[i]} bilhões de HP, ${d.tempo[i]} min</span><span>${d.reviver[i]} ${d.reviver[i] > 1 ? 'chances' : 'chance'} de levantar</span></button>`).join('')}</div>`;
+const difs = d => `<h4>Dificuldade</h4><div class="dg-difs">${DIFS.map((n, i) => `<button class="dg-dif ${i === prefs.dif ? 'on' : ''}" data-dif="${i}"><b>${n}</b><span>${dec(d.vida[i])} bilhões de HP, ${dec(d.tempo[i])} min</span><span>${d.reviver[i] ? `${d.reviver[i]} ${d.reviver[i] > 1 ? 'chances' : 'chance'} de levantar` : 'Quem cai não levanta'}</span></button>`).join('')}</div>`;
 const VIEW = {
 	v(d, g) {
 		const s = sit(d), list = bosses(d);
@@ -339,7 +343,7 @@ function drawCard() {
 	$('.dg-end').disabled = !(here && state.in.end);
 	animate();
 }
-function refresh() { drawList(); drawCard(); }
+function refresh() { drawList(); drawCard(); $('.dg-admin').disabled = !nossas?.gm; }
 function pick(id) { prefs.sel = id; step = boss = 0; save(); refresh(); }
 
 // ---------------------------------------------------------------- monstro animado (capa e aba Chefes)
@@ -381,6 +385,7 @@ function onClick(event) {
 	else if (t('.dg-go')) { const d = cur(); if (d.k === 'n') enter(d); else go(d.id); }
 	else if (t('.dg-dir')) straight(cur());
 	else if (t('.dg-end')) end();
+	else if (t('.dg-admin')) config.abrir(cur().k === 'n' ? cur().id : 0);
 	else if (t('.dg-help')) $('.dg-helpbox').hidden = false;
 	else if (t('.dg-close')) win.close();
 }
@@ -391,6 +396,7 @@ win.init = function () {
 	this.draggable('.dg-title');
 	r.addEventListener('click', onClick);
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') event.stopPropagation(); });
+	config = montarConfig(this, { call, salvo: () => read().catch(() => {}) });
 	let typing = 0;
 	r.querySelector('.dg-q').addEventListener('input', event => { const v = event.target.value; clearTimeout(typing); typing = setTimeout(() => { q = fold(v.trim()); if (win.__active) drawList(false); }, 160); });
 	const sort = r.querySelector('.dg-sort');
@@ -415,13 +421,14 @@ win.onAppend = function () {
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	const box = $('.dg-helpbox');
-	if (!box.hidden) box.hidden = true; else this.close();
+	if (config.aberto()) config.fechar(); else if (!box.hidden) box.hidden = true; else this.close();
 	return false;
 };
 win.onRemove = function () {
 	clearInterval(clockTimer); clearInterval(anim);
 	keyControl?.cancel?.();
 	$('.dg-helpbox').hidden = true;
+	if (!keepOpen) config.some();   // na troca de mapa, o que foi digitado continua lá
 	if (!maxer?.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
 	save();
 };

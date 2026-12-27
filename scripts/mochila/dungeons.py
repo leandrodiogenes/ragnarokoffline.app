@@ -10,9 +10,15 @@ import shutil
 from selo import add_after
 
 FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js',
-         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js')
+         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js')
 # Monstros das dungeons próprias (mob_db_nativo.yml): o desenho de cada um. dg_* vem de patches/dungeons/client-data/sprite/monster.
-MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA'}
+MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA',
+        30910: 'dg_frost_queen', 30911: 'dg_frost_knight', 30912: 'dg_ice_shard', 30913: 'dg_frost_wraith',
+        30920: 'dg_arbiter', 30921: 'dg_clock_spider',
+        30930: 'dg_sunna', 30931: 'dg_mani', 30932: 'dg_dawn_knight', 30933: 'dg_dusk_knight',
+        30940: 'dg_warlord', 30941: 'dg_flame_knight', 30942: 'dg_magma_wolf', 30943: 'dg_grove_heart',
+        30950: 'dg_bone_lady', 30951: 'dg_bone_pawn', 30952: 'dg_bone_rook',
+        30960: 'dg_siren', 30961: 'dg_drowned', 30962: 'dg_abyss_angler'}
 
 
 def swap(path: Path, edits):

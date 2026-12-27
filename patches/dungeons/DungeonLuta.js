@@ -9,7 +9,7 @@ import Preferences from 'Core/Preferences.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import { sayCard } from 'UI/Components/EventKit/EventKit.js';
 import DungeonAreas from './DungeonAreas.js';
-import { DIFS, GUIAS, NOSSAS } from './DungeonNossas.js';
+import { AVISOS, DIFS, GUIAS, NOSSAS } from './DungeonNossas.js';
 import css from './DungeonLuta.css?raw';
 
 const prefs = Preferences.get('DungeonLuta', { x: null, y: 96 }, 1.0);
@@ -21,7 +21,7 @@ const panel = new GUIComponent('DungeonLuta', css);
 panel.render = () => `<div class="lt ui-widget">
 	<div class="row"><span class="name cut"></span><span class="muted dif"></span><span class="grow"></span><span class="time num" title="Tempo que falta"></span></div>
 	<div class="row"><span class="muted num st"></span><span class="goal cut grow"></span><span class="cnt num muted"></span></div>
-	<div class="hp"><span class="fill"></span><span class="sh"></span><span class="stop" title="A vida para aqui até a mecânica ser resolvida"></span><span class="tx"><span class="bn"></span><span class="bp num"></span></span></div>
+	<div class="hp"><span class="fill"></span><span class="fill2"></span><span class="sh"></span><span class="stop" title="A vida para aqui até a mecânica ser resolvida"></span><span class="tx"><span class="bn"></span><span class="bp num"></span></span></div>
 	<div class="alert"><span class="at cut"></span><i></i></div>
 	<div class="row"><div class="who"></div><span class="rev muted num" title="Quantas vezes o grupo ainda pode levantar"></span><button class="ui-btn sm out" title="Sai da dungeon com o grupo todo">Sair</button></div></div>`;
 panel.needFocus = false;
@@ -35,11 +35,14 @@ function alertOf(m, guide) {
 	if (m.st < 2) return ['info', m.st ? `Começa em ${m.s} s` : 'Esperando o grupo', 0];
 	if (m.st === 3) return ['info', 'Dungeon vencida!', 0];
 	if (m.st === 4) return ['bad', 'A dungeon falhou.', 0];
+	const n = guide?.nomes || {}, [key, num, ms, who] = m.av || ['', 0, 0, ''], sec = Math.ceil(ms / 1000), say = AVISOS[key];
 	if (m.co === 1) return ['bad', 'Saia de perto dele! E prepare-se para voltar', 100];
 	if (m.co === 2) return ['bad', 'Volte para o miolo! O anel de fora vai explodir', 100];
 	if (m.pz && m.esc) return m.pz < 8000 ? ['bad', `Corra para o círculo claro: ${Math.ceil(m.pz / 1000)} s`, m.pz / 80] : ['warn', `Quebre o escudo: ${Math.ceil(m.pz / 1000)} s`, 100];
-	if (m.pz) return [m.pz < 10000 ? 'bad' : 'warn', `Só o guardião marcado toma dano: ${Math.ceil(m.pz / 1000)} s`, Math.min(100, m.pz / 100)];
-	if (m.mk.length) return ['warn', `Derrube ${m.mk.length > 1 ? `os ${m.mk.length} Ash Wraiths` : 'o Ash Wraith'} antes que ${m.mk.length > 1 ? 'curem' : 'cure'} o chefe`, 100];
+	if (say) { const [tone, words] = say(num, sec, who, n); return [tone, words, ms ? Math.min(100, ms / 80) : 100]; }
+	if (m.pz) return [m.pz < 10000 ? 'bad' : 'warn', `${n.selo || 'Só o guardião marcado toma dano'}: ${Math.ceil(m.pz / 1000)} s`, Math.min(100, m.pz / 100)];
+	if (m.ca) return ['warn', `${n.onda || 'Onda de calor'} em ${m.ca} s: cure o grupo`, 100];
+	if (m.mk.length && !(m.hp2 >= 0)) return ['warn', m.mk.length > 1 ? (n.ajudantes || 'Derrube os {n} Ash Wraiths antes que curem o chefe').replace('{n}', m.mk.length) : n.ajudante || 'Derrube o Ash Wraith antes que cure o chefe', 100];
 	return ['', e?.dica || '', 0];
 }
 function draw() {
@@ -51,13 +54,17 @@ function draw() {
 	text('.st', guide ? `${m.e + 1}/${guide.etapas.length}` : '');
 	text('.goal', e?.fazer || e?.t || '');
 	text('.cnt', m.st === 2 && m.x[1] ? `${m.x[0]}/${m.x[1]}` : '');
-	const on = m.hp >= 0, stop = $('.stop');
-	$('.fill').style.width = on ? `${m.hp / 10}%` : '0';
+	const on = m.hp >= 0, two = on && m.hp2 >= 0, [life, full] = m.cor || [0, 0], heart = !on && full > 0 && m.st === 2, stop = $('.stop'), bar = $('.hp'), pct1 = v => `${(v / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1 })}%`;
+	bar.classList.toggle('two', two);
+	bar.classList.toggle('heart', heart);
+	$('.fill').style.width = on ? `${m.hp / 10}%` : heart ? `${life / full * 100}%` : '0';
+	$('.fill2').style.width = two ? `${m.hp2 / 10}%` : '0';
 	$('.sh').style.width = `${m.esc / 10}%`;
-	stop.style.visibility = on && m.piso > 0 ? 'visible' : 'hidden';
+	stop.style.visibility = on && m.piso > 1 ? 'visible' : 'hidden';
 	stop.style.left = `${m.piso / 10}%`;
-	text('.bn', on ? d?.b[0][1] || '' : m.st < 2 ? 'O chefe ainda dorme' : m.st === 2 ? 'O chefe ainda não apareceu' : '');
-	text('.bp', m.esc ? `escudo ${Math.ceil(m.esc / 10)}%` : on ? `${(m.hp / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1 })}%` : '');
+	const guard = guide?.nomes?.coracao || '';
+	text('.bn', two ? `${d.b[0][1]} ${pct1(m.hp)}` : on ? d?.b[0][1] || '' : heart ? guard : m.st < 2 ? 'O chefe ainda dorme' : m.st === 2 ? 'O chefe ainda não apareceu' : '');
+	text('.bp', m.esc ? `escudo ${Math.ceil(m.esc / 10)}%` : two ? `${d.b[1][1]} ${pct1(m.hp2)}` : on ? `${full ? `${guard} ${life}/${full} · ` : ''}${pct1(m.hp)}` : heart ? `${life}/${full}` : '');
 	const [tone, words, pct] = alertOf(m, guide), box = $('.alert');
 	box.className = `alert ${tone}`;
 	text('.at', words);
@@ -66,10 +73,14 @@ function draw() {
 	const who = $('.who');
 	while (who.children.length > m.g.length) who.lastChild.remove();
 	while (who.children.length < m.g.length) who.append(Object.assign(document.createElement('span'), { className: 'cut' }));
-	m.g.forEach(([name, hp, dead], i) => {
+	m.g.forEach(([name, hp, dead, tag = 0], i) => {
 		const c = who.children[i];
 		if (c.textContent !== name) c.textContent = name;
 		c.title = dead ? `${name}: caído` : `${name}: ${hp}% de vida`;
+		const [mark, tone, why] = dead || !tag ? ['', '', ''] : tag <= 10 ? [String(tag), tag >= 7 ? 'hot' : 'cold', `, frio ${tag} de 10`] : tag === 11 ? ['☀', 'sun', ', lado do Sol'] : tag === 12 ? ['☾', 'moon', ', lado da Lua'] : ['!', 'hot', ', carrega a marca'];
+		c.dataset.tag = mark;
+		c.dataset.k = tone;
+		c.title += why;
 		c.classList.toggle('dead', !!dead);
 		c.style.setProperty('--v', `${hp}%`);
 	});
@@ -77,6 +88,7 @@ function draw() {
 }
 /** A marca no chão embaixo de quem precisa ser derrubado (guardião da vez, Ash Wraiths), acompanhando quem anda. */
 const marks = () => last.mk.map(gid => EntityManager.get(gid)?.position).filter(Boolean).map(p => [Math.round(p[0]), Math.round(p[1])]);
+DungeonAreas.track(gid => { const p = EntityManager.get(gid)?.position; return p ? [Math.round(p[0]), Math.round(p[1])] : null; });
 const follow = () => DungeonAreas.follow(last?.st === 2 && last.mk.length ? marks : null);
 function off() {
 	last = null;
@@ -148,7 +160,7 @@ export function event(json) {
 		ring ||= setInterval(() => { if (last && last.st < 3 && performance.now() - at > 6000) off(); }, 1000);   // sem aviso há 6 s: não está mais lá
 		return news;
 	}
-	if (m.k === 'area') DungeonAreas.show(m.l.map(([, kind, x, y, r, ms, left, r0]) => ({ kind, x, y, r, r0, ms, left })));
+	if (m.k === 'area') DungeonAreas.show(m.l.map(([, kind, x, y, r, ms, left, r0, form = 0, ang = 0, w = 0, hide = 0, gid = 0]) => ({ kind, x, y, r, r0, ms, left, form, ang, w, hide, gid })));
 	else if (m.k === 'fala') sayCard({ who: m.q, text: m.t, tone: '#c98af0' }, 5);   // tema: dado (cor da fala do chefe)
 	else if (m.k === 'fim') { end = m; if (result.__active) result.remove(); result.append(); return true; }
 	else if (m.k === 'saiu') { off(); return true; }

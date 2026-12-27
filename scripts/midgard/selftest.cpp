@@ -6160,7 +6160,15 @@ void midgard_selftest() {
 			check("motor: tres ondas de 12 e so entao o chefe", ondas && v.etapa == 1 && v.chefe != 0 && v.vidas == 3);
 			mob_data* boss = map_id2md(v.chefe);
 			const bool alvo1 = boss != nullptr && midgard::dungeon_alvo(*boss);
-			v = passa(3100);   // brasa: uma área, em cima do personagem
+			auto& ib = sd->indexed_bonus;
+			const auto was_ib = ib;
+			std::fill(std::begin(ib.subrace), std::end(ib.subrace), 0); std::fill(std::begin(ib.subclass), std::end(ib.subclass), 0);
+			std::fill(std::begin(ib.subele), std::end(ib.subele), 0); std::fill(std::begin(ib.subele_script), std::end(ib.subele_script), 0);
+			sd->battle_status.def_ele = ELE_NEUTRAL; sd->battle_status.ele_lv = 1;
+			sd->battle_status.hp = 100000;
+			v = passa(3100);   // brasa: uma área, em cima do personagem; e a lança, porque está longe
+			check("motor: de longe, a lanca de fogo tira metade do golpe", sd->battle_status.hp == 94000);
+			ib.subele[ELE_FIRE] = 40;
 			int16 bx = 0, by = 0;
 			const int32 bot = midgard::dungeon_bot(*sd, bx, by);
 			ShowInfo("MGT motor: %d areas, bot %d para %d,%d\n", v.areas, bot, bx, by);
@@ -6245,7 +6253,7 @@ void midgard_selftest() {
 			check("motor: so o guardiao aceso toma dano, e o bot sabe", v.etapa == 2 && aceso != nullptr && outro != nullptr && !status_isdead(*outro) && midgard::dungeon_alvo(*aceso) && !midgard::dungeon_alvo(*outro)
 				&& !midgard::dungeon_alvo(*boss) && midgard::motor_ver(m).total == 82500000000LL);
 			for (int32 i = 0; i < 4; ++i) {
-				bate(map_id2md(v.alvo), 1);
+				bate(map_id2md(v.alvo), 3);
 				v = passa(200);
 			}
 			check("motor: quatro guardioes e a luta continua", v.etapa == 3 && midgard::dungeon_alvo(*boss));
@@ -6263,11 +6271,14 @@ void midgard_selftest() {
 			v = passa(200);
 			check("motor: o escudo recebe no lugar da vida, e quebrado passa", guarda && v.etapa == 5);
 			// coroa: o círculo cheio, depois o anel com o miolo livre; e o ajudante, que o bot põe na frente do chefe
-			bool cheio = false, anel = false, volta = false, ajuda = false;
+			bool cheio = false, anel = false, volta = false, ajuda = false, quente = false, perto = false;
 			map_moveblock(sd, 76, 64, t);
-			for (int32 i = 0; i < 120 && !(cheio && anel && ajuda); ++i) {
+			for (int32 i = 0; i < 120 && !(cheio && anel && ajuda && quente); ++i) {
 				sd->battle_status.hp = 100000;
 				v = passa(200);
+				const int32 perdeu = 100000 - static_cast<int32>(sd->battle_status.hp);
+				quente = quente || perdeu == 9000 || perdeu == 9000 + 3600 || perdeu == 9000 + 12000;   // 15% com 40 de resistência a Fire
+				perto = perto || perdeu == 12000 || perdeu == 9000 + 12000;
 				boss = map_id2md(v.chefe);
 				if (boss == nullptr) break;
 				if (v.coroa == 1 && !cheio) {
@@ -6291,6 +6302,9 @@ void midgard_selftest() {
 			}
 			ShowInfo("MGT motor: coroa cheio %d anel %d volta %d ajudante %d\n", cheio, anel, volta, ajuda);
 			check("motor: coroa de fogo manda sair e depois voltar; ajudante vem antes do chefe", cheio && anel && volta && ajuda);
+			ShowInfo("MGT motor: calor %d golpe de perto %d\n", quente, perto);
+			check("motor: a onda de calor pega a sala e a resistencia a Fire reduz", quente);
+			ib = was_ib;
 			sd->battle_status.hp = 100000;
 			for (int32 i = 0; i < 40 && midgard::motor_ver(m).estado == 2; ++i) {
 				bate(map_id2md(midgard::motor_ver(m).chefe), 2);
@@ -6303,6 +6317,50 @@ void midgard_selftest() {
 			midgard::motor_fecha(m);
 			check("motor: fecha a instancia", !midgard::dungeon_aqui(m));
 		}
+		{  // Configurar (#1486): só GM, limites, e o que foi gravado vale na dungeon que abre depois
+			const std::shared_ptr<s_player_group> grupo = sd->group;
+			std::string out;
+			const auto ui = [&](const char* verbo, const std::string& resto) { out.clear(); midgard::motor_ui(0, *sd, "1", verbo, resto, out); return out; };
+			const auto erro = [&](const std::string& resto) { return ui("cfgset", resto).rfind("err|", 0) == 0; };
+			sd->group = player_group_db.find(0);
+			const bool so_gm = ui("cfg", "").rfind("err|", 0) == 0 && erro("90001 off=1");
+			sd->group = player_group_db.find(99);
+			check("motor: configurar e so de administrador", so_gm);
+			check("motor: configurar recusa numero fora do limite, chave errada e o que a dungeon nao tem", erro("90001 0.golpe=61") && erro("90001 0.vida=0") && erro("90001 3.vida=90000") && erro("90001 0.vidas=5")
+				&& erro("90001 0.coracao_vida=5") && erro("90001 0.vida=x") && erro("90099 0.vida=90000") && erro("0 bot_ms=9999") && erro("0 enabled=0") && midgard::config_str("dungeon", "aj_90001", "nada") == "nada");
+			ui("cfgset", "90001 0.vida=50000;0.reviver=5;0.ondas_qtd=50;0.ondas_vida=200;1.tempo=1200;0.dano=50;2.guarda=200;0.prazo=100");
+			const std::string gravado = midgard::config_str("dungeon", "aj_90001", "");
+			check("motor: configurar grava so o que saiu do padrao", out == "ok|1" && gravado == "0.dano=50;0.ondas_qtd=50;0.ondas_vida=200;0.reviver=5;0.vida=50000;2.guarda=200");
+			const std::string lista = ui("nossas", ""), tela = ui("cfg", "");
+			check("motor: a ficha e a tela mostram o numero novo ao lado do padrao", lista.find("[50000,180000,260000],[5,3,1],[900,1200,1500]") != std::string::npos && lista.find("\"gm\":1") != std::string::npos
+				&& tela.find("\"vida\":[110000,180000,260000,50000,180000,260000]") != std::string::npos && tela.find("\"guarda\":[100,100,100,100,100,200]") != std::string::npos);
+			const int16 q = midgard::motor_teste(*sd, 90001, 0);
+			if (q >= 0) {
+				sd->m = q; sd->x = 76; sd->y = 53; sd->prev = nullptr;
+				sd->ud.walktimer = INVALID_TIMER;
+				map_addblock(sd);
+				sd->battle_status.max_hp = sd->battle_status.hp = 100000;
+				const t_tick t = gettick();
+				midgard::motor_passo(q, t);
+				int32 n = 0, certos = 0;
+				s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == q && !status_isdead(*bl)) { ++n; certos += BL_CAST(BL_MOB, bl)->status.max_hp == 1600000000; }
+				mapit_free(it);
+				const int32 vidas = midgard::motor_ver(q).vidas;
+				midgard::motor_area(q, sd->x, sd->y, 3, 2600);
+				midgard::motor_passo(q, t + 2700);
+				ShowInfo("MGT motor: configurado: %d monstros (%d com a vida certa), %d vidas, vida %u depois da area\n", n, certos, vidas, sd->battle_status.hp);
+				check("motor: a dungeon abre com os numeros do configurar", n == 6 && certos == 6 && vidas == 5 && sd->battle_status.hp == 60000);
+				map_delblock(sd);
+				midgard::motor_fecha(q);
+			}
+			ui("cfgset", "90001 off=1");
+			const bool fora = ui("nossas", "").find("\"off\":[90001]") != std::string::npos && out.find("Ashen") == std::string::npos && ui("entrar", "90001 0").rfind("err|", 0) == 0 && out.find("desligada") != std::string::npos;
+			ui("cfgset", "90001");
+			check("motor: desligada some da lista e nao abre; sem texto, volta tudo ao padrao", fora && midgard::config_str("dungeon", "aj_90001", "x").empty() && ui("nossas", "").find("[110000,180000,260000]") != std::string::npos);
+			sd->group = grupo;
+		}
 		map_deliddb(sd);
 		sd->battle_status = was_bs;
 		sd->prev = was_prev;
@@ -6311,6 +6369,176 @@ void midgard_selftest() {
 		sd->m = m0;
 		sd->x = x0;
 		sd->y = y0;
+	}
+	{  // Dungeons próprias (#1471 a #1477): três personagens jogam cada uma do começo ao fim pelas ordens do Auto Caça, com relógio falso.
+	   // Com o bot, quase nenhum golpe grande acerta e a dungeon é vencida; parados, toda mecânica grande acerta.
+		struct Fora { block_list* prev; int16 m, x, y; status_data bs; bl_type type; int32 id; };
+		const Fora era = { sd->prev, sd->m, sd->x, sd->y, sd->battle_status, sd->type, sd->id };
+		std::vector<map_session_data*> gente = { sd };
+		for (int32 i = 0; i < 2; ++i) {
+			map_session_data* p = new map_session_data();
+			p->status.account_id = 2000021 + i;
+			p->status.char_id = 150981 + i;
+			safestrncpy(p->status.name, i == 0 ? "Segundo" : "Terceiro", NAME_LENGTH);
+			p->status.base_level = 260;
+			p->vars_ok = true;
+			p->group = player_group_db.find(0);
+			p->regs.vars = i64db_alloc(DB_OPT_BASE);
+			gente.push_back(p);
+		}
+		for (map_session_data* p : gente) {
+			p->type = BL_PC;
+			p->id = p->status.account_id;
+			unit_dataset(p);
+			map_addiddb(p);
+			p->battle_status.speed = 130;
+			p->battle_status.def_ele = ELE_NEUTRAL;
+			p->battle_status.ele_lv = 1;
+		}
+		midgard::set_config_int("dungeon", "bot_ms", 600, "teste");
+		struct Fim { int32 estado = -1, etapa = -1, grandes = 0, mortes = 0, agua = 0, seg = 0, frio = 0, coracao = 0, longe = 0; std::map<std::string, int32> viu, feriu; std::vector<int32> etapas; };
+		const auto joga = [&](int32 id, int32 dif, bool bot, int64 dps, int32 limite) {
+			Fim r;
+			const int16 m = midgard::motor_teste(*sd, id, dif);
+			if (m < 0)
+				return r;
+			int32 ex = 0, ey = 0;
+			for (const auto& d : midgard::DUNGEON_PROPRIAS)
+				if (d.id == id)
+					sscanf(strstr(d.texto, "entra=") + 6, "%d,%d", &ex, &ey);
+			t_tick t = gettick();
+			for (map_session_data* p : gente) {
+				p->m = m;
+				p->x = static_cast<int16>(ex);
+				p->y = static_cast<int16>(ey);
+				p->prev = nullptr;
+				map_addblock(p);
+				p->battle_status.max_hp = p->battle_status.hp = 100000;
+			}
+			std::map<int32, float> folego;   // células que cada um ainda pode andar neste tique
+			std::string antes;
+			const t_tick ini = t;
+			for (int32 n = 0; n < limite * 5; ++n) {
+				t += 200;
+				const auto v0 = midgard::motor_ver(m);
+				midgard::motor_passo(m, t);
+				const auto v = midgard::motor_ver(m);
+				r.estado = v.estado;
+				r.frio = std::max(r.frio, v.frio);
+				r.coracao = v.coracao;
+				if (v.etapa != r.etapa) {
+					r.etapas.push_back(static_cast<int32>((t - ini) / 1000));
+					r.etapa = v.etapa;
+				}
+				for (map_session_data* p : gente) {
+					r.longe = std::max<int32>(r.longe, std::max(std::abs(p->x - 100), std::abs(p->y - 98)));   // da flor da 90005
+					const int32 perdeu = 100000 - static_cast<int32>(p->battle_status.hp);
+					if (pc_isdead(p)) {   // morreu num tique só: conta, e volta de pé
+						p->state.dead_sit = 0;
+						++r.mortes;
+					}
+					r.agua += perdeu == 20000;   // água e barreira: 20% por segundo
+					if (perdeu >= 26000) {   // golpe grande: o aviso de antes do tique diz qual
+						r.grandes += v.aviso != "chegou";
+						++r.feriu[v0.aviso.empty() ? antes.empty() ? "chao" : antes : v0.aviso];
+					}
+					p->battle_status.hp = 100000;
+				}
+				if (!v.aviso.empty()) {
+					++r.viu[v.aviso];
+					antes = v.aviso;
+				} else if (n % 10 == 0)
+					antes.clear();
+				if (v.estado != 2)
+					break;
+				std::vector<mob_data*> mobs;
+				s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == m && !status_isdead(*bl))
+						mobs.push_back(BL_CAST(BL_MOB, bl));
+				mapit_free(it);
+				for (mob_data* md : mobs) {   // os temporizadores de andar não correm aqui: anda à mão
+					if (md->ud.walktimer == INVALID_TIMER)
+						continue;
+					float& f = folego[md->id];
+					for (f += 200.f / md->status.speed; f >= 1 && md->ud.walkpath.path_pos < md->ud.walkpath.path_len; f -= 1) {
+						const auto d = md->ud.walkpath.path[md->ud.walkpath.path_pos++];
+						map_moveblock(md, md->x + dirx[d], md->y + diry[d], t);
+					}
+					if (md->ud.walkpath.path_pos >= md->ud.walkpath.path_len)
+						unit_stop_walking(md, USW_NONE);
+				}
+				for (size_t i = 0; i < gente.size(); ++i) {
+					map_session_data* p = gente[i];
+					mob_data* alvo = map_id2md(midgard::dungeon_prioridade(*p));
+					if (alvo == nullptr)
+						for (mob_data* md : mobs)
+							if (!status_isdead(*md) && midgard::dungeon_alvo(*md) && (!bot || distance_bl(p, md) <= 40) && (alvo == nullptr || distance_bl(p, md) < distance_bl(p, alvo)))
+								alvo = md;
+					if (alvo != nullptr && !midgard::dungeon_alvo(*alvo))
+						alvo = nullptr;
+					if (bot) {
+						int16 x = 0, y = 0;
+						midgard::t_caminho cam;
+						const int32 alcance = i == 1 ? 2 : 9;   // o segundo é corpo a corpo
+						if (midgard::dungeon_bot(*p, x, y, alvo, alcance, &cam) != midgard::DBOT_ANDAR) {
+							cam.clear();
+							if (alvo != nullptr)
+								midgard::dungeon_caminho(*p, alvo->x, alvo->y, alcance, cam);
+						}
+						float& f = folego[p->id];
+						f = std::min(f + 200.f / p->battle_status.speed, 3.f);
+						for (const auto& [a, b] : cam) {
+							if (f < 1)
+								break;
+							map_moveblock(p, a, b, t);
+							f -= 1;
+						}
+					}
+					if (i == 0 && alvo != nullptr && (!bot || distance_bl(p, alvo) <= 14)) {   // acerta também o que estiver em volta do alvo
+						int32 quantos = 0;
+						for (mob_data* md : mobs)
+							if (!status_isdead(*md) && midgard::dungeon_alvo(*md) && distance_bl(alvo, md) <= 4 && ++quantos <= 6)
+								status_damage(p, md, dps / 5, 0, 0, 0, 0, 0);
+					}
+				}
+			}
+			r.seg = static_cast<int32>((t - ini) / 1000);
+			for (map_session_data* p : gente)
+				map_delblock(p);
+			midgard::motor_fecha(m);
+			return r;
+		};
+		const auto conta = [](const std::map<std::string, int32>& l) { std::string o; for (const auto& [k, n] : l) o += k + "=" + std::to_string(n) + " "; return o; };
+		const std::map<int32, std::vector<const char*>> MEC = { { 90002, { "grade" } }, { 90003, { "ponteiro", "hora", "grade" } }, { 90004, { "polar", "bomba", "juntas" } }, { 90005, { "partilha", "bomba" } }, { 90006, { "xadrez", "salvos" } }, { 90007, { "puxao", "salvos" } } };
+		for (const auto& [id, mecs] : MEC)
+			for (const int32 dif : { 0, 2 }) {
+				const Fim f = joga(id, dif, true, dif == 0 ? 475000000 : 700000000, 1500);
+				std::string et;
+				for (const int32 k : f.etapas) et += std::to_string(k) + " ";
+				ShowInfo("MGT motor: %d dif %d com bot: estado %d etapa %d em %d s, %d mortes, %d golpes grandes (%s), frio %d, coracao %d, etapas em %s, viu %s\n", id, dif, f.estado, f.etapa, f.seg, f.mortes, f.grandes, conta(f.feriu).c_str(), f.frio, f.coracao, et.c_str(), conta(f.viu).c_str());
+				const bool viu = std::all_of(mecs.begin(), mecs.end(), [&f](const char* k) { return f.viu.count(k) != 0; });
+				check(("motor: " + std::to_string(id) + " dif " + std::to_string(dif) + ", o Auto Caca joga ate o fim").c_str(), f.estado == 3 && f.mortes == 0 && viu);
+				check(("motor: " + std::to_string(id) + " dif " + std::to_string(dif) + ", o Auto Caca escapa das mecanicas").c_str(), f.grandes <= (dif == 0 ? 6 : 14));
+				if (id == 90005) {   // atrás dos invasores, ele acabava parado na ponta da ponte e a flor caía
+					ShowInfo("MGT motor: 90005 dif %d: no maximo a %d celulas da flor\n", dif, f.longe);
+					check("motor: na defesa, o Auto Caca nao se afasta do coracao", f.longe <= 32);
+				}
+			}
+		for (const auto& [id, mecs] : MEC) {   // parados: as mecânicas acertam de verdade
+			const Fim f = joga(id, 0, false, 475000000, 500);
+			ShowInfo("MGT motor: %d parados: estado %d etapa %d, agua %d, %s, viu %s\n", id, f.estado, f.etapa, f.agua, conta(f.feriu).c_str(), conta(f.viu).c_str());
+			check(("motor: " + std::to_string(id) + ", parado apanha").c_str(), id == 90007 ? f.etapa == 0 && f.agua >= 30 : f.grandes >= 6);   // na fuga, quem não corre fica na água e não passa
+		}
+		for (map_session_data* p : gente)
+			map_deliddb(p);
+		sd->prev = era.prev;
+		sd->m = era.m;
+		sd->x = era.x;
+		sd->y = era.y;
+		sd->battle_status = era.bs;
+		sd->type = era.type;
+		sd->id = era.id;
 	}
 	{  // Banco (#1424): item que o script põe no chão conta como caminho
 		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");

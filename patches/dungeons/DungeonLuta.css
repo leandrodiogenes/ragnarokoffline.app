@@ -15,6 +15,8 @@
 .hp .fill, .hp .sh { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
 .hp .fill { background: var(--ui-bad); }
 .hp .sh { background: var(--ui-info); opacity: .85; }
+.hp .fill2 { position: absolute; left: 0; bottom: 0; height: 50%; width: 0; background: var(--ui-info); visibility: hidden; }
+.hp.two .fill { bottom: 50%; background: var(--ui-gold); } .hp.two .fill2 { visibility: visible; } .hp.heart .fill { background: var(--ui-ok); }   /* gêmeas: uma em cima, outra embaixo; coração a defender */
 .hp .stop { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--ui-gold); visibility: hidden; }
 .hp .tx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-weight: 700; color: var(--ui-tx); text-shadow: 0 0 3px var(--ui-panel), 0 0 3px var(--ui-panel); }
 .alert { position: relative; height: 32px; border-radius: 6px; background: var(--ui-tile); display: flex; align-items: center; padding: 0 10px; overflow: hidden; color: var(--ui-tx-2); }
@@ -22,8 +24,10 @@
 .alert.bad { --t: var(--ui-bad); } .alert.info { --t: var(--ui-info); } .alert.warn { --t: var(--ui-warn); }
 .alert.bad, .alert.info, .alert.warn { background: color-mix(in srgb, var(--t) 24%, var(--ui-panel)); color: var(--ui-tx); font-weight: 700; font-size: calc(var(--ui-fs) + 2px); }
 .who { flex: 1; display: flex; gap: 6px; min-width: 0; }
-.who span { position: relative; width: 92px; height: 24px; padding: 0 7px; line-height: 22px; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1px); }
+.who span { position: relative; width: 92px; height: 24px; padding: 0 24px 0 7px; line-height: 22px; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1px); }
 .who span::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--v, 100%); background: var(--ui-ok); }
+.who span::before { content: attr(data-tag); position: absolute; right: 0; top: 0; bottom: 0; width: 22px; text-align: center; font-weight: 700; color: var(--k, transparent); font-variant-numeric: tabular-nums; }   /* frio, Sol, Lua ou bomba: o lugar é sempre dele */
+.who span[data-k=cold] { --k: var(--ui-info); } .who span[data-k=hot] { --k: var(--ui-bad); } .who span[data-k=sun] { --k: var(--ui-gold); } .who span[data-k=moon] { --k: var(--ui-mod); }
 .who span.dead { color: var(--ui-tx-3); text-decoration: line-through; }
 .who span.dead::after { width: 0; }
 .rev { width: 88px; text-align: right; }

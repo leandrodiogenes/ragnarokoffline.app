@@ -148,3 +148,30 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 .dg-keyrow .lab { flex: 1; }
 .dg-keyrow .dg-key { min-width: 150px; justify-content: center; }
 .dg-helpbox .box { width: 560px; }
+
+/* Configurar (GM): tamanho fixo; trocar de dungeon não move nada */
+.dg-config > .box { width: 980px; height: min(752px, 96%); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.dg-cf-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+.dg-cf-list { padding: 12px 8px; border-right: 1px solid var(--ui-line); background: var(--ui-tile); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.dg-cf-it { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; height: 36px; flex: none; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ui-tx); font: inherit; text-align: left; cursor: pointer; }
+.dg-cf-it:hover { background: var(--ui-tile-h); } .dg-cf-it.on { background: var(--ui-sel); }
+.dg-cf-it small { color: var(--ui-warn); font-variant-numeric: tabular-nums; }
+.dg-cf-it.off > span { color: var(--ui-tx-3); }
+.dg-cf-pane { min-width: 0; overflow-y: scroll; padding: 0 16px 14px; }
+.dg-cf-h { height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dg-cf-h h3 { padding: 0; font-size: calc(var(--ui-fs) + 5px); }
+.dg-cf-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.dg-cf-t th { height: 34px; padding: 6px 4px 0; vertical-align: middle; text-align: center; font-weight: 600; color: var(--ui-tx-2); width: 88px; }
+.dg-cf-t th:first-child { width: auto; padding-left: 0; text-align: left; color: var(--ui-tx); }
+.dg-cf-t th:last-child { width: 156px; padding-left: 12px; text-align: left; }
+.dg-cf-t td { height: 44px; padding: 0 4px; border-top: 1px solid var(--ui-line); }
+.dg-cf-t td:first-child { padding-left: 0; }
+.dg-cf-t td b, .dg-cf-t td small { display: block; line-height: 1.3; }
+.dg-cf-t td b { font-weight: 500; color: var(--ui-tx); }
+.dg-cf-t td small { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
+.dg-cf-t .pad { padding-left: 12px; color: var(--ui-tx-3); white-space: nowrap; }
+.dg-cf-t .ui-input { width: 100%; text-align: center; }
+.dg-cf-t .ui-input.mod { border-color: var(--ui-warn); color: var(--ui-warn); }
+.dg-cf-t .ui-input.bad { border-color: var(--ui-bad); color: var(--ui-bad); }
+.dg-cf-msg { flex: 1; min-width: 0; line-height: var(--ui-h); color: var(--ui-tx-2); }
+.dg-cf-msg.bad { color: var(--ui-bad); }

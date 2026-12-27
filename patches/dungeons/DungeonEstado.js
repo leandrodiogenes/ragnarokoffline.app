@@ -85,3 +85,17 @@ export function situation(d, s, now = s.at) {
 const soma2 = n => { for (let a = 0; a * a <= n; ++a) if (Number.isInteger(Math.sqrt(n - a * a))) return true; return false; };
 export function areaRadius(r) { let n = r * r + r; while (!soma2(n)) --n; return Math.sqrt(n) + .05; }
 export function holeRadius(r) { let n = r * r + r + 1; while (!soma2(n)) ++n; return Math.sqrt(n) - .05; }
+const turn = (a, dx, dy) => Math.abs(((Math.atan2(dy, dx) * 180 / Math.PI - a.ang) % 360 + 540) % 360 - 180);
+/** A célula a dx,dy do centro está na área? A mesma conta do `cobre` do servidor. a: { r, r0, form 0 círculo | 1 retângulo | 2 fatia, ang (graus), w }. */
+export function inArea(a, dx, dy) {
+	if (a.form === 1) { const t = a.ang * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return Math.abs(dx * c + dy * s) <= a.r + .501 && Math.abs(dy * c - dx * s) <= a.w + .501; }
+	const d = dx * dx + dy * dy;
+	if (d > a.r * a.r + a.r || (a.r0 >= 0 && d <= a.r0 * a.r0 + a.r0)) return false;
+	return a.form !== 2 || !d || turn(a, dx, dy) <= a.w + .01;
+}
+/** Perto o bastante para ter um pedaço da área pintado nela (com folga): poupa a malha das listras e das fatias. */
+export function nearArea(a, dx, dy) {
+	if (a.form === 1) { const t = a.ang * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return Math.abs(dx * c + dy * s) <= a.R + 1.3 && Math.abs(dy * c - dx * s) <= a.w + 1.3; }
+	const len = Math.hypot(dx, dy);
+	return len < 2 || turn(a, dx, dy) <= a.w + 60 / len;
+}

@@ -1,7 +1,7 @@
 // Conta de "Pronta" da janela de Dungeons (#1413). node scripts/midgard/test-dungeons.mjs
 import { readFileSync } from 'node:fs';
 const load = async f => import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL(`../../patches/dungeons/${f}`, import.meta.url))).toString('base64'));
-const { default: DATA } = await load('DungeonDados.js'), { default: GUIDES } = await load('DungeonGuias.js'), { asks, situation, wait, stale, clock, span, areaRadius, holeRadius } = await load('DungeonEstado.js');
+const { default: DATA } = await load('DungeonDados.js'), { default: GUIDES } = await load('DungeonGuias.js'), { asks, situation, wait, stale, clock, span, areaRadius, holeRadius, inArea, nearArea } = await load('DungeonEstado.js');
 let bad = 0;
 const ok = (what, got, want = true) => { const y = JSON.stringify(got) === JSON.stringify(want); if (!y) bad++; console.log(`${y ? 'OK   ' : 'FALHA'} ${what}${y ? '' : `: veio ${JSON.stringify(got)}, esperado ${JSON.stringify(want)}`}`); };
 const d = id => DATA.find(x => x.id === id);
@@ -49,7 +49,7 @@ for (const [id, g] of Object.entries(GUIDES)) {
 }
 // Dungeons próprias (#1415): a ficha e o guia do client contra o texto do servidor e a tabela de monstros
 const read = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
-const { NOSSAS, GUIAS, situacaoNossa } = await load('DungeonNossas.js'), texts = [...read('third-party/midgard/files/src/map/midgard/dungeon_proprias.hpp').matchAll(/\{ (\d+), R"\(([\s\S]*?)\)" \}/g)];
+const { NOSSAS, GUIAS, AVISOS, situacaoNossa } = await load('DungeonNossas.js'), texts = [...read('third-party/midgard/files/src/map/midgard/dungeon_proprias.hpp').matchAll(/\{ (\d+), R"\(([\s\S]*?)\)" \}/g)];
 const mobs = new Map([...read('patches/dungeons/server/db/mob_db_nativo.yml').matchAll(/- Id: (\d+)[\s\S]*?\n    Name: (.+)\n    Level: (\d+)/g)].map(m => [+m[1], [m[2], +m[3]]]));
 ok('nossas: as mesmas no client e no servidor', NOSSAS.map(x => x.id), texts.map(t => +t[1]));
 for (const [, id, body] of texts) {
@@ -58,10 +58,28 @@ for (const [, id, body] of texts) {
 	ok(`${x.n}: uma etapa no guia para cada uma do servidor`, g.etapas.length, (body.match(/^etapa=/gm) || []).length);
 	ok(`${x.n}: chefe e monstros da ficha na tabela`, x.b.map(b => [b[1], b[2]]), x.b.map(b => mobs.get(b[0]) || null));
 	ok(`${x.n}: todo monstro das etapas existe`, [...body.matchAll(/(?:mob=|[=,])(309\d\d)/g)].filter(m => !mobs.has(+m[1])).map(m => m[1]), []);
-	const [, , side, x0, y0, w] = g.mapas[0];
-	ok(`${x.n}: pontos dentro do quadro e etapas com texto`, g.etapas.flatMap((e, i) => [...e.p.filter(p => p[0] <= x0 || p[1] <= y0 || p[0] >= x0 + w || p[1] >= y0 + w).map(p => p[2]), ...(e.t && e.fazer && e.d && e.dica && x0 + w <= side ? [] : [`etapa ${i + 1}`])]), []);
+	ok(`${x.n}: pontos dentro do quadro e etapas com texto`, g.etapas.flatMap((e, i) => { const [map, , side, x0 = 0, y0 = 0, w = side] = g.mapas[e.m]; return [...e.p.filter(p => p[0] <= x0 || p[1] <= y0 || p[0] >= x0 + w || p[1] >= y0 + w).map(p => p[2]), ...(e.t && e.fazer && e.d && e.dica && x.maps.includes(map) && x0 + w <= side ? [] : [`etapa ${i + 1}`])]; }), []);
 	const own = (g, more = {}) => situacaoNossa(x, S(), { l: [[x.id]], g, in: 0, ...more });
 	ok(`${x.n}: situação`, [own([['A', x.lv]]).label, own([['A', 273], ['B', x.lv - 1]]).label, own([], { in: x.id }).label, own([], { l: [] }).label, situacaoNossa(x, S(), null).label], ['Pronta', `Nível ${x.lv}`, 'Você está dentro', 'Desligada', '…']);
+}
+// avisos das mecânicas: toda mecânica do servidor tem texto, e as palavras próprias da dungeon existem no guia dela
+const cpp = read('third-party/midgard/files/src/map/midgard/dungeon_motor.cpp'), sent = new Set([...cpp.matchAll(/avisar\(c, "(\w+)"|aviso = "(\w+)"|\? "(portao)" : "(mare)"/g)].flatMap(m => m.slice(1).filter(Boolean)));
+ok('avisos: a mesma lista no servidor e no client', [...sent].sort(), Object.keys(AVISOS).sort());
+for (const [, id, body] of texts) {
+	const n = GUIAS[id].nomes || {}, needs = [['calor', 'onda'], ['ajudantes', 'ajudante'], ['ajudantes', 'ajudantes']].filter(([u, k]) => id !== '90001' && new RegExp(`usa=[^;\n]*\\b${u}\\b`).test(body) && !n[k]).map(x => x[1]);
+	if (/^coracao=/m.test(body) && !n.coracao) needs.push('coracao');
+	if (/^chefe2=/m.test(body) && n.gemeas?.length !== 2) needs.push('gemeas');
+	if (/etapa=defender/.test(body) && !n.chegou) needs.push('chegou');
+	const bad = Object.entries(AVISOS).filter(([k, f]) => (k !== 'irma' && k !== 'juntas') || n.gemeas).flatMap(([k, f]) => [1, 2].map(i => f(i, 3, 'Fulano', n)).filter(([t, w]) => !['bad', 'warn'].includes(t) || /undefined|NaN/.test(w) || w.length > 88).map(() => k));
+	ok(`${GUIAS[id].frase.slice(0, 30)}...: palavras dos avisos`, [...needs, ...bad], []);
+}
+// Configurar (#1486): as mesmas chaves no servidor e na tela, e o pedido só leva o que saiu do padrão
+{
+	const js = read('patches/dungeons/DungeonConfig.js').replace(/^import .*$/gm, ''), C = await import(`data:text/javascript,${encodeURIComponent(js)}`), table = name => [...cpp.match(new RegExp(`Ajuste ${name}\\[\\] = \\{([\\s\\S]*?)\\};`))[1].matchAll(/\{ "(\w+)"/g)].map(m => m[1]).sort();
+	ok('configurar: chaves por dungeon', C.LINHAS.flatMap(x => x[1]).map(x => x[0]).sort(), table('AJUSTES'));
+	ok('configurar: chaves gerais', C.GERAIS.map(x => x[0]).sort(), table('GERAIS'));
+	ok('configurar: pedido', [C.pedido(0, { vida: [1, 2, 3, 1, 2, 3] }), C.pedido(1, { vida: [1, 2, 3, 1, 9, 3], dano: [100, 100, 100, 50, 100, 100] })], ['', 'off=1;1.vida=9;0.dano=50']);
+	ok('configurar: números do campo', [C.le('90,5', 1000), C.le(' 2.6 ', 1000), C.le('12'), C.le(''), C.le('-1'), C.le('1e3'), C.mostra(181500, 1000), C.mostra(1200000, 1000)], [90500, 2600, 12, NaN, NaN, NaN, '181,5', '1200']);
 }
 // o círculo pintado é o que fere, com folga: a mesma conta do `cobre` do dungeon_motor.cpp, célula por célula
 for (let r = 2; r <= 16; ++r) {
@@ -72,6 +90,25 @@ for (let r = 2; r <= 16; ++r) {
 	}
 	ok(`área de raio ${r}: só pinta o centro das células que contam`, erros, []);
 }
+// listras, casas e fatias: o que o desenho pinta (mesmas contas do FS em DungeonAreas.js) contra o que fere; e a malha cobre tudo o que é pintado
+const RAD = Math.PI / 180, paint = (a, x, y) => {
+	if (a.form === 1) { const c = Math.cos(a.ang * RAD), s = Math.sin(a.ang * RAD); return Math.abs(x * c + y * s) <= a.r + .5 && Math.abs(y * c - x * s) <= a.w + .5; }
+	const len = Math.hypot(x, y), t = Math.abs((((Math.atan2(y, x) - a.ang * RAD + 9.42477796) % 6.28318531) + 6.28318531) % 6.28318531 - 3.14159265);
+	return len <= areaRadius(a.r) && (t - a.w * RAD) * len <= .25;
+};
+const forms = [['casa do tabuleiro', { form: 1, r: 2.5, w: 2.5, ang: 0 }, .5], ['coluna inteira', { form: 1, r: 2.5, w: 17.5, ang: 0 }, .5], ...[0, 15, 45, 90, 120].map(ang => [`lança a ${ang} graus`, { form: 1, r: 30, w: 1, ang }, 0]), ...[0, 40, 200, 320].map(ang => [`ponteiro a ${ang} graus`, { form: 2, r: 26, r0: -1, w: 20, ang }, 0]), ['lado do Sol', { form: 2, r: 26, r0: -1, w: 90, ang: 90 }, 0]];
+for (const [name, a, half] of forms) {
+	let wrong = 0, holes = 0, n = 0;
+	for (let x = -32; x <= 32; ++x) for (let y = -32; y <= 32; ++y) {
+		const dx = x + half, dy = y + half, hit = inArea({ r0: -1, ...a }, dx, dy);
+		n += hit;
+		const t = a.form === 2 ? Math.abs((((Math.atan2(dy, dx) - a.ang * RAD + 9.42477796) % 6.28318531) + 6.28318531) % 6.28318531 - 3.14159265) - a.w * RAD : 0;
+		if (hit !== paint(a, dx, dy) && !(t > 0 && t * Math.hypot(dx, dy) <= .25)) ++wrong;   // na fatia, a borda pinta um quarto de célula a mais
+		if (!nearArea({ ...a, R: a.form === 1 ? a.r : areaRadius(a.r) }, dx, dy)) for (const [i, j] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5], [0, 0]]) if (paint(a, dx + i, dy + j)) ++holes;
+	}
+	ok(`${name}: pinta o que fere (${n} células) e a malha não corta`, [wrong, holes], [0, 0]);
+}
+ok('casa do tabuleiro: 36 células, e as listras vizinhas não se tocam', [[...Array(8)].flatMap((_, i) => [...Array(8)].map((__, j) => inArea({ form: 1, r: 2.5, w: 2.5, ang: 0 }, i - 3.5, j - 3.5))).filter(Boolean).length, [...Array(6)].map((_, d) => [0, 6].filter(k => inArea({ form: 1, r: 26, w: 1, ang: 0 }, 0, d - k)).length + (inArea({ form: 1, r: 26, w: 1, ang: 0 }, 0, d - 3) ? 1 : 0))], [36, [1, 1, 1, 1, 1, 1]]);
 ok('área de raio 3: a célula segura mais perto fica fora da borda', Math.sqrt(13) - areaRadius(3) > .35, true);
 console.log(bad ? `${bad} FALHA(S)` : 'tudo certo');
 process.exit(bad ? 1 : 0);
