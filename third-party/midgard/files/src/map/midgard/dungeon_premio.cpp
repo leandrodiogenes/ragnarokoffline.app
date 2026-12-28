@@ -1,0 +1,730 @@
+// Midgard -- Prêmios das dungeons próprias. Ver dungeon_premio.hpp.
+#include "dungeon_premio.hpp"
+
+#include <algorithm>
+#include <ctime>
+#include <map>
+#include <set>
+#include <sstream>
+
+#include <common/random.hpp>
+#include <common/showmsg.hpp>
+
+#include "../clif.hpp"
+#include "../itemdb.hpp"
+#include "../log.hpp"
+#include "../pc.hpp"
+#include "../pc_groups.hpp"
+#include "../script.hpp"
+#include "armario.hpp"
+#include "banco.hpp"
+#include "caixas.hpp"
+#include "craft.hpp"
+#include "dungeon_motor.hpp"
+#include "dungeon_premio_dados.hpp"
+#include "efeitos.hpp"
+#include "itemedit.hpp"
+#include "midgard.hpp"
+#include "observatory.hpp"
+#include "stock.hpp"
+
+namespace midgard {
+namespace {
+
+constexpr const char* MODULE = "dungeon";
+constexpr int32 GM = 99, DIFS = 3, GRAUS = 5;
+using t_nums = std::vector<int32>;
+
+/// Tudo o que a tela Configurar muda, além dos dias, dos limites e do que vem em cada baú.
+struct s_numero { const char* chave; t_nums padrao; int32 min, max; };
+const std::vector<s_numero> NUMEROS = {
+	{ "mat", { 1, 2, 4 }, 0, 99 }, { "seal", { 1, 2, 4 }, 0, 99 }, { "uso", { 1, 2, 3 }, 0, 10 },
+	{ "vis", { 100, 150, 200 }, 0, 1000 }, { "rara", { 200 }, 0, 1000 },          // rara: do visual do Pesadelo, quantos são o raro
+	{ "eq0", { 120, 100, 70 }, 0, 1000 }, { "eq1", { 0, 80, 80 }, 0, 1000 }, { "eq2", { 0, 0, 100 }, 0, 1000 },   // a peça de cada nível, por dificuldade
+	{ "carta1", { 0, 20, 20 }, 0, 1000 }, { "carta2", { 0, 0, 20 }, 0, 1000 }, { "propria", { 0, 0, 20 }, 0, 1000 },
+	{ "coracao", { 2 }, 0, 99 }, { "afixo", { 6 }, 0, 6 },
+	{ "preco", { 30, 60, 160 }, 1, 9999 }, { "preco_vis", { 25, 75 }, 1, 9999 }, { "preco_mat", { 10 }, 1, 9999 }, { "preco_passe", { 40 }, 1, 9999 },
+	{ "loja_eq", { 1 }, 0, 99 }, { "loja_mat", { 3 }, 0, 99 }, { "semana", { 4 }, 1, 7 }, { "semana_mat", { 5 }, 1, 99 },
+	{ "p_dia", { 1 }, 0, 9 }, { "p_sem", { 4 }, 0, 50 }, { "marcas", { 1, 2, 3, 5, 8 }, 0, 99 }, { "p_vida", { 100 }, 10, 1000 },
+	{ "mao", { 50 }, 0, 500 }, { "mao_vida", { 50 }, 10, 100 }, { "mao_tempo", { 150 }, 100, 300 }, { "mao_aviso", { 130 }, 100, 300 },
+};
+bool le_nums(const std::string& t, size_t n, int32 min, int32 max, t_nums& out) {
+	out.clear();
+	std::istringstream in(t);
+	for (std::string s; std::getline(in, s, ',');) {
+		int32 v = 0;
+		if (!craft::number(s, min, max, v))
+			return false;
+		out.push_back(v);
+	}
+	return out.size() == n;
+}
+std::string junta(const t_nums& v) {
+	std::string o;
+	for (const int32 x : v)
+		o += (o.empty() ? "" : ",") + std::to_string(x);
+	return o;
+}
+std::string junta(const std::vector<uint32>& v) {
+	std::string o;
+	for (const uint32 x : v)
+		o += (o.empty() ? "" : ",") + std::to_string(x);
+	return o;
+}
+t_nums nums(const std::string& chave) {
+	for (const s_numero& n : NUMEROS)
+		if (chave == n.chave) {
+			t_nums v;
+			const std::string t = config_str(MODULE, ("pr_" + chave).c_str(), "");
+			return !t.empty() && le_nums(t, n.padrao.size(), n.min, n.max, v) ? v : n.padrao;
+		}
+	return { 0 };
+}
+int32 um(const std::string& chave, int32 k = 0) { const t_nums v = nums(chave); return v[std::clamp<size_t>(static_cast<size_t>(std::max(0, k)), 0, v.size() - 1)]; }
+
+// ------------------------------------------------------------------ calendário
+
+int32 g_dia_teste = 0;
+/// Dias desde 1970, na hora do servidor.
+int32 dia() {
+	if (g_dia_teste != 0)
+		return g_dia_teste;
+	time_t t = time(nullptr);
+	struct tm lt = *localtime(&t);
+	lt.tm_hour = 12;
+	lt.tm_min = lt.tm_sec = 0;
+	lt.tm_isdst = 0;
+	// dias civis: a mesma conta em qualquer fuso
+	const int32 m = lt.tm_mon + 1, y = lt.tm_year + 1900 - (m <= 2 ? 1 : 0), era = y / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + lt.tm_mday - 1;
+	return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+}
+int32 semana_de(int32 d) { return (d + 3) / 7; }     // 1970-01-01 foi quinta
+int32 dia_da_semana(int32 d) { return (d + 3) % 7; }   // 0 = segunda
+int32 ate_meia_noite() {
+	time_t t = time(nullptr);
+	const struct tm lt = *localtime(&t);
+	return 86400 - lt.tm_hour * 3600 - lt.tm_min * 60 - lt.tm_sec;
+}
+
+// ------------------------------------------------------------------ o baú de cada dungeon
+
+const s_bau_padrao* padrao_de(int32 id) {
+	const auto it = std::find_if(BAUS.begin(), BAUS.end(), [id](const s_bau_padrao& b) { return b.id == id; });
+	return it != BAUS.end() ? &*it : nullptr;
+}
+const s_prova* prova_de(int32 id) {
+	const auto it = std::find_if(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return p.id == id; });
+	return it != PROVAS.end() ? &*it : nullptr;
+}
+int32 lugar(int32 id) { return id - 90000; }   ///< número curto da dungeon nos registros da conta
+bool existe(uint32 id) { return item_db.find(id) != nullptr && !itemedit_off(id); }
+
+/// "eq0=1,2;eq1=;eq2=3;ca0=;ca1=;vis=4;raro=5" sobre o padrão. Item que não existe fica de fora.
+bool le_baus(const std::string& t, s_bau_padrao& b, std::string* erro) {
+	std::istringstream in(t);
+	for (std::string x; std::getline(in, x, ';');) {
+		const size_t i = x.find('=');
+		if (i == std::string::npos)
+			return false;
+		const std::string k = x.substr(0, i);
+		std::vector<uint32> l;
+		std::istringstream ids(x.substr(i + 1));
+		for (std::string one; std::getline(ids, one, ',');) {
+			int32 n = 0;
+			if (!craft::number(one, 1, INT32_MAX, n) || l.size() >= 40)
+				return false;
+			if (!existe(static_cast<uint32>(n))) {
+				if (erro != nullptr) {
+					*erro = "O item " + one + " não existe neste servidor.";
+					return false;
+				}
+				continue;
+			}
+			l.push_back(static_cast<uint32>(n));
+		}
+		if (k == "eq0" || k == "eq1" || k == "eq2")
+			b.eq[k[2] - '0'] = l;
+		else if (k == "ca0" || k == "ca1")
+			b.cartas[k[2] - '0'] = l;
+		else if (k == "vis")
+			b.visuais = l;
+		else if (k == "raro")
+			b.raro = l.empty() ? 0 : l[0];
+		else
+			return false;
+	}
+	return true;
+}
+std::string texto_bau(const s_bau_padrao& b) {
+	return "eq0=" + junta(b.eq[0]) + ";eq1=" + junta(b.eq[1]) + ";eq2=" + junta(b.eq[2]) + ";ca0=" + junta(b.cartas[0]) + ";ca1=" + junta(b.cartas[1]) + ";vis=" + junta(b.visuais) + ";raro=" + (b.raro != 0 ? std::to_string(b.raro) : "");
+}
+s_bau_padrao bau_de(const s_bau_padrao& base) {
+	s_bau_padrao b = base;
+	if (const std::string t = config_str(MODULE, ("pr_it_" + std::to_string(base.id)).c_str(), ""); !t.empty() && !le_baus(t, b, nullptr))
+		b = base;
+	const auto limpa = [](std::vector<uint32>& l) { l.erase(std::remove_if(l.begin(), l.end(), [](uint32 i) { return !existe(i); }), l.end()); };
+	for (auto& l : b.eq)
+		limpa(l);
+	for (auto& l : b.cartas)
+		limpa(l);
+	limpa(b.visuais);
+	if (b.raro != 0 && !existe(b.raro))
+		b.raro = 0;
+	return b;
+}
+int32 dias_de(const s_bau_padrao& b) { return static_cast<int32>(std::clamp<int64>(config_int(MODULE, ("pr_dia_" + std::to_string(b.id)).c_str(), b.dias), 0, 127)); }
+std::pair<int32, int32> limites_de(const s_bau_padrao& b) {
+	t_nums v;
+	const std::string t = config_str(MODULE, ("pr_lim_" + std::to_string(b.id)).c_str(), "");
+	if (!t.empty() && le_nums(t, 2, 0, 99, v))
+		return { v[0], v[1] };
+	return { 2, b.dias == 127 ? 14 : 4 };
+}
+
+// ------------------------------------------------------------------ registros
+
+std::string texto(const map_session_data& sd, const std::string& nome) {
+	const int64 r = reference_uid(add_str(nome.c_str()), 0);
+	const char* t = nome[0] == '#' ? pc_readaccountregstr(&sd, r) : pc_readregistry_str(&sd, r);
+	return t != nullptr ? t : "";
+}
+void grava(map_session_data& sd, const std::string& nome, const std::string& v) {
+	const int64 r = reference_uid(add_str(nome.c_str()), 0);
+	if (nome[0] == '#')
+		pc_setaccountregstr(&sd, r, v.c_str());
+	else
+		pc_setregistry_str(&sd, r, v.c_str());
+}
+/// O que a conta já fez hoje e nesta semana. O que é de outro dia, ou de outra semana, volta a zero ao ler.
+struct s_conta {
+	int32 coracao = 0, eq = 0, mat = 0, pego = 0, venceu = 0;   ///< venceu: máscara pelo número curto
+	std::map<int32, std::pair<int32, int32>> usou;               ///< número curto -> baús de hoje, da semana
+};
+s_conta conta_de(const map_session_data& sd) {
+	s_conta c;
+	std::istringstream in(texto(sd, "#DG_S$"));
+	int32 d = 0, w = 0;
+	in >> d >> w >> c.coracao >> c.eq >> c.mat >> c.pego >> c.venceu;
+	if (in.fail())
+		return {};
+	for (int32 k = 0, a = 0, b = 0; in >> k >> a >> b;)
+		c.usou[k] = { a, b };
+	const int32 hoje = dia();
+	if (d != hoje) {
+		c.coracao = 0;
+		for (auto& [k, u] : c.usou)
+			u.first = 0;
+	}
+	if (w != semana_de(hoje)) {
+		c.eq = c.mat = c.pego = c.venceu = 0;
+		for (auto& [k, u] : c.usou)
+			u.second = 0;
+	}
+	return c;
+}
+void grava_conta(map_session_data& sd, const s_conta& c) {
+	const int32 hoje = dia();
+	std::string t = std::to_string(hoje) + " " + std::to_string(semana_de(hoje)) + " " + std::to_string(c.coracao) + " " + std::to_string(c.eq) + " " + std::to_string(c.mat) + " " + std::to_string(c.pego) + " " + std::to_string(c.venceu);
+	for (const auto& [k, u] : c.usou)
+		if (u.first != 0 || u.second != 0)
+			t += " " + std::to_string(k) + " " + std::to_string(u.first) + " " + std::to_string(u.second);
+	grava(sd, "#DG_S$", t);
+}
+/// Provação: baús de hoje e da semana, deste personagem.
+std::pair<int32, int32> usou_prova(const map_session_data& sd) {
+	std::istringstream in(texto(sd, "DGP_S$"));
+	int32 d = 0, w = 0, a = 0, b = 0;
+	in >> d >> w >> a >> b;
+	if (in.fail())
+		return { 0, 0 };
+	return { d == dia() ? a : 0, w == semana_de(dia()) ? b : 0 };
+}
+std::string reg_bau(int32 id) { return prova_de(id) != nullptr ? "DGP_B$" : "#DG_B" + std::to_string(lugar(id)) + "$"; }
+std::string reg_rec(int32 id) { return prova_de(id) != nullptr ? "DGP_R$" : "#DG_R" + std::to_string(lugar(id)) + "$"; }
+/// Recordes em ms, 0 = nunca venceu. Dungeon: um por dificuldade. Provação: 5 com o bot e 5 sem.
+std::vector<int64> recordes(const map_session_data& sd, int32 id) {
+	std::vector<int64> v(prova_de(id) != nullptr ? GRAUS * 2 : DIFS, 0);
+	std::istringstream in(texto(sd, reg_rec(id)));
+	for (int64& x : v)
+		if (!(in >> x)) {
+			x = 0;
+			break;
+		}
+	return v;
+}
+using t_loot = std::vector<std::pair<uint32, int32>>;
+t_loot guardado(const map_session_data& sd, int32 id) {
+	t_loot l;
+	std::istringstream in(texto(sd, reg_bau(id)));
+	char p = 0;
+	for (uint32 i = 0, n = 0; in >> i >> p >> n;)
+		if (n > 0)
+			l.emplace_back(i, static_cast<int32>(n));
+	return l;
+}
+void guarda(map_session_data& sd, int32 id, const t_loot& l) {
+	std::string t;
+	for (const auto& [i, n] : l)
+		t += (t.empty() ? "" : " ") + std::to_string(i) + "." + std::to_string(n);
+	grava(sd, reg_bau(id), t);
+}
+
+// ------------------------------------------------------------------ sorteio e entrega
+
+bool sai(int64 decimos) { return decimos > 0 && rnd_value<int64>(0, 999) < decimos; }
+uint32 qualquer(const std::vector<uint32>& l) { return l[rnd_value<size_t>(0, l.size() - 1)]; }
+t_loot sorteia(const map_session_data& sd, const s_bau_padrao& b, int32 dif, s_conta& c) {
+	t_loot l;
+	const auto poe = [&l](uint32 id, int32 n) {
+		if (id == 0 || n <= 0 || !existe(id))
+			return;
+		const auto it = std::find_if(l.begin(), l.end(), [id](const auto& x) { return x.first == id; });
+		if (it != l.end())
+			it->second += n;
+		else
+			l.emplace_back(id, n);
+	};
+	poe(b.material, um("mat", dif));
+	poe(DG_SEAL, um("seal", dif));
+	if (dif == 2 && c.coracao < um("coracao")) {
+		++c.coracao;
+		poe(DG_CORACAO, 1);
+	}
+	int32 total = 0;
+	for (const s_uso& u : USOS)
+		total += u.dif <= dif && existe(u.item) ? u.peso : 0;
+	for (int32 k = 0; k < um("uso", dif) && total > 0; ++k) {
+		int32 r = rnd_value(0, total - 1);
+		for (const s_uso& u : USOS)
+			if (u.dif <= dif && existe(u.item) && (r -= u.peso) < 0) {
+				poe(u.item == 59901 ? 59901 + rnd_value(0, 5) : u.item, u.n);   // o Selo é de uma das seis partes
+				break;
+			}
+	}
+	const int64 mais = 100 + std::clamp(efeitos_de(sd).bau, 0, 400);   // Frostbloom Parfait
+	// Uma peça no máximo: a chance de cada nível é a dela, e um nível sem peça não passa a vez.
+	int64 r = rnd_value<int64>(0, 999);
+	for (int32 t = 2; t >= 0; --t) {
+		const int64 p = um("eq" + std::to_string(t), dif) * mais / 100;
+		if (r < p) {
+			if (!b.eq[t].empty())
+				poe(qualquer(b.eq[t]), 1);
+			break;
+		}
+		r -= p;
+	}
+	if (sai(um("vis", dif) * mais / 100)) {
+		if (dif == 2 && b.raro != 0 && sai(um("rara")))
+			poe(b.raro, 1);
+		else if (!b.visuais.empty()) {
+			std::vector<uint32> falta;   // primeiro os que o Armário não tem
+			std::copy_if(b.visuais.begin(), b.visuais.end(), std::back_inserter(falta), [&sd](uint32 i) { return !armario_tem(sd, i); });
+			poe(qualquer(falta.empty() ? b.visuais : falta), 1);
+		}
+	}
+	for (int32 t = 0; t < 2; ++t)
+		if (!b.cartas[t].empty() && sai(um("carta" + std::to_string(t + 1), dif)))
+			poe(qualquer(b.cartas[t]), 1);
+	if (sai(um("propria", dif)))
+		poe(b.carta, 1);
+	return l;
+}
+/// 0 comum, 1 bom, 2 raro: o brilho do cartão na tela.
+int32 brilho(const s_bau_padrao* b, uint32 id) {
+	if (b == nullptr)   // Provação: a Marca é o prêmio
+		return std::any_of(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return p.marca == id; }) ? 1 : 0;
+	const auto tem = [id](const std::vector<uint32>& l) { return std::find(l.begin(), l.end(), id) != l.end(); };
+	if (id == b->carta || id == b->raro || tem(b->eq[2]) || tem(b->cartas[0]) || tem(b->cartas[1]))
+		return 2;
+	return id == DG_CORACAO || tem(b->eq[0]) || tem(b->eq[1]) || tem(b->visuais) ? 1 : 0;
+}
+bool da(map_session_data& sd, uint32 id, int32 n, bool afixos, bool& reg) {
+	const std::shared_ptr<item_data> d = item_db.find(id);
+	if (d == nullptr || !craft::fits(&sd, { { id, n } }, 0))
+		return false;
+	item it = {};
+	it.nameid = id;
+	it.identify = 1;
+	if (afixos && (d->type == IT_WEAPON || d->type == IT_ARMOR))
+		caixas_afixos(it, um("afixo"));
+	const origin_scope scope("dungeon", 0);
+	const bool junto = itemdb_isstackable2(d.get());
+	for (int32 k = 0; k < (junto ? 1 : n); ++k)
+		if (pc_additem(&sd, &it, junto ? n : 1, LOG_TYPE_PICKDROP_PLAYER) != ADDITEM_SUCCESS)
+			return k > 0;
+	reg = (d->equip & EQP_COSTUME) != 0 && armario_registra(sd, id);   // só visual: peça comum segue o "registrar sozinho" do jogador
+	return true;
+}
+std::string abre_bau(map_session_data& sd, int32 id) {
+	const s_bau_padrao* p = padrao_de(id);
+	t_loot l = guardado(sd, id), resta;
+	if (l.empty())
+		return "err|Não há baú guardado aqui.";
+	const s_bau_padrao b = p != nullptr ? bau_de(*p) : s_bau_padrao{};
+	std::string it;
+	for (const auto& [i, n] : l) {
+		bool reg = false;
+		if (!da(sd, i, n, true, reg)) {
+			if (item_db.find(i) != nullptr)
+				resta.emplace_back(i, n);
+			continue;
+		}
+		it += (it.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(n) + "," + std::to_string(brilho(p != nullptr ? &b : nullptr, i)) + (reg ? ",\"reg\"]" : "]");
+	}
+	guarda(sd, id, resta);
+	if (it.empty())
+		return "err|Sem espaço ou peso livre na mochila. O baú continua guardado.";
+	return "ok|{\"it\":[" + it + "],\"cheio\":" + (resta.empty() ? "0" : "1") + "}";
+}
+
+// ------------------------------------------------------------------ loja e baú da semana
+
+/// O maior nível já vencido nesta dungeon (-1 = nenhum).
+int32 vencida(const map_session_data& sd, int32 id) {
+	const auto r = recordes(sd, id);
+	for (int32 k = DIFS - 1; k >= 0; --k)
+		if (r[k] > 0)
+			return k;
+	return -1;
+}
+enum e_tipo { T_NADA, T_EQ, T_VIS, T_RARO, T_MAT, T_PASSE };
+struct s_oferta { e_tipo tipo = T_NADA; int32 id = 0, nivel = 0; };
+s_oferta oferta_de(uint32 item) {
+	if (item == DG_PASSE)
+		return { T_PASSE, 0, 0 };
+	for (const s_bau_padrao& p : BAUS) {
+		const s_bau_padrao b = bau_de(p);
+		if (item == b.material)
+			return { T_MAT, b.id, 0 };
+		for (int32 t = 0; t < DIFS; ++t)
+			if (std::find(b.eq[t].begin(), b.eq[t].end(), item) != b.eq[t].end())
+				return { T_EQ, b.id, t };
+		if (std::find(b.visuais.begin(), b.visuais.end(), item) != b.visuais.end())
+			return { T_VIS, b.id, 0 };
+		if (item == b.raro)
+			return { T_RARO, b.id, 2 };
+	}
+	return {};
+}
+std::map<uint32, std::pair<std::string, std::string>> g_last;   ///< pedido repetido com a mesma senha não gasta de novo
+
+std::string compra(map_session_data& sd, uint32 item) {
+	const s_oferta o = oferta_de(item);
+	if (o.tipo == T_NADA || !existe(item))
+		return "err|A loja não tem isso.";
+	if ((o.tipo == T_EQ || o.tipo == T_RARO) && vencida(sd, o.id) < o.nivel)
+		return "err|Vença essa dungeon nesta dificuldade primeiro.";
+	s_conta c = conta_de(sd);
+	if (o.tipo == T_EQ && c.eq >= um("loja_eq"))
+		return "err|Você já comprou o equipamento desta semana.";
+	if (o.tipo == T_MAT && c.mat >= um("loja_mat"))
+		return "err|Você já comprou os materiais desta semana.";
+	if (!craft::fits(&sd, { { item, 1 } }, 0))
+		return "err|Sem espaço ou peso livre na mochila. Nada foi gasto.";
+	const int32 preco = o.tipo == T_EQ ? um("preco", o.nivel) : o.tipo == T_VIS ? um("preco_vis") : o.tipo == T_RARO ? um("preco_vis", 1) : o.tipo == T_MAT ? um("preco_mat") : um("preco_passe");
+	if (std::string why; !craft::spend(&sd, { { DG_SEAL, preco } }, SRC_BAG_FIRST, MODULE, why))
+		return "err|" + why;
+	c.eq += o.tipo == T_EQ ? 1 : 0;
+	c.mat += o.tipo == T_MAT ? 1 : 0;
+	grava_conta(sd, c);
+	bool reg = false;
+	da(sd, item, 1, false, reg);
+	return "ok|{\"item\":" + std::to_string(item) + ",\"reg\":" + (reg ? "1" : "0") + "}";
+}
+std::string semana(map_session_data& sd, uint32 item) {
+	s_conta c = conta_de(sd);
+	if (c.pego != 0)
+		return "err|O baú desta semana já foi escolhido. O próximo abre na segunda.";
+	if (__builtin_popcount(static_cast<uint32>(c.venceu)) < um("semana"))
+		return "err|Vença " + std::to_string(um("semana")) + " dungeons diferentes nesta semana.";
+	const s_oferta o = oferta_de(item);
+	if (o.tipo != T_EQ && o.tipo != T_VIS && o.tipo != T_MAT)
+		return "err|Isso não está no baú da semana.";
+	if (o.tipo == T_EQ && vencida(sd, o.id) < o.nivel)
+		return "err|Vença essa dungeon nesta dificuldade primeiro.";
+	const int32 n = o.tipo == T_MAT ? um("semana_mat") : 1;
+	if (!craft::fits(&sd, { { item, n }, { DG_PASSE, 1 } }, 0))
+		return "err|Sem espaço ou peso livre na mochila.";
+	c.pego = 1;
+	grava_conta(sd, c);
+	bool reg = false, nada = false;
+	da(sd, item, n, true, reg);
+	da(sd, DG_PASSE, 1, false, nada);
+	return "ok|{\"item\":" + std::to_string(item) + ",\"n\":" + std::to_string(n) + "}";
+}
+
+// ------------------------------------------------------------------ respostas
+
+template <class T> std::string lista(const std::vector<T>& v) {
+	std::string o;
+	for (const T x : v)
+		o += (o.empty() ? "" : ",") + std::to_string(x);
+	return "[" + o + "]";
+}
+std::string json_bau(const s_bau_padrao& b) {
+	return "{\"mat\":" + std::to_string(b.material) + ",\"carta\":" + std::to_string(b.carta) + ",\"eq\":[" + lista(b.eq[0]) + "," + lista(b.eq[1]) + "," + lista(b.eq[2]) + "],\"ca\":[" + lista(b.cartas[0]) + "," + lista(b.cartas[1])
+		+ "],\"vis\":" + lista(b.visuais) + ",\"raro\":" + std::to_string(b.raro) + "}";
+}
+std::string par(int32 a, int32 b) { return "[" + std::to_string(a) + "," + std::to_string(b) + "]"; }
+std::string json_nums(bool padrao) {
+	std::string o;
+	for (const s_numero& n : NUMEROS)
+		o += (o.empty() ? "\"" : ",\"") + std::string(n.chave) + "\":[" + junta(padrao ? n.padrao : nums(n.chave)) + "]";
+	return "{" + o + "}";
+}
+std::string premios(map_session_data& sd) {
+	const s_conta c = conta_de(sd);
+	const int32 hoje = dia(), wd = dia_da_semana(hoje);
+	std::string d, p, v, arm, uso, tem;
+	t_stock stock;
+	stock[DG_SEAL];
+	stock[DG_PASSE];
+	for (const s_bau_padrao& q : BAUS) {
+		const s_bau_padrao b = bau_de(q);
+		const auto u = c.usou.count(lugar(b.id)) != 0 ? c.usou.at(lugar(b.id)) : std::pair<int32, int32>{ 0, 0 };
+		const auto lim = limites_de(q);
+		d += (d.empty() ? "[" : ",[") + std::to_string(b.id) + "," + std::to_string(dias_de(q)) + "," + par(u.first, lim.first) + "," + par(u.second, lim.second) + "," + lista(recordes(sd, b.id)) + "," + (guardado(sd, b.id).empty() ? "0" : "1")
+			+ "," + json_bau(b) + "]";
+		if ((c.venceu >> lugar(b.id)) & 1)
+			v += (v.empty() ? "" : ",") + std::to_string(b.id);
+		std::vector<uint32> vis = b.visuais;
+		if (b.raro != 0)
+			vis.push_back(b.raro);
+		for (const uint32 i : vis)
+			if (armario_tem(sd, i))
+				arm += (arm.empty() ? "" : ",") + std::to_string(i);
+		for (const auto& l : b.eq)
+			for (const uint32 i : l)
+				stock[i];
+		for (const auto& l : b.cartas)
+			for (const uint32 i : l)
+				stock[i];
+		stock[b.carta];
+		stock[b.material];
+	}
+	for (const s_prova& x : PROVAS)
+		stock[x.marca];
+	read_stock(&sd, stock, true);
+	for (const item& it : sd.inventory.u.items_inventory)   // o vestido também é seu
+		if (it.nameid != 0 && it.equip != 0 && stock.count(it.nameid) != 0)
+			++stock[it.nameid].bag;
+	for (const auto& [i, s] : stock)
+		if (const int64 n = s.bag + s.kafra(); n > 0 && i != DG_SEAL && i != DG_PASSE)
+			tem += (tem.empty() ? "\"" : ",\"") + std::to_string(i) + "\":" + std::to_string(n);
+	for (const s_uso& u : USOS)
+		if (existe(u.item))
+			uso += (uso.empty() ? "[" : ",[") + std::to_string(u.item) + "," + std::to_string(u.n) + "," + std::to_string(u.peso) + "," + std::to_string(u.dif) + "]";
+	for (const s_prova& x : PROVAS) {
+		const bool eu = dungeon_classe(sd, x.classe);
+		const auto u = eu ? usou_prova(sd) : std::pair<int32, int32>{ 0, 0 };
+		const auto r = eu ? recordes(sd, x.id) : std::vector<int64>(GRAUS * 2, 0);
+		std::string pecas;
+		for (const auto& [i, n] : x.pecas)
+			if (existe(i))
+				pecas += (pecas.empty() ? "" : ",") + par(static_cast<int32>(i), n);
+		p += (p.empty() ? "[" : ",[") + std::to_string(x.id) + ",\"" + x.classe + "\"," + std::to_string(x.marca) + "," + par(u.first, um("p_dia")) + "," + par(u.second, um("p_sem")) + "," + std::to_string(eu ? premio_grau(sd) : 0) + ","
+			+ lista(std::vector<int64>(r.begin(), r.begin() + GRAUS)) + "," + lista(std::vector<int64>(r.begin() + GRAUS, r.end())) + "," + (eu ? "1" : "0") + "," + (eu && !guardado(sd, x.id).empty() ? "1" : "0") + ",[" + pecas + "]]";
+	}
+	const auto quanto = [&stock](uint32 i) { return std::to_string(stock[i].bag + stock[i].kafra()); };
+	return "ok|{\"hoje\":" + std::to_string(wd) + ",\"vira\":" + std::to_string(ate_meia_noite()) + ",\"seg\":" + std::to_string(ate_meia_noite() + (6 - wd) * 86400) + ",\"gm\":" + (pc_get_group_level(&sd) >= GM ? "1" : "0") + ",\"c\":" + json_nums(false)
+		+ ",\"seals\":" + quanto(DG_SEAL) + ",\"passes\":" + quanto(DG_PASSE) + ",\"coracao\":" + par(c.coracao, um("coracao")) + ",\"d\":[" + d + "],\"uso\":[" + uso + "],\"p\":[" + p + "],\"sem\":{\"v\":[" + v + "],\"n\":" + std::to_string(um("semana"))
+		+ ",\"pego\":" + std::to_string(c.pego) + "},\"loja\":{\"eq\":" + std::to_string(c.eq) + ",\"mat\":" + std::to_string(c.mat) + "},\"arm\":[" + arm + "],\"tem\":{" + tem + "}}";
+}
+std::string pcfg() {
+	std::string l, d, it, pad;
+	for (const s_numero& n : NUMEROS)
+		l += (l.empty() ? "\"" : ",\"") + std::string(n.chave) + "\":" + par(n.min, n.max);
+	for (const s_bau_padrao& b : BAUS) {
+		const auto lim = limites_de(b);
+		d += (d.empty() ? "[" : ",[") + std::to_string(b.id) + "," + std::to_string(dias_de(b)) + "," + std::to_string(lim.first) + "," + std::to_string(lim.second) + "," + std::to_string(b.dias) + "]";
+		it += (it.empty() ? "\"" : ",\"") + std::to_string(b.id) + "\":" + json_bau(bau_de(b));
+		pad += (pad.empty() ? "\"" : ",\"") + std::to_string(b.id) + "\":" + json_bau(b);
+	}
+	return "ok|{\"c\":" + json_nums(false) + ",\"p\":" + json_nums(true) + ",\"l\":{" + l + "},\"d\":[" + d + "],\"it\":{" + it + "},\"ip\":{" + pad + "}}";
+}
+std::string pcfgset(const map_session_data& sd, const std::string& resto) {
+	const std::string by = "gm:" + std::to_string(sd.status.char_id);
+	std::vector<std::pair<std::string, std::string>> muda;
+	// it_<id> tem ';' e '=' dentro do valor: vem sozinho no pedido
+	const size_t ini = resto.find_first_not_of(' ');
+	const std::string t = ini == std::string::npos ? "" : resto.substr(ini);
+	if (t.compare(0, 3, "it_") == 0) {
+		const size_t i = t.find('=');
+		int32 id = 0;
+		if (i == std::string::npos || !craft::number(t.substr(3, i - 3), 1, 99999, id) || padrao_de(id) == nullptr)
+			return "err|Pedido inválido.";
+		const std::string v = t.substr(i + 1);
+		if (!v.empty()) {
+			s_bau_padrao b = *padrao_de(id);
+			std::string erro;
+			if (!le_baus(v, b, &erro))
+				return "err|" + (erro.empty() ? std::string("Pedido inválido.") : erro);
+			muda.emplace_back("pr_" + t.substr(0, i), texto_bau(b) == texto_bau(*padrao_de(id)) ? "" : texto_bau(b));
+		} else
+			muda.emplace_back("pr_" + t.substr(0, i), "");
+	} else {
+		std::istringstream in(t);
+		for (std::string x; std::getline(in, x, ';');) {
+			const size_t i = x.find('=');
+			if (i == std::string::npos)
+				return "err|Pedido inválido.";
+			const std::string k = x.substr(0, i), v = x.substr(i + 1);
+			t_nums n;
+			int32 id = 0;
+			if (const auto a = std::find_if(NUMEROS.begin(), NUMEROS.end(), [&k](const s_numero& q) { return k == q.chave; }); a != NUMEROS.end()) {
+				if (!le_nums(v, a->padrao.size(), a->min, a->max, n))
+					return "err|Fora do limite: " + k + " vai de " + std::to_string(a->min) + " a " + std::to_string(a->max) + ".";
+			} else if ((k.compare(0, 4, "dia_") == 0 || k.compare(0, 4, "lim_") == 0) && craft::number(k.substr(4), 1, 99999, id) && padrao_de(id) != nullptr) {
+				if (!le_nums(v, k[0] == 'd' ? 1 : 2, 0, k[0] == 'd' ? 127 : 99, n))
+					return "err|Número inválido em " + k + ".";
+			} else
+				return "err|Ajuste desconhecido: " + k + ".";
+			muda.emplace_back("pr_" + k, junta(n));
+		}
+	}
+	for (const auto& [k, v] : muda) {
+		const bool num = k.compare(0, 7, "pr_dia_") == 0;
+		if (!(num ? set_config_int(MODULE, k.c_str(), std::atoi(v.c_str()), by.c_str()) : set_config_str(MODULE, k.c_str(), v, by.c_str())))
+			return "err|O banco não gravou; veja o log do servidor.";
+	}
+	banco_changed();
+	return "ok|1";
+}
+
+}  // namespace
+
+int32 premio_cfg(const char* chave, int32 k) { return um(chave, k); }
+void premio_dia_teste(int32 d) { g_dia_teste = d; }
+int32 premio_hoje() { return dia(); }
+std::string premio_sorteio(const map_session_data& sd, int32 id, int32 dif) {
+	const s_bau_padrao* p = padrao_de(id);
+	s_conta c;
+	std::string o;
+	if (p != nullptr)
+		for (const auto& [i, n] : sorteia(sd, bau_de(*p), dif, c))
+			o += (o.empty() ? "" : " ") + std::to_string(i) + "." + std::to_string(n);
+	return o;
+}
+
+std::string premio_fechada(int32 id) {
+	static const char* NOMES[] = { "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo" };
+	const s_bau_padrao* p = padrao_de(id);
+	const int32 wd = dia_da_semana(dia()), mask = p != nullptr ? dias_de(*p) : 127;
+	if ((mask >> wd) & 1)
+		return "";
+	for (int32 k = 1; k < 7; ++k)
+		if ((mask >> ((wd + k) % 7)) & 1)
+			return k == 1 ? "Abre amanhã." : "Abre " + std::string(NOMES[(wd + k) % 7]) + ".";
+	return "Está fechada em todos os dias.";
+}
+bool premio_passe(map_session_data& sd) {
+	std::string why;
+	return craft::spend(&sd, { { DG_PASSE, 1 } }, SRC_BAG_FIRST, MODULE, why);
+}
+int32 premio_grau(const map_session_data& sd) { return static_cast<int32>(std::clamp<int64>(pc_readregistry(&sd, reference_uid(add_str("DGP_G"), 0)), 0, GRAUS)); }
+
+std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova, bool mao, int64 ms) {
+	auto rec = recordes(sd, id);
+	const size_t k = static_cast<size_t>(dif + (prova && mao ? GRAUS : 0));
+	const int64 antes = k < rec.size() ? rec[k] : 0;
+	const bool novo = k < rec.size() && (antes == 0 || ms < antes);
+	if (novo) {
+		rec[k] = std::max<int64>(1, ms);
+		std::string t;
+		for (const int64 x : rec)
+			t += (t.empty() ? "" : " ") + std::to_string(x);
+		grava(sd, reg_rec(id), t);
+	}
+	bool bau = false;
+	t_loot l = guardado(sd, id);
+	if (l.size() >= 12) {   // o registro tem tamanho certo: entrega o que couber antes de guardar outro
+		abre_bau(sd, id);
+		l = guardado(sd, id);
+	}
+	if (prova) {
+		const s_prova* p = prova_de(id);
+		if (dif >= premio_grau(sd))
+			pc_setregistry(&sd, reference_uid(add_str("DGP_G"), 0), std::min(GRAUS, dif + 1));
+		auto u = usou_prova(sd);
+		if (p != nullptr && u.first < um("p_dia") && u.second < um("p_sem") && l.size() < 12) {
+			bau = true;
+			const int32 n = um("marcas", dif), dado = mao ? (n * (100 + um("mao")) + 99) / 100 : n;
+			l.emplace_back(p->marca, dado);
+			l.emplace_back(DG_SEAL, 1);
+			l.emplace_back(607, 5);
+			grava(sd, "DGP_S$", std::to_string(dia()) + " " + std::to_string(semana_de(dia())) + " " + std::to_string(u.first + 1) + " " + std::to_string(u.second + 1));
+		}
+	} else if (const s_bau_padrao* p = padrao_de(id); p != nullptr) {
+		s_conta c = conta_de(sd);
+		auto& u = c.usou[lugar(id)];
+		const auto lim = limites_de(*p);
+		c.venceu |= 1 << lugar(id);
+		if (u.first < lim.first && u.second < lim.second && l.size() < 12) {
+			bau = true;
+			++u.first;
+			++u.second;
+			for (const auto& x : sorteia(sd, bau_de(*p), dif, c))
+				l.push_back(x);
+		}
+		grava_conta(sd, c);
+	}
+	if (bau)
+		guarda(sd, id, l);
+	return "{\"bau\":" + std::string(l.empty() ? "0" : "1") + ",\"novo\":" + (bau ? "1" : "0") + ",\"rec\":" + (novo ? "1" : "0") + ",\"antes\":" + std::to_string(antes) + "}";
+}
+
+std::vector<std::pair<uint32, std::string>> premio_origens() {
+	std::vector<std::pair<uint32, std::string>> o;
+	for (const s_bau_padrao& p : BAUS) {
+		const s_bau_padrao b = bau_de(p);
+		const std::string de = "Dungeons: " + dungeon_nome(b.id);
+		for (const uint32 i : { b.material, b.carta, b.raro })
+			if (i != 0)
+				o.emplace_back(i, de);
+		for (const auto& l : b.eq)
+			for (const uint32 i : l)
+				o.emplace_back(i, de);
+		for (const auto& l : b.cartas)
+			for (const uint32 i : l)
+				o.emplace_back(i, de);
+		for (const uint32 i : b.visuais)
+			o.emplace_back(i, de);
+	}
+	for (const s_uso& u : USOS)
+		o.emplace_back(u.item, "Baú das dungeons");
+	for (const uint32 i : { DG_CORACAO, DG_SEAL, DG_PASSE })
+		o.emplace_back(i, "Baú das dungeons");
+	for (const s_prova& p : PROVAS)
+		o.emplace_back(p.marca, "Provação: " + std::string(p.classe));
+	return o;
+}
+
+bool premio_ui(int32 fd, map_session_data& sd, const std::string& req, const std::string& verbo, const std::string& resto, std::string& out) {
+	std::istringstream in(resto);
+	if (verbo == "premios")
+		out = premios(sd);
+	else if (verbo == "pcfg" || verbo == "pcfgset")
+		out = pc_get_group_level(&sd) < GM ? "err|Só para administradores." : verbo == "pcfg" ? pcfg() : pcfgset(sd, resto);
+	else if (verbo == "bau" || verbo == "compra" || verbo == "semana") {
+		uint32 id = 0;
+		std::string senha;
+		in >> id >> senha;
+		auto& last = g_last[sd.status.char_id];
+		const std::string key = verbo + " " + std::to_string(id) + " " + senha;
+		if (id == 0)
+			out = "err|Pedido inválido.";
+		else if (!senha.empty() && last.first == key)
+			out = last.second;
+		else if (pc_cant_act(&sd) || pc_isdead(&sd))
+			out = "err|Feche loja, troca ou conversa com NPC antes.";
+		else {
+			out = verbo == "bau" ? abre_bau(sd, static_cast<int32>(id)) : verbo == "compra" ? compra(sd, id) : semana(sd, id);
+			if (!senha.empty() && out.rfind("ok", 0) == 0)
+				last = { key, out };
+		}
+	} else
+		return false;
+	return true;
+}
+
+}  // namespace midgard

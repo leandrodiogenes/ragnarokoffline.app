@@ -1,6 +1,6 @@
 /** Assuntos do "Como funciona" do Ferreiro (WinGuide). Os números vêm da configuração do servidor. */
 import G from 'UI/Components/UiTheme/WinGuide.js';
-import { APELAO, FAIXA, FORTE, MEDIO } from './Ferreiro.js';
+import { APELAO, FAIXA, FORTE, MEDIO, PROVA } from './Ferreiro.js';
 import { fmt, horas, tag } from './FerreiroTela.js';
 
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;
@@ -27,7 +27,8 @@ export function topics(F) {
 			+ G.table(['Faixa', 'Nível', 'Dust', 'Zeny', 'Horas de caça por peça'], [MEDIO, FORTE, APELAO].map(f => { const r = F.receita(0, f, 0), q = k => r.find(x => x[0] === k)?.[1] || 0, a = F.abates(r); return [tag(f), F.nivelDe(f), fmt(q('dust')), fmt(q('zeny')), a ? `${horas(a)} (${horas(a / 3)} com gum)` : 'só baús']; }))
 			+ G.p('Você ganha EXP ao coletar lingote e ao fazer peça. Como regra, dois sets de uma faixa abrem a seguinte.')
 			+ G.p(`${FAIXA[FORTE]} e ${FAIXA[APELAO]} pedem também material das dungeons, e ${FAIXA[APELAO]} pede o raro do Pesadelo.`)
-				+ (F.cat && F.semItem(F.cat.dung) ? G.note('Esse material ainda não existe: chega quando as dungeons ganharem prêmio. Até lá, dá para fazer as peças Médio e ir subindo o nível.', 'warn') : '') },
+			+ G.p('O material sai no baú das dungeons nossas: Ashen Throne para Yorscalp e Constelação, Bone Gambit para Gaebolg e Dim Glacier.')
+			+ G.p(`<b>${FAIXA[PROVA]}</b>: peças de uma classe só, feitas com a Marca que o personagem ganha na Provação dela. Não pedem nível de Ferreiro.`) },
 		{ id: 'visuais', icon: '👒', name: 'E os visuais?', html: () => G.lead('Chapéus e capas saíram daqui: agora são do <b>Tecelão</b>, com tecidos de fios raros.') + G.p('Ele fica perto do ferreiro, e a janela dele abre pelo ícone na tela.') },
 	];
 }

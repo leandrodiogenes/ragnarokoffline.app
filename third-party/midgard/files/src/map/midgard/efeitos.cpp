@@ -65,6 +65,7 @@ bool efeito_soma(const map_session_data& sd, const std::string& nome, int32 valo
 	static const std::unordered_map<std::string, int32 s_efeitos::*> FIELDS = {
 		{ "abate", &s_efeitos::abate }, { "andar", &s_efeitos::andar }, { "caixas", &s_efeitos::caixas }, { "mvp", &s_efeitos::mvp }, { "carta", &s_efeitos::carta },
 		{ "executa", &s_efeitos::executa }, { "dust", &s_efeitos::dust }, { "poupa", &s_efeitos::poupa }, { "recicla", &s_efeitos::recicla },
+		{ "guarda", &s_efeitos::guarda }, { "bau", &s_efeitos::bau },
 	};
 	const auto known = FIELDS.find(nome);
 	int32 s_efeitos::*field = known == FIELDS.end() ? nullptr : known->second;

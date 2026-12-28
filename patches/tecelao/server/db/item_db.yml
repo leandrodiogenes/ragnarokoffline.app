@@ -93,3 +93,13 @@ Body:
       NoSell: true
       NoMail: true
       NoAuction: true
+  - Id: 59885
+    AegisName: Tec_Eclipse_Brocade
+    Name: "Eclipse Brocade"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true

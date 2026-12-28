@@ -24,6 +24,9 @@ inline const std::vector<s_fio> FIOS = {
 	{ 59933, 2, { { 1505, "nif_fild02" }, { 1506, "nif_fild01" } } }
 };
 inline constexpr uint32 TECIDOS[] = { 59934, 59935, 59936 };
+/// Tecido dos visuais lendários, e o fio dele, do baú da Dawn and Dusk.
+inline constexpr uint32 BROCADO = 59885, FIO_ECLIPSE = 59874;
+inline constexpr uint32 SEED_LENDARIOS[] = { 480408, 480541, 480555, 480523, 480488, 480278, 480485, 480473, 480517, 480603, 480437, 480361, 480247, 480289, 20587, 480432 };
 /// Primeira seleção: os visuais que o Ferreiro fazia (item, raro). Só entra se a tabela estiver vazia: depois é do admin.
 inline constexpr std::pair<uint32, int32> SEED_VISUAIS[] = {
 	{ 2273, 0 }, { 2284, 0 }, { 2293, 0 }, { 5001, 0 }, { 5023, 0 }, { 5024, 0 }, { 5027, 0 }, { 5028, 0 }, { 5031, 0 }, { 5032, 0 }, { 5034, 0 }, { 5036, 0 },

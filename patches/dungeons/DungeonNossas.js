@@ -20,12 +20,22 @@ export const NOSSAS = [
 		b: [[30950, 'Morrigan, Lady of Bones', 262, 100e9, 100, 7, 4, 1, 2, 0], [30952, 'Bone Rook', 255, 2.2e9, 100, 7, 3, 1, 2, 0]] },
 	{ id: 90007, n: 'The Drowned Core', k: 'n', lv: 250, e: ['dg_core', 62, 250, ''], t: 1560, maps: ['dg_core'], vida: [100, 165, 240], reviver: [3, 3, 1], tempo: [16, 21, 26],
 		b: [[30960, 'Nerissa, the Drowned Siren', 262, 100e9, 100, 1, 4, 5, 2, 0]] },
+	// Provações (#1533): solo, de uma classe. Os cinco números são os graus, de I a V.
+	{ id: 91001, n: 'The Endless Hunt', k: 'n', prova: 'Windhawk', lv: 250, e: ['dg_frost', 99, 92, ''], t: 1200, maps: ['dg_frost'], vida: [0.5, 2, 8, 30, 110], reviver: [1, 1, 1, 0, 0], tempo: [12, 12, 14, 16, 20],
+		b: [[30970, 'Hati, the Endless Quarry', 252, 0.5e9, 100, 1, 2, 2, 2, 0]] },
+	{ id: 91002, n: 'Path of the Heavens', k: 'n', prova: 'Sky Emperor', lv: 250, e: ['dg_twins', 49, 36, ''], t: 1200, maps: ['dg_twins'], vida: [0.5, 2, 8, 30, 110], reviver: [1, 1, 1, 0, 0], tempo: [12, 12, 14, 16, 20],
+		b: [[30971, 'Astraea, Keeper of the Path', 252, 0.5e9, 100, 6, 2, 8, 2, 0]] },
+	{ id: 91003, n: 'Vigil of the Faithful', k: 'n', prova: 'Cardinal', lv: 250, e: ['dg_grove', 100, 90, ''], t: 1500, maps: ['dg_grove'], vida: [0.3, 1, 3, 9, 30], reviver: [1, 1, 1, 0, 0], tempo: [15, 15, 17, 20, 25],
+		b: [[30972, 'The Hollow Bishop', 252, 0.3e9, 100, 7, 2, 6, 1, 0]] },
+	{ id: 91004, n: 'Library of Elements', k: 'n', prova: 'Arch Mage', lv: 250, e: ['dg_clock', 50, 33, ''], t: 1200, maps: ['dg_clock'], vida: [0.5, 2, 8, 30, 110], reviver: [1, 1, 1, 0, 0], tempo: [12, 12, 14, 16, 20],
+		b: [[30975, 'The Living Codex', 252, 0.5e9, 100, 0, 4, 0, 2, 0]] },
 ];
 /**
  * O aviso de cada mecânica no painel da luta: (n, segundos, quem, nomes da dungeon) -> [tom, texto]. A chave é a do servidor ("av" em dungeon_motor.hpp).
  * `nomes`, no guia de cada dungeon, troca as palavras: ajudante(s), onda, selo, coracao, chegou, salvos, gemeas.
  */
 const PECAS = ['', 'Torre: a linha e a coluna', 'Bispo: as diagonais', 'Cavalo: as casas em L', 'Dama: linha, coluna e diagonais'];
+const ESCUDO = ['Water', 'Earth', 'Fire', 'Wind'], CONTRA = ['Wind', 'Fire', 'Water', 'Earth'], ASTROS = ['Sol', 'Lua', 'Estrela'];
 export const AVISOS = {
 	hora: (n, s) => ['bad', `${n === 1 ? 'É 1 hora' : `São ${n} horas`}: corra para o círculo ${n === 1 ? 'da 1' : `das ${n}`}! ${s} s`],
 	salvos: (n, s, q, x) => ['bad', `${x.salvos || 'Corra para um lugar claro'}: ${s} s`],
@@ -42,6 +52,8 @@ export const AVISOS = {
 	juntas: (n, s, q, x) => ['bad', `Derrube ${x.gemeas[n - 1]} em ${s} s, ou a irmã se levanta`],
 	chegou: (n, s, q, x) => ['bad', x.chegou || 'Um deles passou!'],
 	frio: n => [n > 8 ? 'bad' : 'warn', `Frio em ${n} de 10: vá para uma fogueira`],
+	elemento: (n, s) => ['info', `Escudo de ${ESCUDO[n - 1]}: use ${CONTRA[n - 1]}${s ? `. Troca em ${s} s` : ''}`],
+	astro: (n, s) => ['warn', `${ASTROS[n - 1]} aceso: só de dentro do círculo o golpe vale${s ? `. ${s} s` : ''}`],
 };
 export const GUIAS = {
 	90001: {
@@ -206,17 +218,86 @@ export const GUIAS = {
 			['Mão fria', 'A cada 3 s, 11%, 16% ou 21% da vida máxima de quem ela mira. De longe, metade.', 'Resistência a Fish e a chefe; de longe, a Water.', 1],
 			['Maré de sal', 'Abaixo de 60%, a cada 12 s, 12%, 16% ou 20% da vida máxima de todos.', 'Cure o grupo. Resistência a Water corta.', 1]] }]]),
 	},
+	91001: {
+		frase: 'Um lobo que corre atrás da lua desde sempre. De perto ele mata; de longe, ele some.',
+		mapas: [['dg_frost', 'Campo de gelo', 200, 65, 75, 70]],
+		historia: ['Hati persegue a lua desde a primeira noite, e nunca a alcançou. Quem o caça aprende o que é correr atrás de algo que não para.',
+			'Só um Windhawk entra: aqui, quem não acerta de longe não acerta nunca.'],
+		etapas: [
+			{ t: 'A matilha', fazer: 'Derrube os lobos', d: 'Duas levas de lobos chegam pelos quatro cantos.', dica: 'Fique no centro e derrube um lado de cada vez.', m: 0, p: [[99, 92, 'Você chega aqui', 'go', 'd'], [84, 118, 'Lobos', 'mob'], [114, 118, 'Lobos', 'mob'], [84, 100, 'Lobos', 'mob'], [114, 100, 'Lobos', 'mob']] },
+			{ t: 'Hati', fazer: 'Leve o chefe a 60%', boss: 1, d: 'Ele some e reaparece longe de você a cada 6 a 9 segundos. Em volta dele, um círculo explode sem parar.', dica: 'Não corra atrás: vire e atire. Se ele surgir perto, dê um passo para fora do círculo.', m: 0, p: [[99, 109, 'Hati', 'boss']] },
+			{ t: 'A noite inteira', fazer: 'Derrote Hati', boss: 1, d: 'Além de sumir, ele risca a sala com lanças de gelo.', dica: 'Saia da faixa primeiro, atire depois.', m: 0, p: [[99, 109, 'Hati', 'boss']] }],
+		chefes: new Map([[30970, { papel: 'A caça', fases: [60], resumo: 'Não fica parado. Quase todo o dano dele é evitado por quem luta de longe.', golpes: [
+			['Salto', 'Some e aparece a 8 a 13 células de você.', 'Mire de novo na hora; não persiga.', 0],
+			['Círculo de gelo', 'Explode em volta dele e tira 60% da vida máxima.', 'Não fique a menos de 5 células.', 2],
+			['Lanças', 'Riscos que atravessam a sala e tiram 70%.', 'Saia da faixa antes de encher.', 2],
+			['Mordida', 'A cada 3 s, de 6% a 20% da vida, conforme o grau.', 'Resistência a Brute e a chefe reduz. De longe, só metade.', 1]] }]]),
+	},
+	91002: {
+		frase: 'Sol, Lua e Estrela acendem um de cada vez. Ela só sente o golpe de quem está no astro certo.',
+		mapas: [['dg_twins', 'Plataforma do céu', 100, 14, 16, 70]],
+		historia: ['O caminho do céu tem três pontos, e ninguém os atravessa ao mesmo tempo. Astraea guarda a ordem deles desde que o primeiro astro se acendeu.',
+			'Só um Sky Emperor entra: ela não ensina a quem não sabe ler o céu.'],
+		etapas: [
+			{ t: 'As sentinelas', fazer: 'Derrube as sentinelas', d: 'Duas levas de sentinelas aladas descem pelos quatro cantos.', dica: 'Traga todas para perto e acerte juntas.', m: 0, p: [[49, 36, 'Você chega aqui', 'go', 'd'], [36, 58, 'Sentinelas', 'mob'], [62, 58, 'Sentinelas', 'mob'], [36, 42, 'Sentinelas', 'mob'], [62, 42, 'Sentinelas', 'mob']] },
+			{ t: 'Um astro de cada vez', fazer: 'Leve o chefe a 55%', boss: 1, d: 'Um círculo claro acende num dos três lugares e dura de 9 a 13 segundos. Fora dele, seu golpe não vale nada. Quem estiver fora quando ele apaga perde parte da vida.', dica: 'Vá ao círculo e espere: ela vem até você.', m: 0, p: [[41, 46, 'Sol', 'go'], [57, 46, 'Lua', 'go'], [49, 58, 'Estrela', 'go', 'u'], [49, 50, 'Astraea', 'boss']] },
+			{ t: 'Quando todos se apagam', fazer: 'Derrote Astraea', boss: 1, d: 'Os astros continuam, e agora caem brasas de luz dentro e fora deles.', dica: 'O círculo claro é grande: dá para sair da brasa sem deixá-lo.', m: 0, p: [[41, 46, 'Sol', 'go'], [57, 46, 'Lua', 'go'], [49, 58, 'Estrela', 'go', 'u'], [49, 50, 'Astraea', 'boss']] }],
+		nomes: { onda: 'Onda de luz' },
+		chefes: new Map([[30971, { papel: 'A guardiã do caminho', fases: [55], resumo: 'Persegue você. Leve-a para dentro do astro aceso.', golpes: [
+			['Astro aceso', 'Só de dentro dele o seu golpe conta. Fora quando apaga: 35%, 50% ou 65% da vida.', 'Chegue cedo e lute lá dentro.', 2],
+			['Brasa de luz', 'Um círculo explode e tira 80% da vida máxima.', 'Dê um passo, sem sair do astro.', 2],
+			['Lâmina e onda', 'De 6% a 20% da vida, conforme o grau.', 'Resistência a Holy, a Angel e a chefe reduz.', 1]] }]]),
+	},
+	91003: {
+		frase: 'Um peregrino reza sozinho no meio do bosque. Mantenha-o vivo até o amanhecer.',
+		mapas: [['dg_grove', 'Bosque suspenso', 200, 45, 45, 110]],
+		historia: ['O último peregrino parou para rezar no lugar errado. Os mortos do bosque ouviram, e o bispo que os guia também.',
+			'Só um Cardinal entra. O dano conta pouco aqui: o que vale é ninguém ficar para trás.'],
+		etapas: [
+			{ t: 'Os que não descansam', fazer: 'Proteja o peregrino', d: 'Mortos vêm pelas quatro pontes até o peregrino. Cada um que chega tira 1 da vida dele. Perto de você, ele recupera 1 a cada 8 a 12 segundos.', dica: 'Fique a até 5 células dele e derrube quem chegar mais perto.', m: 0, p: [[100, 98, 'Peregrino', 'go', 'd'], [100, 150, 'Mortos', 'mob'], [150, 98, 'Mortos', 'mob', 'u'], [100, 50, 'Mortos', 'mob'], [54, 98, 'Mortos', 'mob', 'u']] },
+			{ t: 'O bispo vazio', fazer: 'Leve o chefe a 50%', boss: 1, d: 'Ele bate em você enquanto chama mais mortos para o peregrino.', dica: 'Os mortos primeiro, o bispo depois.', m: 0, p: [[100, 106, 'The Hollow Bishop', 'boss', 'u'], [100, 98, 'Peregrino', 'go', 'd']] },
+			{ t: 'A noite inteira', fazer: 'Derrote o bispo', boss: 1, d: 'Vem também uma onda de trevas na sala toda, a cada 12 segundos.', dica: 'Cure-se antes da onda. O peregrino não sente a onda, só quem chega nele.', m: 0, p: [[100, 106, 'The Hollow Bishop', 'boss', 'u'], [100, 98, 'Peregrino', 'go', 'd']] }],
+		nomes: { coracao: 'Peregrino', chegou: 'Um deles chegou ao peregrino!', ajudantes: 'Derrube os {n} mortos antes que cheguem ao peregrino', ajudante: 'Derrube o morto antes que chegue ao peregrino', onda: 'Onda de trevas' },
+		chefes: new Map([[30972, { papel: 'O pastor dos mortos', fases: [50], resumo: 'Tem pouca vida. Quem perde esta luta perde pelo peregrino.', golpes: [
+			['Chamado', 'Dois a quatro mortos correm até o peregrino.', 'Derrube antes que cheguem.', 2],
+			['Brasa escura', 'Um círculo explode e tira 80% da vida máxima.', 'Saia antes de encher.', 2],
+			['Golpe e onda', 'De 6% a 18% da vida, conforme o grau.', 'Resistência a Dark, a Demon e a chefe reduz.', 1]] }]]),
+	},
+	91004: {
+		frase: 'Um livro que troca de página e de elemento. A magia certa dói em dobro; a errada, nada.',
+		mapas: [['dg_clock', 'Salão das horas', 100, 5, 5, 90]],
+		historia: ['A biblioteca guardou um livro que aprendeu a se defender. Cada página dele é um elemento, e ele nunca para na mesma.',
+			'Só um Arch Mage entra: é preciso saber a resposta antes de a página virar.'],
+		etapas: [
+			{ t: 'Páginas soltas', fazer: 'Derrube as páginas', d: 'Duas levas de livros menores chegam pelos quatro lados.', dica: 'Magia em área resolve.', m: 0, p: [[50, 33, 'Você chega aqui', 'go', 'd'], [50, 72, 'Páginas', 'mob'], [72, 50, 'Páginas', 'mob', 'u'], [50, 28, 'Páginas', 'mob'], [28, 50, 'Páginas', 'mob', 'u']] },
+			{ t: 'O livro vivo', fazer: 'Leve o chefe a 55%', boss: 1, d: 'O escudo dele troca de elemento a cada 11 a 15 segundos. O painel diz qual é e qual usar.', dica: 'Water pede Wind, Earth pede Fire, Fire pede Water, Wind pede Earth.', m: 0, p: [[50, 50, 'The Living Codex', 'boss']] },
+			{ t: 'O último capítulo', fazer: 'Derrote o livro', boss: 1, d: 'As páginas continuam virando, com lanças que riscam a sala e uma onda a cada 12 segundos.', dica: 'Saia da faixa, confira o painel e só então conjure.', m: 0, p: [[50, 50, 'The Living Codex', 'boss']] }],
+		nomes: { onda: 'Onda do tempo' },
+		chefes: new Map([[30975, { papel: 'O livro que não se fecha', fases: [55], resumo: 'O elemento de defesa dele muda o tempo todo, sempre no nível 4.', golpes: [
+			['Virar a página', 'O escudo troca entre Water, Earth, Fire e Wind.', 'Use o elemento que o painel mostra.', 2],
+			['Lanças', 'Riscos que atravessam a sala e tiram 70%.', 'Saia da faixa antes de encher.', 2],
+			['Golpe e onda', 'De 5% a 20% da vida, conforme o grau.', 'Resistência a chefe e a Formless reduz o golpe; a Ghost, a onda.', 1]] }]]),
+	},
 };
 /** Situação para a lista e a ficha: state = o @dungui estado; nossas = o @dungui nossas ({ l, g, in }), ou null se ainda não veio. */
-export function situacaoNossa(d, state, nossas) {
-	const reqs = [], row = nossas?.l.find(x => x[0] === d.id), low = (nossas?.g || []).filter(x => x[1] < d.lv);
-	reqs.push([low.length ? 'bad' : 'ok', `Nível ${d.lv} ou mais, para todos`, low.length ? `falta para ${low.map(x => x[0]).join(', ')}` : `no grupo: ${(nossas?.g || []).map(x => `${x[0]} ${x[1]}`).join(', ')}`, 0]);
-	reqs.push(['info', 'Vai o grupo inteiro', 'quem está sem client luta no Auto Caça', 0], ['info', 'Reviver é contado', 'levantar-se, por skill ou sozinho, gasta um do grupo', 0], ['info', 'Sem prêmio por enquanto', 'dá para entrar quantas vezes quiser', 0]);
-	const out = (tone, label, why) => ({ tone, label, why, ready: tone === 'ok', reqs });
+/** `p` = o módulo DungeonPremios (dias, baús e Provações); `lado` = o nível do personagem que está jogando. */
+export function situacaoNossa(d, state, nossas, p = null) {
+	const reqs = [], prova = !!d.prova, row = (prova ? nossas?.pv : nossas?.l)?.find(x => x[0] === d.id), gente = prova ? [['Você', state?.lv || 0]] : nossas?.g || [], low = gente.filter(x => x[1] < d.lv), on = !!p?.pr;
+	const eu = !prova || !on || !!p.prova(d.id)?.[8], [hoje, semana, sobra] = on ? p.restam(d.id) : [0, 0, 0], fechada = on && !prova && !p.aberta(d.id);
+	if (prova) reqs.push([eu ? 'ok' : 'bad', `Ser ${d.prova}`, 'solo: o grupo espera do lado de fora', 0]);
+	reqs.push([low.length ? 'bad' : 'ok', `Nível ${d.lv} ou mais${prova ? '' : ', para todos'}`, low.length ? `falta para ${low.map(x => x[0]).join(', ')}` : prova ? `você está no ${state?.lv || '?'}` : `no grupo: ${gente.map(x => `${x[0]} ${x[1]}`).join(', ')}`, 0]);
+	if (on && !prova) reqs.push([fechada ? 'warn' : 'ok', fechada ? `Fechada hoje: abre ${p.quando(d.id)}` : 'Aberta hoje', fechada ? 'um Dungeon Pass abre uma vez' : '', 0]);
+	if (on) reqs.push([sobra ? 'ok' : 'info', sobra ? `${sobra} ${sobra > 1 ? 'baús' : 'baú'} para ganhar hoje` : 'Sem baú por agora: só treino', `${hoje} no dia e ${semana} na semana; só a vitória gasta`, 0]);
+	if (!prova) reqs.push(['info', 'Vai o grupo inteiro', 'quem está sem client luta no Auto Caça', 0]);
+	reqs.push(['info', 'Reviver é contado', prova ? 'do grau IV em diante, cair é perder' : 'levantar-se, por skill ou sozinho, gasta um do grupo', 0]);
+	const out = (tone, label, why, ready = tone === 'ok') => ({ tone, label, why, ready, reqs });
 	if (!nossas) return out('', '…', 'Lendo do servidor');
 	if (!row) return out('bad', 'Desligada', nossas.off?.includes(d.id) ? 'Desligada em Configurar' : 'O servidor não carregou esta dungeon');
-	if (nossas.in === d.id) return out('info', 'Você está dentro', 'O grupo está na dungeon');
+	if (nossas.in === d.id) return out('info', 'Você está dentro', prova ? 'Você está na Provação' : 'O grupo está na dungeon');
 	if (state?.in) return out('warn', 'Outra aberta', 'Encerre a outra dungeon antes');
+	if (!eu) return out('', 'Outra classe', `Só ${d.prova} entra`);
 	if (low.length) return out('bad', `Nível ${d.lv}`, `${low[0][0]} ainda não tem o nível`);
-	return out('ok', 'Pronta', 'Escolha a dificuldade e entre');
+	if (fechada) return out('warn', `Abre ${p.quando(d.id)}`, p.pr.passes ? `Fechada hoje. Entrar gasta 1 Dungeon Pass (você tem ${p.pr.passes})` : `Fechada hoje: abre ${p.quando(d.id)}. Um Dungeon Pass abre fora do dia`, p.pr.passes > 0);
+	if (on && !sobra) return out('', 'Só treino', 'Os baús acabaram por agora. Dá para entrar e treinar, sem prêmio', true);
+	return out('ok', on ? `${sobra} ${sobra > 1 ? 'baús' : 'baú'} hoje` : 'Pronta', prova ? 'Escolha o grau e entre' : 'Escolha a dificuldade e entre');
 }

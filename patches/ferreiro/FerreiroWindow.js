@@ -22,7 +22,7 @@ import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
-import F, { APELAO, CLASSES, DUST, FAIXA, FORTE, JOBS, LUGAR, MEDIO, ZENY } from './Ferreiro.js';
+import F, { APELAO, CLASSES, DUST, FAIXA, FORTE, JOBS, LUGAR, MEDIO, PROVA, ZENY } from './Ferreiro.js';
 import { MEDIDO } from './FerreiroDados.js';
 import { achou, apaga as semVisual, descricao, esc, fillSlots, fmt, fold, gira, horas, ing, lugar, lugarIgual, marca, optLugar, quanto, slot, tag } from './FerreiroTela.js';
 import { topics } from './FerreiroGuia.js';
@@ -323,7 +323,7 @@ win.init = function () {
 	r.querySelector('.fe-cls select').value = prefs.cls;
 	r.querySelector('.fe-kafra').checked = prefs.kafra;
 	f('sfx').innerHTML = opt('', 'Todas as faixas') + faixas;
-	f('fx').innerHTML = opt('', 'Toda faixa') + faixas;
+	f('fx').innerHTML = opt('', 'Toda faixa') + faixas + opt(PROVA, FAIXA[PROVA]);
 	f('lug').innerHTML = optLugar();
 	plist = VirtualList.attach(r.querySelector('.fe-plist'), { h: 44, empty: 'Nenhuma peça com esses filtros.', sync: (el, id) => pick(el, id, 'pecas'), make: id => {
 		const el = document.createElement('div'), p = F.pecas.get(id);

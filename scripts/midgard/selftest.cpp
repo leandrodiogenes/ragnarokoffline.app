@@ -82,6 +82,8 @@
 #include "dungeon.hpp"
 #include "dungeon_dados.hpp"
 #include "dungeon_motor.hpp"
+#include "dungeon_premio.hpp"
+#include "dungeon_premio_dados.hpp"
 #include "dungeon_proprias.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
@@ -1409,9 +1411,9 @@ void midgard_selftest() {
 			for (int32 k = 1; k <= 5; ++k)
 				forno(k, "");
 			pc_setaccountreg(sd, reg("#FER_EXP"), 0);
-			check("ferreiro: a primeira selecao entrou na tabela", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item`") == static_cast<int32>(std::size(midgard::SEED_ITENS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`") == static_cast<int32>(std::size(midgard::SEED_SETS)));
+			check("ferreiro: a primeira selecao entrou na tabela", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` < 4") == static_cast<int32>(std::size(midgard::SEED_ITENS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`") == static_cast<int32>(std::size(midgard::SEED_SETS)));
 			fe("500 catalogo");
-			check("ferreiro: catalogo com lingotes, receitas, pecas e sets", has("\"l\":[[59852,0,1200,[[59844,3],") && has("\"rec\":[[0,0,0,") && has("[400724,2,1,1,0,\"Yorscalp\"]") && has("[\"yorscalp\",\"Yorscalp\",2,250,"));
+			check("ferreiro: catalogo com lingotes, receitas, pecas e sets", has("\"l\":[[59852,0,1200,[[59844,3],") && has("\"rec\":[[0,0,0,") && has("[400724,2,1,1,0,\"Yorscalp\",0]") && has("[\"yorscalp\",\"Yorscalp\",2,250,"));
 			fill({ { 59844, 30 }, { 7054, 1000 }, { 999, 200 } });
 			fe("501 estado 0");
 			check("ferreiro: conta nova com 3 fornalhas vazias e lingote comum de 10 min", has("\"lv\":1,") && has("\"fornos\":3,\"fila\":20,\"tempo\":[598,") && has("\"f\":[]") && has("\"59844\":30"));
@@ -1487,7 +1489,7 @@ void midgard_selftest() {
 			const bool inc = has("ok|1");
 			fe("543 muda faixa 3 450441");
 			fe("544 catalogo");
-			const bool moved = has("[450441,3,1,1,0,\"Teste%20A\"]");
+			const bool moved = has("[450441,3,1,1,0,\"Teste%20A\",0]");
 			fe("545 muda dung 607 450441");
 			fe("546 muda on 0 450441");
 			fe("547 fazer 450441 0 h3");
@@ -1544,6 +1546,195 @@ void midgard_selftest() {
 			sd->status.zeny = zeny_was;
 			sd->group = group_was;
 		}
+		{   // ---- Prêmios das dungeons (#1418 em diante): dias, limites, baú, loja, semana, Provações e o material nos ofícios
+			auto reg = [](const std::string& name) { return reference_uid(add_str(name.c_str()), 0); };
+			std::string out;
+			auto dg = [&out](const char* verbo, const std::string& resto) { out.clear(); midgard::motor_ui(0, *sd, "1", verbo, resto, out); return out; };
+			auto tem = [&out](const std::string& t) { return out.find(t) != std::string::npos; };
+			auto limpa = [&reg]() {
+				for (const char* k : { "#DG_S$", "#DG_B1$", "#DG_B2$", "#DG_B3$", "#DG_B4$", "#DG_B5$", "#DG_B6$", "#DG_B7$", "#DG_R1$", "#DG_R2$", "#DG_R3$", "#DG_R4$", "#DG_R5$", "#DG_R6$", "#DG_R7$", "DGP_S$", "DGP_B$", "DGP_R$" })
+					pc_setregistry_str(sd, reg(k), "");
+				pc_setregistry(sd, reg("DGP_G"), 0);
+			};
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			const int64 dust_was = pc_readaccountreg(sd, reg("#MG_DUST"));
+			const auto class_was = sd->class_;
+			const int32 seg = 20100 - (20100 + 3) % 7;   // uma segunda-feira
+			sd->group = player_group_db.find(0);
+			limpa();
+			midgard::premio_dia_teste(seg);
+			const bool d1 = midgard::premio_fechada(90001).empty() && midgard::premio_fechada(90002).empty() && midgard::premio_fechada(90004) == "Abre quarta." && midgard::premio_fechada(90005) == "Abre amanhã.";
+			midgard::premio_dia_teste(seg + 6);
+			bool dom = true;
+			for (const auto& b : midgard::BAUS)
+				dom = dom && midgard::premio_fechada(b.id).empty();
+			midgard::premio_dia_teste(seg + 1);
+			ShowInfo("MGT premio dias: segunda %d domingo %d terca '%s'\n", d1, dom, midgard::premio_fechada(90002).c_str());
+			check("premio: cada dungeon abre nos dias dela, e o domingo abre tudo", d1 && dom && midgard::premio_fechada(90002) == "Abre quinta.");
+			const bool barrado = dg("entrar", "90002 0").rfind("err|", 0) == 0 && (tem("fechada") || tem("nível"));
+			// Limites: 2 por dia, 4 por semana (Ashen Throne, 14)
+			midgard::premio_dia_teste(seg);
+			auto vence = [](int32 id, int32 dif) { return midgard::premio_venceu(*sd, id, dif, false, false, 300000).find("\"novo\":1") != std::string::npos; };
+			fill({});
+			const bool l1 = vence(90002, 0) && vence(90002, 0) && !vence(90002, 0);
+			midgard::premio_dia_teste(seg + 3);
+			const bool l2 = vence(90002, 0) && vence(90002, 0) && !vence(90002, 0);
+			midgard::premio_dia_teste(seg + 6);
+			const bool l3 = !vence(90002, 0) && vence(90001, 0);
+			midgard::premio_dia_teste(seg + 7);
+			const bool l4 = vence(90002, 0);
+			ShowInfo("MGT premio limites: dia %d outro dia %d semana %d proxima %d barrado %d\n", l1, l2, l3, l4, barrado);
+			check("premio: 2 baus por dia e 4 por semana, e zera na segunda", l1 && l2 && l3 && l4 && barrado);
+			// O baú fica guardado e entrega uma vez só
+			limpa();
+			fill({});   // o que passou de 12 no baú guardado já foi entregue
+			vence(90001, 0);
+			dg("premios", "");
+			const bool guardado = tem("[90001,127,[1,2],[1,14],[300000,0,0],1,{\"mat\":59871");
+			dg("bau", "90001");
+			const bool abriu = tem("ok|{\"it\":[[59871,1,") && tem("[59878,1,") && bag(59871) == 1 && bag(59878) == 1;
+			ShowInfo("MGT premio bau: guardado %d %s\n", guardado, out.c_str());
+			check("premio: o bau fica guardado ate abrir, e sai uma vez so", guardado && abriu && dg("bau", "90001").rfind("err|", 0) == 0 && bag(59871) == 1);
+			// Chances: 20 mil baús por dificuldade
+			struct Conta { int32 eq[3] = {}, vis = 0, raro = 0, ca[2] = {}, propria = 0, coracao = 0; };
+			std::array<Conta, 3> soma{};
+			const auto& base = midgard::BAUS[0];
+			const auto e_de = [](const std::vector<uint32>& l, uint32 id) { return std::find(l.begin(), l.end(), id) != l.end(); };
+			for (int32 k = 0; k < 3; ++k)
+				for (int32 n = 0; n < 20000; ++n) {
+					std::istringstream in(midgard::premio_sorteio(*sd, 90001, k));
+					uint32 id = 0; int32 q = 0; char p = 0;
+					while (in >> id >> p >> q) {
+						Conta& c = soma[k];
+						for (int32 t = 0; t < 3; ++t) c.eq[t] += e_de(base.eq[t], id);
+						for (int32 t = 0; t < 2; ++t) c.ca[t] += e_de(base.cartas[t], id);
+						c.vis += e_de(base.visuais, id);
+						c.raro += id == base.raro;
+						c.propria += id == base.carta;
+						c.coracao += id == midgard::DG_CORACAO;
+					}
+				}
+			const auto perto = [](int32 n, double pct) { return std::abs(n / 200.0 - pct) <= 0.2 + pct * 0.08; };
+			for (int32 k = 0; k < 3; ++k)
+				ShowInfo("MGT premio chances %d: pecas %d %d %d, visual %d raro %d, cartas %d %d propria %d, coracao %d em 20000\n", k, soma[k].eq[0], soma[k].eq[1], soma[k].eq[2], soma[k].vis, soma[k].raro, soma[k].ca[0], soma[k].ca[1], soma[k].propria, soma[k].coracao);
+			check("premio: as chances sao as da proposta em cada dificuldade", perto(soma[0].eq[0], 12) && soma[0].eq[1] + soma[0].eq[2] == 0 && perto(soma[0].vis, 10) && soma[0].ca[0] + soma[0].ca[1] + soma[0].propria + soma[0].coracao == 0
+				&& perto(soma[1].eq[0], 10) && perto(soma[1].eq[1], 8) && soma[1].eq[2] == 0 && perto(soma[1].vis, 15) && perto(soma[1].ca[0], 2) && soma[1].ca[1] == 0
+				&& perto(soma[2].eq[0], 7) && perto(soma[2].eq[1], 8) && perto(soma[2].eq[2], 10) && perto(soma[2].vis, 16) && perto(soma[2].raro, 4) && perto(soma[2].ca[0], 2) && perto(soma[2].ca[1], 2) && perto(soma[2].propria, 2) && soma[2].coracao == 20000);
+			// Afixos: a peça do baú vem com, a da loja não
+			limpa();
+			pc_setregistry_str(sd, reg("#DG_B1$"), "490466.1 470306.1");
+			fill({});
+			dg("bau", "90001");
+			int32 com = 0;
+			for (const item& it : sd->inventory.u.items_inventory)
+				com += (it.nameid == 490466 || it.nameid == 470306) && it.option[0].id != 0;
+			// Loja
+			fill({ { 59878, 100 } });
+			const bool sem_vencer = dg("compra", "490466 a1").rfind("err|Ven", 0) == 0 && bag(59878) == 100;
+			vence(90001, 1);
+			const bool comprou = dg("compra", "420174 a2").rfind("ok|", 0) == 0 && bag(420174) == 1 && bag(59878) == 40 && dg("compra", "420174 a2").rfind("ok|", 0) == 0 && bag(420174) == 1;
+			const bool uma = dg("compra", "490466 a3").rfind("err|", 0) == 0 && tem("desta semana") && bag(59878) == 40;
+			const bool caro = dg("compra", "470306 a4").rfind("err|", 0) == 0;
+			const bool visual = dg("compra", "400460 a5").rfind("ok|", 0) == 0 && tem("\"reg\":1") && bag(59878) == 15;
+			int32 sem = 0;
+			for (const item& it : sd->inventory.u.items_inventory)
+				sem += it.nameid == 420174 && it.option[0].id == 0;
+			ShowInfo("MGT premio loja: afixos %d sem vencer %d comprou %d uma so %d caro %d visual %d limpa %d\n", com, sem_vencer, comprou, uma, caro, visual, sem);
+			check("premio: a peca do bau vem com afixos, a da loja sem; a loja pede a dificuldade vencida e tem limite", com == 2 && sem_vencer && comprou && uma && caro && visual && sem == 1);
+			// Baú da semana: 4 dungeons diferentes, uma escolha, e o passe
+			limpa();
+			fill({});
+			vence(90001, 0); vence(90002, 0); vence(90003, 0);
+			const bool tres = dg("semana", "59871 s1").rfind("err|Ven", 0) == 0;
+			vence(90004, 0);
+			const bool quatro = dg("semana", "59871 s2").rfind("ok|", 0) == 0 && bag(59871) == 5 && bag(59879) == 1;
+			check("premio: o bau da semana pede quatro dungeons diferentes e sai uma vez", tres && quatro && dg("semana", "59872 s3").rfind("err|", 0) == 0);
+			// Configurar
+			const bool so_gm = dg("pcfg", "").rfind("err|", 0) == 0 && dg("pcfgset", "mat=9,9,9").rfind("err|", 0) == 0;
+			sd->group = player_group_db.find(99);
+			const bool recusa = dg("pcfgset", "mat=1,2").rfind("err|", 0) == 0 && dg("pcfgset", "vis=1001,0,0").rfind("err|", 0) == 0 && dg("pcfgset", "nada=1").rfind("err|", 0) == 0 && dg("pcfgset", "it_90001=eq0=999999999").rfind("err|", 0) == 0;
+			const bool mudou = dg("pcfgset", "mat=3,4,5;dia_90002=2;lim_90002=1,1") == "ok|1" && dg("pcfgset", "it_90001=eq0=490218;eq1=;eq2=;ca0=;ca1=;vis=;raro=") == "ok|1";
+			midgard::premio_dia_teste(seg + 1);
+			dg("premios", "");
+			const bool valeu = tem("\"mat\":[3,4,5]") && tem("[90002,2,[0,1],") && tem("\"eq\":[[490218],[],[]]") && midgard::premio_fechada(90002).empty();
+			dg("pcfgset", "mat=1,2,4;dia_90002=73;lim_90002=2,4");
+			dg("pcfgset", "it_90001=");
+			dg("premios", "");
+			ShowInfo("MGT premio configurar: so gm %d recusa %d mudou %d valeu %d\n", so_gm, recusa, mudou, valeu);
+			check("premio: configurar e so de GM, recusa numero e item errados, e vale na hora", so_gm && recusa && mudou && valeu && tem("\"mat\":[1,2,4]") && tem("\"eq\":[[490466],[420174],[470306]]"));
+			sd->group = player_group_db.find(0);
+			// Provações: por personagem, grau a grau, e o bônus sem Auto Caça
+			limpa();
+			fill({});
+			midgard::premio_dia_teste(seg);
+			sd->class_ = MAPID_WINDHAWK;
+			const bool classe = midgard::dungeon_classe(*sd, "Windhawk") && !midgard::dungeon_classe(*sd, "Cardinal") && dg("entrar", "91003 0").rfind("err|S", 0) == 0;
+			const uint32 lv_was = sd->status.base_level;
+			sd->status.base_level = 260;
+			const bool pulo = dg("entrar", "91001 1").rfind("err|Ven", 0) == 0;
+			sd->status.base_level = lv_was;
+			const std::string p1 = midgard::premio_venceu(*sd, 91001, 0, true, true, 200000), p2 = midgard::premio_venceu(*sd, 91001, 1, true, false, 210000);
+			dg("bau", "91001");
+			const int32 marcas = bag(59890);
+			dg("premios", "");
+			ShowInfo("MGT premio provacao: classe %d pulo %d %s %s marcas %d grau %d\n", classe, pulo, p1.c_str(), p2.c_str(), marcas, midgard::premio_grau(*sd));
+			check("premio: Provacao so da classe, um grau por vez, um bau por dia, e sem o bot paga mais", classe && pulo && p1.find("\"novo\":1") != std::string::npos && p2.find("\"novo\":0") != std::string::npos && marcas == 2 && midgard::premio_grau(*sd) == 2
+				&& tem("[91001,\"Windhawk\",59890,[1,1],[1,4],2,[0,210000,0,0,0],[200000,0,0,0,0],1,0,"));
+			sd->class_ = class_was;
+			// Material nos ofícios: a peça da Provação pede as Marcas dela, e o visual lendário, o brocado
+			sd->group = player_group_db.find(99);
+			midgard::set_config_int("ferreiro", "npc", 0, "teste");
+			midgard::set_config_int("tecelao", "npc", 0, "teste");
+			midgard::ferreiro_ui(0, sd, "650 catalogo");
+			const bool na_lista = has("[59894,4,1,0,59890,\"Prova%C3%A7%C3%A3o%3A%20Windhawk\",30]") && has("[490609,4,1,0,59890,");
+			std::map<uint32, uint32> pede;
+			for (const auto& p : midgard::ferreiro_pratos())
+				if (p.item == 59894 || p.item == 490525)
+					for (const auto& [m, n] : p.need)
+						if (m >= 59890 && m <= 59893)
+							pede[p.item] = m * 100 + n;
+			int32 osso = 0;
+			for (const auto& p : midgard::ferreiro_pratos())
+				osso += std::any_of(p.need.begin(), p.need.end(), [](const auto& x) { return x.first == 59876; });
+			fill({ { 59874, 4 }, { 59934, 2 }, { 59936, 2 } });
+			pc_setaccountreg(sd, reg("#MG_DUST"), 1000);
+			sd->status.zeny = 3000000;
+			midgard::set_config_int("tecelao", "extra", 0, "teste");
+			midgard::set_config_int("tecelao", "extra_nv", 0, "teste");
+			midgard::tecelao_ui(0, sd, "651 tecer 3 2 0 b1");
+			const bool teceu = has("ok|{\"item\":59885,\"n\":2") && bag(59885) == 2 && bag(59874) == 0;
+			fill({ { 59885, 3 } });
+			midgard::tecelao_ui(0, sd, "652 fazer 480408 0 b2");
+			const bool lendario = has("ok|{\"item\":480408") && bag(480408) == 1 && bag(59885) == 0;
+			ShowInfo("MGT premio oficios: lista %d suit %u cardinal %u osso %d teceu %d lendario %d\n", na_lista, pede[59894], pede[490525], osso, teceu, lendario);
+			check("premio: Ferreiro e Tecelao usam o material das dungeons", na_lista && pede[59894] == 5989030 && pede[490525] == 5989208 && osso >= 10 && teceu && lendario);
+			// O Banco sabe de onde vem
+			int32 origens = 0;
+			for (const auto& [id, de] : midgard::premio_origens())
+				if (!item_db.exists(id) && id != 55004 && id != 55005 && !(id >= 59901 && id <= 59906)) {   // caixas ARPG e Selo: a imagem de teste não tem
+					++origens;
+					ShowInfo("MGT premio: %u (%s) nao existe\n", id, de.c_str());
+				}
+			check("premio: tudo o que os baus dao existe no servidor", origens == 0);
+			std::string vistos = "480408";   // o Armário tem os testes dele, com a mesma conta
+			for (const auto& b : midgard::BAUS) {
+				vistos += "," + std::to_string(b.raro);
+				for (const uint32 id : b.visuais)
+					vistos += "," + std::to_string(id);
+			}
+			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` IN (" + vistos + ")").c_str());
+			midgard::armario_final();
+			midgard::armario_init();
+			limpa();
+			midgard::premio_dia_teste(0);
+			for (const char* k : { "extra", "extra_nv" })
+				midgard::set_config_int("tecelao", k, k[5] == 0 ? 50 : 2, "teste");
+			pc_setaccountreg(sd, reg("#MG_DUST"), dust_was);
+			sd->status.zeny = zeny_was;
+			sd->group = group_was;
+			fill({});
+		}
 		{   // ---- Tecelão (épico 91): tecido, visual que entra no Armário, chance do fio e admin
 			auto te = [](const std::string& t) { midgard::tecelao_ui(0, sd, t.c_str()); };
 			auto tc = [](const char* key, int64 n) { midgard::set_config_int("tecelao", key, n, "teste"); };
@@ -1566,7 +1757,7 @@ void midgard_selftest() {
 			tc("extra_nv", 0);
 			pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
 			const int32 n = conta("SELECT COUNT(*) FROM `midgard_tecelao_visual`");
-			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` IN (0, 4)") == 0);
+			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
 			te("600 catalogo");
 			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
 			const bool r300 = rate("gefenia01", 1371) == 333 && rate("odin_tem02", 1753) == 333 && rate("abbey01", 1867) == 333 && rate("gl_chyard_", 2481) == 333 && rate("niflheim", 1509) == 333 && rate("nif_fild02", 1505) == 333 && rate("nif_fild01", 1506) == 333;
@@ -6513,7 +6704,11 @@ void midgard_selftest() {
 		const std::map<int32, std::vector<const char*>> MEC = { { 90002, { "grade" } }, { 90003, { "ponteiro", "hora", "grade" } }, { 90004, { "polar", "bomba", "juntas" } }, { 90005, { "partilha", "bomba" } }, { 90006, { "xadrez", "salvos" } }, { 90007, { "puxao", "salvos" } } };
 		for (const auto& [id, mecs] : MEC)
 			for (const int32 dif : { 0, 2 }) {
-				const Fim f = joga(id, dif, true, dif == 0 ? 475000000 : 700000000, 1500);
+				Fim f = joga(id, dif, true, dif == 0 ? 475000000 : 700000000, 1500);
+				for (int32 n = 0; n < 2 && id == 90005 && dif == 2 && f.estado == 4; ++n) {   // no Pesadelo a flor cai em 1 de cada 20 lutas, sem defeito (#1475)
+					ShowInfo("MGT motor: 90005 dif 2 perdida na etapa %d, de novo\n", f.etapa);
+					f = joga(id, dif, true, 700000000, 1500);
+				}
 				std::string et;
 				for (const int32 k : f.etapas) et += std::to_string(k) + " ";
 				ShowInfo("MGT motor: %d dif %d com bot: estado %d etapa %d em %d s, %d mortes, %d golpes grandes (%s), frio %d, coracao %d, etapas em %s, viu %s\n", id, dif, f.estado, f.etapa, f.seg, f.mortes, f.grandes, conta(f.feriu).c_str(), f.frio, f.coracao, et.c_str(), conta(f.viu).c_str());
@@ -6525,6 +6720,19 @@ void midgard_selftest() {
 					check("motor: na defesa, o Auto Caca nao se afasta do coracao", f.longe <= 32);
 				}
 			}
+		{   // Provações (#1533): um personagem só, do grau I e do V, com o bot; o dano é o de um personagem fraco e o de um forte
+			const std::vector<map_session_data*> todos = gente;
+			gente = { sd };
+			for (const int32 id : { 91001, 91002, 91003, 91004 })
+				for (const int32 grau : { 0, 4 }) {
+					const Fim f = joga(id, grau, true, grau == 0 ? 2500000 : id == 91003 ? 120000000 : 300000000, 1600);
+					std::string et;
+					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
+					ShowInfo("MGT motor: %d grau %d: estado %d etapa %d em %d s, %d mortes, %d golpes grandes (%s), coracao %d, etapas em %s, viu %s\n", id, grau + 1, f.estado, f.etapa, f.seg, f.mortes, f.grandes, conta(f.feriu).c_str(), f.coracao, et.c_str(), conta(f.viu).c_str());
+					check(("motor: " + std::to_string(id) + " grau " + std::to_string(grau + 1) + ", o Auto Caca vence sozinho").c_str(), f.estado == 3 && f.mortes == 0 && f.grandes <= 12);
+				}
+			gente = todos;
+		}
 		for (const auto& [id, mecs] : MEC) {   // parados: as mecânicas acertam de verdade
 			const Fim f = joga(id, 0, false, 475000000, 500);
 			ShowInfo("MGT motor: %d parados: estado %d etapa %d, agua %d, %s, viu %s\n", id, f.estado, f.etapa, f.agua, conta(f.feriu).c_str(), conta(f.viu).c_str());

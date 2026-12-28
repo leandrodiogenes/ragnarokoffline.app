@@ -1500,6 +1500,12 @@ int32 caixas_gacha() {
 	return cand.back().first;
 }
 
+void caixas_afixos(item& it, int32 tier) {
+	const std::shared_ptr<item_data> id = item_db.find(it.nameid);
+	if (id != nullptr && tier >= 1 && tier <= 6 && (id->type == IT_WEAPON || id->type == IT_ARMOR) && !affix_banned(*id))
+		roll_affixes(it, *id, tier);
+}
+
 void caixas_abrir(map_session_data* sd, const char* box_name, int32 self) {
 	if (sd == nullptr || box_name == nullptr)
 		return;

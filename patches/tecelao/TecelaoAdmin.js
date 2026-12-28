@@ -86,7 +86,7 @@ function rowInc(id) {
 	const p = T.visuais.get(id), el = document.createElement('div');
 	el.className = 'fe-row r-inc';
 	el.dataset.x = id;
-	el.innerHTML = `${slot(id)}<span class="cut">${esc(T.nome(id))}</span><small>${LUGAR[lugarDe(id)]}</small><small class="cut">${T.tem(id) ? 'você já tem' : p.raro ? 'os três tecidos' : esc(T.nome(T.tecidos[T.tecDe(id)]))}</small><span class="ui-select"><select data-m="raro"><option value="0">Comum</option><option value="1" ${p.raro ? 'selected' : ''}>Raro</option></select></span><label class="ui-switch" title="Aparece na janela do jogador"><input type="checkbox" data-m="on" ${p.on ? 'checked' : ''}><i></i></label><button class="ui-btn sm" data-tira="${id}">Tirar</button>`;
+	el.innerHTML = `${slot(id)}<span class="cut">${esc(T.nome(id))}</span><small>${LUGAR[lugarDe(id)]}</small><small class="cut">${T.tem(id) ? 'você já tem' : p.raro === 2 ? esc(T.nome(T.tecidos[3])) : p.raro ? 'os três tecidos' : esc(T.nome(T.tecidos[T.tecDe(id)]))}</small><span class="ui-select"><select data-m="raro"><option value="0">Comum</option><option value="1" ${p.raro === 1 ? 'selected' : ''}>Raro</option><option value="2" ${p.raro === 2 ? 'selected' : ''}>Lendário</option></select></span><label class="ui-switch" title="Aparece na janela do jogador"><input type="checkbox" data-m="on" ${p.on ? 'checked' : ''}><i></i></label><button class="ui-btn sm" data-tira="${id}">Tirar</button>`;
 	if (!p.on) el.style.opacity = '.6';
 	fillSlots(el);
 	return el;
@@ -103,6 +103,7 @@ function drawRec() {
 	$('.ta-cards').innerHTML = card('Fios e tecidos', [linha('chance', 'Fio: 1 em quantas mortes', 'só do monstro certo', 25), linha('fio', 'Fios de cada tipo por tecido', 'cada tecido usa dois tipos', 1), linha('tdust', 'Dust por tecido', '', 25), linha('extra', 'Chance de um tecido a mais, em ‰', '50 = 5%', 10), linha('extra_nv', 'Quanto ela cresce por nível, em ‰', '', 1)])
 		+ card('Visual comum', [linha('comum', 'Tecidos', 'de um tipo só, conforme o visual', 1), linha('cdust', 'Essence Dust', '', 50), linha('czeny', 'Zeny', '', 250000), texto('Quanto custa', custo(T.v('comum')))])
 		+ card('Visual raro', [linha('raro', 'Tecidos', 'repartidos entre os três tipos', 1), linha('rdust', 'Essence Dust', '', 50), linha('rzeny', 'Zeny', '', 250000), texto('Quanto custa', custo(T.v('raro')))])
+		+ card('Visual lendário', [linha('lend', 'Eclipse Brocade', 'o fio dele vem do baú da Dawn and Dusk', 1), linha('ldust', 'Essence Dust', '', 50), linha('lzeny', 'Zeny', '', 250000), linha('bfio', 'Eclipse Thread por brocado', 'mais um Angel Silk e um Phantom Velvet', 1), linha('bdust', 'Dust por brocado', '', 25)])
 		+ card('Regras', [linha('npc', 'Exigir o tecelão por perto', '1 = sim, 0 = de qualquer lugar', 1), linha('exp', 'EXP de Tecelão, em %', '100 = normal', 10), texto('A coleção toda', `faltam ${fmt(ff.length)} visuais: ${horas(tot)} h, ou ${horas(tot / 3)} h com gum`)])
 		+ `<div class="ui-card"><h3 class="ui-sec">Para testar</h3><div class="ui-row"><div class="lab">Meu nível de Tecelão<small>muda só a sua conta</small></div><span class="ui-num"><input class="ta-lv" inputmode="numeric" style="width:60px" value="${T.st.lv}"></span><button class="ui-btn ta-setlv">Mudar</button></div></div>`;
 }

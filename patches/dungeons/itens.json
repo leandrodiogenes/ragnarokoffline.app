@@ -1,0 +1,328 @@
+[
+ {
+  "id": 59870,
+  "nome": "Nightmare Heart",
+  "arte": "멈추지않는심장",
+  "desc": [
+   "Ainda bate, e ninguém sabe por quem.",
+   "Só sai no Pesadelo, com limite por dia. Peças da faixa Apelão, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59871,
+  "nome": "Smoldering Core",
+  "arte": "프레임하트",
+  "desc": [
+   "A brasa do trono, que não se apaga.",
+   "Baú da ^0000CCAshen Throne^000000. Peças fortes do ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59872,
+  "nome": "Everfrost Bloom",
+  "arte": "얼음장미",
+  "desc": [
+   "Uma flor que só abre abaixo de zero.",
+   "Baú da ^0000CCFrozen Requiem^000000. Frostbloom Parfait, na ^777777Cozinha^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59873,
+  "nome": "Shattered Hour",
+  "arte": "ClockTower_Gear",
+  "desc": [
+   "Um pedaço de tempo que ninguém gastou.",
+   "Baú da ^0000CCClockwork Verdict^000000. Borrowed Minute, na ^777777Alquimia^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59874,
+  "nome": "Eclipse Thread",
+  "arte": "실타래",
+  "desc": [
+   "Metade luz, metade sombra, e não arrebenta.",
+   "Baú da ^0000CCDawn and Dusk^000000. Eclipse Brocade, no ^777777Tecelão^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59875,
+  "nome": "Heartwood Sap",
+  "arte": "고목나무진",
+  "desc": [
+   "Seiva da flor que sobreviveu ao fogo.",
+   "Baú da ^0000CCHeart of the Grove^000000. Bulwark Coat e Wildheart Elixir, na ^777777Alquimia^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59876,
+  "nome": "Grandmaster's Bone",
+  "arte": "스켈본",
+  "desc": [
+   "A peça que decidiu a última partida.",
+   "Baú da ^0000CCBone Gambit^000000. Gaebolg e Dim Glacier, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59877,
+  "nome": "Abyssal Roe",
+  "arte": "Costama_Egg98",
+  "desc": [
+   "Ovas que brilham no escuro do fundo do mar.",
+   "Baú da ^0000CCThe Drowned Core^000000. Abyssal Feast, na ^777777Cozinha^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59878,
+  "nome": "Dungeon Seal",
+  "arte": "백금화",
+  "desc": [
+   "Prova de que você saiu de lá.",
+   "A moeda da loja da janela ^777777Dungeons^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59879,
+  "nome": "Dungeon Pass",
+  "arte": "카프라이용권",
+  "desc": [
+   "Alguém deixou a porta encostada.",
+   "Abre uma vez uma dungeon que hoje está fechada. É gasto ao entrar.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59890,
+  "nome": "Windhawk's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não errou o alvo.",
+   "Provação do ^0000CCWindhawk^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59891,
+  "nome": "Sky Emperor's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem seguiu os astros.",
+   "Provação do ^0000CCSky Emperor^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59892,
+  "nome": "Cardinal's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não deixou ninguém para trás.",
+   "Provação do ^0000CCCardinal^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59893,
+  "nome": "Arch Mage's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem leu a página certa.",
+   "Provação do ^0000CCArch Mage^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59970,
+  "nome": "Umbral Ifrit Card",
+  "arte": "이름없는카드",
+  "ilustra": "이프리트카드",
+  "desc": [
+   "ATK e MATK +10%.",
+   "Dano de Fogo recebido -25%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Armadura",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59971,
+  "nome": "Isolde Card",
+  "arte": "이름없는카드",
+  "ilustra": "깨어난크툴라낙스카드",
+  "desc": [
+   "HP máximo +8%.",
+   "Dano de Água recebido -25%.",
+   "Ao ser atingido, 3% de chance de congelar quem bateu.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Escudo",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59972,
+  "nome": "The Last Arbiter Card",
+  "arte": "이름없는카드",
+  "ilustra": "타임홀더카드",
+  "desc": [
+   "Pós-conjuração -7%.",
+   "Conjuração variável -15%.",
+   "ASPD +1.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Cabeça",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59973,
+  "nome": "Sunna & Mani Card",
+  "arte": "이름없는카드",
+  "ilustra": "란드그리스",
+  "desc": [
+   "Todos os atributos +5.",
+   "Das 6h às 18h: dano mágico Sagrado +20%.",
+   "Das 18h às 6h: dano mágico Sombrio +20%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Acessório",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59974,
+  "nome": "Brandr Card",
+  "arte": "이름없는카드",
+  "ilustra": "Firm_Muspell_Card",
+  "desc": [
+   "Dano físico e mágico contra chefes +12%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Arma",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59975,
+  "nome": "Morrigan Card",
+  "arte": "이름없는카드",
+  "ilustra": "ReaperAnkou_Card",
+  "desc": [
+   "HP máximo +12%, SP máximo +8%.",
+   "Cada abate recupera 0,5% do HP e do SP.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Botas",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59976,
+  "nome": "Nerissa Card",
+  "arte": "이름없는카드",
+  "ilustra": "ILL_Kraken_Card",
+  "desc": [
+   "Movimento +8%, somando com qualquer buff.",
+   "Dano à distância recebido -10%.",
+   "Dano de Água recebido -20%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Capa",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59894,
+  "nome": "Windhawk Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano à distância +40%.",
+   "Crescive Bolt e Gale Storm +15%.",
+   "HP máximo +10%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Windhawk",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59895,
+  "nome": "Sky Emperor Trial Suit",
+  "arte": "lunar_eclipse_Armor_",
+  "slots": 1,
+  "desc": [
+   "Dano corpo a corpo +40%.",
+   "Noon Blast e Midnight Kick +15%.",
+   "HP máximo +10%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Sky Emperor",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59896,
+  "nome": "Cardinal Trial Robe",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano mágico Sagrado +40%.",
+   "Cura feita +15%.",
+   "HP máximo +15%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Cardinal",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59897,
+  "nome": "Arch Mage Trial Robe",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano mágico, todos os elementos +40%.",
+   "Conjuração variável -15%.",
+   "HP máximo +15%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Arch Mage",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59898,
+  "nome": "Document Taekwon",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Sky Emperor",
+   "^0000CCPeso:^000000 10"
+  ]
+ }
+]

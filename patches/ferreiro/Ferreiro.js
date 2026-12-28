@@ -3,7 +3,7 @@
  * O servidor confere e gasta tudo; aqui se refaz a mesma conta para mostrar. Protocolo: ferreiro.hpp. Dados estimados e medidos: FerreiroDados.js (gerado).
  *
  *   F.load() catálogo e estado   F.refresh() só o estado   F.onChange(fn)   F.ask(linha)
- *   F.pecas Map id -> { id, f, on, so, dung, g }   F.sets [{ id, nome, f, nv, texto, on, vars: [{ rotulo, cls, ids }] }]
+ *   F.pecas Map id -> { id, f, on, so, dung, g, q: quantos do material de dungeon, 0 = o da receita }   F.sets [{ id, nome, f, nv, texto, on, vars: [{ rotulo, cls, ids }] }]
  *   F.receita(id, faixa?, dung?) -> [[material, qtd]], com DUST e ZENY no lugar do id   F.falta(lista)   F.tem(id) cópias
  */
 import DB from 'DB/DBManager.js';
@@ -17,8 +17,8 @@ import { CLASSES, COMBOS, FORCA } from './FerreiroDados.js';
 export { CLASSES };
 export { DUST, ZENY };
 /** 0 era o visual, que foi para o Tecelão (DEC-75). */
-export const MEDIO = 1, FORTE = 2, APELAO = 3;
-export const FAIXA = ['', 'Médio', 'Forte', 'Apelão'], FAIXA_CLS = ['', 'medio', 'forte', 'apelao'];
+export const MEDIO = 1, FORTE = 2, APELAO = 3, PROVA = 4;   // PROVA: peças de uma classe, com a Marca das Provações (#1533)
+export const FAIXA = ['', 'Médio', 'Forte', 'Apelão', 'Provações'], FAIXA_CLS = ['', 'medio', 'forte', 'apelao', 'prova'];
 export const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Armadura', 'Arma', 'Escudo', 'Capa', 'Botas', 'Acessório D', 'Acessório E', 'Acessório'];
 const LOC = { Head_Top: 0, Head_Mid: 1, Head_Low: 2, Armor: 3, Right_Hand: 4, Both_Hand: 4, Left_Hand: 5, Garment: 6, Shoes: 7, Right_Accessory: 8, Left_Accessory: 9, Both_Accessory: 10 };
 /** Classe de cada nome de CLASSES (ids do JobConst). */
@@ -57,7 +57,7 @@ export const parseVars = text => String(text || '').split('|').filter(Boolean).m
 function readCat(r) {
 	cat = r;
 	lingotes = new Map(r.l.map(([id, tipo, abates, mats]) => [id, { id, tipo, abates, mats }]));
-	pecas = new Map(r.i.map(([id, f, on, so, dung, g]) => [id, { id, f, on: !!on, so: !!so, dung, g: dec(g) }]));
+	pecas = new Map(r.i.map(([id, f, on, so, dung, g, q = 0]) => [id, { id, f, on: !!on, so: !!so, dung, g: dec(g), q }]));
 	sets = r.s.map(([id, nome, f, nv, texto, vars, on]) => ({ id, nome: dec(nome), f, nv, texto: dec(texto), on: !!on, vars: parseVars(vars) })).filter(s => s.vars.length);
 }
 /** Kafra ligada ou não: preferência da janela. */
@@ -114,7 +114,7 @@ export function receita(id, f = pecas.get(id)?.f, dung = pecas.get(id)?.dung) {
 	if (!r) return [];
 	const add = (m, n) => { if (n > 0) out.set(m, (out.get(m) || 0) + n); };
 	for (let t = 0; t < 3; t++) { const list = [...lingotes.values()].filter(l => l.tipo === t); for (let k = 0; k < r[t]; k++) add(list[(id + k) % list.length].id, 1); }
-	REC.forEach(([, item], k) => { if (k > 2) add(k === 8 ? dung || cat.dung : k === 9 ? cat.pes : k === 16 ? DUST : k === 17 ? ZENY : item, r[k]); });
+	REC.forEach(([, item], k) => { if (k > 2) add(k === 8 ? dung || cat.dung : k === 9 ? cat.pes : k === 16 ? DUST : k === 17 ? ZENY : item, k === 8 && r[k] && f === pecas.get(id)?.f ? pecas.get(id).q || r[k] : r[k]); });
 	return [...out];
 }
 export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?.have(m)) || 0;
@@ -137,11 +137,14 @@ export function versao(s, c) {
 }
 export const serve = (s, c) => c < 0 || s.vars.some(v => v.cls < 0 || v.cls === c);
 
+/** Materiais das dungeons próprias (docs/dungeons/premios.py). */
+const DUNGEON = { 59870: 'Dungeons, no Pesadelo', 59871: 'Baú da Ashen Throne', 59876: 'Baú da Bone Gambit', 59890: 'Provação do Windhawk', 59891: 'Provação do Sky Emperor', 59892: 'Provação do Cardinal', 59893: 'Provação do Arch Mage' };
 /** Onde se consegue um material: [texto, mapa para o Atlas ou '']. */
 export function onde(m) {
 	if (m === DUST) return ['Reciclagem', ''];
 	if (m === ZENY) return ['', ''];
 	if (semItem(m)) return ['ainda não existe: chega com os prêmios das dungeons', ''];
+	if (DUNGEON[m]) return [DUNGEON[m], ''];
 	const l = lingotes.get(m);
 	if (l) return [`fornalha, ${l.tipo ? 'pede outro lingote' : 'só minério e loot'}`, ''];
 	if (MAPAS[m]) return [`1 em 400 abates: ${MAPAS[m].map(x => mapLabel(x)).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, MAPAS[m][0]];

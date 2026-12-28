@@ -304,6 +304,7 @@ function kickerOf(ev) {
 		case 'bounty': return 'Bounty Marker: meta cumprida';
 		case 'frag': return 'Caçadas: fragmentos trocados';
 		case 'steal': return `Roubada de ${esc(ev.mob)}`;
+		case 'dungeon': return 'No baú de uma dungeon';
 		case 'group': return 'Achada pelo grupo';
 		default: return ev.tier === 'mvp' ? '★ &nbsp;MVP derrotado&nbsp; ★' : ev.tier === 'boss' ? 'Chefe derrotado' : `${esc(ev.mob)} derrotado`;
 	}
@@ -320,6 +321,7 @@ function sourceTxt(ev) {
 	switch (ev.src) {
 		case 'drop': case 'mvp': return ev.mine > 0 ? `${ev.mob}, ${DropChance.percent(ev.mine, 'c')}` : ev.mob;
 		case 'steal': return `roubada de ${ev.mob}`;
+		case 'dungeon': return 'no baú de uma dungeon';
 		case 'box': return ev.box;
 		case 'bounty': return 'Bounty Marker';
 		case 'frag': return 'fragmentos das Caçadas';

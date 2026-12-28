@@ -12,6 +12,8 @@
 //     "dust",n        n% de chance de o MVP dar Dust; quanto, pelo nível dele: dust_1 a dust_4 do módulo album
 //     "poupa",n       n% de chance de uma receita da Cozinha ou da Alquimia não gastar material
 //     "recicla",n     +n% de Dust na Reciclagem, somado ao do Arsenal
+//     "guarda",n      dungeons próprias: golpe do chefe e onda de calor -n% (dungeon_motor.cpp, fere)
+//     "bau",n         dungeons próprias: chance de equipamento e de visual no baú x (100 + n)% (dungeon_premio.cpp)
 //   Menos o "fatal", todos somam entre fontes. Dentro do mesa: mesa 1,3600,"{ efeito \"abate\",5; bonus bMaxHPrate,10; }";
 //
 // Aviso ao client do personagem salvo: @@event cozinha salvou <segundos até poder de novo>.
@@ -35,6 +37,7 @@ namespace midgard {
 struct s_efeitos {
 	int32 abate = 0, andar = 0, caixas = 0, mvp = 0;
 	int32 carta = 0, executa = 0, dust = 0, poupa = 0, recicla = 0;
+	int32 guarda = 0, bau = 0;       ///< dungeons próprias: golpe e onda a menos; chance de peça e visual no baú
 	int32 fatal = 0, fatal_hp = 0;   ///< segundos entre salvamentos (0 = sem o efeito) e % do HP
 };
 const s_efeitos& efeitos_de(const map_session_data& sd);

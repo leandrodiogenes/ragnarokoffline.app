@@ -1036,6 +1036,9 @@ const std::vector<s_step>& core_steps() {
 			"(1112,'Casco da Tartaruga',2,'27119,27114,27115,27116,27117,27118','61:20,8:20','',UTC_TIMESTAMP()),"
 			"(1113,'Eclipse',2,'27265,4266,300245,300441,300223','58:12,59:20,60:10','',UTC_TIMESTAMP())",
 		} },
+		{ 59, "Ferreiro: quantos do material de dungeon, por peca", {   // ferreiro.cpp, semear_dungeons (#1533)
+			"ALTER TABLE `midgard_ferreiro_item` ADD COLUMN IF NOT EXISTS `dungq` smallint unsigned NOT NULL DEFAULT 0 AFTER `dung`",
+		} },
 	};
 	return steps;
 }

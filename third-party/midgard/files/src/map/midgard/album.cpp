@@ -1394,6 +1394,8 @@ const char* album_card_source(uint32 log_type, const char* scope, const char* np
 				return "mvp";
 			if (std::strcmp(scope, "steal") == 0)
 				return "steal";
+			if (std::strcmp(scope, "dungeon") == 0)   // baú das dungeons próprias (#1522)
+				return "dungeon";
 			return nullptr;  // "ground" (largada e pega de volta), "caixa", "album" e o resto
 		case LOG_TYPE_SCRIPT:
 			if (item_script)

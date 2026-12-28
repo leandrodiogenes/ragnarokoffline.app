@@ -164,6 +164,94 @@ etapa=chefe;ate=60;usa=puxao,brasa,golpe;fala=Fiquem. Lá embaixo é tão quieto
 etapa=salvos;n=3,4,5;tipo=ilhas;ilhas=3,2,2;raio=3;em=137.65,149.67,162.65,137.52,162.52,149.48,149.38;prazo=8500,7200,6200;some=0;pct=90;fala=Subam nas pedras. Vai durar pouco.
 etapa=chefe;ate=0;usa=puxao,salvos,linha,golpe,calor;tipo=ilhas;ilhas=3,2,2;raio=3;em=137.65,149.67,162.65,137.52,162.52,149.48;prazo=8500,7200,6200;some=0;pct=90;fala=Minha canção só termina quando a sua respiração termina.
 )" },
+	// Provações (#1533): solo, de uma classe só. Toda lista de cinco números é por grau, de I a V.
+	{ 91001, R"(
+nome=The Endless Hunt
+classe=Windhawk
+mapa=dg_frost
+entra=99,92
+centro=99,109
+nivel=250
+chefe=30970
+elem=gelo
+vida=500,2000,8000,30000,110000
+reviver=1,1,1,0,0
+tempo=720,720,840,960,1200
+reacao=2600,2400,2200,2000,1700
+golpe=6,8,11,15,20
+calor=6,8,11,15,20
+etapa=ondas;n=2;mob=30976;qtd=4,5,6,7,8;vida=5,20,70,250,900;em=84.118,114.118,84.100,114.100;fala=Você corre atrás da lua. Eu também.
+etapa=chefe;ate=60;usa=salta,aura,golpe;fala=Mais perto. Se conseguir.
+etapa=chefe;ate=0;usa=salta,aura,linha,golpe;fala=Nenhuma flecha volta. Eu volto.
+)" },
+	{ 91002, R"(
+nome=Path of the Heavens
+classe=Sky Emperor
+mapa=dg_twins
+entra=49,36
+centro=49,50
+nivel=250
+chefe=30971
+elem=luz
+sala=44
+astros=41.46,57.46,49.58
+vida=500,2000,8000,30000,110000
+reviver=1,1,1,0,0
+tempo=720,720,840,960,1200
+reacao=2600,2400,2200,2000,1700
+golpe=6,8,11,15,20
+calor=6,8,11,15,20
+etapa=ondas;n=2;mob=30977;qtd=4,5,6,7,8;vida=5,20,70,250,900;em=36.58,62.58,36.42,62.42;fala=O céu não se conquista. Segue-se.
+etapa=chefe;ate=55;usa=astros,golpe;fala=Um astro de cada vez. Só ele responde a você.
+etapa=chefe;ate=0;usa=astros,brasa,golpe,calor;fala=E quando todos se apagarem?
+)" },
+	{ 91003, R"(
+nome=Vigil of the Faithful
+classe=Cardinal
+mapa=dg_grove
+entra=100,90
+centro=100,106
+nivel=250
+chefe=30972
+elem=trevas
+sala=30
+vida=300,1000,3000,9000,30000
+reviver=1,1,1,0,0
+tempo=900,900,1020,1200,1500
+reacao=2600,2400,2200,2000,1700
+golpe=6,8,11,14,18
+calor=6,8,10,13,17
+coracao=30973@100.98
+coracao_vida=10,10,10,10,10
+coracao_cura=8000,9000,10000,11000,12000
+coracao_fim=O peregrino não chegou ao fim da noite.
+ajudante=30974
+ajudante_vida=3,8,20,45,100
+ajuda_em=100.150,150.98,100.46,50.98
+etapa=defender;n=2,2,3,3,3;mob=30974;qtd=4,4,5,5,6;vida=3,8,20,45,100;em=100.150,150.98,100.46,50.98;cada=22000,21000,20000,19000,18000;fala=Deixe-o. Ninguém reza por quem já está perdido.
+etapa=chefe;ate=50;usa=ajudantes,brasa,golpe;fala=A vela dele está no fim. Quer ver?
+etapa=chefe;ate=0;usa=ajudantes,brasa,golpe,calor;fala=Então fique acordado comigo, a noite inteira.
+)" },
+	{ 91004, R"(
+nome=Library of Elements
+classe=Arch Mage
+mapa=dg_clock
+entra=50,33
+centro=50,50
+nivel=250
+chefe=30975
+elem=tempo
+sala=42
+vida=500,2000,8000,30000,110000
+reviver=1,1,1,0,0
+tempo=720,720,840,960,1200
+reacao=2600,2400,2200,2000,1700
+golpe=5,7,10,13,17
+calor=6,8,11,15,20
+etapa=ondas;n=2;mob=30978;qtd=5,6,7,8,10;vida=4,15,60,200,700;em=50.72,72.50,50.28,28.50;fala=Silêncio na biblioteca.
+etapa=chefe;ate=55;usa=elementos,brasa,golpe;fala=Cada página é um elemento. Você leu a certa?
+etapa=chefe;ate=0;usa=elementos,linha,golpe,calor;fala=O último capítulo é sempre em branco.
+)" },
 };
 
 }  // namespace midgard

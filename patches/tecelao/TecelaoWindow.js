@@ -49,8 +49,9 @@ const say = (text, tone = 'ok') => UiTheme.winToast(win, text, tone);
 const setHTML = (box, text) => { const top = box.scrollTop; box.innerHTML = text; fillSlots(box); box.scrollTop = top; };
 const vazio = t => `<div class="ui-empty">${t}</div>`;
 const linha = ([m, n]) => ing(m, n, { nome: T.nome(m), tem: T.have(m), onde: T.origem(m) });
-const raro = id => !!T.visuais.get(id)?.raro;
-const etiqueta = id => `<span class="ui-tag fx ${raro(id) ? 'apelao' : 'visual'}">${raro(id) ? 'Raro' : 'Comum'}</span>`;
+const raro = id => T.visuais.get(id)?.raro || 0;   // 0 comum, 1 raro, 2 lendário
+const RARO = ['Comum', 'Raro', 'Lendário'], RARO_CLS = ['visual', 'apelao', 'lendario'], corDe = id => [T.tecDe(id), 3, 4][raro(id)], pedeTxt = id => [`${T.v('comum')} ${T.nome(T.tecidos[T.tecDe(id)])}`, 'os três tecidos', `${T.v('lend')} ${T.nome(T.tecidos[3])}`][raro(id)];
+const etiqueta = id => `<span class="ui-tag fx ${RARO_CLS[raro(id)]}">${RARO[raro(id)]}</span>`;
 const lugarDe = id => Armario.look(id)?.p ?? 0;
 const MK = [['·', 'Falta tecido'], ['!', 'Dá para fazer'], ['✓', 'Já está no Armário']];
 
@@ -71,13 +72,13 @@ function painel() {
 /** Os grupos da lista: [{ key, title, items }], ou null = sem grupos. */
 function grupos(list) {
 	const bola = k => `<i class="te-bola c${k}"></i>`, de = (keys, of, title) => keys.map(k => ({ key: `${prefs.group}${k}`, title: title(k), items: list.filter(id => of(id) === k) }));
-	if (prefs.group === 'raro') return de([1, 0], id => +raro(id), k => (k ? 'Raros: pedem os três tecidos' : 'Comuns: pedem um tecido só'));
-	if (prefs.group === 'tec') return de([3, 0, 1, 2], id => (raro(id) ? 3 : T.tecDe(id)), k => `${bola(k)}${k === 3 ? 'Os três tecidos' : esc(T.nome(T.tecidos[k]))}`);
+	if (prefs.group === 'raro') return de([2, 1, 0], raro, k => ['Comuns: pedem um tecido só', 'Raros: pedem os três tecidos', 'Lendários: pedem o Eclipse Brocade, com fio da Dawn and Dusk'][k]);
+	if (prefs.group === 'tec') return de([4, 3, 0, 1, 2], corDe, k => `${bola(k)}${k === 3 ? 'Os três tecidos' : esc(T.nome(T.tecidos[k === 4 ? 3 : k]))}`);
 	return prefs.group === 'lug' ? de([0, 1, 2, 3], lugarDe, k => LUGAR[k]) : null;
 }
 function drawVis(keep = false) {
 	const q = fold(S.q.trim()), all = [...T.visuais.values()].filter(p => p.on).map(p => p.id), have = all.filter(T.tem).length;
-	const list = all.filter(id => (!prefs.falta || !T.tem(id)) && (!q || fold(T.nome(id)).includes(q) || String(id) === q) && (S.lug === '' || lugarDe(id) === +S.lug) && (S.tec === '' || (S.tec === '3' ? raro(id) : !raro(id) && T.tecDe(id) === +S.tec)))
+	const list = all.filter(id => (!prefs.falta || !T.tem(id)) && (!q || fold(T.nome(id)).includes(q) || String(id) === q) && (S.lug === '' || lugarDe(id) === +S.lug) && (S.tec === '' || corDe(id) === +S.tec))
 		.sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
 	if (!T.visuais.get(S.vis)?.on) S.vis = list[0] || 0;
 	vlist.set(list, keep, grupos(list));
@@ -87,13 +88,13 @@ function drawVis(keep = false) {
 
 // ---------------------------------------------------------------- Tear
 function drawTear() {
-	const nomes = k => T.fios.filter(f => f.tec === k).map(f => esc(T.nome(f.id))).join(' + ');
-	setHTML($('.te-tecs'), T.tecidos.map((t, k) => `<div class="tc c${k} ${k === S.t ? 'on' : ''}" data-tec="${k}"><div class="te-h">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">${nomes(k)}</small></span></div><div class="f"><small>dá para ${fmt(T.dapara(k))}</small><span class="num">você tem ${fmt(T.have(t))}</span></div></div>`).join(''));
-	setHTML($('.te-fios'), `<div class="te-grid">${T.tecidos.map((_t, k) => `<div class="te-par">${T.fios.filter(f => f.tec === k).map(f => `<div class="fio c${k}"><div class="te-h">${slot(f.id)}<span><b class="cut">${esc(T.nome(f.id))}</b><small class="cut">você tem ${fmt(T.have(f.id))}</small></span></div><div class="te-kv"><span>Cai de</span><b class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</b><span>Onde</span><span class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</span><span>Chance</span><span>1 em ${fmt(T.v('chance'))}</span></div><button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button></div>`).join('')}</div>`).join('')}</div>`);
+	const nomes = k => (k === 3 ? T.pedeTec(3).filter(([m]) => m !== DUST).map(([m]) => m) : T.fios.filter(f => f.tec === k).map(f => f.id)).map(m => esc(T.nome(m))).join(' + ');
+	setHTML($('.te-tecs'), T.tecidos.map((t, k) => `<div class="tc c${k === 3 ? 4 : k} ${k === S.t ? 'on' : ''}" data-tec="${k}"><div class="te-h">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">${nomes(k)}</small></span></div><div class="f"><small>dá para ${fmt(T.dapara(k))}</small><span class="num">você tem ${fmt(T.have(t))}</span></div></div>`).join(''));
+	setHTML($('.te-fios'), `<div class="te-grid">${T.tecidos.map((_t, k) => `<div class="te-par">${T.fios.filter(f => f.tec === k).map(f => `<div class="fio c${k === 3 ? 4 : k}"><div class="te-h">${slot(f.id)}<span><b class="cut">${esc(T.nome(f.id))}</b><small class="cut">você tem ${fmt(T.have(f.id))}</small></span></div><div class="te-kv">${f.mobs.length ? `<span>Cai de</span><b class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</b><span>Onde</span><span class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</span><span>Chance</span><span>1 em ${fmt(T.v('chance'))}</span>` : '<span>Vem de</span><b>Dawn and Dusk</b><span>Onde</span><span>Baú da vitória</span><span>Quantos</span><span>1, 2 ou 4</span>'}</div>${f.mobs.length ? `<button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button>` : '<button class="ui-btn sm" data-dungeon="90004">Ver a dungeon</button>'}</div>`).join('')}</div>`).join('')}</div>`);
 	drawTrec();
 }
 function drawTrec() {
-	const k = S.t, t = T.tecidos[k], max = T.dapara(k), n = S.n = Math.max(1, Math.min(999, S.n)), a = T.abatesTec(), uso = [...T.visuais.values()].filter(x => x.on && !T.tem(x.id) && (x.raro || T.tecDe(x.id) === k)).length;
+	const k = S.t, t = T.tecidos[k], max = T.dapara(k), n = S.n = Math.max(1, Math.min(999, S.n)), a = T.abatesTec() * (k === 3 ? 2 : 1), uso = [...T.visuais.values()].filter(x => x.on && !T.tem(x.id) && (k === 3 ? x.raro === 2 : x.raro === 1 || (!x.raro && T.tecDe(x.id) === k))).length;
 	const why = T.longe() ? 'Só dá para tecer perto do tecelão.' : max < n ? 'Falta fio ou Dust para essa quantidade.' : '';
 	setHTML($('.te-trec'), `<div class="fe-rh">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">usado em ${fmt(uso)} visuais que você não tem</small></span></div>
 		<div class="fe-src"><span class="cut"><b>Do zero:</b> ${fmt(a)} mortes do monstro certo</span><span class="cut">${horas(a)} h de caça, ou ${horas(a / 3)} h com gum</span></div>
@@ -107,12 +108,14 @@ function drawTrec() {
 function drawMeta() {
 	const meta = prefs.meta.filter(id => T.visuais.has(id)), total = new Map();
 	for (const id of meta) for (const [m, n] of T.pede(id)) total.set(m, (total.get(m) || 0) + n);
+	const broc = T.tecidos[3] ? Math.max(0, (total.get(T.tecidos[3]) || 0) - T.have(T.tecidos[3])) : 0;
+	if (broc) for (const [m, n] of T.pedeTec(3, broc)) if (T.tecidos.includes(m)) total.set(m, (total.get(m) || 0) + n);   // o brocado também pede tecido
 	const falta = T.tecidos.map(t => Math.max(0, (total.get(t) || 0) - T.have(t))), nt = falta.reduce((a, b) => a + b, 0);
-	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v('fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + Math.max(0, x.q - x.h), 0) * T.v('chance');
+	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v(f.tec === 3 ? 'bfio' : 'fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + (x.f.mobs.length ? Math.max(0, x.q - x.h) : 0), 0) * T.v('chance');
 	const st = (t, v) => `<div class="ui-stat"><span>${t}</span><b>${v}</b></div>`;
 	$('.te-stats').innerHTML = st('Visuais na meta', fmt(meta.length)) + st('Tecidos que faltam', fmt(nt)) + st('Mortes do monstro certo', fmt(a)) + st('Horas (com gum)', `${horas(a)} (${horas(a / 3)})`) + st('Dust e zeny', `${fmt((total.get(DUST) || 0) + nt * T.v('tdust'))} e ${zen(total.get(ZENY) || 0)}`);
-	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${raro(id) ? 'os três tecidos' : `${T.v('comum')} ${esc(T.nome(T.tecidos[T.tecDe(id)]))}`}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
-	setHTML($('.te-need'), !meta.length ? vazio('Aqui aparece onde caçar, do que mais falta para o que menos falta.') : fios.sort((x, y) => (y.q - y.h) - (x.q - x.h)).map(({ f, q, h }) => `<div class="need">${slot(f.id, 'sm')}<b class="cut">${esc(T.nome(f.id))}</b><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${fmt(h)} / ${fmt(q)}</span><span class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</span><small class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</small><button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button></div>`).join('') || vazio('Você já tem tecido para tudo o que está na meta.'));
+	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${esc(pedeTxt(id))}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
+	setHTML($('.te-need'), !meta.length ? vazio('Aqui aparece onde caçar, do que mais falta para o que menos falta.') : fios.sort((x, y) => (y.q - y.h) - (x.q - x.h)).map(({ f, q, h }) => `<div class="need">${slot(f.id, 'sm')}<b class="cut">${esc(T.nome(f.id))}</b><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${fmt(h)} / ${fmt(q)}</span><span class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f) || 'Dawn and Dusk')}</span><small class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f) || 'baú da vitória')}</small><button class="ui-btn sm" ${f.mobs.length ? `data-map="${f.mobs[0][1]}">Ver no Atlas` : 'data-dungeon="90004">Ver a dungeon'}</button></div>`).join('') || vazio('Você já tem tecido para tudo o que está na meta.'));
 }
 
 // ---------------------------------------------------------------- desenho geral
@@ -138,7 +141,7 @@ function draw() {
 	}
 	drawTop();
 	const sel = $('[data-f="tec"]');
-	if (sel.dataset.v !== String(T.cat.v)) { sel.dataset.v = T.cat.v; sel.innerHTML = '<option value="">Todo tecido</option>' + T.tecidos.map((t, k) => `<option value="${k}">${esc(T.nome(t))}</option>`).join('') + '<option value="3">Raros (os três)</option>'; sel.value = S.tec; }
+	if (sel.dataset.v !== String(T.cat.v)) { sel.dataset.v = T.cat.v; sel.innerHTML = '<option value="">Todo tecido</option>' + T.tecidos.map((t, k) => `<option value="${k === 3 ? 4 : k}">${esc(T.nome(t))}</option>`).join('') + '<option value="3">Raros (os três)</option>'; sel.value = S.tec; }
 	DRAW[prefs.tab]();
 }
 async function refresh() {
@@ -215,9 +218,10 @@ function onClick(event) {
 	else if ((x = t('[data-make]'))) fazer(+x.dataset.make);
 	else if ((x = t('[data-goal]'))) goal(+x.dataset.goal);
 	else if (t('[data-tecer]')) tecer();
-	else if ((x = t('[data-ver]'))) { S.tec = x.dataset.ver; $('[data-f="tec"]').value = S.tec; prefs.tab = 'vis'; save(); draw(); }
+	else if ((x = t('[data-ver]'))) { S.tec = x.dataset.ver === '3' ? '4' : x.dataset.ver; $('[data-f="tec"]').value = S.tec; prefs.tab = 'vis'; save(); draw(); }
 	else if ((x = t('[data-n]'))) { S.n = x.dataset.n === 'max' ? T.dapara(S.t) : S.n + +x.dataset.n; drawTrec(); }
 	else if ((x = t('[data-map]'))) { if (x.dataset.map) WorldData.actions?.open?.(x.dataset.map); }
+	else if ((x = t('[data-dungeon]'))) globalThis.__dungeons?.open(+x.dataset.dungeon);
 	else if ((x = t('[data-where]')) && !t('.islot')) { const id = +x.dataset.where, k = T.tecidos.indexOf(id), f = T.fios.find(y => y.id === id); if (k >= 0) { S.t = k; prefs.tab = 'tear'; draw(); } else if (f) WorldData.actions?.open?.(f.mobs[0][1]); else Banco.open(id); }
 	else if ((x = t('[data-tec]')) && !t('.islot')) { S.t = +x.dataset.tec; S.n = 1; drawTear(); }
 	else if ((x = t('.te-vlist [data-id]'))) { S.vis = +x.dataset.id; vlist.sync(); painel(); }
@@ -241,7 +245,7 @@ win.init = function () {
 	f('group').value = prefs.group;
 	vlist = VirtualList.attach(r.querySelector('.te-vlist'), { h: 118, w: 98, settle: desenha, sync: (el, id) => el.classList.toggle('on', id === S.vis),
 		empty: () => (prefs.falta ? 'Nenhum visual falta com esses filtros.' : 'Nenhum visual com esses filtros. O administrador pode incluir mais.'),
-		make: id => { const m = T.marca(id); return tile(id, `<span class="mk m${m}" title="${MK[m][1]}">${MK[m][0]}</span><span class="te-dot c${raro(id) ? 3 : T.tecDe(id)}" title="${raro(id) ? 'Os três tecidos' : esc(T.nome(T.tecidos[T.tecDe(id)]))}"></span>`); } });
+		make: id => { const m = T.marca(id); return tile(id, `<span class="mk m${m}" title="${MK[m][1]}">${MK[m][0]}</span><span class="te-dot c${corDe(id)}" title="${esc(pedeTxt(id))}"></span>`); } });
 	animaNoHover(r.querySelector('.te-vlist'));
 	guide = WinGuide.attach(win, { title: 'Como funciona o Tecelão', topics: () => topics(T), paint: fillSlots, go: where => { if (where.startsWith('map:')) WorldData.actions?.open?.(where.slice(4)); else { prefs.tab = where; draw(); } } });
 	r.addEventListener('click', onClick);

@@ -18,6 +18,9 @@
 //   etapa=fuga;ate=x.y;portoes=x.y.raio,...;mob;qtd;vida;folga=<ms até a maré sair>;passo=<ms a cada 7 células>;largura   chegou um, chegam todos
 //   Golpes grandes, um por vez (usa=): ponteiro (fatias que giram), grade (listras e depois os vãos), xadrez (movimento de uma peça; pede tab), polar (cada um no lado do Sol ou da Lua),
 //     partilha (meteoro que se divide entre quem está no círculo), bomba (leve para longe do grupo), puxao (redemoinho), salvos (uma rodada; mesmos campos da etapa). Também: linha (lanças), frio (pede fogo).
+//   Provações (#1533): classe=<Windhawk|Sky Emperor|Cardinal|Arch Mage> no alto do texto: solo, e toda lista de CINCO números é por grau (I a V). Golpes delas:
+//     salta (o chefe some e aparece longe), aura (círculo em volta dele), astros (astros=x.y,x.y,x.y: só de dentro do aceso o golpe vale), elementos (o escudo troca de elemento).
+//     coracao_cura=<ms>: quem fica a até 5 células do coração devolve 1 de vida a ele nesse tempo.
 //   Em toda etapa: fala=<texto do chefe>. O texto do guia mora no client (DungeonNossas.js), com as etapas na mesma ordem.
 //
 // A vida de verdade fica aqui, em 64 bits; a barra do monstro mostra a proporção. O dano nunca passa do piso da etapa.
@@ -25,7 +28,9 @@
 //
 // Protocolo (@dungui <req> <verbo>, junto do dungeon.hpp):
 //   nossas                     -> ok|{"l":[[id,"nome","mapa",nível,etapas,[vida em milhões],[reviver],[tempo]],...],"off":[ids desligados],"gm":0|1,"g":[["nome",nível],...],"in":0|id}. Os números já são os do Configurar
-//   entrar <id> <dificuldade>  -> ok|1 (antes da troca de mapa) | err|motivo
+//        "pv":[[id,"nome","mapa",nível,"classe",[vida em milhões por grau],[reviver],[tempo],[vida sem o bot],[tempo sem o bot]],...]   as Provações
+//   entrar <id> <dificuldade ou grau> [passe] [mao]  -> ok|1 (antes da troca de mapa) | err|motivo. passe: gasta um Dungeon Pass se estiver fechada; mao: Provação sem Auto Caça
+//   premios, bau, compra, semana, pcfg, pcfgset   prêmios, loja e dias da semana: dungeon_premio.hpp
 //   cfg                        -> ok|{"g":{"vida_pct":[padrão,agora],...},"k":{"chave":[mín,máx],...},"l":[[id,"nome",desligada,{"chave":[padrão x3,agora x3],...}],...]}   (GM 99)
 //   cfgset 0 vida_pct=100;...  | cfgset <id> [off=1;][<dificuldade>.<chave>=<valor>;...]   o texto inteiro da dungeon: o que faltar volta ao padrão. Chaves: AJUSTES no .cpp
 //   sair | repetir | vivo      vivo: manda de novo os avisos abaixo (client recarregado)
@@ -35,6 +40,7 @@
 //    "hp2":‰ da segunda chefe ou -1,"cor":[vida do coração,ao todo],"av":["mecânica",n,ms,"quem"]; em g, a 4ª posição: frio 1 a 10, 11 Sol, 12 Lua, 13 bomba
 //   {"k":"area","l":[[nº,tipo,x,y,raio,ms ao todo,ms que faltam,raio do miolo livre ou -1,forma 0 círculo|1 retângulo|2 fatia,graus,meia largura ou meia abertura,ms até sumir ou 0,gid que a carrega],...]}
 //     tipo: 0 perigo, 1 segura, 3 fogueira, 4 meteoro dividido, 5 bomba, 6 hora, 7 Sol, 8 Lua, 9 água, 10 barreira, 11 redemoinho. Fogueira, água e barreira duram 1 h (até o servidor tirar)
+//   {"k":"premio","id","p":{"bau":há baú para abrir 0|1,"novo":saiu agora 0|1,"rec":recorde 0|1,"antes":ms}}   {"k":"minuto","q":"quem usou o Borrowed Minute"}
 //   {"k":"fala","q":"quem","t":"texto"}   {"k":"fim","ok":0|1,"por":"motivo","id","d","ms","mortes","g":[["nome",mortes,dano],...]}   {"k":"saiu"}
 // Config (módulo `dungeon`): vida_pct (100), dano_pct (100), bot_ms (600, atraso do Auto Caça para sair da área) e aj_<id> (texto do cfgset, só o que saiu do padrão).
 //   vida_pct, dano_pct e bot_ms valem na hora (a vida, na próxima luta); aj_<id>, na próxima entrada ou no Tentar de novo: a corrida guarda uma cópia já ajustada.
@@ -58,6 +64,11 @@ void motor_final();
 /// Verbos das dungeons próprias. "" = já respondeu. false = não é daqui.
 bool motor_ui(int32 fd, map_session_data& sd, const std::string& req, const std::string& verbo, const std::string& resto, std::string& out);
 
+/// A classe do personagem é esta? ("Windhawk", "Sky Emperor", "Cardinal", "Arch Mage"; montado também conta)
+bool dungeon_classe(const map_session_data& sd, const std::string& classe);
+std::string dungeon_nome(int32 id);
+/// Provação sem Auto Caça: aqui o bot não age.
+bool dungeon_sem_bot(const map_session_data& sd);
 /// O mapa é de uma dungeon nossa? (nada ali conta em Bestiário, caixas e Observatório)
 bool dungeon_aqui(int16 m);
 /// Monstros só das dungeons: o Auto Caça sempre os aceita como alvo.

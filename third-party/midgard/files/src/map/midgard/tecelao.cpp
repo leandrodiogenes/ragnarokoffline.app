@@ -38,7 +38,7 @@ using namespace craft;
 
 constexpr const char* MODULE = "tecelao";
 constexpr int32 ADMIN = 99, MAX_TECER = 999;
-constexpr int32 EXP_TECIDO = 1500, EXP_VISUAL[2] = { 1000, 1800 };
+constexpr int32 EXP_TECIDO = 1500, EXP_BROCADO = 4000, EXP_VISUAL[3] = { 1000, 1800, 6000 };
 
 constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "npc", 1, 0, 1 },              // 1 = só perto do tecelão
@@ -50,6 +50,8 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "extra_nv", 2, 0, 100 },       // e quanto ela cresce por nível
 	{ "comum", 2, 1, 30 }, { "cdust", 100, 0, 1000000 }, { "czeny", 500000, 0, 999999999 },    // visual comum: tecidos, Dust, zeny
 	{ "raro", 3, 1, 30 }, { "rdust", 200, 0, 1000000 }, { "rzeny", 1000000, 0, 999999999 },    // visual raro
+	{ "bfio", 2, 1, 20 }, { "bdust", 200, 0, 100000 },    // brocado: Eclipse Thread (mais um Angel Silk e um Phantom Velvet) e Dust
+	{ "lend", 3, 1, 30 }, { "ldust", 400, 0, 1000000 }, { "lzeny", 3000000, 0, 999999999 },    // visual lendário
 };
 int32 cfg(const std::string& key) {
 	for (const auto& k : KEYS)
@@ -62,7 +64,8 @@ bool active() { return ready() && config_int(MODULE, "enabled", 1) != 0; }
 // ------------------------------------------------------------------ catálogo
 
 struct s_visual {
-	bool raro = false, on = true;
+	int32 raro = 0;   ///< 0 comum, 1 raro, 2 lendário
+	bool on = true;
 };
 std::map<uint32, s_visual> g_visuais;
 uint32 g_cat = 1;
@@ -84,7 +87,7 @@ const s_visual* visual_of(uint32 id) {
 	return it != g_visuais.end() && it->second.on && veste(id) && !itemedit_off(id) ? &it->second : nullptr;
 }
 std::string row_sql(uint32 id, const s_visual& v, const std::string& by) {
-	return "(" + std::to_string(id) + "," + (v.raro ? "1" : "0") + "," + (v.on ? "1" : "0") + ",'" + by + "',UTC_TIMESTAMP())";
+	return "(" + std::to_string(id) + "," + std::to_string(v.raro) + "," + (v.on ? "1" : "0") + ",'" + by + "',UTC_TIMESTAMP())";
 }
 bool save(const std::map<uint32, s_visual>& list, const std::string& by) {
 	std::string values;
@@ -106,7 +109,7 @@ void load() {
 		char* d[3] = {};
 		for (size_t i = 0; i < 3; ++i)
 			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
-		g_visuais[static_cast<uint32>(std::strtoul(d[0] != nullptr ? d[0] : "0", nullptr, 10))] = { d[1] != nullptr && *d[1] == '1', d[2] != nullptr && *d[2] == '1' };
+		g_visuais[static_cast<uint32>(std::strtoul(d[0] != nullptr ? d[0] : "0", nullptr, 10))] = { d[1] != nullptr ? std::clamp(std::atoi(d[1]), 0, 2) : 0, d[2] != nullptr && *d[2] == '1' };
 	}
 	Sql_FreeResult(mmysql_handle);
 }
@@ -117,7 +120,7 @@ void semear() {
 	if (g_visuais.empty()) {
 		std::map<uint32, s_visual> list;
 		for (const auto& [id, raro] : SEED_VISUAIS)
-			list[id] = { raro != 0, true };
+			list[id] = { raro, true };
 		if (!save(list, MODULE))
 			return;
 		g_visuais = list;
@@ -126,13 +129,27 @@ void semear() {
 	ShowStatus("Midgard: tecelao: %u visuais na lista.\n", static_cast<uint32>(g_visuais.size()));
 }
 
+/// A faixa lendária (#1521) entra uma vez só; depois a lista é do admin.
+void semear_lendarios() {
+	if (config_int(MODULE, "lendarios", 0) != 0)
+		return;
+	std::map<uint32, s_visual> list;
+	for (const uint32 id : SEED_LENDARIOS)
+		if (g_visuais.count(id) == 0 && veste(id))
+			list[id] = { 2, true };
+	if (!save(list, MODULE))
+		return;
+	g_visuais.insert(list.begin(), list.end());
+	set_config_int(MODULE, "lendarios", 1, MODULE);
+}
+
 const s_fio* fio_of(uint32 id) {
 	for (const s_fio& f : FIOS)
 		if (f.item == id)
 			return &f;
 	return nullptr;
 }
-bool tecido(uint32 id) { return std::find(std::begin(TECIDOS), std::end(TECIDOS), id) != std::end(TECIDOS); }
+bool tecido(uint32 id) { return id == BROCADO || std::find(std::begin(TECIDOS), std::end(TECIDOS), id) != std::end(TECIDOS); }
 /// A chance do fio mora no map_drops (é o que o monstro, o Atlas e o Bestiário leem); a configuração manda nela.
 void aplica_chance() {
 	const uint32 rate = std::max<uint32>(1, static_cast<uint32>(std::lround(100000. / cfg("chance"))));
@@ -169,14 +186,26 @@ struct s_custo {
 };
 s_custo custo_tecido(int32 k, int64 n) {
 	s_custo c;
+	if (k == 3) {
+		c.mats = { { FIO_ECLIPSE, cfg("bfio") * n }, { TECIDOS[0], n }, { TECIDOS[2], n } };
+		c.dust = static_cast<int64>(cfg("bdust")) * n;
+		return c;
+	}
 	for (const s_fio& f : FIOS)
 		if (f.tecido == k)
 			c.mats[f.item] += static_cast<int64>(cfg("fio")) * n;
 	c.dust = static_cast<int64>(cfg("tdust")) * n;
 	return c;
 }
-s_custo custo_visual(uint32 id, bool raro) {
+uint32 item_tecido(int32 k) { return k == 3 ? BROCADO : TECIDOS[k]; }
+s_custo custo_visual(uint32 id, int32 raro) {
 	s_custo c;
+	if (raro == 2) {
+		c.mats[BROCADO] = cfg("lend");
+		c.dust = cfg("ldust");
+		c.zeny = cfg("lzeny");
+		return c;
+	}
 	const int32 n = cfg(raro ? "raro" : "comum");
 	for (int32 k = 0; k < 3; ++k)
 		if (const int32 q = raro ? n / 3 + (k < n % 3 ? 1 : 0) : static_cast<int32>(id % 3) == k ? n : 0; q > 0)
@@ -227,9 +256,9 @@ std::string paga(map_session_data* sd, const s_custo& c, int32 src) {
 std::string tecer(map_session_data* sd, std::istringstream& in) {
 	int32 k = -1, n = 0, src = SRC_BAG;
 	in >> k >> n >> src;
-	if (in.fail() || k < 0 || k > 2 || n < 1 || n > MAX_TECER)
+	if (in.fail() || k < 0 || k > 3 || n < 1 || n > MAX_TECER)
 		return "err|Pedido inválido.";
-	if (!fits(sd, { { TECIDOS[k], n * 2 } }, 0))   // com folga para os que saírem a mais
+	if (!fits(sd, { { item_tecido(k), n * 2 } }, 0))   // com folga para os que saírem a mais
 		return "err|Sem espaço ou peso livre na mochila. Nada foi gasto.";
 	const s_custo c = custo_tecido(k, n);
 	if (const std::string why = paga(sd, c, src); !why.empty())
@@ -238,12 +267,12 @@ std::string tecer(map_session_data* sd, std::istringstream& in) {
 	int32 mais = 0;
 	for (int32 i = 0; i < n; ++i)
 		mais += static_cast<int32>(rnd() % 1000) < chance ? 1 : 0;
-	deliver(sd, { novo(TECIDOS[k], n + mais) }, MODULE);
-	const int64 xp = give_exp(sd, static_cast<int64>(EXP_TECIDO) * n);
+	deliver(sd, { novo(item_tecido(k), n + mais) }, MODULE);
+	const int64 xp = give_exp(sd, static_cast<int64>(k == 3 ? EXP_BROCADO : EXP_TECIDO) * n);
 	put(sd, "#TEC_PAN", get(sd, "#TEC_PAN") + n);
-	obs_workshop(*sd, "workshop", MODULE, std::to_string(TECIDOS[k]), n, n + mais);
-	journal(sd, "tecelao.tecer", "{\"item\":" + std::to_string(TECIDOS[k]) + ",\"n\":" + std::to_string(n) + ",\"extra\":" + std::to_string(mais) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + "}");
-	return "ok|{\"item\":" + std::to_string(TECIDOS[k]) + ",\"n\":" + std::to_string(n + mais) + ",\"extra\":" + std::to_string(mais) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "]}";
+	obs_workshop(*sd, "workshop", MODULE, std::to_string(item_tecido(k)), n, n + mais);
+	journal(sd, "tecelao.tecer", "{\"item\":" + std::to_string(item_tecido(k)) + ",\"n\":" + std::to_string(n) + ",\"extra\":" + std::to_string(mais) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + "}");
+	return "ok|{\"item\":" + std::to_string(item_tecido(k)) + ",\"n\":" + std::to_string(n + mais) + ",\"extra\":" + std::to_string(mais) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "]}";
 }
 
 std::string fazer(map_session_data* sd, std::istringstream& in) {
@@ -261,7 +290,7 @@ std::string fazer(map_session_data* sd, std::istringstream& in) {
 	const int32 was = level_of(sd);
 	deliver(sd, { novo(id, 1) }, MODULE);
 	const bool reg = armario_registra(*sd, id);
-	const int64 xp = give_exp(sd, EXP_VISUAL[v->raro ? 1 : 0]);
+	const int64 xp = give_exp(sd, EXP_VISUAL[v->raro]);
 	put(sd, "#TEC_VIS", get(sd, "#TEC_VIS") + 1);
 	obs_workshop(*sd, "workshop", MODULE, std::to_string(id), 1, 1);
 	journal(sd, "tecelao.fazer", "{\"item\":" + std::to_string(id) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + ",\"zeny\":" + std::to_string(c.zeny) + "}");
@@ -276,6 +305,8 @@ std::string estado(map_session_data* sd, int32 src) {
 		stock[f.item];
 	for (const uint32 id : TECIDOS)
 		stock[id];
+	stock[BROCADO];
+	stock[FIO_ECLIPSE];
 	read_stock(sd, stock, src != SRC_BAG);
 	t_amounts bag;
 	for (const auto& [id, s] : stock)
@@ -301,12 +332,15 @@ std::string catalogo() {
 			m += (m.empty() ? "[" : ",[") + std::to_string(mob) + ",\"" + map + "\"]";
 		f += (f.empty() ? "[" : ",[") + std::to_string(x.item) + "," + std::to_string(x.tecido) + ",[" + m + "]]";
 	}
+	std::string b;
+	for (const auto& [m, n] : custo_tecido(3, 1).mats)
+		b += (b.empty() ? "[" : ",[") + std::to_string(m) + "," + std::to_string(n) + "]";
 	for (const uint32 id : TECIDOS)
 		t += (t.empty() ? "" : ",") + std::to_string(id);
 	for (const auto& [id, v] : g_visuais)
 		if (veste(id))
-			i += (i.empty() ? "[" : ",[") + std::to_string(id) + "," + (v.raro ? "1" : "0") + "," + (v.on && !itemedit_off(id) ? "1" : "0") + "]";
-	return "ok|{\"v\":" + std::to_string(g_cat) + ",\"cfg\":{" + conf + "},\"f\":[" + f + "],\"t\":[" + t + "],\"i\":[" + i + "]}";
+			i += (i.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(v.raro) + "," + (v.on && !itemedit_off(id) ? "1" : "0") + "]";
+	return "ok|{\"v\":" + std::to_string(g_cat) + ",\"cfg\":{" + conf + "},\"f\":[" + f + "],\"t\":[" + t + "],\"b\":[" + std::to_string(BROCADO) + ",[" + b + "]],\"i\":[" + i + "]}";
 }
 
 // ------------------------------------------------------------------ administração
@@ -348,7 +382,7 @@ std::string admin(const std::string& verb, map_session_data* sd, std::istringstr
 	if (verb != "tira")
 		in >> v;
 	in >> ids;
-	if (in.fail() || v < 0 || v > 1 || (verb == "muda" && field != "raro" && field != "on"))
+	if (in.fail() || v < 0 || v > (field == "on" ? 1 : 2) || (verb == "muda" && field != "raro" && field != "on"))
 		return "err|Pedido inválido.";
 	std::map<uint32, s_visual> list;
 	std::istringstream parts(ids);
@@ -359,9 +393,9 @@ std::string admin(const std::string& verb, map_session_data* sd, std::istringstr
 		const auto it = g_visuais.find(static_cast<uint32>(id));
 		if (verb == "incluir" ? it != g_visuais.end() || !veste(static_cast<uint32>(id)) : it == g_visuais.end())
 			continue;
-		s_visual now = verb == "incluir" ? s_visual{ v != 0, true } : it->second;
+		s_visual now = verb == "incluir" ? s_visual{ v, true } : it->second;
 		if (verb == "muda")
-			(field == "raro" ? now.raro : now.on) = v != 0;
+			field == "raro" ? static_cast<void>(now.raro = v) : static_cast<void>(now.on = v != 0);
 		list[static_cast<uint32>(id)] = now;
 	}
 	if (verb == "tira" && !list.empty()) {
@@ -392,6 +426,7 @@ void tecelao_init() {
 		return;
 	load();
 	semear();
+	semear_lendarios();
 	aplica_chance();
 	npcedit_garante(MODULE, "Mestre Tecelão", JT_4_F_CHNDRESS1, "Traga os fios certos, e eu faço o resto. Que visual vai ser?");
 }
@@ -412,8 +447,8 @@ std::vector<s_prato> tecelao_pratos() {
 			p.need.emplace_back(static_cast<uint32>(m), static_cast<uint32>(n));
 		out.push_back(std::move(p));
 	};
-	for (int32 k = 0; k < 3; ++k)
-		of(TECIDOS[k], custo_tecido(k, 1).mats);
+	for (int32 k = 0; k < 4; ++k)
+		of(item_tecido(k), custo_tecido(k, 1).mats);
 	for (const auto& [id, v] : g_visuais)
 		if (visual_of(id) != nullptr)
 			of(id, custo_visual(id, v.raro).mats);

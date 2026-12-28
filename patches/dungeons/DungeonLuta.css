@@ -33,7 +33,7 @@
 .rev { width: 88px; text-align: right; }
 .lt .ui-btn { width: 72px; justify-content: center; }
 
-.fim { position: relative; width: 560px; }
+.fim { position: relative; width: 600px; }
 .fim .big { font-size: calc(var(--ui-fs) + 13px); font-weight: 700; margin: 4px 0 2px; }
 .fim .big.ok { color: var(--ui-ok); } .fim .big.bad { color: var(--ui-bad); }
 .fim .ui-win-body { padding: 14px 18px 16px; }
@@ -43,3 +43,17 @@
 .fim td { text-align: right; padding: 7px 6px; border-top: 1px solid var(--ui-line); }
 .fim th:first-child, .fim td:first-child { text-align: left; }
 .fim .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* o baú: dez lugares desde o começo; abrir só preenche */
+[hidden] { display: none !important; }
+.fim .cut { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bau { margin-top: 16px; border-top: 1px solid var(--ui-line); padding-top: 12px; }
+.bh { display: flex; justify-content: space-between; height: 22px; } .bh .rec { color: var(--ui-gold); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.bx { height: 48px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 5px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); min-width: 0; }
+.bx.vazio { border-style: dashed; background: none; }
+.bx .tx { flex: 1; min-width: 0; } .bx b { font-weight: 600; } .bx small { color: var(--ui-tx-3); height: 1.25em; }
+.bx .dg-slot { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 1px solid var(--ui-slot-line); border-radius: 6px; background: var(--ui-slot-bg); }
+.bx:not(.vazio) { animation: chega .3s cubic-bezier(.2, .8, .3, 1.2) both; }
+.bx.r1 { border-color: var(--ui-info); } .bx.r2 { border-color: var(--ui-gold); box-shadow: 0 0 14px color-mix(in srgb, var(--ui-gold) 35%, transparent); }
+@keyframes chega { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .bx:not(.vazio) { animation: none; } }

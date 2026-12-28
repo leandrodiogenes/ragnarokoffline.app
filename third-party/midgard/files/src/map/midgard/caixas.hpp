@@ -67,11 +67,14 @@
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
+struct item;
 struct mob_data;
 
 namespace midgard {
 
 void caixas_init();
+/// Põe os afixos do tier (1 a 6; 0 = nenhum) num item novo, com as regras das caixas: costume e shadow ficam sem.
+void caixas_afixos(item& it, int32 tier);
 void caixas_final();
 /// Abate (mob_dead, dono = first_sd; type e npc_killmonster do mob_dead): sorteia as caixas que este monstro pode dar.
 void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_script);

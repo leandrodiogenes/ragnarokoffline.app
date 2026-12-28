@@ -53,14 +53,14 @@ const { NOSSAS, GUIAS, AVISOS, situacaoNossa } = await load('DungeonNossas.js'),
 const mobs = new Map([...read('patches/dungeons/server/db/mob_db_nativo.yml').matchAll(/- Id: (\d+)[\s\S]*?\n    Name: (.+)\n    Level: (\d+)/g)].map(m => [+m[1], [m[2], +m[3]]]));
 ok('nossas: as mesmas no client e no servidor', NOSSAS.map(x => x.id), texts.map(t => +t[1]));
 for (const [, id, body] of texts) {
-	const x = NOSSAS.find(n => n.id === +id), g = GUIAS[id], val = k => body.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1], three = k => { const v = val(k).split(',').map(Number); return v.length === 3 ? v : [v[0], v[0], v[0]]; };
+	const x = NOSSAS.find(n => n.id === +id), g = GUIAS[id], val = k => body.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1], three = k => { const v = val(k).split(',').map(Number); return v.length === (x.prova ? 5 : 3) ? v : Array(x.prova ? 5 : 3).fill(v[0]); };
 	ok(`${x.n}: nome, mapa, entrada, nível, tempo, vida e reviver iguais`, [x.n, x.e.slice(0, 3), x.lv, x.tempo, x.t, x.vida, x.reviver], [val('nome'), [val('mapa'), ...val('entra').split(',').map(Number)], +val('nivel'), three('tempo').map(v => v / 60), Math.max(...three('tempo')), three('vida').map(v => v / 1000), three('reviver')]);
 	ok(`${x.n}: uma etapa no guia para cada uma do servidor`, g.etapas.length, (body.match(/^etapa=/gm) || []).length);
 	ok(`${x.n}: chefe e monstros da ficha na tabela`, x.b.map(b => [b[1], b[2]]), x.b.map(b => mobs.get(b[0]) || null));
 	ok(`${x.n}: todo monstro das etapas existe`, [...body.matchAll(/(?:mob=|[=,])(309\d\d)/g)].filter(m => !mobs.has(+m[1])).map(m => m[1]), []);
 	ok(`${x.n}: pontos dentro do quadro e etapas com texto`, g.etapas.flatMap((e, i) => { const [map, , side, x0 = 0, y0 = 0, w = side] = g.mapas[e.m]; return [...e.p.filter(p => p[0] <= x0 || p[1] <= y0 || p[0] >= x0 + w || p[1] >= y0 + w).map(p => p[2]), ...(e.t && e.fazer && e.d && e.dica && x.maps.includes(map) && x0 + w <= side ? [] : [`etapa ${i + 1}`])]; }), []);
-	const own = (g, more = {}) => situacaoNossa(x, S(), { l: [[x.id]], g, in: 0, ...more });
-	ok(`${x.n}: situação`, [own([['A', x.lv]]).label, own([['A', 273], ['B', x.lv - 1]]).label, own([], { in: x.id }).label, own([], { l: [] }).label, situacaoNossa(x, S(), null).label], ['Pronta', `Nível ${x.lv}`, 'Você está dentro', 'Desligada', '…']);
+	const own = (g, more = {}) => situacaoNossa(x, S(), { l: [[x.id]], pv: [[x.id]], g, in: 0, ...more });
+	ok(`${x.n}: situação`, [own([['A', x.lv]]).label, own([['A', 273], ['B', x.lv - 1]]).label, own([], { in: x.id }).label, own([], { l: [], pv: [] }).label, situacaoNossa(x, S(), null).label], ['Pronta', x.prova ? 'Pronta' : `Nível ${x.lv}`, 'Você está dentro', 'Desligada', '…']);
 }
 // avisos das mecânicas: toda mecânica do servidor tem texto, e as palavras próprias da dungeon existem no guia dela
 const cpp = read('third-party/midgard/files/src/map/midgard/dungeon_motor.cpp'), sent = new Set([...cpp.matchAll(/avisar\(c, "(\w+)"|aviso = "(\w+)"|\? "(portao)" : "(mare)"/g)].flatMap(m => m.slice(1).filter(Boolean)));
@@ -70,8 +70,19 @@ for (const [, id, body] of texts) {
 	if (/^coracao=/m.test(body) && !n.coracao) needs.push('coracao');
 	if (/^chefe2=/m.test(body) && n.gemeas?.length !== 2) needs.push('gemeas');
 	if (/etapa=defender/.test(body) && !n.chegou) needs.push('chegou');
-	const bad = Object.entries(AVISOS).filter(([k, f]) => (k !== 'irma' && k !== 'juntas') || n.gemeas).flatMap(([k, f]) => [1, 2].map(i => f(i, 3, 'Fulano', n)).filter(([t, w]) => !['bad', 'warn'].includes(t) || /undefined|NaN/.test(w) || w.length > 88).map(() => k));
+	const bad = Object.entries(AVISOS).filter(([k, f]) => (k !== 'irma' && k !== 'juntas') || n.gemeas).flatMap(([k, f]) => [1, 2].map(i => f(i, 3, 'Fulano', n)).filter(([t, w]) => !['bad', 'warn', 'info'].includes(t) || /undefined|NaN/.test(w) || w.length > 88).map(() => k));
 	ok(`${GUIAS[id].frase.slice(0, 30)}...: palavras dos avisos`, [...needs, ...bad], []);
+}
+// Prêmios (#1418): dias, baús e Provações na situação; e o Configurar dos prêmios tem as chaves do servidor
+{
+	const P = (o = {}) => ({ pr: { passes: 0, ...o.pr }, prova: () => [0, 0, 0, 0, 0, 0, 0, 0, o.eu ?? 1], restam: () => o.r || [2, 4, 2], aberta: () => o.a ?? true, quando: () => 'quinta' }), N = { l: [[90002]], pv: [[91001]], g: [['A', 260]], in: 0 };
+	const g = NOSSAS.find(x => x.id === 90002), p = NOSSAS.find(x => x.id === 91001), sit = (d, o, lv = 260) => { const r = situacaoNossa(d, S({ lv }), N, P(o)); return [r.label, r.ready]; };
+	ok('prêmios: situação de uma em grupo', [sit(g), sit(g, { r: [0, 2, 0] }), sit(g, { a: false }), sit(g, { a: false, pr: { passes: 1 } })], [['2 baús hoje', true], ['Só treino', true], ['Abre quinta', false], ['Abre quinta', true]]);
+	ok('prêmios: situação de uma Provação', [sit(p, { r: [1, 4, 1] }), sit(p, { eu: 0 }), sit(p, {}, 200), sit(p, { a: false })], [['1 baú hoje', true], ['Outra classe', false], ['Nível 250', false], ['2 baús hoje', true]]);
+	const pre = read('third-party/midgard/files/src/map/midgard/dungeon_premio.cpp'), chaves = [...pre.match(/NUMEROS = \{([\s\S]*?)\n\};/)[1].matchAll(/\{ "(\w+)", \{/g)].map(m => m[1]).sort(), js = read('patches/dungeons/DungeonPremiosConfig.js');
+	ok('prêmios: o Configurar mostra todas as chaves do servidor', chaves.filter(k => !js.includes(`'${k}'`)), []);
+	const itens = new Set(JSON.parse(read('patches/dungeons/itens.json')).map(x => x.id)), yml = [...read('patches/dungeons/server/db/item_db_nativo.yml').matchAll(/- Id: (\d+)\n    AegisName/g)].map(m => +m[1]);
+	ok('prêmios: todo item próprio tem nome e descrição no client', yml.filter(i => !itens.has(i)), []);
 }
 // Configurar (#1486): as mesmas chaves no servidor e na tela, e o pedido só leva o que saiu do padrão
 {

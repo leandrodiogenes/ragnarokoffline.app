@@ -80,6 +80,8 @@ std::string armario_pilha_de(uint32 cid);
 void armario_item(map_session_data* sd, int32 idx, uint32 log_type);
 /// O visual deste item entra na coleção da conta, mesmo com "registrar sozinho" desligado (o Tecelão, épico 91). false = já tinha, não é visual ou não gravou.
 bool armario_registra(map_session_data& sd, uint32 nameid);
+/// O desenho deste item já está na coleção da conta?
+bool armario_tem(const map_session_data& sd, uint32 nameid);
 /// clif_item_identified: o item da posição `idx` acabou de ser identificado.
 void armario_identificou(const map_session_data& sd, int32 idx);
 

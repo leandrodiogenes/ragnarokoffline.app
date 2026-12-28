@@ -1,0 +1,394 @@
+# Gerado por docs/dungeons/premios.py. Não editar.
+  - Id: 59870
+    AegisName: Dg_Nightmare_Heart
+    Name: "Nightmare Heart"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59871
+    AegisName: Dg_Smoldering_Core
+    Name: "Smoldering Core"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59872
+    AegisName: Dg_Everfrost_Bloom
+    Name: "Everfrost Bloom"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59873
+    AegisName: Dg_Shattered_Hour
+    Name: "Shattered Hour"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59874
+    AegisName: Dg_Eclipse_Thread
+    Name: "Eclipse Thread"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59875
+    AegisName: Dg_Heartwood_Sap
+    Name: "Heartwood Sap"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59876
+    AegisName: Dg_Grandmaster_Bone
+    Name: "Grandmaster's Bone"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59877
+    AegisName: Dg_Abyssal_Roe
+    Name: "Abyssal Roe"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59878
+    AegisName: Dg_Seal
+    Name: "Dungeon Seal"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59879
+    AegisName: Dg_Pass
+    Name: "Dungeon Pass"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59890
+    AegisName: Dg_Mark_Windhawk
+    Name: "Windhawk's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59891
+    AegisName: Dg_Mark_Sky_Emperor
+    Name: "Sky Emperor's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59892
+    AegisName: Dg_Mark_Cardinal
+    Name: "Cardinal's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59893
+    AegisName: Dg_Mark_Arch_Mage
+    Name: "Arch Mage's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59970
+    AegisName: Dg_Umbral_Ifrit_Card
+    Name: "Umbral Ifrit Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Armor: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAtkRate,10;
+      bonus bMatkRate,10;
+      bonus2 bSubEle,Ele_Fire,25;
+  - Id: 59971
+    AegisName: Dg_Isolde_Card
+    Name: "Isolde Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Left_Hand: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,8;
+      bonus2 bSubEle,Ele_Water,25;
+      bonus2 bAddEffWhenHit,Eff_Freeze,300;
+  - Id: 59972
+    AegisName: Dg_Arbiter_Card
+    Name: "The Last Arbiter Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Head_Top: true
+      Head_Mid: true
+      Head_Low: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bDelayrate,-7;
+      bonus bVariableCastrate,-15;
+      bonus bAspd,1;
+  - Id: 59973
+    AegisName: Dg_Sunna_Mani_Card
+    Name: "Sunna & Mani Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Both_Accessory: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAllStats,5;
+      if (gettime(DT_HOUR) >= 6 && gettime(DT_HOUR) < 18)
+         bonus2 bMagicAtkEle,Ele_Holy,20;
+      else
+         bonus2 bMagicAtkEle,Ele_Dark,20;
+  - Id: 59974
+    AegisName: Dg_Brandr_Card
+    Name: "Brandr Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Right_Hand: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bAddClass,Class_Boss,12;
+      bonus2 bMagicAddClass,Class_Boss,12;
+  - Id: 59975
+    AegisName: Dg_Morrigan_Card
+    Name: "Morrigan Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Shoes: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,12;
+      bonus bMaxSPrate,8;
+      efeito "abate",5;
+  - Id: 59976
+    AegisName: Dg_Nerissa_Card
+    Name: "Nerissa Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Garment: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      efeito "andar",8;
+      bonus bLongAtkDef,10;
+      bonus2 bSubEle,Ele_Water,20;
+  - Id: 59894
+    AegisName: Dg_Trial_Suit_Windhawk
+    Name: "Windhawk Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Hunter: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"WH_CRESCIVE_BOLT",15;
+      bonus2 bSkillAtk,"WH_GALESTORM",15;
+      bonus bMaxHPrate,10;
+  - Id: 59895
+    AegisName: Dg_Trial_Suit_Sky_Emperor
+    Name: "Sky Emperor Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      StarGladiator: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus2 bSkillAtk,"SKE_NOON_BLAST",15;
+      bonus2 bSkillAtk,"SKE_MIDNIGHT_KICK",15;
+      bonus bMaxHPrate,10;
+  - Id: 59896
+    AegisName: Dg_Trial_Robe_Cardinal
+    Name: "Cardinal Trial Robe"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Priest: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bMagicAtkEle,Ele_Holy,40;
+      bonus bHealPower,15;
+      bonus bMaxHPrate,15;
+  - Id: 59897
+    AegisName: Dg_Trial_Robe_Arch_Mage
+    Name: "Arch Mage Trial Robe"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Wizard: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bMagicAtkEle,Ele_All,40;
+      bonus bVariableCastrate,-15;
+      bonus bMaxHPrate,15;
+  - Id: 59898
+    AegisName: Dg_Document_Taekwon
+    Name: "Document Taekwon"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      StarGladiator: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+  # trava de classe das Provações
+  - Id: 490525
+    Jobs:
+      All: false
+      Priest: true
+  # trava de classe das Provações
+  - Id: 490502
+    Jobs:
+      All: false
+      Wizard: true

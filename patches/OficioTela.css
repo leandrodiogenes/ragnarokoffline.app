@@ -21,6 +21,8 @@
 .fx.forte { --t: var(--ui-info); }
 .fx.apelao { --t: var(--ui-gold); }
 .fx.visual { --t: var(--ui-trait); }
+.fx.lendario { --t: var(--ui-ac); }
+.fx.prova { --t: var(--ui-ok); }
 .ui-tag.fx { width: 74px; justify-content: center; flex: none; }
 .fe-row { display: grid; gap: 10px; align-items: center; height: 44px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
 .fe-row:hover { background: var(--ui-tile-h); }

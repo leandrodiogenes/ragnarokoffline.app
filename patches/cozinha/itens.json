@@ -6,7 +6,7 @@
   "desc": [
    "Sal grosso do fundo do mar.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em iz_d05_i.",
-   "Ingrediente de: ^777777Abyssal Seafood Stew^000000.",
+   "Ingrediente de: ^777777Abyssal Seafood Stew, Abyssal Feast^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -50,7 +50,7 @@
   "desc": [
    "Erva que nunca descongela.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em jor_back1, jor_back2, jor_back3.",
-   "Ingrediente de: ^777777Frozen Scale Hotpot, Coral Iced Tea^000000.",
+   "Ingrediente de: ^777777Frozen Scale Hotpot, Coral Iced Tea, Frostbloom Parfait^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -138,7 +138,7 @@
   "desc": [
    "Óleo fino das engrenagens da torre do relógio.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em c_tower2_, c_tower3_.",
-   "Ingrediente de: ^777777Treasure Potion, Philosopher's Stone, Quenching Oil^000000.",
+   "Ingrediente de: ^777777Treasure Potion, Philosopher's Stone, Quenching Oil, Borrowed Minute^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -171,7 +171,7 @@
   "desc": [
    "Cristal de sal ainda quente do vulcão.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em mag_dun02, mag_dun03.",
-   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone, Quenching Oil^000000.",
+   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone, Quenching Oil, Wildheart Elixir^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -204,7 +204,7 @@
   "desc": [
    "^0000CCHP máximo +30%, dano recebido -10%, resistência a Água +20% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
-   "Ingrediente de: ^777777Frozen Scale Hotpot, Nipper Paella, Valhalla Banquet^000000.",
+   "Ingrediente de: ^777777Frozen Scale Hotpot, Nipper Paella, Valhalla Banquet, Abyssal Feast^000000.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
@@ -536,7 +536,7 @@
   "desc": [
    "^0000CCDrop de itens +40% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
-   "Ingrediente de: ^777777Maple Fruit Tart^000000.",
+   "Ingrediente de: ^777777Maple Fruit Tart, Frostbloom Parfait^000000.",
    "Vale também para os seus personagens no mapa que estão com o espaço livre.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
@@ -581,6 +581,29 @@
   ]
  },
  {
+  "id": 59883,
+  "nome": "Frostbloom Parfait",
+  "arte": "팥빙수",
+  "desc": [
+   "^0000CCChance de equipamento e de visual nos baús das dungeons multiplicada por 1,2 por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59884,
+  "nome": "Abyssal Feast",
+  "arte": "세비지통구이",
+  "desc": [
+   "^0000CCHP máximo +30%, golpe e onda de calor das dungeons -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
   "id": 59827,
   "nome": "Mirror Coat",
   "arte": "레지스트_수",
@@ -612,7 +635,7 @@
   "desc": [
    "^0000CCImune a atordoar, congelar, sono e sangramento por 60 min.^000000",
    "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
-   "Ingrediente de: ^777777Master Coat^000000.",
+   "Ingrediente de: ^777777Master Coat, Bulwark Coat^000000.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
@@ -781,6 +804,29 @@
   ]
  },
  {
+  "id": 59880,
+  "nome": "Bulwark Coat",
+  "arte": "집중포션",
+  "desc": [
+   "^0000CCGolpe e onda de calor das dungeons -15% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59882,
+  "nome": "Wildheart Elixir",
+  "arte": "농축샐러마인즙",
+  "desc": [
+   "^0000CCDano físico e mágico contra chefes e MVPs +15% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
   "id": 59825,
   "nome": "Herbal Draught",
   "arte": "상급포션-빨강",
@@ -884,6 +930,16 @@
   "arte": "알코올",
   "desc": [
    "^0000CCMatéria-prima das peças da faixa Apelão do Ferreiro.^000000",
+   "Só se faz na Alquimia.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59881,
+  "nome": "Borrowed Minute",
+  "arte": "시계탑열쇠",
+  "desc": [
+   "^0000CCNa mochila: a primeira queda numa dungeon em grupo não gasta um reviver.^000000",
    "Só se faz na Alquimia.",
    "^0000CCPeso:^000000 1"
   ]

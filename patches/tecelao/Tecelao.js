@@ -3,7 +3,7 @@
  * O servidor confere e gasta tudo; aqui se refaz a mesma conta para mostrar. Protocolo: tecelao.hpp.
  *
  *   T.load()   T.onChange(fn)   T.ask(linha)   T.gastar(linha) = com senha
- *   T.visuais Map id -> { id, raro, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }]   T.tecidos [id, id, id]   T.v(chave) = configuração de agora
+ *   T.visuais Map id -> { id, raro: 0 comum | 1 raro | 2 lendário, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }] (sem mobs = vem de dungeon)   T.tecidos [id, id, id, brocado]   T.v(chave) = configuração de agora
  *   T.pede(id, raro?) e T.pedeTec(k, n) -> [[material, qtd]], com DUST e ZENY no lugar do id   T.falta(lista)   T.tem(id) = já está no Armário
  */
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
@@ -13,6 +13,8 @@ import { DUST, ZENY } from 'UI/Components/CraftKit/OficioTela.js';
 import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
 
+/** O fio do brocado: vem do baú da Dawn and Dusk. */
+export const ECLIPSE = 59874;
 let transport = null, loading = null, stock = null;
 export let cat = null, st = null, visuais = new Map(), fios = [], tecidos = [], error = '';
 const listeners = new Set();
@@ -40,8 +42,9 @@ export function load() {
 		if (!cat || cat.v !== now.cat) {
 			cat = await ask('catalogo');
 			fios = cat.f.map(([id, tec, mobs]) => ({ id, tec, mobs }));
-			tecidos = cat.t;
-			visuais = new Map(cat.i.map(([id, raro, on]) => [id, { id, raro: !!raro, on: !!on }]));
+			tecidos = cat.b ? [...cat.t, cat.b[0]] : cat.t;   // o 4º é o dos lendários (#1521); servidor antigo não tem
+			if (cat.b) fios.push({ id: ECLIPSE, tec: 3, mobs: [] });
+			visuais = new Map(cat.i.map(([id, raro, on]) => [id, { id, raro: +raro, on: !!on }]));
 		}
 		st = now;
 		stock = stockOf(now, prefs.kafra);
@@ -59,11 +62,12 @@ export const v = k => cat?.cfg[k]?.[0] ?? 0;
 export const nome = m => (m === DUST ? 'Essence Dust' : m === ZENY ? 'Zeny' : Banco.name(m));
 export const tecDe = id => id % 3;
 const list = l => l.filter(([, n]) => n > 0);
-export function pede(id, raro = !!visuais.get(id)?.raro) {
+export function pede(id, raro = visuais.get(id)?.raro || 0) {
+	if (raro === 2) return list([[tecidos[3], v('lend')], [DUST, v('ldust')], [ZENY, v('lzeny')]]);
 	const n = v(raro ? 'raro' : 'comum');
-	return list([...tecidos.map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, v(raro ? 'rdust' : 'cdust')], [ZENY, v(raro ? 'rzeny' : 'czeny')]]);
+	return list([...tecidos.slice(0, 3).map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, v(raro ? 'rdust' : 'cdust')], [ZENY, v(raro ? 'rzeny' : 'czeny')]]);
 }
-export const pedeTec = (k, n = 1) => list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, v('tdust') * n]]);
+export const pedeTec = (k, n = 1) => (k === 3 ? list([...cat.b[1].map(([m, q]) => [m, q * n]), [DUST, v('bdust') * n]]) : list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, v('tdust') * n]]));
 export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?.have(m)) || 0;
 export const falta = l => l.filter(([m, n]) => have(m) < n);
 export const dapara = k => Math.max(0, Math.min(...pedeTec(k).map(([m, n]) => Math.floor(have(m) / n))));
@@ -72,7 +76,7 @@ export const tem = id => { const l = Armario.look(id); return !!l && !!Armario.d
 export const marca = id => (tem(id) ? 2 : falta(pede(id)).length ? 0 : 1);
 /** Mortes do monstro certo, do zero. */
 export const abatesTec = () => fios.filter(f => f.tec === 0).length * v('fio') * v('chance');
-export const abates = id => pede(id).reduce((n, [m, q]) => n + (tecidos.includes(m) ? q : 0), 0) * abatesTec();
+export const abates = id => pede(id).reduce((n, [m, q]) => n + (m === tecidos[3] ? q * 2 : tecidos.includes(m) ? q : 0), 0) * abatesTec();
 export const longe = () => !!st?.npc.on && !st.npc.ok;
 
 /** O fio, para mostrar: quem dá e onde. */
@@ -80,6 +84,7 @@ export const mobs = f => f.mobs.map(([m]) => mobName(m)).join(' e ');
 export const onde = f => [...new Set(f.mobs.map(([, m]) => mapLabel(m)))].join(' e ');
 export function origem(m) {
 	const f = fios.find(x => x.id === m);
+	if (m === ECLIPSE) return 'baú da Dawn and Dusk';
 	return f ? `${mobs(f)}, 1 em ${v('chance').toLocaleString('pt-BR')}` : tecidos.includes(m) ? 'aba Tear' : m === DUST ? 'Reciclagem' : '';
 }
 

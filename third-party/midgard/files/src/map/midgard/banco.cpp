@@ -44,6 +44,7 @@
 #include "caixas_jogo.hpp"
 #include "alquimia.hpp"
 #include "cozinha.hpp"
+#include "dungeon_premio.hpp"
 #include "ferreiro.hpp"
 #include "tecelao.hpp"
 #include "craft.hpp"
@@ -813,6 +814,8 @@ void build() {
 		craft(p.item, p.need.empty() ? "MVP de nível alto" : "Ferreiro", p.need);
 	for (const s_prato& p : tecelao_pratos())
 		craft(p.item, "Tecelão", p.need);
+	for (const auto& [item, de] : premio_origens())
+		craft(item, de.c_str(), {});
 
 	// ---- NPCs, conquistas e quests
 	for (const s_give& g : g_scan.gives) {

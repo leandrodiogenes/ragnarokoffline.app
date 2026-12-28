@@ -32,7 +32,11 @@
 #include "../pc.hpp"
 #include "../status.hpp"
 #include "../unit.hpp"
+#include "dungeon_premio.hpp"
+#include "dungeon_premio_dados.hpp"
 #include "dungeon_proprias.hpp"
+#include "craft.hpp"
+#include "efeitos.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -46,7 +50,7 @@ constexpr int32 PCT_AREA = 80;                         // % da vida máxima
 constexpr int32 CURA_AJUDA[3] = { 10, 15, 20 };        // milésimos da vida do chefe que cada ajudante devolve, por dificuldade
 constexpr int32 COROA_PERTO = 6, COROA_DENTRO = 4, COROA_FORA = 15;   // coroa: o círculo; depois o anel, com o miolo livre
 constexpr int32 GOLPE_PERTO = 4;                       // mais longe que isso, a lança de fogo, com metade do dano
-constexpr int32 REDUZ_MAX = 60;                        // o equipamento corta até tantos % do golpe e do calor
+constexpr int32 REDUZ_MAX = 60, REDUZ_TUDO = 70;       // o equipamento corta até tantos % do golpe e do calor; com comida e revestimento, até o segundo
 constexpr int32 AJUDA_ALCANCE = 14;                    // o Auto Caça larga o chefe por um ajudante a até tantas células
 constexpr int32 CORACAO_PERTO = 18;                    // o Auto Caça só busca invasor a até tantas células do coração: atrás deles, acabava parado na ponta da ponte
 constexpr int32 AJUDANTE = 30907, AJUDANTE_VIDA = 600;               // milhões; ajudante= e ajudante_vida= trocam
@@ -55,6 +59,9 @@ constexpr t_tick SEMPRE = 3600000, FOGO_CADA = 24000, FRIO_CADA[3] = { 2600, 220
 constexpr t_tick MAO_ENCHE[3] = { 1300, 1150, 950 }, MAO_CADA[3] = { 780, 680, 520 };
 constexpr int32 FRIO_MAX = 10, FRIO_VAI = 6, FRIO_CORRE = 8, FRIO_VOLTA = 1, PCT_FRIO = 12, PCT_AGUA = 20, MAO_PASSOS[3] = { 9, 9, 12 }, MAO_MEIA[3] = { 20, 20, 15 };   // o Pesadelo tem três ponteiros, mais finos
 constexpr int32 FOLGA_IRMAS[3] = { 100, 80, 60 };      // milésimos de diferença até a mais ferida ficar protegida
+// Provações (#1533): trios por dificuldade; o grau (0 a 4) usa a de GRAU_DIF.
+constexpr int32 GRAUS = 5, GRAU_DIF[GRAUS] = { 0, 0, 1, 1, 2 }, PCT_AURA = 60, PCT_ASTRO[3] = { 35, 50, 65 }, REZA_PERTO = 5;
+constexpr t_tick SALTA_CADA[3] = { 9000, 7500, 6000 }, ASTRO_CADA[3] = { 13000, 11000, 9000 }, ELEM_CADA[3] = { 15000, 13000, 11000 };
 constexpr int32 FUGA_NO = 7;                           // a maré avança de nó em nó, um a cada tantas células
 
 using t_xy = std::array<int16, 2>;
@@ -163,7 +170,7 @@ std::string le(const std::string& texto, Def& d) {
 			return "coracao: confira o monstro, o lugar e coracao_vida";
 	int32 antes = 100;
 	for (const Etapa& e : d.et) {
-		static const std::set<std::string> GOLPES = { "brasa", "chuva", "ajudantes", "coroa", "golpe", "calor", "linha", "grade", "frio", "ponteiro", "polar", "partilha", "bomba", "xadrez", "puxao", "salvos" };
+		static const std::set<std::string> GOLPES = { "salta", "aura", "astros", "elementos", "brasa", "chuva", "ajudantes", "coroa", "golpe", "calor", "linha", "grade", "frio", "ponteiro", "polar", "partilha", "bomba", "xadrez", "puxao", "salvos" };
 		for (const auto& u : parte(txt(e.p, "usa"), ',')) {
 			if (GOLPES.count(u) == 0)
 				return "golpe desconhecido: " + u;
@@ -173,6 +180,8 @@ std::string le(const std::string& texto, Def& d) {
 						return "falta " + u + "=<% da vida máxima, de 1 a 60>";
 			if (u == "frio" && !todos(pontos(txt(d.p, "fogo")), 2))
 				return "frio pede fogo= com dois lugares ou mais";
+			if (u == "astros" && !todos(pontos(txt(d.p, "astros")), 3))
+				return "astros pede astros= com três lugares";
 			if (u == "xadrez" && !tem_tab)
 				return "xadrez pede tab=x,y,casa,quantas";
 		}
@@ -329,6 +338,35 @@ Def ajustada(const Def& base, int32 dif) {
 	return d;
 }
 
+/// Uma Provação num grau (0 a 4): cada lista de cinco números vira o do grau. `mao`: sem Auto Caça, com o chefe mais fraco e mais tempo para reagir.
+Def no_grau(const Def& base, int32 grau, bool mao) {
+	Def d = base;
+	const auto escolhe = [grau](std::map<std::string, std::string>& p) {
+		for (auto& [k, v] : p)
+			if (const auto l = parte(v, ','); l.size() == GRAUS && std::all_of(l.begin(), l.end(), numero))
+				v = l[grau];
+	};
+	const auto vezes = [](std::map<std::string, std::string>& p, const char* k, int64 pct) {
+		if (pct != 100 && p.count(k) != 0)
+			p[k] = std::to_string(std::clamp<int64>((val(p, k, 0) * pct + 50) / 100, 1, 999999999));
+	};
+	escolhe(d.p);
+	vezes(d.p, "vida", static_cast<int64>(premio_cfg("p_vida")) * (mao ? premio_cfg("mao_vida") : 100) / 100);
+	for (Etapa& e : d.et) {
+		escolhe(e.p);
+		if (mao) {
+			vezes(e.p, "vida", premio_cfg("mao_vida"));
+			vezes(e.p, "cada", premio_cfg("mao_aviso"));
+		}
+	}
+	if (mao) {
+		vezes(d.p, "ajudante_vida", premio_cfg("mao_vida"));
+		vezes(d.p, "tempo", premio_cfg("mao_tempo"));
+		vezes(d.p, "reacao", premio_cfg("mao_aviso"));
+	}
+	return d;
+}
+
 // ------------------------------------------------------------------ corrida
 
 enum e_papel : uint8 { CHEFE, ONDA, SELO, AJUDA, CORACAO };
@@ -390,6 +428,10 @@ struct Corrida {
 	struct Portao { int32 dist = 0, area = 0; std::vector<int32> guardas; };
 	std::vector<Portao> portoes;
 	size_t portao = 0, agua = 0;
+	bool prova = false, mao = false, minuto = false;   ///< Provação: solo, de uma classe; mao: sem Auto Caça; minuto: já gastou o Borrowed Minute
+	int32 grau = 0, astro = -1, elem = 0;              ///< elem: 1 água, 2 terra, 3 fogo, 4 vento (e_element)
+	t_tick reza = 0;
+	int32 dia = 0;   ///< em que dia entrou
 	t_tick agua_em = 0, puxa_em = 0, salvo_ate = 0;
 	int32 puxoes = 0, grupo_seq = 1;
 	std::vector<int32> fogos;
@@ -537,14 +579,14 @@ void para_chefe(Corrida& c, bool parado) {
 
 // ---- pessoas
 
-/// `reduz`: % que o equipamento corta. Golpe que mata (pct >= 100) não aceita.
-void fere(Corrida& c, map_session_data& sd, int32 pct, t_tick now, int32 reduz = 0) {
+/// `reduz`: % que o equipamento corta; -1 = golpe de que se desvia, nada corta. Golpe que mata (pct >= 100) também não aceita.
+void fere(Corrida& c, map_session_data& sd, int32 pct, t_tick now, int32 reduz = -1) {
 	if (pc_isdead(&sd))
 		return;
 	if (const auto it = c.gente.find(sd.status.char_id); it != c.gente.end() && now < it->second.graca)
 		return;
 	const int64 max = sd.battle_status.max_hp, mult = pct >= 100 ? 100 : std::clamp<int64>(config_int("dungeon", "dano_pct", 100), 1, 1000);
-	const int64 dano = std::max<int64>(1, pct >= 100 ? max : max * pct / 100 * mult / 100 * val(c.d->p, "dano", c.dif, 100) / 100 * (100 - std::clamp(reduz, 0, REDUZ_MAX)) / 100);
+	const int64 dano = std::max<int64>(1, pct >= 100 ? max : max * pct / 100 * mult / 100 * val(c.d->p, "dano", c.dif, 100) / 100 * (100 - (reduz < 0 ? 0 : std::min(REDUZ_TUDO, std::min(reduz, REDUZ_MAX) + efeitos_de(sd).guarda))) / 100);
 	mob_data* md = vivo(c.chefe);
 	block_list* de = md != nullptr ? static_cast<block_list*>(md) : static_cast<block_list*>(&sd);
 	clif_damage(*de, sd, now, 0, 0, dano, 1, DMG_ENDURE, 0, false);
@@ -606,6 +648,19 @@ map_session_data* alvo_vivo(const Corrida& c) {
 
 void acaba(Corrida& c, bool ok, const char* por, t_tick now);
 
+/// Gasta um reviver do grupo; na primeira queda, o Borrowed Minute de alguém (Alquimia, #1518) paga no lugar.
+void gasta_vida(Corrida& c, const std::vector<map_session_data*>& gente) {
+	if (!c.prova && !c.minuto)
+		for (map_session_data* sd : gente)
+			if (const int16 i = pc_search_inventory(sd, DG_MINUTO); i >= 0) {
+				c.minuto = true;
+				pc_delitem(sd, i, 1, 0, 0, LOG_TYPE_CONSUME);
+				avisa(c, "{\"k\":\"minuto\",\"q\":" + jtxt(sd->status.name) + "}");
+				return;
+			}
+	--c.vidas;
+}
+
 /// Quem caiu levanta em 4 s e gasta um do grupo. Levantar por skill ou item gasta igual; sem nenhum, cai de novo.
 void cuida_mortos(Corrida& c, t_tick now) {
 	bool todos = true;
@@ -624,14 +679,14 @@ void cuida_mortos(Corrida& c, t_tick now) {
 					if (etapa(c).tipo != "fuga" && std::max(std::abs(sd->x - c.d->centro[0]), std::abs(sd->y - c.d->centro[1])) > 45)
 						unit_warp(sd, c.m, c.d->centro[0], c.d->centro[1], CLR_TELEPORT);
 					clif_skill_nodamage(sd, *sd, ALL_RESURRECTION, 4);
-					--c.vidas;
+					gasta_vida(c, v);
 					p.morto = false;
 				}
 			}
 		} else if (p.morto) {
 			p.morto = false;
 			if (c.vidas > 0) {
-				--c.vidas;
+				gasta_vida(c, v);
 				p.graca = now + GRACA;
 			} else {
 				status_kill(sd);
@@ -947,6 +1002,14 @@ void clima(Corrida& c, const Etapa& e, t_tick now) {
 			p.aquece = p.frio >= FRIO_VAI || (p.aquece && p.frio > FRIO_VOLTA);
 		}
 	}
+	if (const int32 cada = val(c.d->p, "coracao_cura", c.dif); cada > 0 && c.coracao != 0 && now >= c.reza) {   // quem fica perto o mantém de pé
+		const mob_data* md = vivo(c.coracao);
+		if (md != nullptr && c.cor_vida > 0 && c.cor_vida < c.cor_max && std::any_of(gente.begin(), gente.end(), [md](const map_session_data* s) { return distance_bl(s, md) <= REZA_PERTO; })) {
+			++c.cor_vida;
+			clif_skill_nodamage(md, *md, AL_HEAL, 1);
+		}
+		c.reza = now + cada;
+	}
 	for (Area& a : c.areas)
 		if (a.tipo == A_BOMBA)
 			if (const map_session_data* sd = map_id2sd(a.gid); sd != nullptr && sd->m == c.m) {
@@ -1141,6 +1204,8 @@ void comeca(Corrida& c, t_tick now) {
 	c.rota.clear();
 	c.portoes.clear();
 	c.portao = c.agua = 0;
+	c.astro = -1;
+	c.reza = now + 5000;
 	const t_usa usa = usa_de(e);
 	for (auto& [cid, p] : c.gente) {
 		p.polo = 0;
@@ -1249,6 +1314,50 @@ void golpes(Corrida& c, const Etapa& e, t_tick now) {
 				fere(c, *sd, val(c.d->p, "calor", c.dif), now, reduz_elem(*sd, tm.el));
 			c.calor = now + CALOR_CADA;
 		}
+	}
+	if (mob_data* md = vivo(c.chefe); md != nullptr) {
+		if (tem("salta") && now >= c.prox.try_emplace("salta", c.desde + 5000).first->second) {   // a caça não para: some e aparece longe de quem o persegue
+			const map_session_data* sd = alvo_vivo(c);
+			const auto livre = sd != nullptr ? campo(c.m, { sd->x, sd->y }) : std::vector<uint16>{};
+			for (int32 i = 0; i < 40 && sd != nullptr; ++i) {
+				const t_xy p = { static_cast<int16>(c.d->centro[0] + rnd() % 29 - 14), static_cast<int16>(c.d->centro[1] + rnd() % 29 - 14) };
+				const int32 d = std::max(std::abs(p[0] - sd->x), std::abs(p[1] - sd->y));
+				if (d < 8 || d > 13 || !map_getcell(c.m, p[0], p[1], CELL_CHKPASS) || falta(c, livre, p[0], p[1]) > 260)
+					continue;
+				unit_warp(md, c.m, p[0], p[1], CLR_TELEPORT);
+				break;
+			}
+			c.prox["salta"] = now + SALTA_CADA[c.dif];
+		}
+		if (tem("aura") && now >= c.prox.try_emplace("aura", c.desde + 3000).first->second) {   // de perto ele mata
+			area(c, A_PERIGO, md->x, md->y, 4, now, enche).pct = PCT_AURA;
+			c.prox["aura"] = now + enche + 1800;
+			manda_areas(c, now);
+		}
+		if (tem("elementos") && now >= c.prox.try_emplace("elem", c.desde + 500).first->second) {   // o escudo troca de elemento: o oposto dói em dobro, o dele não faz nada
+			int32 e2 = c.elem;
+			while (e2 == c.elem)
+				e2 = 1 + rnd() % 4;
+			c.elem = e2;
+			for (status_data* st : { &base(*md), &md->status }) {
+				st->def_ele = static_cast<uint8>(e2);
+				st->ele_lv = 4;
+			}
+			c.prox["elem"] = now + ELEM_CADA[c.dif];
+			avisar(c, "elemento", e2, now + ELEM_CADA[c.dif]);
+		}
+	}
+	if (tem("astros") && now >= c.prox.try_emplace("astro", c.desde + 500).first->second) {   // um astro aceso por vez: só de dentro dele o golpe vale
+		const auto v = pontos(txt(c.d->p, "astros"));
+		int32 k = c.astro;
+		while (k == c.astro)
+			k = rnd() % static_cast<int32>(v.size());
+		c.astro = k;
+		Area& a = area(c, A_SEGURA, v[k][0], v[k][1], 5, now, ASTRO_CADA[c.dif]);
+		a.pct = PCT_ASTRO[c.dif];
+		c.prox["astro"] = now + ASTRO_CADA[c.dif];
+		avisar(c, "astro", k + 1, now + ASTRO_CADA[c.dif]);
+		manda_areas(c, now);
 	}
 	if (tem("linha") && now >= c.brasa && now >= c.ocupado) {   // lanças: riscos que atravessam a sala por cima de alguém
 		for (int32 i = 0; i < 2 + c.dif; ++i)
@@ -1537,6 +1646,7 @@ void limpa(Corrida& c) {
 	c.coroa = 0;
 	c.coroa_fase = 0;
 	c.escudo = c.escudo_max = 0;
+	c.elem = 0;
 }
 void acaba(Corrida& c, bool ok, const char* por, t_tick now) {
 	if (c.st != LUTA)
@@ -1551,9 +1661,15 @@ void acaba(Corrida& c, bool ok, const char* por, t_tick now) {
 		mortes += p.mortes;
 		g += (g.empty() ? "[" : ",[") + jtxt(p.nome) + "," + std::to_string(p.mortes) + "," + std::to_string(p.dano) + "]";
 	}
-	avisa(c, std::string("{\"k\":\"fim\",\"ok\":") + (ok ? "1" : "0") + ",\"por\":" + jtxt(por) + ",\"id\":" + std::to_string(c.d->id) + ",\"d\":" + std::to_string(c.dif) + ",\"e\":" + std::to_string(c.et)
+	avisa(c, std::string("{\"k\":\"fim\",\"ok\":") + (ok ? "1" : "0") + ",\"por\":" + jtxt(por) + ",\"id\":" + std::to_string(c.d->id) + ",\"d\":" + std::to_string(c.prova ? c.grau : c.dif) + ",\"mao\":" + (c.mao ? "1" : "0") + ",\"e\":" + std::to_string(c.et)
 		+ ",\"ms\":" + std::to_string(now - c.inicio) + ",\"mortes\":" + std::to_string(mortes) + ",\"g\":[" + g + "]}");
-	ShowInfo("Midgard dungeon: %s %d %s em %d s, %d morte(s).\n", c.d->nome.c_str(), c.dif, ok ? "vencida" : "perdida", static_cast<int32>((now - c.inicio) / 1000), mortes);
+	if (ok) {   // um baú por conta, para quem tem o client; na Provação, para o personagem
+		std::set<uint32> contas;
+		for (map_session_data* sd : dentro(c))
+			if (sd->fd > 0 && contas.insert(sd->status.account_id).second)
+				clif_displaymessage(sd->fd, ("@@event dungeon {\"k\":\"premio\",\"id\":" + std::to_string(c.d->id) + ",\"p\":" + premio_venceu(*sd, c.d->id, c.prova ? c.grau : c.dif, c.prova, c.mao, now - c.inicio) + "}").c_str());
+	}
+	ShowInfo("Midgard dungeon: %s %d %s em %d s, %d morte(s).\n", c.d->nome.c_str(), c.prova ? c.grau : c.dif, ok ? "vencida" : "perdida", static_cast<int32>((now - c.inicio) / 1000), mortes);
 }
 
 std::string estado(const Corrida& c, t_tick now) {
@@ -1593,6 +1709,12 @@ std::string estado(const Corrida& c, t_tick now) {
 		} else if (ch && c.chefe2 != 0 && i2 != c.u.end() && (u->second.imune || i2->second.imune)) {
 			aviso = "irma";
 			av_n = u->second.imune ? 1 : 2;
+		} else if (c.elem != 0) {
+			aviso = "elemento";
+			av_n = c.elem;
+		} else if (c.astro >= 0) {
+			aviso = "astro";
+			av_n = c.astro + 1;
 		} else
 			for (const auto& [cid, p] : c.gente)
 				if (p.frio >= FRIO_VAI && !p.morto) {
@@ -1618,7 +1740,7 @@ std::string estado(const Corrida& c, t_tick now) {
 		g += (g.empty() ? "[" : ",[") + jtxt(sd->status.name) + "," + std::to_string(sd->battle_status.max_hp > 0 ? static_cast<int64>(sd->battle_status.hp) * 100 / sd->battle_status.max_hp : 0) + "," + (pc_isdead(sd) ? "1" : "0") + tag(sd) + "]";
 	const bool luta = c.st == LUTA;
 	const int64 corre = luta ? now - c.inicio : c.st == CONTANDO ? std::max<t_tick>(0, c.entrou + CONTAGEM - now) : c.fim - c.inicio;
-	return "{\"k\":\"luta\",\"id\":" + std::to_string(c.d->id) + ",\"d\":" + std::to_string(c.dif) + ",\"st\":" + std::to_string(c.st) + ",\"e\":" + std::to_string(c.et) + ",\"s\":" + std::to_string((corre + 999) / 1000)
+	return "{\"k\":\"luta\",\"id\":" + std::to_string(c.d->id) + ",\"mao\":" + (c.mao ? "1" : "0") + ",\"d\":" + std::to_string(c.prova ? c.grau : c.dif) + ",\"st\":" + std::to_string(c.st) + ",\"e\":" + std::to_string(c.et) + ",\"s\":" + std::to_string((corre + 999) / 1000)
 		+ ",\"lim\":" + std::to_string(luta ? std::max<int64>(0, val(c.d->p, "tempo", c.dif) - corre / 1000) : 0) + ",\"v\":" + std::to_string(c.vidas) + ",\"hp\":" + (ch ? mil(u->second.vida, u->second.max) : "-1")
 		+ ",\"piso\":" + (ch ? mil(u->second.piso, u->second.max) : "0") + ",\"x\":[" + std::to_string(feito) + "," + std::to_string(total) + "],\"pz\":"
 		+ std::to_string(luta && (e.tipo == "selos" || e.tipo == "escudo") ? std::max<t_tick>(0, c.prazo - now) : 0) + ",\"esc\":" + mil(c.escudo, c.escudo_max)
@@ -1640,7 +1762,10 @@ bool passo(Corrida& c, t_tick now) {
 	if (c.st == CHEGANDO) {
 		if (com == nullptr || com->state.warping || com->state.connect_new)
 			return true;
-		grupo_chamar(*com);
+		if (c.prova)   // solo: o que os outros puseram nele sai; comida, poção e o que ele mesmo refizer valem
+			status_change_clear_buffs(com, SCCB_BUFFS);
+		else
+			grupo_chamar(*com);
 		c.st = CONTANDO;
 		c.entrou = now;
 	}
@@ -1650,8 +1775,13 @@ bool passo(Corrida& c, t_tick now) {
 		c.et = 0;
 		c.vidas = val(c.d->p, "reviver", c.dif);
 		c.gente.clear();
+		c.minuto = false;
 		comeca(c, now);
 	}
+	if (c.prova)   // ninguém mais entra na Provação
+		for (map_session_data* sd : v)
+			if (sd->status.char_id != c.dono)
+				pc_setpos(sd, c.volta, c.vx, c.vy, CLR_TELEPORT);
 	if (c.st == LUTA) {
 		cuida_mortos(c, now);
 		if (c.st == LUTA)
@@ -1712,7 +1842,7 @@ TIMER_FUNC(motor_timer) {
 
 // ---- entrar e sair
 
-std::string abre(map_session_data& sd, const Def& d, int32 dif, Corrida*& out) {
+std::string abre(map_session_data& sd, const Def& d, int32 dif, Corrida*& out, bool mao = false) {
 	const int16 b = map_mapname2mapid(d.mapa.c_str());
 	const int32 inst = b >= 0 ? instance_create(sd.status.char_id, d.nome.c_str(), IM_NONE) : 0;
 	if (inst <= 0)
@@ -1728,9 +1858,12 @@ std::string abre(map_session_data& sd, const Def& d, int32 dif, Corrida*& out) {
 	for (const e_mapflag f : { MF_NOBASEEXP, MF_NOJOBEXP, MF_NOMOBLOOT, MF_NOMVPLOOT, MF_NOPENALTY, MF_NOMEMO, MF_NOBRANCH, MF_NOTELEPORT, MF_NORETURN, MF_NOICEWALL, MF_NOWARPTO })
 		map_setmapflag(m, f, true);
 	auto c = std::make_unique<Corrida>();
-	c->copia = std::make_unique<Def>(ajustada(d, dif));
+	c->prova = d.p.count("classe") != 0;
+	c->mao = c->prova && mao;
+	c->grau = c->prova ? dif : 0;
+	c->dif = c->prova ? GRAU_DIF[dif] : dif;
+	c->copia = std::make_unique<Def>(c->prova ? no_grau(d, dif, mao) : ajustada(d, dif));
 	c->d = c->copia.get();
-	c->dif = dif;
 	c->inst = inst;
 	c->m = m;
 	c->dono = sd.status.char_id;
@@ -1738,7 +1871,8 @@ std::string abre(map_session_data& sd, const Def& d, int32 dif, Corrida*& out) {
 	c->vx = sd.x;
 	c->vy = sd.y;
 	c->criada = c->vazio = gettick();
-	c->vidas = val(c->d->p, "reviver", dif);
+	c->dia = premio_hoje();
+	c->vidas = val(c->d->p, "reviver", c->dif);
 	out = c.get();
 	g_corridas[m] = std::move(c);
 	return "";
@@ -1747,8 +1881,13 @@ std::string entrar(int32 fd, const std::string& req, map_session_data& sd, const
 	std::istringstream in(resto);
 	int32 id = 0, dif = 0;
 	in >> id >> dif;
+	const bool falhou = in.fail();
+	std::set<std::string> op;
+	for (std::string x; in >> x;)
+		op.insert(x);
 	const auto d = g_defs.find(id);
-	if (in.fail() || d == g_defs.end() || dif < 0 || dif > 2)
+	const bool prova = d != g_defs.end() && d->second.p.count("classe") != 0;
+	if (falhou || d == g_defs.end() || dif < 0 || dif >= (prova ? GRAUS : 3))
 		return "err|Essa dungeon não existe neste servidor.";
 	if (desligada(d->second))
 		return "err|Esta dungeon está desligada no Configurar.";
@@ -1758,12 +1897,27 @@ std::string entrar(int32 fd, const std::string& req, map_session_data& sd, const
 		return "err|Você já está numa dungeon.";
 	if (const map_data* md = map_getmapdata(sd.m); md == nullptr || md->instance_id > 0)
 		return "err|Saia da instância atual antes.";
-	for (const map_session_data* s : grupo_membros(sd))
-		if (static_cast<int32>(s->status.base_level) < d->second.nivel)
-			return "err|" + std::string(s->status.name) + " precisa do nível " + std::to_string(d->second.nivel) + ".";
+	if (prova) {
+		if (!dungeon_classe(sd, txt(d->second.p, "classe")))
+			return "err|Só " + txt(d->second.p, "classe") + " entra nesta Provação.";
+		if (static_cast<int32>(sd.status.base_level) < d->second.nivel)
+			return "err|" + std::string(sd.status.name) + " precisa do nível " + std::to_string(d->second.nivel) + ".";
+		if (dif > premio_grau(sd))
+			return "err|Vença o grau anterior primeiro.";
+	} else
+		for (const map_session_data* s : grupo_membros(sd))
+			if (static_cast<int32>(s->status.base_level) < d->second.nivel)
+				return "err|" + std::string(s->status.name) + " precisa do nível " + std::to_string(d->second.nivel) + ".";
+	const std::string fechada = prova || pc_get_group_level(&sd) >= GM ? "" : premio_fechada(id);
+	if (!fechada.empty() && op.count("passe") == 0)
+		return "err|" + d->second.nome + " está fechada hoje. " + fechada;
 	Corrida* c = nullptr;
-	if (const std::string por = abre(sd, d->second, dif, c); !por.empty())
+	if (const std::string por = abre(sd, d->second, dif, c, op.count("mao") != 0); !por.empty())
 		return "err|" + por;
+	if (!fechada.empty() && !premio_passe(sd)) {
+		desfaz(c->m);
+		return "err|Falta um Dungeon Pass.";
+	}
 	union u_mapflag_args back = {};   // desconectar aqui dentro: volta para onde estava (o mapa da cópia não existe no client)
 	back.nosave.map = c->volta;
 	back.nosave.x = c->vx;
@@ -1813,6 +1967,8 @@ std::string repetir(map_session_data& sd) {
 		return "err|Você não está numa dungeon.";
 	if (c->st == CHEGANDO || c->st == CONTANDO)
 		return "err|A luta já vai começar.";
+	if (const std::string fechada = c->prova || pc_get_group_level(&sd) >= GM ? "" : premio_fechada(c->d->id); !fechada.empty() && c->dia != premio_hoje())   // o Dungeon Pass vale até a meia-noite
+		return "err|Esta dungeon fechou à meia-noite. " + fechada;
 	limpa(*c);
 	const t_tick now = gettick();
 	manda_areas(*c, now);
@@ -1823,7 +1979,7 @@ std::string repetir(map_session_data& sd) {
 	}
 	unit_warp(&sd, c->m, c->d->entra[0], c->d->entra[1], CLR_TELEPORT);
 	if (const auto d = g_defs.find(c->d->id); d != g_defs.end()) {   // o que o Configurar mudou já vale aqui
-		c->copia = std::make_unique<Def>(ajustada(d->second, c->dif));
+		c->copia = std::make_unique<Def>(c->prova ? no_grau(d->second, c->grau, c->mao) : ajustada(d->second, c->dif));
 		c->d = c->copia.get();
 	}
 	c->et = 0;
@@ -1834,9 +1990,22 @@ std::string repetir(map_session_data& sd) {
 	return "ok|1";
 }
 std::string nossas(map_session_data& sd) {
-	std::string l, g, off;
+	std::string l, g, off, pv;
 	const int64 pct = std::clamp<int64>(config_int("dungeon", "vida_pct", 100), 1, 10000);
 	for (const auto& [id, d] : g_defs) {
+		if (d.p.count("classe") != 0) {   // Provação: a vida, o reviver e o tempo de cada grau, com o bot e sem
+			std::string t[2][3];
+			for (int32 m = 0; m < 2; ++m)
+				for (int32 k = 0; k < GRAUS; ++k) {
+					const Def a = no_grau(d, k, m != 0);
+					const char* v = k > 0 ? "," : "";
+					t[m][0] += v + std::to_string(val(a.p, "vida", 0));
+					t[m][1] += v + std::to_string(val(a.p, "reviver", 0));
+					t[m][2] += v + std::to_string(val(a.p, "tempo", 0));
+				}
+			pv += (pv.empty() ? "[" : ",[") + std::to_string(id) + "," + jtxt(d.nome) + "," + jtxt(d.mapa) + "," + std::to_string(d.nivel) + "," + jtxt(txt(d.p, "classe")) + ",[" + t[0][0] + "],[" + t[0][1] + "],[" + t[0][2] + "],[" + t[1][0] + "],[" + t[1][2] + "]]";
+			continue;
+		}
 		if (desligada(d)) {
 			off += (off.empty() ? "" : ",") + std::to_string(id);
 			continue;
@@ -1854,7 +2023,7 @@ std::string nossas(map_session_data& sd) {
 	for (const map_session_data* s : grupo_membros(sd))
 		g += (g.empty() ? "[" : ",[") + jtxt(s->status.name) + "," + std::to_string(s->status.base_level) + "]";
 	const Corrida* c = corrida(sd.m);
-	return "ok|{\"l\":[" + l + "],\"off\":[" + off + "],\"gm\":" + (pc_get_group_level(&sd) >= GM ? "1" : "0") + ",\"g\":[" + g + "],\"in\":" + std::to_string(c != nullptr && !c->saindo ? c->d->id : 0) + "}";
+	return "ok|{\"l\":[" + l + "],\"pv\":[" + pv + "],\"off\":[" + off + "],\"gm\":" + (pc_get_group_level(&sd) >= GM ? "1" : "0") + ",\"g\":[" + g + "],\"in\":" + std::to_string(c != nullptr && !c->saindo ? c->d->id : 0) + "}";
 }
 /// Tela Configurar: o padrão e o que vale agora, para as três dificuldades.
 std::string cfg() {
@@ -1865,6 +2034,8 @@ std::string cfg() {
 	std::for_each(std::begin(GERAIS), std::end(GERAIS), limites);
 	std::for_each(std::begin(AJUSTES), std::end(AJUSTES), limites);
 	for (const auto& [id, d] : g_defs) {
+		if (d.p.count("classe") != 0)   // as Provações têm os números delas nos prêmios (dungeon_premio.hpp)
+			continue;
 		const t_ajustes aj = ajustes(d);
 		std::string v;
 		for (const Ajuste& a : AJUSTES) {
@@ -1907,7 +2078,7 @@ std::string cfgset(const map_session_data& sd, const std::string& resto) {
 		return "ok|1";
 	}
 	const auto d = g_defs.find(id);
-	if (d == g_defs.end())
+	if (d == g_defs.end() || d->second.p.count("classe") != 0)
 		return "err|Essa dungeon não existe neste servidor.";
 	t_ajustes aj;
 	if (const std::string por = le_ajustes(d->second, texto, aj); !por.empty())
@@ -2129,11 +2300,21 @@ bool motor_ui(int32 fd, map_session_data& sd, const std::string& req, const std:
 		}
 		out = "ok|1";
 	} else
-		return false;
+		return premio_ui(fd, sd, req, verbo, resto, out);
 	return true;
 }
 
 bool dungeon_aqui(int16 m) { return corrida(m) != nullptr; }
+bool dungeon_sem_bot(const map_session_data& sd) {
+	const Corrida* c = corrida(sd.m);
+	return c != nullptr && c->mao && !c->saindo;
+}
+bool dungeon_classe(const map_session_data& sd, const std::string& classe) {
+	static const std::map<std::string, uint64> QUAIS = { { "Windhawk", MAPID_WINDHAWK }, { "Sky Emperor", MAPID_SKY_EMPEROR }, { "Cardinal", MAPID_CARDINAL }, { "Arch Mage", MAPID_ARCH_MAGE } };
+	const auto it = QUAIS.find(classe);
+	return it != QUAIS.end() && (sd.class_ & MAPID_FOURTHMASK) == it->second;
+}
+std::string dungeon_nome(int32 id) { const auto d = g_defs.find(id); return d != g_defs.end() ? d->second.nome : std::to_string(id); }
 
 int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp) {
 	Corrida* c = hp > 0 ? corrida(md.m) : nullptr;
@@ -2148,6 +2329,8 @@ int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp) {
 	int64 vale = c->st == LUTA && !u.imune ? hp : 0;
 	const auto conta = [&](int64 n) { if (sd != nullptr && n > 0) c->gente[sd->status.char_id].dano += n; };
 	if (u.papel == CHEFE && vale > 0) {
+		if (c->astro >= 0 && (sd == nullptr || std::none_of(c->areas.begin(), c->areas.end(), [sd](const Area& a) { return a.tipo == A_SEGURA && cobre(a, sd->x, sd->y); })))
+			vale = 0;   // fora do astro aceso
 		if (c->escudo_max > 0) {   // eclipse: só o escudo recebe
 			const int64 n = std::min<int64>(vale, c->escudo);
 			c->escudo -= n;

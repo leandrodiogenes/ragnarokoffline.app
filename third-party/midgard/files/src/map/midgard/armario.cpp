@@ -1205,6 +1205,14 @@ void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {
 	evento(com_conexao(sd), "desejo " + S(p) + " " + S(v.second) + " " + S(d->nameid) + " " + sd->status.name);
 }
 
+bool armario_tem(const map_session_data& sd, uint32 nameid) {
+	t_visual v;
+	if (!visual_de(nameid, v))
+		return false;
+	const auto a = g_conta.find(conta_de(sd));
+	return a != g_conta.end() && a->second.tem.count(v) != 0;
+}
+
 bool armario_registra(map_session_data& sd, uint32 nameid) {
 	t_visual v;
 	if (!ready() || !ligado() || !visual_de(nameid, v))

@@ -11,7 +11,7 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
-import F, { CLASSES, FAIXA, MEDIO, FORTE, APELAO, REC } from './Ferreiro.js';
+import F, { CLASSES, FAIXA, MEDIO, FORTE, APELAO, PROVA, REC } from './Ferreiro.js';
 import { FORCA, SUGESTOES } from './FerreiroDados.js';
 import { achou, descricao, esc, fillSlots, fmt, fold, horas, ing, lido, lugar, lugarIgual, optLugar, slot, zen } from './FerreiroTela.js';
 import html from './FerreiroAdmin.html?raw';
@@ -116,7 +116,7 @@ function detalhe() {
 const optFaixas = (list, f) => list.map(n => `<option value="${n}" ${n === f ? 'selected' : ''}>${FAIXA[n]}</option>`).join('');
 function rowInc(id) {
 	const p = F.pecas.get(id), el = row('r-inc', id, `${slot(id)}<span style="min-width:0"><span class="cut">${esc(F.nome(id))}</span><small class="cut">${esc(p.g) || '&nbsp;'}</small></span><small>${lugar(id)}</small><small class="num">nv ${F.info(id).nv || 1}</small>
-		<span class="ui-select"><select data-m="faixa">${optFaixas([MEDIO, FORTE, APELAO], p.f)}</select></span><label class="ui-switch" title="Sai do Relicário e do Arsenal"><input type="checkbox" data-m="so" ${p.so ? 'checked' : ''}><i></i>Só aqui</label>
+		<span class="ui-select"><select data-m="faixa">${optFaixas([MEDIO, FORTE, APELAO, PROVA], p.f)}</select></span><label class="ui-switch" title="Sai do Relicário e do Arsenal"><input type="checkbox" data-m="so" ${p.so ? 'checked' : ''}><i></i>Só aqui</label>
 		<label title="Material de dungeon desta peça, pelo ID; vazio usa o padrão"><input class="ui-input" data-m="dung" inputmode="numeric" placeholder="material: padrão" value="${p.dung || ''}" ${p.f > MEDIO ? '' : 'disabled'} style="width:100%"></label>
 		<label class="ui-switch" title="Aparece na janela do jogador"><input type="checkbox" data-m="on" ${p.on ? 'checked' : ''}><i></i></label><button class="ui-btn sm" data-tira="${id}">Tirar</button>`);
 	if (!p.on) el.style.opacity = '.6';
@@ -133,7 +133,7 @@ function drawSets() {
 }
 function drawRec() {
 	const num = (f, k, v, st) => `<span class="ui-num"><button data-rf="${f}" data-rk="${k}" data-d="-${st}">−</button><input data-rf="${f}" data-rk="${k}" value="${v}"><button data-rf="${f}" data-rk="${k}" data-d="${st}">+</button></span>`;
-	$('.fa-faixas').innerHTML = [MEDIO, FORTE, APELAO].map(f => { const n = FAIXA[f]; const a = F.abates(F.receita(0, f, 0)); return `<div class="ui-card"><h3 class="ui-sec">${n}</h3><div class="ui-row"><div class="lab">Nível de Ferreiro</div>${num(f, 'nv', F.nivelDe(f), 5)}</div>${REC.map(([t, , st], k) => `<div class="ui-row"><div class="lab">${t}</div>${num(f, k, k === 17 ? zen(F.cat.rec[f][k]) : fmt(F.cat.rec[f][k]), st)}</div>`).join('')}<div class="ui-row"><div class="lab"><b>${fmt(a)} abates</b><small>${horas(a)} h por peça, ou ${horas(a / 3)} h com gum</small></div></div></div>`; }).join('');
+	$('.fa-faixas').innerHTML = [MEDIO, FORTE, APELAO, PROVA].map(f => { const n = FAIXA[f]; const a = F.abates(F.receita(0, f, 0)); return `<div class="ui-card"><h3 class="ui-sec">${n}</h3><div class="ui-row"><div class="lab">Nível de Ferreiro</div>${num(f, 'nv', F.nivelDe(f), 5)}</div>${REC.map(([t, , st], k) => `<div class="ui-row"><div class="lab">${t}</div>${num(f, k, k === 17 ? zen(F.cat.rec[f][k]) : fmt(F.cat.rec[f][k]), st)}</div>`).join('')}<div class="ui-row"><div class="lab"><b>${fmt(a)} abates</b><small>${horas(a)} h por peça, ou ${horas(a / 3)} h com gum</small></div></div></div>`; }).join('');
 }
 const REGRAS = [['Fornalha', [['fornos', 'Fornalhas no começo', 'mais uma no nível 30 e outra no 60'], ['fila', 'Lingotes por fornalha', ''], ['t_comum', 'Minutos do lingote comum', '0 = na hora'], ['t_fino', 'Minutos do lingote fino', ''], ['t_raro', 'Minutos do lingote raro', ''], ['extra', 'Chance de um lingote a mais, em ‰', '50 = 5%'], ['extra_nv', 'Quanto a chance cresce por nível, em ‰', '']]],
 	['Regras', [['npc', 'Exigir o ferreiro por perto', '1 = sim, 0 = de qualquer lugar'], ['exp', 'EXP de Ferreiro, em %', '100 = normal'], ['titan', 'Titan Core: 1 em cada N MVPs', '0 = não cai'], ['titan_nv', 'Nível mínimo do MVP', ''], ['dung', 'Material de dungeon padrão, pelo ID', 'usado por quem não tem um próprio'], ['pes', 'Raro do Pesadelo, pelo ID', '']]]];
@@ -256,7 +256,7 @@ win.init = function () {
 	f('lug').innerHTML = optLugar();
 	f('cls').innerHTML = opt(-1, 'Toda classe') + CLASSES.map((c, n) => opt(n, c)).join('');
 	f('faixa').innerHTML = optFaixas([MEDIO, FORTE, APELAO], S.faixa);
-	f('ifx').innerHTML = opt('', 'Toda faixa') + [MEDIO, FORTE, APELAO].map(n => opt(n, FAIXA[n])).join('');
+	f('ifx').innerHTML = opt('', 'Toda faixa') + [MEDIO, FORTE, APELAO, PROVA].map(n => opt(n, FAIXA[n])).join('');
 	f('so').checked = S.so;
 	r.addEventListener('click', onClick);
 	r.addEventListener('change', onChange);

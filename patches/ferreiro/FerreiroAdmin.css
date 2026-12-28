@@ -16,7 +16,7 @@
 .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 10px; flex: none; }
 .kv > span:nth-child(odd) { color: var(--ui-tx-3); }
 .fa-det .fe-lines { height: 180px; }
-.fa-faixas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.fa-faixas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
 .fa-faixas .ui-row { height: 42px; }
 .fa-faixas .ui-num input { width: 62px; }
 .fa-cfg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }

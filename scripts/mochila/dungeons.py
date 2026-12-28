@@ -5,12 +5,13 @@ A Memorial Dungeon do jogo sai de cena: os pacotes dela continuam chegando ao Me
 Aplicado depois de banco.py (linhas dele como âncora), eventos.py (EventKit) e grupo.py. Servidor: third-party/midgard (dungeon.cpp).
 A tabela das instâncias (DungeonDados.js) é gerada por ro-source/docs/dungeons/gerar.py."""
 from pathlib import Path
+import json
 import shutil
 
 from selo import add_after
 
 FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js',
-         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js')
+         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js', 'DungeonPremios.js', 'DungeonPremiosConfig.js')
 # Monstros das dungeons próprias (mob_db_nativo.yml): o desenho de cada um. dg_* vem de patches/dungeons/client-data/sprite/monster.
 MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA',
         30910: 'dg_frost_queen', 30911: 'dg_frost_knight', 30912: 'dg_ice_shard', 30913: 'dg_frost_wraith',
@@ -18,7 +19,27 @@ MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904
         30930: 'dg_sunna', 30931: 'dg_mani', 30932: 'dg_dawn_knight', 30933: 'dg_dusk_knight',
         30940: 'dg_warlord', 30941: 'dg_flame_knight', 30942: 'dg_magma_wolf', 30943: 'dg_grove_heart',
         30950: 'dg_bone_lady', 30951: 'dg_bone_pawn', 30952: 'dg_bone_rook',
-        30960: 'dg_siren', 30961: 'dg_drowned', 30962: 'dg_abyss_angler'}
+        30960: 'dg_siren', 30961: 'dg_drowned', 30962: 'dg_abyss_angler',
+        30970: 'GARM', 30971: 'RANDGRIS', 30972: 'FALLINGBISHOP', 30973: 'MAGALETA', 30974: 'WRAITH_DEAD', 30975: 'DEATHWORD', 30976: 'GARM_BABY', 30977: 'SKOGUL', 30978: 'RIDEWORD'}
+
+
+GUARD = 'Dungeons (#1418)'
+
+
+def items(root: Path, rb: Path):
+    """Nome, arte, descrição e ilustração dos itens próprios (docs/dungeons/premios.py) no ItemTable.js, como em tecelao.py."""
+    path = rb / 'src/DB/Items/ItemTable.js'
+    source = ''.join(line for line in path.read_text(encoding='utf-8').splitlines(True) if f'// {GUARD}' not in line)
+    esc = lambda t: ''.join('\\x%02x' % b for b in t.encode('cp949'))
+    lines = ''
+    for x in json.loads((root / 'patches/dungeons/itens.json').read_text(encoding='utf-8')):
+        name, desc = json.dumps(x['nome'], ensure_ascii=False), json.dumps(x['desc'], ensure_ascii=False)
+        lines += (f"\t{x['id']}: {{ ClassNum: 0, identifiedDisplayName: {name}, unidentifiedDisplayName: {name}, identifiedResourceName: '{esc(x['arte'])}', unidentifiedResourceName: '{esc(x['arte'])}', "
+                  f"identifiedDescriptionName: {desc}, unidentifiedDescriptionName: {desc}, " + (f"illustResourcesName: '{esc(x['ilustra'])}', " if x.get('ilustra') else '') + f"slotCount: {x.get('slots', 0)} }}, // {GUARD}\n")
+    anchor = 'export default {\n'
+    if source.count(anchor) != 1:
+        raise SystemExit('dungeons.py: âncora do ItemTable.js mudou')
+    path.write_text(source.replace(anchor, anchor + lines, 1), encoding='utf-8', newline='\n')
 
 
 def swap(path: Path, edits):
@@ -33,6 +54,7 @@ def swap(path: Path, edits):
 
 
 def apply(root: Path, rb: Path):
+    items(root, rb)
     dst = rb / 'src/UI/Components/DungeonWindow'
     dst.mkdir(parents=True, exist_ok=True)
     for name in FILES:

@@ -496,6 +496,59 @@ Body:
       NoTrade: true
       NoMail: true
       NoAuction: true
+  - Id: 59880
+    AegisName: Alq_Bulwark_Coat
+    Name: "Bulwark Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ efeito \"guarda\",15; }";
+  - Id: 59881
+    AegisName: Alq_Borrowed_Minute
+    Name: "Borrowed Minute"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59882
+    AegisName: Alq_Wildheart_Elixir
+    Name: "Wildheart Elixir"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus2 bAddClass,Class_Boss,15; bonus2 bMagicAddClass,Class_Boss,15; }";
+  - Id: 59883
+    AegisName: Coz_Frostbloom_Parfait
+    Name: "Frostbloom Parfait"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ efeito \"bau\",20; }";
+  - Id: 59884
+    AegisName: Coz_Abyssal_Feast
+    Name: "Abyssal Feast"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bMaxHPrate,30; efeito \"guarda\",10; }";
   - Id: 59940
     AegisName: Coz_Abyssal_Salt
     Name: "Abyssal Salt"

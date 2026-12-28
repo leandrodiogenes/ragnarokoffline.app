@@ -6,6 +6,7 @@
  * - O quadro na tela (DungeonTrack, do EventKit) mostra o prazo para entrar ou o tempo que falta. Quem avisa que algo mudou é o pacote do
  *   jogo que abria a Memorial Dungeon (dungeons.py desvia para `memorialChanged`); sem dungeon aberta, nada é pedido na troca de mapa.
  * - Aba Nossas (#1415): DungeonNossas.js (ficha e guia), DungeonLuta.js (painel, resultado e áreas no chão); o motor é o dungeon_motor.hpp.
+ * - Prêmios das nossas (#1418), loja, baú da semana e Provações (#1533): DungeonPremios.js; a ficha da direita dá lugar à loja e ao baú da semana (`lado`).
  * - Configurar (#1486, só GM): DungeonConfig.js. Vida, reviver e tempo da ficha vêm do servidor (`nossas`), já com o que foi configurado.
  * - Ficha com cabeçalho, abas e rodapé de altura fixa: trocar de aba ou de dungeon não move nada em volta.
  */
@@ -32,7 +33,9 @@ import OFICIAIS from './DungeonDados.js';
 import GUIAS_OFICIAIS from './DungeonGuias.js';
 import { DIFS, GUIAS, NOSSAS, situacaoNossa } from './DungeonNossas.js';
 import * as Luta from './DungeonLuta.js';
+import * as Premios from './DungeonPremios.js';
 import { montar as montarConfig } from './DungeonConfig.js';
+import { montar as montarPremios } from './DungeonPremiosConfig.js';
 import { asks, clock, situation } from './DungeonEstado.js';
 import html from './DungeonWindow.html?raw';
 import css from './DungeonWindow.css?raw';
@@ -45,13 +48,14 @@ icon.render = () => '<button class="ui-hudbtn" title="Dungeons"><svg viewBox="0 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('DungeonWindow', { x: 180, y: 60, w: 0, h: 0, max: false, hotkey: null, tab: 'o', sort: 'st', sel: 12, page: 'v', fav: [], dif: 0 }, 1.0);
+const prefs = Preferences.get('DungeonWindow', { x: 180, y: 60, w: 0, h: 0, max: false, hotkey: null, tab: 'o', sort: 'st', sel: 12, page: 'v', fav: [], dif: 0, grau: 0, mao: false, falta: false, aba: 'eq' }, 1.0);
 const save = () => prefs.save?.();
 const TABS = [['n', 'Nossas'], ['o', 'Oficiais'], ['h', 'História'], ['f', '★']], PAGES = [['v', 'Visão geral'], ['f', 'Como fazer'], ['c', 'Chefes'], ['p', 'Prêmios']];
 const ASK = asks(OFICIAIS), byId = new Map(DATA.map(d => [d.id, d]));
 const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 21h16M6 21V9a6 6 0 0 1 12 0v12M12 13v.01"/></svg>';
 
-let nossas = null, config = null;   // resposta do @dungui nossas; tela Configurar
+let lado = '';   // '' a ficha | 'loja' | 'sem' (baú da semana)
+let nossas = null, config = null, premiosCfg = null;   // resposta do @dungui nossas; tela Configurar
 let ask = null, state = null, failed = '', keepOpen = false, resizer = null, maxer = null, keyControl = null, busy = false;
 let q = '', ready = false, step = 0, boss = 0;
 
@@ -71,10 +75,11 @@ function big(n) {
 }
 const M = ([id, name, lv, hp, taken, ele, eleLv, race, size, mvp]) => ({ id, name, lv, hp, taken, ele, eleLv, race, size, mvp, real: hp * 100 / Math.max(1, taken) });
 /** A vida do chefe nosso é a da dificuldade escolhida. */
-const hpOf = (d, b, i) => { const hp = d.vida && i <= (d.duas || 0) ? d.vida[prefs.dif] * 1e9 / (d.duas ? 2 : 1) : 0; return hp ? { ...b, hp, real: hp } : b; };   // duas: gêmeas, metade para cada
+const nivel = d => (d.prova ? prefs.grau : prefs.dif), vidaDe = d => (d.prova && prefs.mao && d.vidaMao ? d.vidaMao : d.vida);
+const hpOf = (d, b, i) => { const hp = d.vida && i <= (d.duas || 0) ? vidaDe(d)[nivel(d)] * 1e9 / (d.duas ? 2 : 1) : 0; return hp ? { ...b, hp, real: hp } : b; };   // duas: gêmeas, metade para cada
 const bossName = b => { const n = mobLabel(b.id); return /^Monstro #/.test(n) ? b.name : n; };
 const top = d => (d.b.length ? d.b.map(M).reduce((a, b) => (b.real > a.real ? b : a)) : null);
-const sit = d => (d.k === 'n' ? situacaoNossa(d, state, nossas) : state ? situation(d, state, performance.now()) : { tone: '', label: failed ? '?' : '…', why: failed || 'Lendo do servidor', ready: false, reqs: [] });
+const sit = d => (d.k === 'n' ? situacaoNossa(d, state, nossas, Premios) : state ? situation(d, state, performance.now()) : { tone: '', label: failed ? '?' : '…', why: failed || 'Lendo do servidor', ready: false, reqs: [] });
 const dur = t => (t >= 3600 ? `até ${t / 3600} hora${t > 3600 ? 's' : ''}` : `até ${t / 60} min`);
 
 // ---------------------------------------------------------------- servidor
@@ -87,9 +92,10 @@ async function call(line, timeout = 10000) {
 let reading = null;
 const read = () => (reading ||= readNow().finally(() => { reading = null; }));
 async function readNow() {
-	const [s, own] = await Promise.all([call(`estado ${ASK}`), call('nossas').catch(() => null)]);   // servidor antigo não tem as nossas
+	const [s, own] = await Promise.all([call(`estado ${ASK}`), call('nossas').catch(() => null), Premios.ler(call)]);   // servidor antigo não tem as nossas
 	nossas = own || { l: [], g: [], in: 0 };
 	for (const [id, , , , , vida, reviver, tempo] of nossas.l) if (vida) Object.assign(byId.get(id) || {}, { vida: vida.map(n => n / 1000), reviver, tempo: tempo.map(n => n / 60) });
+	for (const [id, , , , , vida, reviver, tempo, vidaMao, tempoMao] of nossas.pv || []) Object.assign(byId.get(id) || {}, { vida: vida.map(n => n / 1000), reviver, tempo: tempo.map(n => n / 60), vidaMao: vidaMao.map(n => n / 1000), tempoMao: tempoMao.map(n => n / 60) });
 	s.at = performance.now();
 	state = s;
 	failed = '';
@@ -119,7 +125,12 @@ async function enter(d) {
 	busy = true;
 	try {
 		if (nossas?.in === d.id) await call('sair');
-		else { await call(`entrar ${d.id} ${prefs.dif}`, 15000); win.close(); }
+		else {
+			const passe = !d.prova && Premios.pr && !Premios.aberta(d.id);
+			if (passe && !await UiTheme.winConfirm(win, { title: `Entrar em ${d.n} hoje?`, text: `Ela está fechada e abre ${Premios.quando(d.id)}. Entrar agora gasta 1 Dungeon Pass.`, ok: 'Usar o passe' })) return;
+			await call(`entrar ${d.id} ${nivel(d)}${passe ? ' passe' : ''}${d.prova && prefs.mao ? ' mao' : ''}`, 15000);
+			win.close();
+		}
 	} catch (error) { toast(error.message, 'bad'); read().catch(() => {}); } finally { busy = false; }
 }
 win.serverEvent = text => { try { if (Luta.event(text) && win.__active) read().catch(() => {}); } catch (error) { console.error('[Dungeons]', error); } };
@@ -168,7 +179,7 @@ const inTab = (d, t) => (t === 'f' ? prefs.fav.includes(d.id) : t === 'h' ? d.k 
 /** Na ordem "Prontas primeiro": aberta, pronta, em espera, falta algo, não dá mais. */
 const rank = d => { const s = sit(d); return state?.in?.id === d.id ? 0 : { ok: 1, info: 2, warn: 3, bad: 4 }[s.tone] || 5; };
 const SORT = { st: (a, b) => rank(a) - rank(b) || SORT.lv(a, b), lv: (a, b) => (a.lv || 0) - (b.lv || 0) || a.id - b.id, hp: (a, b) => (top(b)?.real || 0) - (top(a)?.real || 0), n: (a, b) => a.n.localeCompare(b.n, 'pt-BR') };
-const sub = d => (d.job ? `Prova de ${d.job}` : top(d) ? bossName(top(d)) : d.k === 'h' ? 'Só história' : 'Sem chefe');
+const sub = d => (d.prova ? `Só ${d.prova}, solo` : d.job ? `Prova de ${d.job}` : top(d) ? bossName(top(d)) : d.k === 'h' ? 'Só história' : 'Sem chefe');
 const level = d => (d.lv ? `Nv ${d.lv}${d.max ? ` a ${d.max}` : '+'}` : 'Qualquer nível') + (d.gp ? `, grupo de ${d.gp}` : '');
 function shown() {   // com texto na busca, vale para todas as abas
 	return DATA.filter(d => (q || inTab(d, prefs.tab)) && (!q || fold(`${d.n} ${d.srv || ''} ${d.b.map(b => `${b[1]} ${bossName(M(b))}`).join(' ')}`).includes(q)) && (!ready || sit(d).ready)).sort(SORT[prefs.sort] || SORT.st);
@@ -177,13 +188,17 @@ function drawList(keep = true) {
 	const box = $('.dg-list'), y = box.scrollTop;
 	$('.dg-tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" title="${k === 'f' ? 'Favoritas' : k === 'h' ? 'Da história e das provas de classe: não se repetem' : k === 'n' ? 'Feitas para este servidor, para o fim de jogo' : 'As que dá para repetir'}" class="${prefs.tab === k ? 'on' : ''}">${n} <span class="c">${DATA.filter(d => inTab(d, k)).length}</span></button>`).join('');
 	$('.dg-ready').classList.toggle('on', ready);
-	const rows = shown();
-	box.innerHTML = (failed && !state ? `<div class="ui-empty dg-retry">${esc(RETRY_TEXT)}</div>` : '') + (rows.map(d => {
+	const rows = shown(), own = prefs.tab === 'n' && !q;
+	if (own) rows.sort((a, b) => !!a.prova - !!b.prova);   // em grupo, depois as Provações
+	const cab = (d, i) => (own && (!i || !!rows[i - 1].prova !== !!d.prova) ? `<div class="dg-cab">${d.prova ? 'Provações, solo e por classe' : 'Em grupo'}</div>` : '');
+	box.innerHTML = (failed && !state ? `<div class="ui-empty dg-retry">${esc(RETRY_TEXT)}</div>` : '') + (rows.map((d, i) => {
 		const s = sit(d), fav = prefs.fav.includes(d.id), b = top(d);
-		return `<div class="dg-row ${d.id === prefs.sel ? 'on' : ''}" data-id="${d.id}"><span class="dg-face" ${b ? `data-mob="${b.id}"` : ''}>${b ? '' : DOOR}</span><span class="tx"><b class="cut" title="${esc(d.n)}">${esc(d.n)}</b><span class="cut sm">${esc(sub(d))}</span><span class="cut sm">${esc(level(d))}</span></span>
+		return `${cab(d, i)}<div class="dg-row ${d.id === prefs.sel ? 'on' : ''}" data-id="${d.id}"><span class="dg-face" ${b ? `data-mob="${b.id}"` : ''}>${b ? '' : DOOR}</span><span class="tx"><b class="cut" title="${esc(d.n)}">${esc(d.n)}</b><span class="cut sm">${esc(sub(d))}</span>${d.k === 'n' && !d.prova && Premios.pr ? Premios.diasHtml(d.id) : `<span class="cut sm">${esc(level(d))}</span>`}</span>
 			<span class="ui-tag ${s.tone}" title="${esc(s.why)}">${esc(s.label)}</span><button class="dg-star ${fav ? 'on' : ''}" data-fav="${d.id}" title="${fav ? 'Tirar das favoritas' : 'Favorita'}">${fav ? '★' : '☆'}</button></div>`;
 	}).join('') || `<div class="ui-empty">${prefs.tab === 'f' && !q && !ready ? 'Marque a estrela de uma dungeon para ela aparecer aqui.' : 'Nenhuma dungeon com esse filtro.'}</div>`);
 	box.scrollTop = keep ? y : 0;
+	const pr = Premios.pr, n = pr ? Math.min(pr.sem.n, pr.sem.v.length) : 0;
+	for (const b of $$('.dg-lado')) { b.disabled = !pr; b.classList.toggle('on', lado === b.dataset.lado); b.textContent = b.dataset.lado === 'loja' ? `Loja, ${pr?.seals ?? 0} Seals` : pr?.sem.pego ? 'Baú da semana: feito' : `Baú da semana ${n}/${pr?.sem.n ?? 4}`; }
 	faces();
 }
 /** Só o texto da situação, sem refazer as linhas (o relógio anda com a janela aberta). */
@@ -258,15 +273,15 @@ function fitPins() {
 	L.forEach((o, i) => { tags[i].style.translate = `${(o.now.l - (o.r.left - box.left)) * k}px ${(o.now.u - (o.r.top - box.top)) * k}px`; });
 }
 /** As três dificuldades da dungeon nossa: escolher aqui vale para o Entrar. */
-const difs = d => `<h4>Dificuldade</h4><div class="dg-difs">${DIFS.map((n, i) => `<button class="dg-dif ${i === prefs.dif ? 'on' : ''}" data-dif="${i}"><b>${n}</b><span>${dec(d.vida[i])} bilhões de HP, ${dec(d.tempo[i])} min</span><span>${d.reviver[i] ? `${d.reviver[i]} ${d.reviver[i] > 1 ? 'chances' : 'chance'} de levantar` : 'Quem cai não levanta'}</span></button>`).join('')}</div>`;
+const difs = d => (d.prova ? Premios.graus(d, prefs) : `<h4>Dificuldade</h4><div class="dg-difs">${DIFS.map((n, i) => `<button class="dg-dif ${i === prefs.dif ? 'on' : ''}" data-dif="${i}"><b>${n}</b><span>${dec(d.vida[i])} bilhões de HP, ${dec(d.tempo[i])} min</span><span>${d.reviver[i] ? `${d.reviver[i]} ${d.reviver[i] > 1 ? 'chances' : 'chance'} de levantar` : 'Quem cai não levanta'}</span></button>`).join('')}</div>`);
 const VIEW = {
 	v(d, g) {
 		const s = sit(d), list = bosses(d);
 		return `<div class="dg-cols" style="grid-template-columns:minmax(0,1fr) 336px"><div class="scroll">
 			${g ? `<h4>A história</h4>${g.historia.map(p => `<p class="story">${esc(p)}</p>`).join('')}` : '<h4>O guia</h4><div class="ui-note">Guia ainda não escrito. O que está aqui vem do servidor.</div>'}
 			<h4 class="gap">O que você enfrenta</h4>${list.length ? `<div class="dg-foes">${list.map((b, i) => `<button class="dg-foe" data-boss="${i}" data-tip-mob="${b.id}"><span class="dg-face" data-mob="${b.id}"></span><span class="tx"><b class="cut">${esc(bossName(b))}</b><span class="cut sm">Nv ${b.lv}, ${big(b.real)}${b.taken !== 100 ? ' de vida efetiva' : ' de HP'}</span></span></button>`).join('')}</div>` : '<p class="story">Nenhum chefe achado no script desta.</p>'}</div>
-			<div class="scroll"><h4>Para entrar</h4><div class="dg-reqs">${state ? [...s.reqs, ...(g?.antes || [])].map(r => reqLine(r, d)).join('') : '<span class="ui-sk" style="width:70%"></span><span class="ui-sk" style="width:55%"></span><span class="ui-sk" style="width:80%"></span>'}</div>
-			${d.k === 'n' ? difs(d) : `<h4>Onde começa</h4><div class="dg-from"><span class="dg-mini" data-map="${d.e[0]}">${DOOR}</span><span><b>${esc(d.e[3])}</b><small class="sm">${esc(mapDisplay(d.e[0]))}</small><small class="sm">${d.e[0]} ${d.e[1]},${d.e[2]}</small></span></div>`}</div></div>`;
+			<div class="scroll">${d.prova ? `${difs(d)}<div class="dgp-sep"></div>` : ''}<h4>Para entrar</h4><div class="dg-reqs">${state ? [...s.reqs, ...(g?.antes || [])].map(r => reqLine(r, d)).join('') : '<span class="ui-sk" style="width:70%"></span><span class="ui-sk" style="width:55%"></span><span class="ui-sk" style="width:80%"></span>'}</div>
+			${d.prova ? '' : d.k === 'n' ? difs(d) : `<h4>Onde começa</h4><div class="dg-from"><span class="dg-mini" data-map="${d.e[0]}">${DOOR}</span><span><b>${esc(d.e[3])}</b><small class="sm">${esc(mapDisplay(d.e[0]))}</small><small class="sm">${d.e[0]} ${d.e[1]},${d.e[2]}</small></span></div>`}</div></div>`;
 	},
 	f(d, g) {
 		if (!g) return '<div class="ui-empty dg-fill">O passo a passo desta ainda não foi escrito.<br>Só entra aqui o que foi lido do script do servidor.</div>';
@@ -285,7 +300,7 @@ const VIEW = {
 			${b.golpes ? `<div class="dg-gh"><span></span><span>O que ele faz</span><span>O que você faz</span></div>${b.golpes.map(([t, ele, eu, grave]) => `<div class="dg-g g${grave}"><span class="sig">${['Ajuda', 'Atrapalha', 'Pode matar'][grave]}</span><span><b>${esc(t)}</b>${esc(ele)}</span><strong>${esc(eu)}</strong></div>`).join('')}` : '<div class="ui-note dg-note">Os ataques dele e como responder entram junto com o guia.</div>'}</div></div>`;
 	},
 	p(d, g) {
-		if (d.k === 'n') return '<div class="ui-empty dg-fill">O prêmio ainda não existe.<br>Primeiro vem a luta: baú, moeda e loja chegam depois que ela estiver aprovada.</div>';
+		if (d.k === 'n') return d.prova ? Premios.pecas(d) : Premios.pagina(d, prefs.dif, prefs);
 		const list = bosses(d), line = (id, small, right = '') => `<div class="dg-pi">${slot(id)}<span class="tx"><span class="cut">${esc(itemName(id))}</span><span class="cut sm">${small}</span></span>${miss(id)}${right}</div>`;
 		const drops = list.map(b => {
 			const det = WorldData.mobDetail(b.id, () => win.__active && prefs.page === 'p', true);
@@ -315,8 +330,23 @@ function drawHero(d, g) {
 	if (g?.art) portrait(g.art).then(url => { const img = hero.querySelector('.art'); if (img && url) img.src = url; });
 }
 let heroOf = 0;
+const nomes = id => byId.get(id)?.n || '';
+/** A loja ou o baú da semana no lugar da ficha. */
+function drawLado(box) {
+	const y = box.__lado === `${lado}${prefs.aba}` ? box.querySelector('.scroll')?.scrollTop || 0 : 0;
+	box.__lado = `${lado}${prefs.aba}`;
+	clearInterval(anim);
+	heroOf = 0;
+	box.innerHTML = lado === 'loja' ? Premios.loja(prefs, nomes) : Premios.semana(prefs, nomes);
+	box.querySelector('.scroll').scrollTop = y;
+	fillSlots(box);
+	Premios.desenha(box);
+}
 function drawCard() {
 	const d = cur(), g = GUIDES[d.id], s = sit(d), box = $('.dg-card');
+	if (lado && !Premios.pr) lado = '';
+	if (lado) { drawLado(box); return; }
+	if (box.__lado) { box.__lado = ''; box.innerHTML = ''; }
 	if (!box.firstChild) box.innerHTML = `<div class="dg-hero"></div><div class="ui-tabs dg-pages">${PAGES.map(([k, n]) => `<button data-page="${k}">${n}</button>`).join('')}</div><div class="dg-pane"></div>
 		<div class="dg-foot"><span class="ui-tag dg-now"></span><span class="cut dg-why"></span><button class="ui-btn dg-end" title="Fecha a dungeon para o grupo todo">Encerrar</button><button class="ui-btn lg dg-dir" title="Abre a dungeon e entra, sem falar com o NPC">Entrar direto</button><button class="ui-btn pri lg dg-go">Ir até a entrada</button></div>`;
 	if (heroOf !== d.id) { heroOf = d.id; drawHero(d, g); }
@@ -330,6 +360,7 @@ function drawCard() {
 	const weak = pane.querySelector('.dg-weak');
 	if (weak) { const b = bosses(d)[boss] || bosses(d)[0], chips = weakChips(b.ele, b.eleLv, 4); weak.append(...(chips.length ? chips : ['qualquer elemento: nenhum fere mais'])); }
 	fillSlots(pane);
+	Premios.desenha(pane);
 	fitPins();
 	const now = $('.dg-now'), here = state?.in?.id === d.id;
 	now.textContent = s.label; now.className = `ui-tag dg-now ${s.tone}`;
@@ -338,13 +369,23 @@ function drawCard() {
 	direct.disabled = !d.dir || !s.ready || !state?.pt[1];
 	direct.title = !d.dir ? 'Esta só abre pelo NPC da entrada' : !state?.pt[1] ? 'Quem abre a dungeon é o líder do grupo' : 'Abre a dungeon e entra com o seu grupo, sem falar com o NPC. A espera para repetir continua valendo.';
 	const own = d.k === 'n', went = own && nossas?.in === d.id;
-	$('.dg-go').textContent = !own ? 'Ir até a entrada' : went ? 'Sair da dungeon' : `Entrar no ${DIFS[prefs.dif]}`;
+	$('.dg-go').textContent = !own ? 'Ir até a entrada' : went ? 'Sair da dungeon' : d.prova ? `Entrar, Grau ${Premios.GRAUS[prefs.grau]}` : `Entrar no ${DIFS[prefs.dif]}`;
 	$('.dg-go').disabled = own ? !(s.ready || went) : !state || (here && !!state.in.in);
 	$('.dg-end').disabled = !(here && state.in.end);
+	direct.textContent = own ? 'Abrir baú' : 'Entrar direto';   // nas nossas, o mesmo botão entrega o baú que ficou guardado
+	if (own) { direct.disabled = !Premios.guardado(d.id); direct.title = direct.disabled ? 'Nenhum baú guardado desta dungeon' : 'Você venceu e ainda não abriu este baú'; }
 	animate();
 }
 function refresh() { drawList(); drawCard(); $('.dg-admin').disabled = !nossas?.gm; }
-function pick(id) { prefs.sel = id; step = boss = 0; save(); refresh(); }
+function pick(id) { prefs.sel = id; lado = ''; step = boss = 0; const p = Premios.prova(id); if (p) prefs.grau = Math.min(prefs.grau, p[5], 4); save(); refresh(); }
+/** Compra, escolha da semana ou baú guardado: pede, avisa e relê. */
+let senha = 0;
+async function pede(line, texto) {
+	if (busy) return;
+	busy = true;
+	try { const r = await call(`${line} ${Date.now().toString(36)}${senha++}`, 15000); toast(texto(r)); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
+	read().catch(() => {});
+}
 
 // ---------------------------------------------------------------- monstro animado (capa e aba Chefes)
 let anim = 0;
@@ -364,7 +405,7 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 /** Abre na ficha de uma instância (id do servidor). */
 win.openAt = function (id) {
 	const d = byId.get(Number(id));
-	if (d) { prefs.sel = d.id; step = boss = 0; if (!inTab(d, prefs.tab)) prefs.tab = d.k === 'c' ? 'h' : d.k; }
+	if (d) { prefs.sel = d.id; lado = ''; step = boss = 0; if (!inTab(d, prefs.tab)) prefs.tab = d.k === 'c' ? 'h' : d.k; }
 	this.open();
 	if (d) { refresh(); const on = $('.dg-row.on'), box = $('.dg-list'); if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - 120; faces(); }
 };
@@ -381,13 +422,27 @@ function onClick(event) {
 	else if ((x = t('.dg-row'))) pick(+x.dataset.id);
 	else if (t('.dg-ready')) { ready = !ready; drawList(false); }
 	else if (t('.dg-retry')) { failed = ''; drawList(); reload(); }
+	else if ((x = t('[data-lado]'))) { lado = lado === x.dataset.lado ? '' : x.dataset.lado; if (lado && prefs.tab !== 'n') prefs.tab = 'n'; save(); refresh(); }
+	else if ((x = t('[data-aba]'))) { prefs.aba = x.dataset.aba; save(); drawCard(); }
+	else if (t('.dgp-falta')) { prefs.falta = !prefs.falta; save(); drawCard(); }
+	else if ((x = t('[data-compra]'))) pede(`compra ${x.dataset.compra}`, r => `Comprou ${itemName(r.item)}${r.reg ? ', e o visual entrou no Armário' : ''}.`);
+	else if ((x = t('[data-escolhe]'))) escolhe(+x.dataset.escolhe);
+	else if ((x = t('[data-grau]'))) { prefs.grau = +x.dataset.grau; save(); drawCard(); }
 	else if ((x = t('[data-dif]'))) { prefs.dif = +x.dataset.dif; save(); drawCard(); }
 	else if (t('.dg-go')) { const d = cur(); if (d.k === 'n') enter(d); else go(d.id); }
-	else if (t('.dg-dir')) straight(cur());
+	else if (t('.dg-dir')) { const d = cur(); if (d.k === 'n') abreBau(d.id); else straight(d); }
 	else if (t('.dg-end')) end();
 	else if (t('.dg-admin')) config.abrir(cur().k === 'n' ? cur().id : 0);
 	else if (t('.dg-help')) $('.dg-helpbox').hidden = false;
 	else if (t('.dg-close')) win.close();
+}
+async function escolhe(id) {
+	if (!await UiTheme.winConfirm(win, { title: 'Escolher este prêmio?', text: `${itemName(id)}. O baú da semana dá um prêmio só; o próximo abre na segunda.`, ok: 'Escolher' })) return;
+	pede(`semana ${id}`, r => `Escolhido: ${r.n > 1 ? `${r.n} ` : ''}${itemName(r.item)}, e 1 Dungeon Pass.`);
+}
+/** Baú que ficou guardado (mochila cheia, ou o resultado foi fechado sem abrir). */
+function abreBau(id) {
+	pede(`bau ${id}`, r => `${r.it.map(([i, n]) => `${n > 1 ? `${n} ` : ''}${itemName(i)}`).join(', ')}${r.cheio ? '. O resto continua guardado: a mochila encheu' : ''}.`);
 }
 let clockTimer = 0;
 win.init = function () {
@@ -396,7 +451,9 @@ win.init = function () {
 	this.draggable('.dg-title');
 	r.addEventListener('click', onClick);
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') event.stopPropagation(); });
-	config = montarConfig(this, { call, salvo: () => read().catch(() => {}) });
+	config = montarConfig(this, { call, salvo: () => read().catch(() => {}), premios: () => premiosCfg.abrir() });
+	premiosCfg = montarPremios(this, { call, nomes, salvo: () => read().catch(() => {}) });
+	r.addEventListener('change', event => { if (event.target.matches('[data-mao]')) { prefs.mao = event.target.checked; save(); drawCard(); } });
 	let typing = 0;
 	r.querySelector('.dg-q').addEventListener('input', event => { const v = event.target.value; clearTimeout(typing); typing = setTimeout(() => { q = fold(v.trim()); if (win.__active) drawList(false); }, 160); });
 	const sort = r.querySelector('.dg-sort');
@@ -414,21 +471,21 @@ win.onAppend = function () {
 	resizer?.apply(); maxer?.apply();
 	heroOf = 0;
 	refresh();
-	if (!Armario.data) Armario.load?.().then(() => { if (win.__active && prefs.page === 'p') drawCard(); }).catch(() => {});
+	if (!Armario.data) Armario.load?.().then(() => { if (win.__active && (lado || prefs.page === 'p')) drawCard(); }).catch(() => {});
 	clearInterval(clockTimer);
 	clockTimer = setInterval(tick, 20000);
 };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	const box = $('.dg-helpbox');
-	if (config.aberto()) config.fechar(); else if (!box.hidden) box.hidden = true; else this.close();
+	if (premiosCfg.aberto()) premiosCfg.fechar(); else if (config.aberto()) config.fechar(); else if (lado) { lado = ''; refresh(); } else if (!box.hidden) box.hidden = true; else this.close();
 	return false;
 };
 win.onRemove = function () {
 	clearInterval(clockTimer); clearInterval(anim);
 	keyControl?.cancel?.();
 	$('.dg-helpbox').hidden = true;
-	if (!keepOpen) config.some();   // na troca de mapa, o que foi digitado continua lá
+	if (!keepOpen) { config.some(); premiosCfg.some(); lado = ''; }   // na troca de mapa, o que foi digitado continua lá
 	if (!maxer?.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
 	save();
 };
@@ -448,6 +505,7 @@ icon.onAppend = function () {
 };
 export const dungeonIcon = UIManager.addComponent(icon);
 export const dungeonTrack = track;
+Luta.aoAbrir(() => read().catch(() => {}));
 export const { dungeonLuta, dungeonFim } = Luta;
 const hotkey = Hotkeys.register({
 	id: 'dungeon.open', label: 'Abrir as Dungeons', module: 'Dungeons', group: 'midgard', icon: dungeonIcon,

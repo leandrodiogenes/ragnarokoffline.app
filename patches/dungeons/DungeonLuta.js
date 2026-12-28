@@ -1,6 +1,7 @@
 /**
  * A luta das dungeons próprias (#1415, #1416): painel no alto da tela (etapa, vida do chefe com a parada marcada, aviso da mecânica, grupo e reviver),
  * áreas no chão (DungeonAreas), falas do chefe (EventSpeech) e o resultado no fim. Tudo chega pelo `@@event dungeon` (dungeon_motor.hpp).
+ * Na vitória, o baú (#1418): o sorteio já está guardado no servidor (`premio`); Abrir baú pede `bau <id>` e mostra o que veio. Os lugares existem desde o começo.
  * O painel aparece com o primeiro aviso e some ao sair. O teleporte desmonta tudo: volta sozinho no aviso seguinte (um por segundo durante a luta).
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -9,12 +10,16 @@ import Preferences from 'Core/Preferences.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import { sayCard } from 'UI/Components/EventKit/EventKit.js';
 import DungeonAreas from './DungeonAreas.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { AVISOS, DIFS, GUIAS, NOSSAS } from './DungeonNossas.js';
+import { GRAUS, nome } from './DungeonPremios.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import css from './DungeonLuta.css?raw';
 
 const prefs = Preferences.get('DungeonLuta', { x: null, y: 96 }, 1.0);
 const mmss = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const big = n => (n >= 1e9 ? `${(n / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mi` : Math.round(n).toLocaleString('pt-BR'));
+const nivelDe = (m, d) => (d?.prova ? `Grau ${GRAUS[m.d]}${m.mao ? ', na mão' : ''}` : DIFS[m.d] || '');
 let call = null, last = null, at = 0, ring = 0;
 
 const panel = new GUIComponent('DungeonLuta', css);
@@ -49,7 +54,7 @@ function draw() {
 	if (!panel.__active || !last) return;
 	const m = last, d = NOSSAS.find(x => x.id === m.id), guide = GUIAS[m.id], e = guide?.etapas[m.e];
 	text('.name', d?.n || 'Dungeon');
-	text('.dif', DIFS[m.d] || '');
+	text('.dif', nivelDe(m, d));
 	text('.time', m.st === 2 ? mmss(m.lim) : '');
 	text('.st', guide ? `${m.e + 1}/${guide.etapas.length}` : '');
 	text('.goal', e?.fazer || e?.t || '');
@@ -121,20 +126,58 @@ panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this
 const result = new GUIComponent('DungeonFim', css);
 result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Mortes</th></tr></thead><tbody></tbody></table>
-	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn pri again">Tentar de novo</button></div></div></div>`;
-let end = null;
+	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div></div>
+	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
+let end = null, bau = null, aberto = null, avisar = () => {};   // bau: o que o servidor disse do baú; aberto: os itens que saíram
+const LUGARES = 10;
+/** O baú no resultado: lugares do tamanho final; abrir só preenche. */
+function drawBau() {
+	const r = result.getRoot(), box = r.querySelector('.bau');
+	if (!end) return;
+	box.hidden = !end.ok;   // derrota: a janela nasce sem ele
+	r.querySelector('.abre').style.visibility = end.ok ? 'visible' : 'hidden';
+	r.querySelector('.abre').disabled = !bau?.bau || !!aberto;
+	put(r, '.bt', aberto ? 'O que veio no baú' : !bau ? 'Baú' : bau.bau ? 'Um baú espera por você' : 'Treino: os baús acabaram por agora');
+	put(r, '.rec', bau?.rec ? (bau.antes ? `Recorde! Antes: ${mmss(bau.antes / 1000)}` : 'Primeira vitória aqui') : bau?.antes ? `Recorde: ${mmss(bau.antes / 1000)}` : '');
+	const list = r.querySelector('.bi');
+	list.replaceChildren(...Array.from({ length: LUGARES }, (_x, i) => {
+		const x = aberto?.it[i], el = document.createElement('div');
+		el.className = x ? `bx r${x[2]}` : 'bx vazio';
+		if (x) {
+			const s = Object.assign(document.createElement('span'), { className: 'dg-slot' }), t = Object.assign(document.createElement('span'), { className: 'tx' });
+			ItemSlot.fill(s, x[0], { count: x[1], badges: false });
+			t.append(Object.assign(document.createElement('b'), { className: 'cut', textContent: nome(x[0]), title: nome(x[0]) }), Object.assign(document.createElement('small'), { className: 'cut', textContent: x[3] === 'reg' ? 'entrou no Armário' : x[1] > 1 ? `${x[1]} unidades` : '' }));
+			el.append(s, t);
+			el.style.animationDelay = `${i * 90}ms`;
+		}
+		return el;
+	}));
+}
+async function abreBau() {
+	const id = end?.id, bt = result.getRoot().querySelector('.abre');
+	bt.disabled = true;
+	try {
+		const t = String(await call('dungui', `bau ${id} v${Date.now().toString(36)}`, 15000)), cut = t.indexOf('|');
+		if (t.slice(0, cut) !== 'ok') throw Error(t.slice(cut + 1));
+		aberto = JSON.parse(t.slice(cut + 1));
+		drawBau();
+		if (aberto.cheio) UiTheme.winToast(result, 'A mochila encheu. O resto do baú continua guardado na janela Dungeons.', 'warn');
+		avisar();
+	} catch (error) { bt.disabled = false; UiTheme.winToast(result, error.message || 'O servidor não respondeu.', 'bad'); }
+}
 const put = (r, s, v) => { r.querySelector(s).textContent = v; };
 result.init = function () {
 	const r = this.getRoot();
 	this.draggable('.ft');
 	r.querySelector('.cl').addEventListener('click', () => this.remove());
+	r.querySelector('.abre').addEventListener('click', abreBau);
 	for (const [s, verb] of [['.go', 'sair'], ['.again', 'repetir']]) r.querySelector(s).addEventListener('click', async () => { const why = await ask(verb); if (why) globalThis.__dungeons?.fail(why); else if (result.__active) result.remove(); });
 };
 result.onAppend = function () {
 	const r = this.getRoot(), d = NOSSAS.find(x => x.id === end.id), n = end.g.length, sec = Math.max(1, end.ms / 1000), box = r.querySelector('.big');
 	box.textContent = end.ok ? 'Vitória' : 'Derrota';
 	box.className = `big ${end.ok ? 'ok' : 'bad'}`;
-	put(r, 'p', `${d?.n || 'Dungeon'}, ${DIFS[end.d]}: ${mmss(sec)}, ${end.mortes} morte${end.mortes === 1 ? '' : 's'}.${end.ok ? '' : ` ${end.por} Parou na etapa ${end.e + 1}, ${GUIAS[end.id]?.etapas[end.e]?.t || ''}.`}`);
+	put(r, 'p', `${d?.n || 'Dungeon'}, ${nivelDe(end, d)}: ${mmss(sec)}, ${end.mortes} morte${end.mortes === 1 ? '' : 's'}.${end.ok ? '' : ` ${end.por} Parou na etapa ${end.e + 1}, ${GUIAS[end.id]?.etapas[end.e]?.t || ''}.`}`);
 	const body = r.querySelector('tbody');
 	body.replaceChildren(...[...end.g].sort((a, b) => b[2] - a[2]).map(([name, dead, dmg]) => {
 		const tr = document.createElement('tr');
@@ -142,7 +185,8 @@ result.onAppend = function () {
 		return tr;
 	}));
 	this._host.style.left = `${Math.max(0, (innerWidth - 560) / 2)}px`;
-	this._host.style.top = `${Math.max(0, (innerHeight - 230 - n * 34) / 2)}px`;
+	this._host.style.top = `${Math.max(0, (innerHeight - (end.ok ? 560 : 230) - n * 34) / 2)}px`;
+	drawBau();
 	this.focus?.();
 };
 result.onKeyDown = function (event) { if (event.key !== 'Escape') return true; this.remove(); return false; };
@@ -162,11 +206,15 @@ export function event(json) {
 	}
 	if (m.k === 'area') DungeonAreas.show(m.l.map(([, kind, x, y, r, ms, left, r0, form = 0, ang = 0, w = 0, hide = 0, gid = 0]) => ({ kind, x, y, r, r0, ms, left, form, ang, w, hide, gid })));
 	else if (m.k === 'fala') sayCard({ who: m.q, text: m.t, tone: '#c98af0' }, 5);   // tema: dado (cor da fala do chefe)
-	else if (m.k === 'fim') { end = m; if (result.__active) result.remove(); result.append(); return true; }
+	else if (m.k === 'premio') { bau = m.p; if (result.__active && end?.id === m.id) drawBau(); return true; }
+	else if (m.k === 'minuto') sayCard({ who: 'Borrowed Minute', text: `${m.q} devolveu um instante ao grupo: esta queda não gastou um reviver.`, tone: '#c98af0' }, 5);   // tema: dado (cor da fala)
+	else if (m.k === 'fim') { end = m; bau = aberto = null; if (result.__active) result.remove(); result.append(); return true; }
 	else if (m.k === 'saiu') { off(); return true; }
 	return false;
 }
 export const setCall = fn => { call = fn; };
+/** Roda depois de abrir um baú no resultado (a janela relê a loja e os limites). */
+export const aoAbrir = fn => { avisar = fn; };
 export const inside = () => (last ? last.id : 0);
 export const dungeonLuta = UIManager.addComponent(panel);
 export const dungeonFim = UIManager.addComponent(result);

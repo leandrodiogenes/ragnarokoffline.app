@@ -4309,6 +4309,13 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	b.was_dead = pc_isdead(sd);
 	if (b.mode == Mode::Hunt)
 		session_step(sd, b, now);
+	if (midgard::dungeon_sem_bot(*sd)) {   // #1533: Provação escolhida sem Auto Caça
+		b.target = 0;
+		b.goal_mob = 0;
+		reset_route(b);
+		b.state = "desligado nesta Provacao";
+		return;
+	}
 	if (pc_isdead(sd) && midgard::dungeon_aqui(sd->m)) {   // #1415: quem levanta é a dungeon, e isso gasta um do grupo
 		b.target = 0;
 		b.goal_mob = 0;

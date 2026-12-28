@@ -48,7 +48,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const HTML = `<div class="box"><div class="dg-cf-main"><div class="dg-cf-list"></div><div class="dg-cf-pane"></div></div>
 	<div class="acts"><span class="dg-cf-msg cut"></span><button class="ui-btn ghost dg-cf-def">Voltar ao padrão</button><button class="ui-btn ghost dg-cf-no">Cancelar</button><button class="ui-btn pri dg-cf-ok">Salvar</button></div></div>`;
 
-export function montar(win, { call, salvo }) {
+export function montar(win, { call, salvo, premios = null }) {
 	const box = document.createElement('div');
 	box.className = 'ui-dialog dg-config';
 	box.hidden = true;
@@ -65,7 +65,7 @@ export function montar(win, { call, salvo }) {
 
 	function lista() {
 		const linha = (id, nome, n, off) => `<button class="dg-cf-it ${id === sel ? 'on' : ''} ${off ? 'off' : ''}" data-cf="${id}"><span class="cut">${esc(nome)}</span><small title="${n ? 'Números fora do padrão' : ''}">${off ? 'desligada' : n || ''}</small></button>`;
-		$('.dg-cf-list').innerHTML = linha(0, 'Todas as dungeons', foraGeral()) + cfg.l.map(d => linha(d[0], d[1], fora(d), d[2])).join('');
+		$('.dg-cf-list').innerHTML = (premios ? '<button class="ui-btn dg-cf-pr">Prêmios, dias e loja…</button>' : '') + linha(0, 'Todas as dungeons', foraGeral()) + cfg.l.map(d => linha(d[0], d[1], fora(d), d[2])).join('');
 	}
 	function rodape() {
 		const [ruim] = ruins.keys(), msg = $('.dg-cf-msg'), d = cur(), n = sel ? fora(d) : foraGeral();
@@ -132,7 +132,8 @@ export function montar(win, { call, salvo }) {
 		event.stopPropagation();   // clique fora não fecha: perderia o que foi digitado
 		const b = event.target.closest('button');
 		if (!b || b.disabled || !cfg) return;
-		if (b.dataset.cf) { sel = +b.dataset.cf; desenha(); }
+		if (b.matches('.dg-cf-pr')) fechar().then(() => { if (box.hidden) premios(); });
+		else if (b.dataset.cf) { sel = +b.dataset.cf; desenha(); }
 		else if (b.matches('.dg-cf-no')) fechar();
 		else if (b.matches('.dg-cf-def')) padrao();
 		else if (b.matches('.dg-cf-ok')) salvar();
