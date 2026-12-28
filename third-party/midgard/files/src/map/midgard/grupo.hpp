@@ -128,6 +128,8 @@ int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message);
 /// Personagem sem client terminou de carregar (TABLE_CART). true = é membro do grupo pedido pelo @grupo carregar:
 /// já foi posto ao lado de quem pediu e o timer de loja do autotrade não deve ser ligado.
 bool grupo_loaded(map_session_data& sd);
+/// Está carregando sem client para o grupo ou o lounge? Então ainda não aparece no mapa: falta a mochila, e a aparência sai dela (#1623).
+bool grupo_espera(const map_session_data& sd);
 
 /// LoadEndAck (clif.cpp, junto do atlas_map_loaded): logo depois de uma troca, manda o que o LoadEndAck não manda
 /// (HP, SP, zeny, velocidade, ASPD, alcance, buffs, direção). Sem troca pendente não faz nada.

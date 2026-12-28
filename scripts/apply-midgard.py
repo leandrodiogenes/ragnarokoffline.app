@@ -359,6 +359,11 @@ for marker, anchor, block in [
      '\t\t\tif (sd->state.autotrade) {\n\t\t\t\tclif_parse_LoadEndAck(sd->fd, sd);\n'
      '\t\t\t\tif (!midgard::grupo_loaded(*sd)) // Midgard: membro do grupo (#786) nao e loja do autotrade\n'
      '\t\t\t\tsd->autotrade_tid = add_timer(gettick() + battle_config.feature_autotrade_open_delay, pc_autotrade_timer, sd->id, 0);\n'),
+    # #1623: o carrinho pode chegar antes da mochila, e é com ela que se monta a aparência: aparecia como Novice
+    ('midgard::grupo_espera(',
+     '\t\t\tif (sd->state.autotrade) {\n\t\t\t\tclif_parse_LoadEndAck(sd->fd, sd);\n\t\t\t\tif (!midgard::grupo_loaded(',
+     '\t\t\tif (sd->state.autotrade) {\n\t\t\t\tif (!midgard::grupo_espera(*sd)) // Midgard: so aparece com tudo carregado (#1623)\n'
+     '\t\t\t\tclif_parse_LoadEndAck(sd->fd, sd);\n\t\t\t\tif (!midgard::grupo_loaded('),
 ]:
     if marker in text:
         continue

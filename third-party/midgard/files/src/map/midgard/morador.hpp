@@ -10,7 +10,7 @@
 // - Você saiu do jogo: eles saem junto.
 //
 // @grupoui <req> mora <cid> <0|1> | mora todos | mora ninguem
-// No estado: "mr":[[cid,id no mapa (0 = não está no lounge),pose,"nome",classe,base,"motivo"],...], um por morador da lista.
+// No estado: "mr":[[cid,id no mapa (0 = não está no lounge),pose,"nome",classe,base,"motivo","humor"],...], um por morador da lista.
 
 #ifndef MIDGARD_MORADOR_HPP
 #define MIDGARD_MORADOR_HPP

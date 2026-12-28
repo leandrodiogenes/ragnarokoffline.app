@@ -26,6 +26,7 @@
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
 #include "midgard.hpp"
+#include "prosa.hpp"
 
 namespace midgard {
 
@@ -88,6 +89,8 @@ void cuidar(s_casa& casa, map_session_data& dono, const std::vector<uint32>& lis
 		int32& espera = it->second;
 		++it;
 		if (!s->state.active || (!s->state.pc_loaded && ++espera < 6))
+			continue;
+		if (!grupo_aparece(*s))   // só agora, com a mochila carregada (#1623)
 			continue;
 		if (s->status.party_id != 0 && s->status.party_id == dono.status.party_id && !s->party_joining)
 			party_leave(*s, false);   // ficou na party de quando era do grupo: contaria na divisão da EXP
@@ -248,7 +251,7 @@ std::string morador_json(map_session_data& sd) {
 				motivo = f->second.motivo;
 		o += (o.empty() ? "[" : ",[") + std::to_string(cid) + "," + std::to_string(pronto ? s->id : 0) + "," + std::to_string(pronto ? lounge_pose(cid) : 0) + ",\""
 			+ (s != nullptr ? grupo_jesc(s->status.name) : "") + "\"," + std::to_string(s != nullptr ? s->status.class_ : 0) + "," + std::to_string(s != nullptr ? s->status.base_level : 0)
-			+ ",\"" + grupo_jesc(motivo.c_str()) + "\"]";
+			+ ",\"" + grupo_jesc(motivo.c_str()) + "\",\"" + (s != nullptr ? prosa_humor(cid) : "") + "\"]";
 	}
 	return "[" + o + "]";
 }

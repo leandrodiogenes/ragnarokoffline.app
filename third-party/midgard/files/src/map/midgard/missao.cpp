@@ -30,6 +30,7 @@
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
 #include "midgard.hpp"
+#include "prosa.hpp"
 
 namespace midgard {
 
@@ -321,6 +322,10 @@ void encerra(map_session_data& dono, s_missao& m, const std::string& motivo) {
 	m.motivo = motivo;
 	diz(m, "Fim: " + motivo);
 	const std::vector<s_membro> equipe = m.equipe;
+	std::vector<uint32> quem;
+	for (const s_membro& x : equipe)
+		quem.push_back(x.cid);
+	prosa_missao(m.principal, quem, m.seg, m.quedas);   // #1612: vira assunto no lounge
 	for (const s_membro& x : equipe) {
 		g_de.erase(x.cid);
 		if (map_session_data* s = no_jogo(x); s != nullptr)

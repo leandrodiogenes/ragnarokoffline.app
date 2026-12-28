@@ -46,6 +46,7 @@
 #include "morador.hpp"
 #include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
+#include "prosa.hpp"
 
 namespace midgard {
 
@@ -330,9 +331,7 @@ bool por_em(map_session_data& membro, int16 m, int16 x, int16 y) {
 		clif_standing(membro);
 	if (pc_setpos(&membro, map_id2index(m), px, py, CLR_TELEPORT) != SETPOS_OK)
 		return false;
-	if (membro.prev == nullptr)
-		clif_parse_LoadEndAck(0, &membro);
-	return membro.prev != nullptr;
+	return grupo_aparece(membro);
 }
 
 /// Põe um membro sem client ao lado de `lider`. Personagem sem client não manda o "mapa carregado" (LoadEndAck):
@@ -349,9 +348,7 @@ bool colocar(map_session_data& membro, map_session_data& lider) {
 		clif_standing(membro);
 	if (pc_setpos(&membro, lider.mapindex, x, y, CLR_TELEPORT) != SETPOS_OK)
 		return false;
-	if (membro.prev == nullptr)
-		clif_parse_LoadEndAck(0, &membro);
-	if (membro.prev == nullptr)
+	if (!grupo_aparece(membro))
 		return false;
 	unit_setdir(&membro, unit_getdir(&lider));  // nasce virado para o mesmo lado de quem chamou
 	return true;
@@ -582,7 +579,7 @@ TIMER_FUNC(grupo_troca_timer) {
 /// `limite` = false na volta do grupo ao entrar no jogo (quem já era do grupo continua, mesmo que passe do limite).
 /// `depois` (#1547) = o motivo é passageiro: dá para tentar de novo daqui a pouco.
 /// `morador` (#1598): vai para o lounge sem entrar no grupo; não confere o nível nem as vagas.
-void chegou(map_session_data& s, map_session_data& lider);
+void chegou(map_session_data& s, map_session_data& lider, bool entrando = false);
 void ordenar_grupo(map_session_data& lider);
 std::string carregar(map_session_data& sd, const std::string& alvo, bool limite = true, bool* depois = nullptr, bool morador = false) {
 	auto passa = [depois](const std::string& motivo) {
@@ -721,6 +718,8 @@ std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
 		nxt = morador_achar(sd, std::strtoul(alvo.c_str(), nullptr, 10));   // #1604
 	if (nxt == &sd)
 		return "você já está com esse personagem.";
+	if (nxt != nullptr)
+		prosa_solta(nxt->status.char_id);   // com placa na cabeça (sala de conversa) a troca seria recusada (#1612)
 	if (nxt == nullptr)
 		return "não achei " + alvo + " no seu grupo.";
 	add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(nxt->status.char_id));
@@ -1089,7 +1088,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
 			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(missao_modo(*s, modo_de(*s))) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
 			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
-			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
+			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
 	};
 	for (uint32 cid : membros) {
 		map_session_data* s = map_charid2sd(cid);
@@ -1172,11 +1171,11 @@ TIMER_FUNC(grupo_colocar_timer) {
 		return 0;
 	}
 	g_espera.erase(s->status.char_id);
-	chegou(*s, *lider);
+	chegou(*s, *lider, true);
 	return 0;
 }
 /// Já é do grupo e está pronto: vai para o lugar dele (ao lado de quem chamou, no lounge ou de volta à missão).
-void chegou(map_session_data& s, map_session_data& lider) {
+void chegou(map_session_data& s, map_session_data& lider, bool entrando) {
 	if (const auto ch = g_chega.find(s.status.char_id); ch != g_chega.end()) {   // #1554: a composição disse onde ele fica
 		grupo_lugar_poe(s, ch->second);
 		g_chega.erase(ch);
@@ -1185,12 +1184,14 @@ void chegou(map_session_data& s, map_session_data& lider) {
 	if (lugar == LUGAR_ESPERA || (lugar == LUGAR_MISSAO && missao_id(s) == 0))
 		grupo_lugar_poe(s, lugar = lugar == LUGAR_ESPERA ? LUGAR_JUNTO : LUGAR_DESCANSO);
 	if (lugar == LUGAR_DESCANSO || lugar == LUGAR_MISSAO) {   // #1551: o lugar é lembrado; a missão leva daqui
-		if (!lounge_por(lider, s))
+		grupo_aparece(s);
+		if (!lounge_ficar(lider, s) && !lounge_por(lider, s))   // já está no lounge: sem teleporte (#1623)
 			colocar(s, lider);
 		avisar_widget(&lider, std::string("ok ") + s.status.name + (lugar == LUGAR_MISSAO ? " voltou para a missão." : " entrou e foi descansar."));
 		return;
 	}
-	const bool perto = colocar(s, lider);
+	// #1623: entrou no jogo e já apareceu do seu lado: não precisa pular de uma célula para outra
+	const bool perto = (entrando && s.m == lider.m && distance_bl(&s, &lider) <= 5 && grupo_aparece(s)) || colocar(s, lider);
 	avisar_widget(&lider, std::string(perto ? "ok " : "erro ") + s.status.name
 		+ (perto ? " entrou ao seu lado." : " entrou, mas não consegui pôr ao seu lado: use ⤓ para chamar."));
 }
@@ -1719,6 +1720,12 @@ map_session_data* grupo_achar(const map_session_data& sd, uint32 cid) {
 			return s;
 	return nullptr;
 }
+bool grupo_aparece(map_session_data& s) {
+	// Duas vezes: mudar de lugar quem ainda não apareceu liga o `rewarp`, e o primeiro LoadEndAck só o desliga.
+	for (int32 i = 0; i < 2 && s.prev == nullptr; ++i)
+		clif_parse_LoadEndAck(0, &s);
+	return s.prev != nullptr;
+}
 bool grupo_por_em(map_session_data& s, int16 m, int16 x, int16 y) { return por_em(s, m, x, y); }
 bool grupo_chegando(const map_session_data& s) { return g_espera.count(s.status.char_id) > 0; }
 void grupo_aviso(map_session_data* dono, const std::string& texto) { avisar_widget(dono, texto); }
@@ -2242,6 +2249,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	return 0;
 }
 
+bool grupo_espera(const map_session_data& sd) { return g_carregando.count(sd.status.char_id) > 0; }
 bool grupo_loaded(map_session_data& sd) {
 	auto it = g_carregando.find(sd.status.char_id);
 	if (it == g_carregando.end())
@@ -2278,6 +2286,7 @@ bool grupo_loaded(map_session_data& sd) {
 	salvar_grupo(*lider);   // #788: volta no próximo login
 	// Põe ao lado só depois de carregar tudo: o TABLE_CART pode chegar antes da mochila, e é com ela que o rAthena monta o
 	// visual (status_set_viewdata). Quem nasceu antes aparecia como Novice para os outros até trocar (#799).
+	g_espera[sd.status.char_id] = 0;   // o tique do grupo não mexe nele até lá
 	add_timer(gettick() + 200, grupo_colocar_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(lider->status.char_id));
 	return true;
 }

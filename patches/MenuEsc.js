@@ -172,6 +172,7 @@ const LEGACY = {
 	'caixa-cfg': ['cxpre', 'Preço da Caixa', 'tag', 'caixa de itens'],
 	'config-salvas': ['saves', 'Configurações salvas', 'cloud', 'backup copias'],
 	'tooltips-cfg': ['tips', 'Tooltips', 'info', 'dicas'],
+	'nomes-cfg': ['nomes', 'Nomes dos personagens', 'info', 'nome nomes player players personagem nivel nível classe guilda grupo titulo título mostrar sempre visivel visível cabeça'], // #1611
 	'carta-cfg': ['notif', 'Notificações', 'bell', 'avisos loot carta celebracao som'],
 	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
 	'expcard-cfg': ['expc', 'Cartões de EXP', 'star', 'exp experiencia experiência cartao cartão drop chance abates nivel nível xp'], // épico 47 (#650)

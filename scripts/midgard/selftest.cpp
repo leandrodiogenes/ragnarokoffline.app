@@ -9,6 +9,7 @@
 #include <set>
 #include <vector>
 #include <fstream>
+#include <common/malloc.hpp>
 #include <common/socket.hpp>
 extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include <iterator>
@@ -76,6 +77,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
 #include "morador.hpp"
+#include "prosa.hpp"
 #include "missao.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
@@ -6062,9 +6064,8 @@ void midgard_selftest() {
 				--g_fd;
 			socket_data* const g_old = session[g_fd];
 			socket_data g_s{};
-			std::vector<uint8> g_buf(1 << 20, 0);
-			g_s.wdata = g_buf.data();
-			g_s.max_wdata = g_buf.size();
+			g_s.max_wdata = 1 << 20;
+			CREATE(g_s.wdata, uint8, g_s.max_wdata);   // do alocador do rAthena: o WFIFOSET encolhe e aumenta este bloco
 			g_s.session_data = sd;
 			session[g_fd] = &g_s;
 			const auto g_sdfd = sd->fd;
@@ -6197,7 +6198,7 @@ void midgard_selftest() {
 				obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 3, &it);
 				gu("206 estado g");
 				diga("estado");
-				check("missao: o resumo vai no estado", has("\"ms\":[{\"id\":" + std::to_string(id)) && has("\"b\":1000,\"j\":500") && has("\"ni\":3") && has(",2," + std::to_string(id) + ",7198,0," + std::to_string(m2->id) + "]"));
+				check("missao: o resumo vai no estado", has("\"ms\":[{\"id\":" + std::to_string(id)) && has("\"b\":1000,\"j\":500") && has("\"ni\":3") && has(",2," + std::to_string(id) + ",7198,0," + std::to_string(m2->id) + ",\""));
 				check("missao: exp por hora dos ultimos minutos", ritmo_exp(150998) == 60000);
 				// queda: conta, espera, descansa e volta
 				m2->battle_status.hp = 0;
@@ -6376,10 +6377,163 @@ void midgard_selftest() {
 				ShowInfo("MGT morador: em %s, estado %s\n", map_getmapdata(m2->m)->name, ui_last_reply.substr(0, 900).c_str());
 				check("morador: vive no lounge fora do grupo", morador_e(150998) && !grupo_mesmo(*sd, *m2) && m2->m == lounge_mapa(*sd) && m2->prev != nullptr && grupo_membros(*sd).size() == 1
 					&& has("\"mr\":[[150998," + std::to_string(m2->id) + ",") && grupo_lugar(*m2) != LUGAR_DESCANSO);
+				{   // #1623: quem entra no jogo já no lounge fica onde apareceu; longe da chegada, vai para perto
+					auto entra = [&](int16 x, int16 y) {
+						lounge_solta(150998);
+						pc_setpos(m2, m2->mapindex, x, y, CLR_OUTSIGHT);
+						if (m2->prev == nullptr)
+							clif_parse_LoadEndAck(0, m2);
+						lounge_cuidar(*sd, *m2);
+					};
+					int16 ax = 162, ay = 118;
+					map_search_freecell(nullptr, m2->m, &ax, &ay, 2, 2, 1);
+					entra(ax, ay);
+					const bool fica = m2->x == ax && m2->y == ay && m2->prev != nullptr && lounge_la(150998);
+					int16 lx = 40, ly = 40;
+					map_search_freecell(nullptr, m2->m, &lx, &ly, 30, 30, 1);
+					entra(lx, ly);
+					const bool traz = std::max(std::abs(m2->x - 159), std::abs(m2->y - 120)) <= 12 && m2->prev != nullptr && lounge_la(150998);
+					ShowInfo("MGT lounge entrada: perto %d,%d fica %d; longe %d,%d traz %d (%d,%d)\n", ax, ay, fica, lx, ly, traz, m2->x, m2->y);
+					// quem ainda não apareceu nasce direto no lugar certo, numa chamada só; e o morador espera carregar tudo
+					unit_remove_map_pc(m2, CLR_OUTSIGHT);
+					const bool nasce = m2->prev == nullptr && grupo_por_em(*m2, m2->m, ax, ay) && m2->prev != nullptr && std::max(std::abs(m2->x - ax), std::abs(m2->y - ay)) <= 2;
+					unit_remove_map_pc(m2, CLR_OUTSIGHT);
+					const bool l_carregado = m2->state.pc_loaded;
+					m2->state.pc_loaded = false;
+					morador_tique();
+					const bool espera = m2->prev == nullptr;
+					m2->state.pc_loaded = true;
+					morador_tique();
+					const bool surge = m2->prev != nullptr;
+					m2->state.pc_loaded = l_carregado;
+					ShowInfo("MGT lounge aparece: nasce %d espera %d surge %d\n", nasce, espera, surge);
+					check("lounge: so aparece depois de carregar tudo", nasce && espera && surge && !grupo_espera(*m2));
+					check("lounge: quem entra ja no lounge nao teleporta", fica && traz && std::max(std::abs(lx - 159), std::abs(ly - 120)) > 12);
+				}
 				map_getmapdata(m2->m)->users++;
 				for (int32 k = 0; k < 400; ++k)
 					lounge_cuidar(*sd, *m2);
 				map_getmapdata(m2->m)->users--;
+				{   // A prosa do lounge (#1612): dois moradores conversando, com memória que volta do banco
+					std::string resumo;
+					const std::string ruim = prosa_confere(resumo);
+					ShowInfo("MGT prosa: %s\n", resumo.c_str());
+					for (size_t a = 0, b; a < ruim.size(); a = b + 1) {
+						if ((b = ruim.find('\n', a)) == std::string::npos)
+							b = ruim.size();
+						ShowInfo("MGT prosa problema %s\n", ruim.substr(a, b - a).c_str());
+					}
+					check("prosa: todas as cenas estao certas", ruim.empty());
+					map_session_data* m3 = new map_session_data();
+					m3->status.account_id = m3->id = 2000010;
+					m3->status.char_id = 150994;
+					safestrncpy(m3->status.name, "Prosador", NAME_LENGTH);
+					m3->type = BL_PC;
+					m3->vars_ok = true;
+					m3->group = player_group_db.find(0);
+					m3->regs.vars = i64db_alloc(DB_OPT_BASE);
+					m3->regen.sregen = &m3->sregen;
+					m3->regen.ssregen = &m3->ssregen;
+					m3->class_ = m2->class_;
+					m3->status.class_ = m2->status.class_;
+					m3->status.base_level = 200;
+					m3->status.job_level = 1;
+					m3->state.active = m3->state.pc_loaded = true;
+					m3->vd.look[LOOK_BASE] = 1;
+					std::fill(std::begin(m3->equip_index), std::end(m3->equip_index), static_cast<int16>(-1));
+					Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `midgard_grupo_conta` (`account_id`, `principal_id`, `char_id`, `criado`) VALUES (2000010, 2000001, 150994, NOW())");
+					Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150994, 2000010, 0, 'Prosador', 4256, 200)");
+					m3->m = campo;
+					m3->mapindex = map_id2index(campo);
+					m3->x = m3->y = 150;
+					unit_dataset(m3);
+					m3->battle_status.hp = m3->battle_status.max_hp = 1000;
+					map_addiddb(m3);
+					map_addblock(m3);
+					gu("304 estado");   // relê as contas ligadas
+					gu("304 mora 150994 1");
+					morador_tique(true);
+					morador_tique(true);
+					const size_t la = lounge_gente(*sd).size();
+					const int32 cenas = prosa_test_cenas(*sd, 90);
+					const std::string antes = prosa_test_estado(2000001);
+					ShowInfo("MGT prosa: %zu no lounge, %d cenas, %s\n", la, cenas, antes.c_str());
+					check("prosa: as cenas tocam ate o fim", la == 2 && cenas >= 70);
+					prosa_init();   // como no reinício
+					check("prosa: jeito, humor, relacoes e memoria voltam do banco", prosa_test_estado(2000001) == antes && antes.find("150994:") != std::string::npos && antes.find("| par 150994-150998:") != std::string::npos);
+					item_db.find(4001);
+					prosa_item(*m3, 4001, 1);
+					prosa_morte(*m3, nullptr);
+					const std::string dep = prosa_test_estado(2000001);
+					ShowInfo("MGT prosa: depois %s\n", dep.c_str());
+					check("prosa: carta e queda viram assunto e mexem no humor", dep != antes && !prosa_humor(150994).empty());
+					bool cheia = true;
+					for (int32 k = 0; k < 60; ++k) {
+						const std::string t = prosa_resposta(*sd, *m3);
+						cheia = cheia && !t.empty() && t.find('{') == std::string::npos && t.find('}') == std::string::npos;
+					}
+					check("prosa: sempre responde, sem troca por preencher", cheia);
+					map_getmapdata(m2->m)->users++;   // o diretor de verdade, um segundo por vez
+					for (int32 k = 0; k < 300; ++k)
+						prosa_tique(*sd);
+					map_getmapdata(m2->m)->users--;
+					prosa_solta(150994);
+					prosa_solta(150998);
+					check("prosa: solta quem vai ser assumido", !prosa_ocupado(150994) && !prosa_ocupado(150998) && m3->chatID == 0 && m2->chatID == 0);
+					{   // #1623: um lugar marcado e já ocupado: o outro fica onde está; longe, volta andando; com lugar livre, vai até ele
+						const int16 l_sd = sd->m;
+						sd->m = m2->m;
+						const bool l_town = map_getmapflag(m2->m, MF_TOWN) != 0;   // aqui o hub não tem os mapflags do NPC dele
+						map_setmapflag(m2->m, MF_TOWN, true);
+						int16 px = 158, py = 110;
+						map_search_freecell(nullptr, m2->m, &px, &py, 1, 1, 1);
+						gu("306 lounge por 0 " + std::to_string(px) + " " + std::to_string(py) + " 0 0 1 4");
+						const bool marcou = has("ok|");
+						auto entra = [&](map_session_data* q, int16 x, int16 y) {
+							lounge_solta(q->status.char_id);
+							unit_stop_walking(q, USW_NONE);
+							pc_setpos(q, q->mapindex, x, y, CLR_OUTSIGHT);
+							if (q->prev == nullptr)
+								clif_parse_LoadEndAck(0, q);
+							return lounge_ficar(*sd, *q) && q->x == x && q->y == y && lounge_la(q->status.char_id);
+						};
+						lounge_solta(150998);
+						const bool dono_ponto = entra(m3, px, py) && m3->ud.walktimer == INVALID_TIMER;
+						int16 ax = px + 6, ay = py + 6;
+						map_search_freecell(nullptr, m2->m, &ax, &ay, 2, 2, 1);
+						const bool fica = entra(m2, ax, ay) && m2->ud.walktimer == INVALID_TIMER;
+						int16 lx = px, ly = py + 16;
+						map_search_freecell(nullptr, m2->m, &lx, &ly, 1, 1, 1);
+						const bool anda = entra(m2, lx, ly) && m2->ud.walktimer != INVALID_TIMER;
+						lounge_solta(150994);
+						const bool vai = entra(m2, ax, ay) && m2->ud.walktimer != INVALID_TIMER;
+						unit_stop_walking(m2, USW_NONE);
+						ShowInfo("MGT lounge lugar ocupado: marcou %d dono %d fica %d anda %d (%d,%d) vai %d\n", marcou, dono_ponto, fica, anda, lx, ly, vai);
+						check("lounge: com o lugar ocupado ninguem teleporta", marcou && dono_ponto && fica && anda && vai);
+						// marcar outro lugar não muda ninguém de célula na hora: quem vai, vai andando
+						lounge_solta(150998);
+						entra(m3, px, py);
+						entra(m2, ax, ay);
+						gu("308 lounge por 0 " + std::to_string(px + 3) + " " + std::to_string(py + 3) + " 2 2 1 4");
+						const bool calmo = has("ok|") && m2->x == ax && m2->y == ay && m3->x == px && m3->y == py && lounge_la(150998) && lounge_la(150994);
+						ShowInfo("MGT lounge marcar outro: %s calmo %d\n", ui_last_reply.c_str(), calmo);
+						check("lounge: marcar lugar nao teleporta quem ja esta la", calmo);
+						unit_stop_walking(m2, USW_NONE);
+						unit_stop_walking(m3, USW_NONE);
+						gu("307 lounge limpa");
+						map_setmapflag(m2->m, MF_TOWN, l_town);
+						sd->m = l_sd;
+					}
+					gu("304 mora 150994 0");
+					morador_tique(true);
+					lounge_solta(150994);
+					unit_stop_walking(m3, USW_FIXPOS);
+					if (m3->prev != nullptr)
+						map_delblock(m3);
+					map_deliddb(m3);
+					Sql_QueryStr(mmysql_handle, "DELETE FROM `char` WHERE `char_id` = 150994");
+					Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_grupo_conta` WHERE `char_id` = 150994");
+				}
 				gu("304 fala 150998");
 				const bool fala = has("ok|");
 				gu("305 ficha 150998");
@@ -6551,6 +6705,7 @@ void midgard_selftest() {
 			sd->group = g_grp;
 			sd->status.base_level = g_lv;
 			session[g_fd] = g_old;
+			aFree(g_s.wdata);
 		}
 		ar(sd, "22 vestir 150998 0 0 0 0");
 		midgard::armario_tick(gettick());

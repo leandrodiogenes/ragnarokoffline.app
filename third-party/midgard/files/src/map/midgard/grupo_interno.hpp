@@ -29,6 +29,8 @@ int32 grupo_modo(map_session_data& s);
 std::vector<map_session_data*> grupo_todos(const map_session_data& sd);
 map_session_data* grupo_achar(const map_session_data& sd, uint32 cid);
 /// Põe um membro sem client num ponto livre perto de x,y (0,0 = qualquer ponto do mapa) e termina a chegada por ele.
+/// Termina a chegada de quem não tem client (LoadEndAck). false = ainda não está no mapa.
+bool grupo_aparece(map_session_data& s);
 bool grupo_por_em(map_session_data& s, int16 m, int16 x, int16 y);
 /// Um segundo da vida de um membro sem client perto de `guia`: vem para o mapa dele, não fica longe e caça conforme o modo.
 void grupo_cuidar(map_session_data& s, map_session_data& guia, int32 modo);

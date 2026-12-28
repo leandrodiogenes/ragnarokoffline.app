@@ -42,6 +42,7 @@
 #include "legacy.hpp"
 #include "midgard.hpp"
 #include "missao.hpp"
+#include "prosa.hpp"
 
 namespace midgard {
 
@@ -280,7 +281,7 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 		alquimia_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
 	}
 	if (it != nullptr && (log_type == LOG_TYPE_PICKDROP_PLAYER || log_type == LOG_TYPE_PICKDROP_MONSTER || log_type == LOG_TYPE_MVP))
-		missao_item(sd, it->nameid, amount);
+		missao_item(sd, it->nameid, amount), prosa_item(sd, it->nameid, amount);
 	if (it == nullptr || amount == 0 || !counts(sd))
 		return;
 	switch (log_type) {
@@ -304,6 +305,8 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 }
 
 void obs_workshop(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
+	if (!strcmp(metric, "workshop"))
+		prosa_oficio(sd, kind, detail, qty, amount);   // #1612
 	if (counts(sd))
 		add(sd, metric, kind, detail, qty, amount);
 }
@@ -354,6 +357,7 @@ void obs_death(const map_session_data& sd, block_list* src) {
 	death_notice(sd, src);
 	mvp_player_dead(sd);
 	bossnia_death(const_cast<map_session_data&>(sd));
+	prosa_morte(sd, BL_CAST(BL_MOB, src));   // #1612
 	if (!counts(sd))
 		return;
 	if (src != nullptr && src->type == BL_MOB)
@@ -370,6 +374,7 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
 	if (sd == nullptr || ignored)
 		return;
 	missao_abate(*sd, md);   // #1564
+	prosa_abate(*sd, md);    // #1612
 	if (!counts(*sd))
 		return;
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;

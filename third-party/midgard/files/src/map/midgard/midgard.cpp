@@ -68,6 +68,7 @@
 #include "arsenal.hpp"
 #include "legacy.hpp"
 #include "lounge.hpp"
+#include "prosa.hpp"
 #include "missao.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
@@ -1114,6 +1115,35 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`id`), KEY `principal` (`principal`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 63, "Lounge: jeito, humor, relacoes e memoria", {   // prosa.hpp (#1612); principal = conta principal, a e b = char_id
+			"CREATE TABLE IF NOT EXISTS `midgard_prosa_pj` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `principal` int unsigned NOT NULL,"
+			" `jeito` tinyint NOT NULL, `humor` smallint NOT NULL, `at` bigint NOT NULL,"
+			" `nivel` int NOT NULL, `roupa` bigint NOT NULL,"
+			" PRIMARY KEY (`char_id`), KEY `principal` (`principal`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_prosa_par` ("
+			" `a` int unsigned NOT NULL, `b` int unsigned NOT NULL,"
+			" `principal` int unsigned NOT NULL,"
+			" `afeto` smallint NOT NULL, `divida` int NOT NULL, `pa` int NOT NULL, `pb` int NOT NULL, `vezes` int NOT NULL,"
+			" PRIMARY KEY (`a`, `b`), KEY `principal` (`principal`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_prosa_fato` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `principal` int unsigned NOT NULL,"
+			" `tipo` varchar(24) NOT NULL,"
+			" `a` int unsigned NOT NULL, `b` int unsigned NOT NULL,"
+			" `n` bigint NOT NULL, `txt` varchar(120) NOT NULL, `at` bigint NOT NULL, `usos` int NOT NULL,"
+			" PRIMARY KEY (`id`), KEY `principal` (`principal`, `at`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_prosa_usada` ("
+			" `principal` int unsigned NOT NULL,"
+			" `chave` varchar(24) NOT NULL,"
+			" `at` bigint NOT NULL,"
+			" PRIMARY KEY (`principal`, `chave`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1470,6 +1500,7 @@ void init() {
 	banco_init();  // Banco de itens (épico 82): lê os scripts de NPC num thread
 	missao_init();  // Missões, composições e lounge do Grupo (épico 95): só lê o banco
 	lounge_init();
+	prosa_init();  // conversas do lounge (#1612)
 	armario_init();  // Armário de visuais (épico 69): só lê o banco
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
