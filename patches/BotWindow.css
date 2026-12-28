@@ -270,7 +270,7 @@
 #BotWindow .bw-dot.paused { background: var(--ui-ac); box-shadow: 0 0 6px var(--ui-ac); }
 #BotWindow .bw-live-text { color: var(--ui-tx); }
 #BotWindow .bw-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px; }
-#BotWindow .bw-msg { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
+#BotWindow .bw-msg { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #BotWindow .bw-msg.error { color: var(--ui-bad); }
 #BotWindow .bw-msg.ok { color: var(--ui-ok); }
 

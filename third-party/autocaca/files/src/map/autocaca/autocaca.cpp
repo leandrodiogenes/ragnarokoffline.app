@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -164,10 +165,14 @@ constexpr size_t MAX_SUP_SKILLS = 12;
 /// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
 // #380: NoAp (AP volta lutando), Mount (falcao, warg, dragao, Madogear, Peco, carrinho, elemental), Resource (esferas, zeny).
 // #480-#486: Target (o alvo nao serve: so morto-vivo/chefe), Danger (protecao da perigosa), Combo (fora da janela do combo ou
-// sem o status que ela pede), Zeny (limite de zeny por hora). Os numeros vao para a janela (diagnostico, #491): nao reordenar.
+// sem o status que ela pede), Zeny (limite de zeny por hora). #1607: Refused (o servidor recusou; antes aparecia como recarga).
+// Os numeros vao para a janela (diagnostico, #491): nao reordenar, so acrescentar no fim.
 enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Element, Empty, NoAp, Mount, Resource,
-	Target, Danger, Combo, Zeny, Count };
+	Target, Danger, Combo, Zeny, Refused, Count };
 constexpr int32 WHY_COUNT = static_cast<int32>(SkillWhy::Count);
+constexpr t_tick CAST_LAND_MS = 800;       // #1608: o golpe da ultima habilidade ainda pode estar no ar
+constexpr int32 REFUSED_SKILLS = 2;        // #1607: "So habilidades": tantas habilidades recusadas neste alvo, sem nenhuma sair -> larga
+constexpr int32 REFUSED_TARGETS = 3;       // #1607: tantos alvos largados assim em seguida -> o problema e a habilidade, nao o alvo
 constexpr t_tick DEBUFF_GAP_MS = 5000;     // #482: o mesmo debuff no mesmo alvo no maximo a cada 5 s
 constexpr t_tick DIAG_ALERT_MS = 60000;    // #491: habilidade do rodizio sem sair por 1 min (sem ser recarga) -> aviso
 constexpr t_tick NOPATH_WING_MS = 4000;    // #492: alvo vivo no mapa sem caminho ate ele por 4 s -> Asa
@@ -240,6 +245,8 @@ struct Bot {
 	std::unordered_map<int32, t_tick> portal_bad;  // portal -> nao usar ate
 	bool defend = true;               // enfrentar monstro desmarcado que te ataca
 	std::unordered_map<uint16, int32> skill_fails;  // recusas seguidas por habilidade (o intervalo dobra)
+	std::set<uint16> refused_now;                   // #1607: habilidades que o servidor recusou neste alvo desde a ultima que saiu
+	int32 refused_targets = 0;                      // #1607: alvos seguidos largados por recusa
 	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
 	// ataque (F4)
 	int32 atk_mode = 0;                          // 0 basico, 1 habilidades e basico, 2 so habilidades
@@ -571,6 +578,12 @@ struct MobScan {
 bool mob_valid(const mob_data* md, int16 m, bool mvp_ok = false) {
 	return md != nullptr && md->m == m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
 		&& md->master_id == 0 && !md->special_state.ai && (mvp_ok || md->get_bosstype() != BOSSTYPE_MVP) && midgard::dungeon_alvo(*md);   // #1416: guardião apagado, chefe imune
+}
+
+/// #1607: escondido (Hiding, Cloaking, Chase Walk)? O servidor recusa habilidade e ataque nele, a menos que voce detecte
+/// escondidos (mesma regra do status_check_skilluse).
+bool mob_hidden(const map_session_data* sd, const mob_data* md) {
+	return (md->sc.option & (OPTION_HIDE | OPTION_CLOAK | OPTION_CHASEWALK)) != 0 && !status_has_mode(&sd->battle_status, MD_DETECTOR);
 }
 
 bool wanted(const Bot& b, int32 mob_id) {
@@ -1194,6 +1207,15 @@ bool castable(map_session_data* sd, const Bot& b, uint16 id, uint16 lv, t_tick n
 	return slot_gear(sd, id, lv) == SkillWhy::None && slot_ready(sd, id, lv) == SkillWhy::None;
 }
 
+/// #1607: andando na ultima celula do alcance, o servidor guarda o pedido para o proximo passo e devolve "nao saiu"
+/// (stepaction, unit_skilluse_id2): o bot lia isso como recusa. Para antes de conjurar.
+void stop_to_cast(map_session_data* sd, const block_list* target, uint16 id, uint16 lv) {
+	const unit_data* ud = unit_bl2ud(sd);
+	if (ud != nullptr && ud->walktimer != INVALID_TIMER && target->id != sd->id
+		&& !battle_check_range(sd, target, skill_get_range2(sd, id, lv, true) - 1))
+		unit_stop_walking(sd, USW_FIXPOS);
+}
+
 /// Lanca `id` em `target` (ou no chao dele) com a mesma regra de recarga/castigo do rodizio.
 /// 1 lancou, 2 esperando o atraso de acao (o ataque basico foi parado), 0 o servidor recusou.
 int32 cast_now(map_session_data* sd, Bot& b, uint16 id, uint16 lv, block_list* target, bool ground, t_tick now, bool combo = false) {
@@ -1206,6 +1228,7 @@ int32 cast_now(map_session_data* sd, Bot& b, uint16 id, uint16 lv, block_list* t
 			unit_stop_attack(sd);
 		return 2;
 	}
+	stop_to_cast(sd, target, id, lv);
 	const int32 ok = ground ? unit_skilluse_pos(sd, target->x, target->y, id, lv) : unit_skilluse_id(sd, target->id, id, lv);
 	if (!ok) {
 		int32& f = b.skill_fails[id];
@@ -1290,6 +1313,11 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		b.skill_why = SkillWhy::Casting;
 		return 2;
 	}
+	// #1607: silenciado, congelado...: nada sai e a culpa nao e da habilidade nem do alvo. Espera passar, sem castigo.
+	if (sd->sc.cant.cast) {
+		b.skill_why = SkillWhy::Refused;
+		return 0;
+	}
 	const status_data* st = status_get_status_data(*sd);
 	const int32 sp_pct = st && st->max_sp ? static_cast<int32>(static_cast<int64>(st->sp) * 100 / st->max_sp) : 100;
 	const int32 hp_pct = md->status.max_hp ? static_cast<int32>(static_cast<int64>(md->status.hp) * 100 / md->status.max_hp) : 100;
@@ -1304,6 +1332,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				case SkillWhy::GuardSp: return 5;
 				case SkillWhy::NoAp: return 5;
 				case SkillWhy::Range: return 4;
+				case SkillWhy::Refused: return 4;
 				case SkillWhy::Area: return 3;
 				case SkillWhy::Combo: return 3;
 				case SkillWhy::Element: return 2;
@@ -1403,7 +1432,9 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		}
 		auto rt = b.skill_retry.find(sl.id);
 		if (rt != b.skill_retry.end() && DIFF_TICK(rt->second, now) > 0) {
-			mark(sl.id, SkillWhy::Cooldown);
+			// #1607: o mesmo relogio guarda a recarga de verdade e o castigo de quem foi recusada.
+			auto fl = b.skill_fails.find(sl.id);
+			mark(sl.id, fl != b.skill_fails.end() && fl->second > 0 ? SkillWhy::Refused : SkillWhy::Cooldown);
 			continue;
 		}
 		if (sd->scd.find(sl.id) != sd->scd.end()) {
@@ -1533,6 +1564,8 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				return a;
 			}
 		}
+		if (kind == 0 || kind == 1)
+			stop_to_cast(sd, md, sl.id, lv);
 		const int32 ok = kind == 1 ? unit_skilluse_pos(sd, md->x, md->y, sl.id, lv)
 			: kind == 2 || kind == 3 ? unit_skilluse_id(sd, sd->id, sl.id, lv)
 			: unit_skilluse_id(sd, md->id, sl.id, lv);
@@ -1541,10 +1574,16 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			int32& f = b.skill_fails[sl.id];
 			f = std::min(f + 1, 5);
 			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), SKILL_RETRY_MAX_MS);
-			mark(sl.id, SkillWhy::Cooldown);
+			b.refused_now.insert(sl.id);
+			mark(sl.id, SkillWhy::Refused);
 			continue;
 		}
 		b.skill_fails[sl.id] = 0;
+		b.refused_now.clear();
+		b.refused_targets = 0;
+		// #1609: quem morre no primeiro golpe nunca aparece com menos HP: o abate conta pela habilidade de dano que saiu nele.
+		if (skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK)))
+			b.target_hit = true;
 		{
 			// A recarga so e registrada no fim da conjuracao: ja conta ela aqui.
 			const int32 cd = pc_get_skillcooldown(sd, sl.id, lv);
@@ -1603,6 +1642,7 @@ const char* why_state(SkillWhy w) {
 		case SkillWhy::Danger: return "habilidade perigosa esperando a hora certa";
 		case SkillWhy::Combo: return "esperando o combo";
 		case SkillWhy::Zeny: return "limite de zeny por hora";
+		case SkillWhy::Refused: return "o servidor recusou a habilidade";
 		default: return "nenhuma habilidade serve";
 	}
 }
@@ -1639,8 +1679,35 @@ bool same_party(map_session_data* a, map_session_data* b) {
 /// (com os personagens do grupo) e essas regras so atrapalhavam: o membro em Seguir ficava parado sem poder ajudar, o MVP de
 /// caçada de um membro era largado. Qualquer monstro marcado serve para qualquer bot.
 
+/// #1608: em "So habilidades", alguma habilidade de dano da lista fere este monstro agora? Sem isso o bot ficava parado na
+/// frente de um Sagrado esperando AP para a unica que feria. Conta o elemento, o tipo de alvo e o AP; recarga, SP e item sao
+/// passageiros ou ja tem aviso proprio. nullptr = fere (ou nao da para julgar: lista sem dano, dungeon nossa).
+const char* skills_refuse(map_session_data* sd, const Bot& b, mob_data* md) {
+	if (b.atk_mode != 2 || midgard::dungeon_mob(md->mob_id))   // chefe de dungeon troca de elemento: espera por ele
+		return nullptr;
+	bool any = false, no_ap = false;
+	for (const SkillSlot& sl : b.skills) {
+		const ClassRule* r = class_rule(sl.id);
+		const uint16 lv = sl.on ? slot_level(sd, sl) : 0;
+		if (lv == 0 || skill_kind(sl.id) < 0 || (r != nullptr && (r->danger == Danger::Never || (r->roles & ROLE_AMP)))
+			|| !(skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK))))
+			continue;
+		any = true;
+		if (!target_fits(sl.id, md) || skill_tier(sd, b, sl, lv, md) == 3)
+			continue;
+		if (b.treino || slot_ready(sd, sl.id, lv) != SkillWhy::NoAp)
+			return nullptr;
+		no_ap = true;
+	}
+	return !any ? nullptr : no_ap ? "sem AP para a unica habilidade que o fere" : "suas habilidades nao ferem";
+}
+
 /// Por que a luta nao aceita esse monstro (nullptr = aceita). Vale para lutar e para escolher aonde ir.
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
+	if (mob_hidden(sd, md))
+		return "escondido";
+	if (const char* why = skills_refuse(sd, b, md))
+		return why;
 	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
 		return "imune ao seu ataque";
 	return nullptr;
@@ -1782,8 +1849,35 @@ void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
 	b.target_hp = md->status.hp;
 	b.target_hit = false;
 	b.target_near = 0;
+	b.refused_now.clear();
 	b.goal_mob = 0;
 	reset_route(b);
+}
+
+/// #1607: sem outro alvo por perto, mas com um monstro da lista escondido ao lado: revela com Ruwach ou Sight, se voce tem.
+/// Com o efeito ja ligado nao insiste (quem ele nao revela fica para depois). Verdadeiro = cuidou do tick.
+bool reveal_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (sd->sc.getSCE(SC_RUWACH) != nullptr || sd->sc.getSCE(SC_SIGHT) != nullptr)
+		return false;
+	uint16 id = 0, lv = 0;
+	for (const uint16 s : { static_cast<uint16>(AL_RUWACH), static_cast<uint16>(MG_SIGHT) })
+		if (const uint16 l = pc_checkskill(sd, s); id == 0 && l > 0 && castable(sd, b, s, l, now)) {
+			id = s;
+			lv = l;
+		}
+	if (id == 0)
+		return false;
+	const int32 area = std::max(1, skill_get_splash(id, lv));
+	bool near = false;
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists() && !near; bl = it.next()) {
+		const mob_data* md = reinterpret_cast<mob_data*>(bl);
+		near = cheb(sd->x, sd->y, md->x, md->y) <= area && mob_valid(md, sd->m, b.hunt_mvp) && wanted(b, md->mob_id) && mob_hidden(sd, md);
+	}
+	if (!near || cast_now(sd, b, id, lv, sd, false, now) == 0)
+		return false;
+	b.state = "revelando monstro escondido";
+	return true;
 }
 
 /**
@@ -1874,7 +1968,9 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		md = nullptr;
 	}
 	// #1416: ajudante que cura o chefe passa na frente de tudo, até do alvo de quem ele segue.
-	const int32 primeiro = midgard::dungeon_prioridade(*sd);
+	int32 primeiro = midgard::dungeon_prioridade(*sd);
+	if (mob_data* aj = primeiro != 0 ? map_id2md(primeiro) : nullptr; aj != nullptr && mob_hidden(sd, aj))
+		primeiro = 0;
 	if (primeiro != 0 && primeiro != b.target)
 		if (mob_data* aj = map_id2md(primeiro); aj != nullptr) {
 			set_target(b, aj, true, now);
@@ -1886,6 +1982,20 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 			set_target(b, lm, false, now);
 			md = lm;
 		}
+	}
+	// #1607/#1608: o alvo se escondeu, ou nada da lista o fere agora: vai para outro na hora. Sem deixar de lado por 20 s: quando
+	// ele reaparecer (ou o AP voltar), a escolha normal o pega de novo.
+	// Conjurando, ou com o golpe ainda no ar, espera: se o alvo morrer dele, o abate conta.
+	const unit_data* me = unit_bl2ud(sd);
+	const bool casting = me != nullptr && me->skilltimer != INVALID_TIMER;
+	const bool landing = b.target_hit && me != nullptr && DIFF_TICK(now, me->canact_tick) < CAST_LAND_MS;
+	if (md != nullptr && !casting && (mob_hidden(sd, md) || (!landing && skills_refuse(sd, b, md) != nullptr))) {
+		unit_stop_attack(sd);
+		++b.targets_dropped;
+		b.target = 0;
+		b.goal_mob = 0;
+		reset_route(b);
+		md = nullptr;
 	}
 	// Reavalia: sem alvo, ou alguem comecou a te bater e o alvo atual nao e ele.
 	// #267/#388: com prioridade ligada, quem esta abaixo do topo tambem e reavaliado (um MVP ou chefe que apareceu toma o lugar).
@@ -1907,6 +2017,8 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		}
 	}
 	if (md == nullptr) {
+		if (reveal_step(sd, b, now))
+			return true;
 		b.state = "procurando alvo";
 		return false;  // sem alvo por perto: o explorar leva ate o proximo monstro
 	}
@@ -1951,12 +2063,24 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 			b.target_progress = now;
 			return true;
 		}
+		// #1607: varias habilidades recusadas neste alvo e nenhuma saiu: o problema e ele. Larga e tira o castigo delas, para o
+		// proximo alvo nao comecar parado. Se acontecer com varios alvos seguidos, o castigo fica (a culpa e das habilidades).
+		if (b.refused_now.size() >= static_cast<size_t>(REFUSED_SKILLS) && b.refused_targets < REFUSED_TARGETS && !sd->sc.cant.cast) {
+			for (const uint16 id : b.refused_now) {
+				b.skill_retry.erase(id);
+				b.skill_fails[id] = 0;
+			}
+			b.refused_now.clear();
+			++b.refused_targets;
+			drop_target(b, now, "o servidor recusou a habilidade");
+			return true;
+		}
 		if (battle_check_range(sd, md, reach) && b.skill_why != SkillWhy::Range) {
 			b.goal_mob = 0;
 			reset_route(b);
 			b.state = why_state(b.skill_why);
 			// Recarga e SP passam sozinhos: esperar nao e estar travado.
-			if (b.skill_why == SkillWhy::Cooldown || b.skill_why == SkillWhy::NoSp || b.skill_why == SkillWhy::GuardSp)
+			if (b.skill_why == SkillWhy::Cooldown || b.skill_why == SkillWhy::NoSp || b.skill_why == SkillWhy::GuardSp || sd->sc.cant.cast)
 				b.target_progress = now;
 			return true;
 		}
@@ -4559,7 +4683,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	// Destino e um monstro: chegou perto? morreu? andou?
 	if ((b.mode == Mode::Explore || b.mode == Mode::Hunt) && b.goal_mob != 0) {
 		mob_data* md = map_id2md(b.goal_mob);
-		if (!mob_valid(md, sd->m, b.hunt_mvp)) {
+		if (!mob_valid(md, sd->m, b.hunt_mvp) || (b.mode == Mode::Hunt && mob_hidden(sd, md))) {
 			b.goal_mob = 0;
 			reset_route(b);
 			return;  // o proximo tick escolhe outro
@@ -5368,6 +5492,8 @@ const char* state_code(const Bot* b) {
 	if (s == "habilidade perigosa esperando a hora certa") return "habilidade-perigosa";
 	if (s == "esperando o combo") return "esperando-combo";
 	if (s == "limite de zeny por hora") return "limite-zeny";
+	if (s == "o servidor recusou a habilidade") return "habilidade-recusada";
+	if (s == "revelando monstro escondido") return "revelando";
 	if (s == "gerando recurso") return "gerando-recurso";
 	if (s == "encantando a arma") return "encantando-arma";
 	if (s == "cuidando do homunculo") return "homunculo";
@@ -5684,10 +5810,53 @@ int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
 	return static_cast<int64>(std::max(ratio, 0)) * (hits > 1 ? hits : 1);
 }
 
+/// #1610: HP dos monstros comuns marcados neste mapa (o que cobre 80% deles; chefe e MVP ficam fora). 0 = mapa sem monstro (cidade).
+/// `fit` recebe os mob_id, para saber se uma cura que fere morto-vivo tem em quem sair; `types`, quantos nascem de cada (raca, tamanho).
+int64 map_mob_hp(map_session_data* sd, std::vector<int32>* fit, std::map<std::pair<int32, int32>, int64>* types) {
+	const struct map_data* mapd = map_getmapdata(sd->m);
+	const std::vector<int32> ign = parse_ids(cfg_str(sd, map_key(sd->m)));
+	std::vector<std::pair<int64, int32>> hp;   // HP, quantos nascem
+	int64 total = 0;
+	for (int32 i = 0; mapd != nullptr && i < MAX_MOB_LIST_PER_MAP; ++i) {
+		const spawn_data* sp = mapd->moblist[i];
+		if (sp == nullptr || sp->id <= 0 || std::find(ign.begin(), ign.end(), sp->id) != ign.end())
+			continue;
+		const std::shared_ptr<s_mob_db> db = mob_db.find(sp->id);
+		if (db == nullptr)
+			continue;
+		if (fit != nullptr)
+			fit->push_back(sp->id);
+		if (db->get_bosstype() != BOSSTYPE_NONE)
+			continue;
+		const int32 n = std::max<int32>(1, sp->num);
+		hp.emplace_back(static_cast<int64>(db->status.max_hp), n);
+		if (types != nullptr)
+			(*types)[{ db->status.race, db->status.size }] += n;
+		total += n;
+	}
+	std::sort(hp.begin(), hp.end());
+	int64 seen = 0;
+	for (const auto& [v, n] : hp) {
+		seen += n;
+		if (seen * 10 >= total * 8)
+			return v;
+	}
+	return 0;
+}
+
+/// #1610: quanto um uso prende o personagem (conjuracao + atraso), em ms, com o equipamento e os buffs de agora.
+int32 skill_busy_ms(map_session_data* sd, uint16 id, uint16 lv) {
+	int32 t = skill_castfix(sd, id, lv);
+#ifdef RENEWAL_CAST
+	t = skill_vfcastfix(sd, t, id, lv);
+#endif
+	return std::max(0, t) + std::max(0, skill_delayfix(sd, id, lv));
+}
+
 /// measured (#605, Medidor de DPS): ordena o dano pelo dano real medido por uso contra o tipo do último alvo (raça e tamanho).
 /// Skill sem medida suficiente (menos de 5 usos) fica na fórmula, convertida para dano pela razão das que têm as duas.
 std::string suggest_json(map_session_data* sd, bool measured) {
-	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; int64 pow; };
+	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; int64 pow; bool kills = false; int32 cost = 0; bool ap = false; };
 	std::vector<C> combos, debuffs, single, area, amp, heal;
 	std::vector<uint16> risky;
 	bool magic = false;
@@ -5708,7 +5877,9 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 			risky.push_back(id);
 			continue;
 		}
-		const C c{ id, lv, kind, roles, skill_get_sp(id, lv), skill_power(sd, id, lv) };
+		C c{ id, lv, kind, roles, skill_get_sp(id, lv), skill_power(sd, id, lv) };
+		const s_skill_condition need = skill_get_requirement(sd, id, lv);
+		c.ap = need.ap > 0 || need.ap_rate > 0;
 		const ClassRule* r = class_rule(id);
 		if (roles & ROLE_AMP)
 			amp.push_back(c);
@@ -5727,9 +5898,32 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	}
 	auto by_sp = [](const C& a, const C& b) { return a.sp > b.sp; };
 	std::sort(debuffs.begin(), debuffs.end(), by_sp);
+	// #1610: monstro que morre num uso nao precisa de mais dano, e sim de mais usos.
+	std::vector<int32> fauna;
+	std::map<std::pair<int32, int32>, int64> types;
+	const int64 mob_hp = map_mob_hp(sd, &fauna, &types);
 	std::string med;
 	int32 mrace = 0, msize = 0;
-	if (measured && midgard::dps_last_target(sd->status.char_id, mrace, msize)) {
+	// Contra quem: o tipo mais comum do mapa em que ha medida; senao o do ultimo monstro em que voce bateu. So o ultimo nao servia:
+	// ele some quando o servidor reinicia, e a sugestao caia na formula ate o primeiro golpe.
+	bool has_type = false;
+	if (measured) {
+		int64 most = 0;
+		for (const auto& [t, n] : types) {
+			bool any = false;
+			for (const std::vector<C>* v : { &single, &area })
+				for (const C& c : *v)
+					any = any || midgard::dps_measured(sd->status.char_id, c.id, t.first, t.second) > 0;
+			if (any && n > most) {
+				most = n;
+				mrace = t.first;
+				msize = t.second;
+				has_type = true;
+			}
+		}
+		has_type = has_type || midgard::dps_last_target(sd->status.char_id, mrace, msize);
+	}
+	if (has_type) {
 		int64 sum_m = 0, sum_f = 0;
 		std::unordered_map<uint16, int64> got;
 		for (std::vector<C>* v : { &single, &area })
@@ -5748,6 +5942,10 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				for (C& c : *v) {
 					const auto it = got.find(c.id);
 					c.pow = it != got.end() ? it->second : c.pow * sum_m / sum_f;
+					// So a medida vale (a formula nao e dano), com folga de 2x: o uso medido pode ter pego mais de um monstro.
+					c.kills = it != got.end() && mob_hp > 0 && c.pow >= mob_hp * 2;
+					if (c.kills)
+						c.cost = skill_busy_ms(sd, c.id, c.lv) * 10 / (10 + std::clamp(skill_get_splash(c.id, c.lv), 0, 5));
 				}
 	}
 	// Dano: ordem pelo poder (formula real), empate pelo SP. Area forte entra no rodizio principal mesmo com 1 monstro
@@ -5764,7 +5962,13 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	// Area forte vale 25% a mais na ordem: com poder parecido, a que pega varios vem antes (Gale Storm antes de
 	// Crescive Bolt).
 	auto rank = [&](const C& c) { return is_area(c) && c.pow * 4 >= top_single * 3 ? c.pow * 5 / 4 : c.pow; };
+	const bool one_hit = std::any_of(dmg.begin(), dmg.end(), [](const C& c) { return c.kills; });
 	std::stable_sort(dmg.begin(), dmg.end(), [&](const C& a, const C& b) {
+		// #1610: primeiro as que matam num uso, da que prende menos tempo (area maior desconta) para a que prende mais.
+		if (a.kills != b.kills)
+			return a.kills;
+		if (a.kills && a.cost != b.cost)
+			return a.cost < b.cost;
 		const int64 ra = rank(a), rb = rank(b);
 		return ra != rb ? ra > rb : a.sp > b.sp;
 	});
@@ -5792,6 +5996,12 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		dmg.erase(std::remove_if(dmg.begin(), dmg.end(), not_ske), dmg.end());
 		debuffs.clear();
 	}
+	// A mais forte fica sempre na lista, para chefe e MVP.
+	if (one_hit && dmg.size() > 5) {
+		const auto strongest = std::max_element(dmg.begin(), dmg.end(), [](const C& a, const C& b) { return a.pow < b.pow; });
+		if (strongest - dmg.begin() > 4)
+			std::rotate(dmg.begin() + 4, strongest, strongest + 1);
+	}
 	std::vector<SkillSlot> sk;
 	auto put = [&](const std::vector<C>& v, size_t max, int16 emin) {
 		for (size_t k = 0; k < v.size() && k < max && sk.size() < MAX_ATK_SKILLS; ++k) {
@@ -5801,15 +6011,22 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 			sk.push_back(s);
 		}
 	};
+	// #1610: debuff que so cala, cega, confunde ou deixa lento nao ajuda a matar (Lex Divina, Decrease AGI); e com tudo morrendo num uso,
+	// nenhum ajuda.
+	debuffs.erase(std::remove_if(debuffs.begin(), debuffs.end(), [&](const C& c) {
+		const sc_type sc = skill_get_sc(c.id);
+		return one_hit || sc == SC_SILENCE || sc == SC_BLIND || sc == SC_CONFUSION || sc == SC_DECREASEAGI;
+	}), debuffs.end());
 	put(combos, 4, -1);
 	put(debuffs, 1, -1);
+	const size_t first_dmg = sk.size();
 	size_t taken = 0, weak_area = 0;
 	for (const C& c : dmg) {
-		if (sk.size() >= MAX_ATK_SKILLS || taken >= 4)
+		if (sk.size() >= MAX_ATK_SKILLS || taken >= (one_hit ? 5u : 4u))
 			break;
-		if (top > 0 && c.pow * 10 < top)
+		if (top > 0 && c.pow * 10 < top && !c.kills)
 			continue;
-		const bool strong = !is_area(c) || c.pow * 4 >= top_single * 3;  // area com 75% ou mais da melhor de alvo unico
+		const bool strong = c.kills || !is_area(c) || c.pow * 4 >= top_single * 3;  // area com 75% ou mais da melhor de alvo unico
 		if (!strong && weak_area >= 1)
 			continue;
 		SkillSlot s;
@@ -5819,7 +6036,21 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		++taken;
 		weak_area += strong ? 0 : 1;
 	}
-	put(amp, 1, -1);
+	// #1610: quem gasta AP vem depois de quem nao gasta (as outras e que geram). O Sky Emperor tem a ordem dele (#634).
+	if (!ske)
+		std::stable_partition(sk.begin() + first_dmg, sk.end(), [&](const SkillSlot& s) {
+			return std::none_of(dmg.begin(), dmg.end(), [&](const C& c) { return c.id == s.id && c.ap; });
+		});
+	if (!one_hit)
+		put(amp, 1, -1);
+	// Cura como ataque: so com morto-vivo no mapa (cidade: nao da para saber, entra). Demonio nao conta: para ele so ha a Sanctuary,
+	// lenta e que gasta gema. Com tudo morrendo num uso, nao faz falta.
+	heal.erase(std::remove_if(heal.begin(), heal.end(), [&](const C&) {
+		return one_hit || (mob_hp > 0 && std::none_of(fauna.begin(), fauna.end(), [&](int32 id) {
+			const std::shared_ptr<s_mob_db> db = mob_db.find(id);
+			return db != nullptr && battle_check_undead(db->status.race, db->status.def_ele);
+		}));
+	}), heal.end());
 	put(heal, 1, -1);  // so sai contra morto-vivo
 	const int32 w = sd->status.weapon;
 	const bool caster_weapon = w == W_STAFF || w == W_2HSTAFF || w == W_BOOK;
@@ -5828,6 +6059,17 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	// Suporte: curas, buffs seus, buffs do grupo, limpezas, invocacao, cancao, ressurreicao, campo no chao.
 	const bool party = sd->status.party_id != 0;
 	std::vector<std::pair<int32, SupSlot>> sup;  // (ordem, slot)
+	// #1610: com o preparo ligado, o NPC (Master Buffer) ja da varios buffs por 30 min: ficam fora da lista os que ele da, pelo efeito
+	// (Clementia = Blessing). Lido do script do NPC, entao acompanha o que voce editar nele.
+	Bot cfg;
+	load_cfg(sd, cfg);
+	std::vector<int32> given;
+	if (cfg.prep_death == 1 || cfg.prep_start || cfg.prep_keep)
+		given = midgard::npcedit_efeitos(cfg.prep_npc.c_str());
+	auto npc_gives = [&](int32 sc) { return sc != SC_NONE && std::find(given.begin(), given.end(), sc) != given.end(); };
+	const bool magnificat = npc_gives(SC_MAGNIFICAT) || pc_checkskill(sd, PR_MAGNIFICAT) > 0;
+	std::vector<std::pair<int32, SupSlot>> cures;  // curas: (preferencia, slot); entram as 3 melhores
+	std::vector<SupSlot> cleans;                   // limpezas: so as que tiram algo que as anteriores nao tiram
 	// #610: as 4 posturas do Star Emperor se desligam (EndOnStart): so uma no Suporte. Star Emperor: Universe se aprendida
 	// (as skills SJ_ a contam como as 3), senao Sun. Sky Emperor: Sun (+5% de ATK; a Universe so da +5 nos atributos e as
 	// skills de 4a nao pedem postura), Universe so sem a Sun. Sprint (TK_RUN) fica manual: correr sozinho tira o bot do lugar.
@@ -5853,15 +6095,37 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		}
 		if (slot_gear(sd, id, lv) != SkillWhy::None)
 			continue;  // falta o item (gema...) ou a arma: nao sugere
+		if (npc_gives(skill_get_sc(id)))
+			continue;
+		if (id == AB_OFFERTORIUM && magnificat)
+			continue;  // um desliga o outro
+		if (modo == 2 && id == AB_DUPLELIGHT)
+			continue;  // so sai no ataque basico
+		// Ruwach e Sight o bot ja usa sozinho quando ha escondido por perto (#1607): na lista, sairiam a cada 10 s. O efeito do Oratio fica
+		// no monstro, entao como buff seu nunca pega. O Clearance apaga tambem os buffs bons (Blessing, os do NPC...).
+		if (id == AL_RUWACH || id == MG_SIGHT || id == AB_ORATIO || id == AB_CLEARANCE)
+			continue;
+		if (cat == 4 && skill_get_requirement(sd, id, lv).itemid[0] != 0)
+			continue;  // Safety Wall: uma gema por luta; quem quiser poe a mao
+		if (!party && ((id == CD_RELIGIO && !magic) || (id == CD_BENEDICTUM && magic)))
+			continue;  // sozinho: Religio e para magia, Benedictum para dano fisico
 		SupSlot s;
 		s.id = id;
 		const bool self = support_self(id);
 		int32 order = 9;
 		switch (cat) {
-			case 1: order = 0; s.dest = party && !self ? 1 : 0; s.lim = party ? 70 : 60; break;
+			case 1: {
+				s.dest = !self ? 1 : 0;   // "No grupo" sem grupo vale so para voce, e ja serve quando o grupo chegar
+				s.lim = party ? 70 : 60;
+				// #1610: 3 curas bastam, a mais forte primeiro (o SP que custa). A que so sai em voce vem depois das que servem ao
+				// grupo; a que gasta item ou fica no chao, so se faltar outra.
+				const bool item = skill_get_requirement(sd, id, lv).itemid[0] != 0 || feet_family(id) != 0;
+				cures.emplace_back((item ? 100000 : 0) + (self ? 10000 : 0) - skill_get_sp(id, lv), s);
+				continue;
+			}
 			case 0: {
-				order = self ? 1 : 2;
-				s.dest = party && !self ? 1 : 0;
+				order = self ? 2 : 3;
+				s.dest = !self ? 1 : 0;
 				// Buff de 100 AP ou mais (Calamity Gale 120): so contra chefe/MVP; o AP quase nunca sobra para usar sempre.
 				const s_skill_condition need = skill_get_requirement(sd, id, lv);
 				const status_data* st = status_get_status_data(*sd);
@@ -5871,14 +6135,37 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY;
 				break;
 			}
-			case 2: order = 3; s.dest = party && !self ? 1 : 0; break;
-			case 6: order = 4; break;
-			case 5: order = 5; break;
-			case 3: order = 6; s.dest = 1; if (!party) continue; break;
+			case 2: s.dest = !self ? 1 : 0; cleans.push_back(s); continue;
+			case 6: order = 5; break;
+			case 5: order = 6; break;
+			case 3: order = 1; s.dest = 1; break;   // logo depois das curas; sozinho nao faz nada, com grupo levanta quem cair
 			case 4: order = 7; break;
 			default: break;
 		}
 		sup.emplace_back(order, s);
+	}
+	std::stable_sort(cures.begin(), cures.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	for (size_t k = 0; k < cures.size() && k < 3; ++k)
+		sup.emplace_back(0, cures[k].second);
+	// Cinco limpezas enchiam a lista repetindo os mesmos status: entra primeiro a que mais tira, e as outras so se somarem algo.
+	std::set<sc_type> cleaned;
+	for (size_t n = 0; n < 3; ++n) {
+		const SupSlot* best = nullptr;
+		size_t most = 0;
+		for (const SupSlot& s : cleans) {
+			size_t add = 0;
+			for (const sc_type sc : skill_cures(s.id))
+				add += cleaned.count(sc) == 0 ? 1 : 0;
+			if (add > most) {
+				most = add;
+				best = &s;
+			}
+		}
+		if (best == nullptr)
+			break;
+		for (const sc_type sc : skill_cures(best->id))
+			cleaned.insert(sc);
+		sup.emplace_back(4, *best);
 	}
 	std::stable_sort(sup.begin(), sup.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 	std::vector<SupSlot> sups;
@@ -5891,7 +6178,8 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	for (uint16 id : risky)
 		rk += (rk.empty() ? "" : ",") + std::to_string(id);
 	return "{\"modo\":" + std::to_string(modo) + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
-		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_)
+		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_) + ",\"hp1\":" + std::to_string(one_hit ? mob_hp : 0)
+		+ ",\"npc\":" + std::to_string(given.size())
 		+ (measured ? ",\"med\":{\"race\":" + std::to_string(mrace) + ",\"size\":" + std::to_string(msize) + ",\"sk\":[" + med + "]}" : std::string()) + "}";
 }
 
@@ -8857,6 +9145,23 @@ std::string autocaca_test_caca(map_session_data* sd, int64 now) {
 	if (it == g_mvph.end())
 		return "-|||" + mvph_reply(sd);
 	return std::to_string(it->second.phase) + "|" + it->second.cur.map + "|" + join_ids(it->second.mobs) + "|" + mvph_reply(sd);
+}
+
+void autocaca_test_want(map_session_data* sd, const std::vector<int32>& want) {
+	if (auto it = autocaca::g_bots.find(sd->status.char_id); it != autocaca::g_bots.end()) {
+		it->second.want = want;
+		it->second.treino = false;
+	}
+}
+
+std::string autocaca_test_placar(map_session_data* sd) {
+	const auto it = autocaca::g_bots.find(sd->status.char_id);
+	return it == autocaca::g_bots.end() ? "" : std::to_string(it->second.kills) + "|" + std::to_string(it->second.target) + "|" + it->second.state;
+}
+
+std::string autocaca_test_sugerir(map_session_data* sd, bool measured, bool prep) {
+	autocaca::cfg_put_str(sd, "prep.cfg", prep ? "1:3:1:1:0:0" : "0:3:0:0:0:0");
+	return autocaca::suggest_json(sd, measured);
 }
 
 std::string autocaca_test_turno(map_session_data* sd) {

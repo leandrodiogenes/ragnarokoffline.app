@@ -95,6 +95,8 @@ void npcedit_garante(const std::string& key, const std::string& name, int32 spri
 /// perfis do Auto Caça, leva ao que veio dele (#1506), mesmo que o GM o renomeie. Com vários lugares, o primeiro. nullptr = não está no jogo.
 npc_data* npcedit_acha(const char* name);
 constexpr const char* NPC_BUFFER = "Master Buffer#hub";
+/// Efeitos (números SC_*) que o script desse NPC dá, lidos do sc_start/sc_start4 dele (#1610). Vazio = não é do editor ou não dá nenhum.
+std::vector<int32> npcedit_efeitos(const char* name);
 /// De quem é a loja escondida `shop` (midgard_shop_<id>)? false = não é do editor.
 bool npcedit_loja(const std::string& shop, s_oficio_npc& out);
 

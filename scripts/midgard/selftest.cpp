@@ -107,6 +107,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "oficio_npc.hpp"
 #include "npcvida.hpp"
 #include "treino.hpp"
+#include "dpsmeter.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
 
@@ -7726,6 +7727,190 @@ void midgard_selftest() {
 			ShowInfo("MGT chefes: %s\n", ch.substr(0, 400).c_str());
 		}
 		sd->type = tipo_antes;
+	}
+	{  // Auto Caça (#1607 a #1610): alvo escondido, alvo que a lista não fere, abate num golpe só e o Sugerir da Cardinal
+		map_session_data* p = new map_session_data();
+		p->status.account_id = 2000031;
+		p->status.char_id = 150971;
+		safestrncpy(p->status.name, "Tiffa", NAME_LENGTH);
+		p->status.base_level = 257;
+		p->status.class_ = JOB_CARDINAL;
+		p->class_ = pc_jobid2mapid(JOB_CARDINAL);
+		p->status.weapon = W_STAFF;
+		p->vars_ok = true;
+		p->group = player_group_db.find(0);
+		p->regs.vars = i64db_alloc(DB_OPT_BASE);
+		p->type = BL_PC;
+		p->id = p->status.account_id;
+		p->max_weight = 100000;
+		p->vd.look[LOOK_BASE] = JOB_CARDINAL;
+		std::fill(std::begin(p->equip_index), std::end(p->equip_index), static_cast<int16>(-1));
+		unit_dataset(p);
+		p->state.active = p->state.pc_loaded = true;
+		p->status.hp = p->status.max_hp = 50000;
+		status_data& bs = p->battle_status;
+		bs.hp = bs.max_hp = 50000;
+		bs.sp = bs.max_sp = 20000;
+		bs.max_ap = 200;
+		bs.speed = 150;
+		bs.mode = static_cast<e_mode>(MD_CANMOVE | MD_CANATTACK);
+		bs.def_ele = ELE_NEUTRAL;
+		bs.ele_lv = 1;
+		const auto learn = [&](uint16 id, uint8 lv) { s_skill& k = p->status.skill[skill_get_index(id)]; k.id = lv != 0 ? id : 0; k.lv = lv; k.flag = SKILL_FLAG_PERMANENT; };
+		const int16 m = map_mapname2mapid("prt_fild08");
+		int16 x0 = 0, y0 = 0;   // um corredor livre de 16 células
+		for (int16 y = 100; y < 300 && x0 == 0; ++y)
+			for (int16 x = 60; x < 300 && x0 == 0; ++x) {
+				bool livre = true;
+				for (int16 d = -2; d < 15 && livre; ++d)
+					for (int16 e = -2; e <= 2 && livre; ++e) livre = map_getcell(m, x + d, y + e, CELL_CHKPASS);
+				if (livre) { x0 = x; y0 = y; }
+			}
+		p->m = m; p->x = x0; p->y = y0;
+		map_addiddb(p);
+		map_addblock(p);
+		const auto nasce = [&](int32 id, int16 dx) {
+			mob_data* md = map_id2md(mob_once_spawn(nullptr, m, x0 + dx, y0, "--ja--", id, 1, "", SZ_SMALL, AI_NONE));
+			if (md != nullptr) map_moveblock(md, x0 + dx, y0, gettick());
+			return md;
+		};
+		const auto para = [&]() {
+			if (p->ud.skilltimer != INVALID_TIMER) unit_skillcastcancel(p, 0);
+			unit_stop_walking(p, USW_NONE);
+			p->ud.canact_tick = p->ud.canmove_tick = 0;
+		};
+		const auto volta = [&]() { para(); map_moveblock(p, x0, y0, gettick()); };
+		const auto turnos = [&](int32 n) { std::string e; for (int32 i = 0; i < n; ++i) { e = autocaca_test_turno(p); if (e == "usando habilidade") break; } return e; };
+		const auto alvo = [&]() { const std::string s = autocaca_test_placar(p); return std::atoi(s.c_str() + s.find('|') + 1); };
+		learn(AB_JUDEX, 10);
+		mob_data* perto = nasce(1752, 1);
+		mob_data* longe = nasce(1752, 5);
+		check("bot 1607: cenario montado", x0 != 0 && perto != nullptr && longe != nullptr);
+		if (perto != nullptr && longe != nullptr) {
+			perto->sc.option |= OPTION_HIDE;
+			autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
+			autocaca_test_want(p, { 1752 });
+			std::string e = turnos(3);
+			ShowInfo("MGT bot 1607: %s (escondido %d, visivel %d) %s\n", autocaca_test_placar(p).c_str(), perto->id, longe->id, e.c_str());
+			check("bot 1607: ignora o escondido ao lado e ataca o visivel", e == "usando habilidade" && alvo() == longe->id);
+			// #1609: morre no primeiro golpe, sem nunca aparecer com menos HP
+			para();
+			longe->status.hp = 0;
+			autocaca_test_turno(p);
+			const std::string placar = autocaca_test_placar(p);
+			unit_free(longe, CLR_OUTSIGHT);
+			check("bot 1609: abate num golpe so de habilidade conta", placar.rfind("1|", 0) == 0);
+			volta();
+			e = turnos(2);
+			const bool larga = alvo() == 0 && e != "habilidade em recarga" && e != "usando habilidade";
+			learn(AL_RUWACH, 1);
+			volta();
+			e = autocaca_test_turno(p);
+			ShowInfo("MGT bot 1607: so o escondido: larga %d, com Ruwach %s, efeito %d\n", larga, e.c_str(), p->sc.getSCE(SC_RUWACH) != nullptr);
+			check("bot 1607: so com o escondido, nao fica preso nele; com Ruwach, revela", larga && e == "revelando monstro escondido" && p->sc.getSCE(SC_RUWACH) != nullptr);
+			status_change_end(p, SC_RUWACH);
+			// o alvo atual se esconde no meio da luta
+			perto->sc.option = 0;
+			learn(AL_RUWACH, 0);
+			volta();
+			autocaca_test_end(p);
+			autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
+			autocaca_test_want(p, { 1752 });
+			turnos(3);
+			const bool pegou = alvo() == perto->id;
+			para();
+			perto->sc.option |= OPTION_HIDE;
+			autocaca_test_turno(p);
+			check("bot 1607: o alvo que se esconde e largado", pegou && alvo() == 0);
+			// conjurar na última célula do alcance, ainda andando
+			unit_free(perto, CLR_OUTSIGHT);
+			volta();
+			mob_data* borda = nasce(1752, 11);
+			autocaca_test_end(p);
+			autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
+			autocaca_test_want(p, { 1752 });
+			unit_walktoxy(p, x0 - 2, y0, 0);
+			const bool andando = p->ud.walktimer != INVALID_TIMER;
+			e = autocaca_test_turno(p);
+			ShowInfo("MGT bot 1607: na borda, andando %d: %s\n", andando, e.c_str());
+			check("bot 1607: na borda do alcance, para e conjura", borda != nullptr && andando && e == "usando habilidade" && p->ud.skilltimer != INVALID_TIMER);
+			if (borda != nullptr) unit_free(borda, CLR_OUTSIGHT);
+			// #1608: Sagrado, que só o Procella (15 AP) fere
+			volta();
+			learn(CD_PNEUMATICUS_PROCELLA, 10);
+			mob_data* anjo = nasce(1754, 4);
+			mob_data* skogul = nasce(1752, 7);
+			autocaca_test_end(p);
+			autocaca_test_begin(p, 1754, { AB_JUDEX, CD_PNEUMATICUS_PROCELLA }, false);
+			autocaca_test_want(p, { 1752, 1754 });
+			bs.ap = 0;
+			e = turnos(3);
+			const bool pula = skogul != nullptr && alvo() == skogul->id && e == "usando habilidade";
+			volta();
+			if (skogul != nullptr) unit_free(skogul, CLR_OUTSIGHT);
+			e = turnos(3);
+			const bool sem = alvo() == 0 && e != "sem AP para a habilidade";
+			volta();
+			bs.ap = 20;
+			e = turnos(3);
+			ShowInfo("MGT bot 1608: pula %d, sozinho %d, com AP %s\n", pula, sem, e.c_str());
+			check("bot 1608: sem AP pula o que so o Procella fere, e com AP ataca", pula && sem && anjo != nullptr && alvo() == anjo->id && e == "usando habilidade");
+			volta();
+			autocaca_test_end(p);
+			// #1610: a sugestão, com o dano medido da TiffaCura e Blue Gemstone na mochila (sem o item, a habilidade nem é candidata)
+			p->inventory.u.items_inventory[0].nameid = 717;
+			p->inventory.u.items_inventory[0].amount = 50;
+			p->inventory.u.items_inventory[0].identify = 1;
+			p->inventory_data[0] = item_db.find(717).get();
+			p->sc.option = 0;
+			for (const uint16 id : { PR_LEXDIVINA, PR_LEXAETERNA, AB_ADORAMUS, AB_JUDEX, CD_ARBITRIUM, CD_FRAMEN, CD_PNEUMATICUS_PROCELLA, AL_HEAL, AB_HIGHNESSHEAL, AB_CHEAL, AB_RENOVATIO,
+				CD_DILECTIO_HEAL, PR_SANCTUARY, AL_RUWACH, AL_ANGELUS, PR_IMPOSITIO, PR_MAGNIFICAT, AB_CLEMENTIA, AB_CANTO, CD_RELIGIO, AB_OFFERTORIUM,
+				AL_DECAGI, ALL_RESURRECTION, AB_ORATIO, AB_CLEARANCE, AL_CURE, PR_STRECOVERY, AB_LAUDAAGNUS, AB_LAUDARAMUS, MG_SAFETYWALL })
+				learn(id, static_cast<uint8>(std::min<int32>(skill_get_max(id), 10)));
+			const std::pair<uint16, int64> MED[] = { { CD_PNEUMATICUS_PROCELLA, 26600000 }, { CD_ARBITRIUM, 18500000 }, { CD_FRAMEN, 3700000 }, { AB_ADORAMUS, 2400000 }, { AB_JUDEX, 448000 } };
+			mob_data* saco = nasce(1752, 3);
+			for (const auto& [id, dano] : MED)
+				for (int32 i = 0; i < 6 && saco != nullptr; ++i) {
+					midgard::dps_scope s(p, saco, id);
+					Damage d{};
+					d.damage = dano;
+					s.done(d);
+					midgard::dps_cast(*p, id, 0, 0);
+				}
+			if (saco != nullptr) unit_free(saco, CLR_OUTSIGHT);
+			if (mob_data* outro = nasce(1002, 3); outro != nullptr) {   // o último golpe foi noutro tipo de monstro: vale o do mapa
+				midgard::dps_scope s(p, outro, AB_JUDEX);
+				Damage d{};
+				d.damage = 10;
+				s.done(d);
+				unit_free(outro, CLR_OUTSIGHT);
+			}
+			if (anjo != nullptr) unit_free(anjo, CLR_OUTSIGHT);
+			map_delblock(p);
+			p->m = map_mapname2mapid("odin_tem02");
+			const std::string com = autocaca_test_sugerir(p, true, true), semp = autocaca_test_sugerir(p, true, false), formula = autocaca_test_sugerir(p, false, true);
+			ShowInfo("MGT bot 1610 com preparo: %s\n", com.c_str());
+			ShowInfo("MGT bot 1610 sem preparo: %s\n", semp.c_str());
+			ShowInfo("MGT bot 1610 pela formula: %s\n", formula.c_str());
+			const auto pos = [](const std::string& s, const char* parte, int32 id) {   // -1 = não está na lista
+				const size_t a = s.find(parte), f = s.find("]]", a), i = s.find("[" + std::to_string(id) + ",", a);
+				return a == std::string::npos || i == std::string::npos || i > f ? -1 : static_cast<int32>(i);
+			};
+			const auto atk = [&](int32 id) { return pos(com, "\"sk\":", id); };
+			const auto sup = [&](const std::string& s, int32 id) { return pos(s, "\"sup\":", id); };
+			check("bot 1610: Judex e Adoramus entram, Lex Divina e Lex Aeterna saem", atk(AB_JUDEX) > 0 && atk(AB_ADORAMUS) > 0 && atk(CD_ARBITRIUM) > 0 && atk(CD_FRAMEN) > 0 && atk(PR_LEXDIVINA) < 0 && atk(PR_LEXAETERNA) < 0);
+			check("bot 1610: o Procella vem depois de quem gera AP, e cura que fere morto-vivo so onde ha morto-vivo", atk(CD_PNEUMATICUS_PROCELLA) > std::max({ atk(AB_JUDEX), atk(AB_ADORAMUS), atk(CD_ARBITRIUM), atk(CD_FRAMEN) }) && atk(AB_HIGHNESSHEAL) < 0 && atk(PR_SANCTUARY) < 0 && pos(formula, "\"sk\":", PR_SANCTUARY) < 0);
+			bool npc = true;
+			for (const int32 id : { AL_ANGELUS, PR_IMPOSITIO, PR_MAGNIFICAT, AB_CLEMENTIA, AB_CANTO }) npc = npc && sup(com, id) < 0 && sup(semp, id) > 0;
+			check("bot 1610: com o preparo, fica fora o que o Master Buffer da; sem ele, continua", npc && sup(com, AB_RENOVATIO) < 0 && sup(com, CD_RELIGIO) > 0);
+			check("bot 1610: Decrease AGI nunca entra, nem pela formula", atk(AL_DECAGI) < 0 && pos(formula, "\"sk\":", AL_DECAGI) < 0);
+			check("bot 1610: Resurrection entra depois das curas, mesmo sem grupo", sup(com, ALL_RESURRECTION) > sup(com, AL_HEAL) && sup(com, ALL_RESURRECTION) < sup(com, CD_RELIGIO) && com.find("[2051,0,1,1,60,0]") != std::string::npos);
+			check("bot 1610: sem Clearance (apaga os buffs), Oratio, Ruwach e Safety Wall; limpezas sem repetir", sup(com, AB_CLEARANCE) < 0 && sup(com, AB_ORATIO) < 0 && sup(com, AL_RUWACH) < 0 && sup(com, MG_SAFETYWALL) < 0
+				&& sup(com, PR_STRECOVERY) > 0 && sup(com, AL_CURE) > 0 && sup(com, AB_LAUDAAGNUS) > 0 && sup(com, AB_LAUDARAMUS) < 0);
+			check("bot 1610: tres curas, sem a que gasta gema, e sem Offertorium com o Magnificat", sup(com, AB_HIGHNESSHEAL) > 0 && sup(com, CD_DILECTIO_HEAL) > 0 && sup(com, AL_HEAL) > 0 && sup(com, AB_CHEAL) < 0 && sup(com, PR_SANCTUARY) < 0 && sup(com, AB_OFFERTORIUM) < 0);
+		} else
+			map_delblock(p);
+		map_deliddb(p);
 	}
 	{  // Banco (#1424): item que o script põe no chão conta como caminho
 		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");

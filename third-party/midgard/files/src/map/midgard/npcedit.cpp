@@ -1704,6 +1704,30 @@ void buffer_grupo() {
 }
 }  // namespace
 
+std::vector<int32> npcedit_efeitos(const char* name) {
+	std::vector<int32> out;
+	const std::string want = std::string(name).substr(0, std::string(name).find('#'));
+	auto it = g_saved.end();
+	if (std::string(name) == NPC_BUFFER)
+		it = g_saved.find(static_cast<int32>(config_int("npcedit", "buffer", 0)));
+	for (auto s = g_saved.begin(); it == g_saved.end() && s != g_saved.end(); ++s)
+		if (s->second.npc.name == want)
+			it = s;
+	if (it == g_saved.end())
+		return out;
+	const std::string body = body_of(it->first, it->second.npc);
+	for (size_t at = body.find("sc_start"); at != std::string::npos; at = body.find("sc_start", at + 1)) {
+		size_t a = at + 8;
+		while (a < body.size() && std::isdigit(static_cast<unsigned char>(body[a]))) ++a;   // sc_start2, sc_start4
+		while (a < body.size() && (std::isspace(static_cast<unsigned char>(body[a])) || body[a] == '(')) ++a;
+		size_t e = a;
+		while (e < body.size() && (std::isalnum(static_cast<unsigned char>(body[e])) || body[e] == '_')) ++e;
+		int64 sc = 0;
+		if (body.compare(a, 3, "SC_") == 0 && script_get_constant(body.substr(a, e - a).c_str(), &sc))
+			out.push_back(static_cast<int32>(sc));
+	}
+	return out;
+}
 npc_data* npcedit_acha(const char* name) {
 	if (npc_data* nd = npc_name2id(name); nd != nullptr)
 		return nd;

@@ -67,10 +67,12 @@ const STATES = {
 	atacando: ['Atacando {alvo}', 'O bot está lutando contra {alvo}.'],
 	'alvo-inalcancavel': ['Alvo fora de alcance', 'O monstro escolhido não tinha caminho (ou o bot não conseguiu acertá-lo). Ele procura outro.'],
 	'alvo-imune': ['Alvo imune ao seu ataque', 'O elemento do seu ataque não fere esse monstro. O bot procura outro; ligue "Atacar mesmo sem causar dano" para bater assim mesmo.'],
-	'sem-alvo-valido': ['Sem alvo válido', 'Nenhum monstro serve agora: estão desmarcados, imunes ao seu ataque ou longe demais. Revise a lista ou mude de mapa.'],
+	'sem-alvo-valido': ['Sem alvo válido', 'Nenhum monstro serve agora: estão desmarcados, escondidos, imunes ao seu ataque (ou às suas habilidades) ou longe demais. Revise a lista ou mude de mapa.'],
 	'suspenso-manual': ['Pausado: você está no comando', 'Você mexeu no personagem, então o bot esperou. Ele volta sozinho 3 s depois do seu último comando.'],
 	'usando-habilidade': ['Usando habilidade em {alvo}', 'O bot está usando as habilidades da aba Ataque, em rodízio.'],
 	'habilidade-em-recarga': ['Habilidade em recarga', 'As habilidades da lista ainda estão em recarga. O bot usa de novo assim que ficarem prontas.'],
+	'habilidade-recusada': ['O servidor recusou a habilidade', 'As habilidades não saíram neste alvo (silenciado, sem linha livre, falta de um requisito). O bot tenta de novo em alguns segundos ou vai para outro monstro.'],
+	revelando: ['Revelando monstro escondido', 'Não há outro alvo por perto e um monstro da lista está escondido ao lado: o bot usou Ruwach ou Sight para ele aparecer.'],
 	'sem-sp-para-habilidade': ['Sem SP para a habilidade', 'O SP não paga nenhuma habilidade da lista. O SP volta sozinho (ou com poção, na fase F5) e o bot usa de novo.'],
 	'guardando-sp': ['Guardando SP para os buffs', 'O SP está abaixo do limite de "Guardar SP para os buffs" (aba Ataque): o bot não usa habilidade de ataque até o SP voltar.'],
 	'condicao-da-habilidade': ['Condição da habilidade não vale agora', 'Todas as habilidades da lista estão fora por uma condição sua (HP do alvo, inimigos, efeito no alvo).'],
@@ -152,7 +154,7 @@ function el(tag, className, text) {
 function message(text, kind) {
 	const m = $('.bw-msg');
 	if (!m) return;
-	m.textContent = text || '';
+	m.textContent = m.title = text || '';   // uma linha só: texto longo não aumenta o rodapé; inteiro no title e no aviso
 	m.className = `bw-msg ${kind || ''}`;
 	UiTheme.winResult(BotWindow, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
@@ -646,7 +648,9 @@ async function suggest(part) {
 		const medText = !d.med ? '' : !med.length ? ' Sem alvo medido ainda: ordem pela fórmula.' : got.length
 			? ` Ordem pelo dano medido contra ${races[d.med.race] || '?'} · ${['Pequeno', 'Médio', 'Grande'][d.med.size] || '?'} (${got.length} de ${med.length} skills medidas).`
 			: ' Nenhuma skill com 5 usos medidos contra esse tipo: ordem pela fórmula.';
-		message(`Sugestão montada (${where}).${medText} Confira e clique em Salvar.`
+		const oneText = part !== 'sup' && d.hp1 ? ` Os monstros daqui (${Number(d.hp1).toLocaleString('pt-BR')} de HP) morrem num uso: primeiro as mais rápidas.` : '';
+		const npcText = part !== 'atk' && d.npc ? ' Os buffs que o NPC do preparo já dá ficaram de fora.' : '';
+		message(`Sugestão montada (${where}).${oneText || medText}${npcText} Confira e clique em Salvar.`
 			+ (perig.length ? ` Perigosas que ficaram de fora: ${perig.slice(0, 4).join(', ')}${perig.length > 4 ? '...' : ''}.` : ''), 'ok');
 	} catch (e) {
 		message(`Não foi possível sugerir: ${e.message}`, 'error');
@@ -677,7 +681,7 @@ function drawCls() {
 let diagNow = [];   // [id, vezes, motivo mais comum, segundos desde a última] (#491)
 const WHY = ['—', 'conjurando', 'recarga', 'sem SP', 'guardando SP', 'longe do alvo', 'condição sua', 'arma ou munição errada', 'falta item',
 	'monstro desmarcado na área', 'elemento não fere', 'lista vazia', 'sem AP', 'falta falcão/montaria/carrinho', 'faltam esferas/zeny',
-	'alvo não serve', 'perigosa esperando', 'fora do combo', 'limite de zeny'];
+	'alvo não serve', 'perigosa esperando', 'fora do combo', 'limite de zeny', 'o servidor recusou'];
 
 /** Avançado: por que cada habilidade não saiu (#491). */
 function drawDiag() {
