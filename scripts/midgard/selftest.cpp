@@ -6045,6 +6045,134 @@ void midgard_selftest() {
 			sd->m = m_sd;
 			sd->status.party_id = party;
 		}
+		{   // Grupo de personagens: lista que não se perde (#1547), Desfazer (#1549) e loot de MVP (#1548)
+			using V = std::vector<uint32>;
+			check("grupo: a lista guarda o ausente no lugar dele e so perde quem o jogador tira", midgard::grupo_lista_juntar({ 1, 2, 3 }, { 3, 1 }, 0) == V{ 3, 2, 1 }
+				&& midgard::grupo_lista_juntar({ 1, 2, 3 }, { 1, 3 }, 2) == V{ 1, 3 } && midgard::grupo_lista_juntar({}, { 5, 6 }, 0) == V{ 5, 6 }
+				&& midgard::grupo_lista_juntar({ 1, 2 }, {}, 2) == V{ 1 } && midgard::grupo_lista_juntar({ 1, 2 }, { 1, 9 }, 0) == V{ 1, 2, 9 });
+			int32 g_fd = MAXCONN - 1;   // conexão de mentira: o dono do grupo é quem tem fd
+			while (g_fd > 1 && session[g_fd] != nullptr)
+				--g_fd;
+			socket_data* const g_old = session[g_fd];
+			socket_data g_s{};
+			std::vector<uint8> g_buf(1 << 20, 0);
+			g_s.wdata = g_buf.data();
+			g_s.max_wdata = g_buf.size();
+			g_s.session_data = sd;
+			session[g_fd] = &g_s;
+			const auto g_sdfd = sd->fd;
+			const auto g_grp = sd->group;
+			const auto g_lv = sd->status.base_level;
+			sd->fd = g_fd;
+			sd->group = player_group_db.find(99);
+			auto lista = [&]() { const char* t = pc_readaccountregstr(sd, add_str("#MG_GRUPO$")); return std::string(t != nullptr ? t : ""); };
+			auto gu = [&](const std::string& line) { g_s.wdata_size = 0; midgard::grupo_ui(0, sd, line.c_str()); };
+			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+			m2->state.active = false;   // sem isto ele seria posto no mapa ao lado do dono
+			gu("90 carregar 150998");
+			const std::string com = lista();
+			const bool junto = midgard::grupo_mesmo(*sd, *m2);
+			// servidor desligando com o jogo aberto: o membro sai pelo map_quit com o dono ainda ligado
+			midgard::grupo_on_quit(*m2);
+			ShowInfo("MGT grupo: rodando %d, junto %d, lista [%s] -> [%s]\n", global_core->is_running(), junto, com.c_str(), lista().c_str());
+			check("grupo: desligar o servidor nao apaga a lista", junto && com == "150999,150998" && !midgard::grupo_mesmo(*sd, *m2) && lista() == com);
+			gu("91 carregar 150998");
+			m2->state.active = true;
+			{   // loot de MVP
+				const int16 m_sd = sd->m;
+				sd->m = campo;
+				auto nasce = [&](int32 id) { return map_id2md(mob_once_spawn(nullptr, campo, 150, 150, "--ja--", id, 1, "", SZ_SMALL, AI_NONE)); };
+				mob_data* mvp = nasce(1039);
+				mob_data* comum = nasce(1002);
+				mob_data* chefe = nullptr;
+				for (const uint32 id : midgard::chefes_main())
+					if (chefe == nullptr && mob_db.find(id) != nullptr)
+						chefe = nasce(static_cast<int32>(id));
+				const bool padrao = mvp != nullptr && comum != nullptr && chefe != nullptr && midgard::grupo_loot(*mvp, m2) == sd && midgard::grupo_loot(*mvp, sd) == sd
+					&& midgard::grupo_loot(*comum, m2) == nullptr && midgard::grupo_loot(*chefe, m2) == nullptr && midgard::grupo_loot(*mvp, nullptr) == nullptr;
+				gu("92 lootchefe 1");
+				const bool com_chefe = chefe != nullptr && midgard::grupo_loot(*chefe, m2) == sd;
+				gu("93 lootchefe 0");
+				sd->m = cidade;
+				const bool longe = mvp != nullptr && midgard::grupo_loot(*mvp, m2) == nullptr;
+				sd->m = campo;
+				gu("94 loot 0");
+				const bool desl = mvp != nullptr && midgard::grupo_loot(*mvp, m2) == nullptr;
+				gu("95 estado g");
+				const bool est = has("\"loot\":0,\"lootc\":0");
+				ShowInfo("MGT grupo loot: padrao %d chefe %d longe %d desligado %d estado %d\n", padrao, com_chefe, longe, desl, est);
+				check("grupo: loot de MVP so do grupo, no mapa e com a opcao; chefoes a parte", padrao && com_chefe && longe && desl && est);
+				// mob_dead de verdade: quem mata e causa o dano é o membro, o bônus de drop é do dono
+				struct s_soma { int32 itens = 0, dono = 0, membro = 0; };
+				auto mata = [&](int32 n) {
+					s_soma r;
+					for (int32 i = 0; i < n; ++i) {
+						mob_data* md = nasce(1039);
+						if (md == nullptr)
+							continue;
+						const int32 gid = md->id;
+						m2->battle_status.hp = m2->battle_status.max_hp = sd->battle_status.hp = sd->battle_status.max_hp = 1000;
+						s_dmglog e{};
+						e.id = m2->status.char_id;
+						e.dmg = 1000;
+						md->dmglog.push_back(e);
+						g_s.wdata_size = 0;
+						mob_dead(md, m2, 2);   // 2 = sem EXP
+						if (const auto l = mob_delayed_drops.find(gid); l != mob_delayed_drops.end()) {
+							r.itens += static_cast<int32>(l->second->items.size());
+							r.dono += l->second->first_charid == sd->status.char_id;
+							r.membro += l->second->first_charid == m2->status.char_id;
+							mob_delayed_drops.erase(l);
+						}
+						for (map_session_data* q : { sd, m2 })
+							for (int32 k = 20; k < MAX_INVENTORY; ++k)   // prêmio de MVP
+								q->inventory.u.items_inventory[k] = item{};
+					}
+					return r;
+				};
+				const int32 was_bonus = sd->indexed_bonus.dropaddclass[CLASS_ALL];
+				sd->indexed_bonus.dropaddclass[CLASS_ALL] = 400;
+				const s_soma normal = mata(150);
+				gu("96 loot 1");
+				const s_soma novo = mata(150);
+				sd->indexed_bonus.dropaddclass[CLASS_ALL] = was_bonus;
+				ShowInfo("MGT grupo MVP: normal %d itens (dono %d, membro %d) | com a opcao %d itens (dono %d, membro %d)\n", normal.itens, normal.dono, normal.membro, novo.itens, novo.dono, novo.membro);
+				check("grupo: o MVP morto pelo membro cai para o dono, com o bonus dele", normal.dono == 0 && normal.membro > 0 && novo.membro == 0 && novo.dono > 0 && novo.itens > normal.itens * 3 / 2);
+				for (mob_data* md : { mvp, comum, chefe })
+					if (md != nullptr)
+						unit_free(md, CLR_OUTSIGHT);
+				sd->m = m_sd;
+			}
+			// tirar, desfazer, quem falta e esquecer. O temporizador da saída não corre aqui: a saída é feita à mão.
+			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "150998,150999");
+			gu("97 soltar 150998");
+			midgard::grupo_on_quit(*m2);
+			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "150999");
+			map_deliddb(m2);
+			gu("98 desfazer 150998");
+			const bool volta = has("ok|") && lista() == "150998,150999";
+			gu("99 estado");
+			const bool falta = has("\"f\":[[150998,\"Membro\",4256,200,\"\",0,0,0]]");
+			gu("100 desfazer 150998");
+			const bool uma = has("err|");
+			gu("101 esquecer 150998");
+			const bool esquece = lista() == "150999";
+			gu("102 adicionar 150998,150996");
+			const bool dois = has("ok|Adicionando 1 ");   // o 150996 é de outra conta
+			gu("103 estado");
+			const bool novo = has("\"f\":[[150998,\"Membro\",4256,200,\"\",0,1,");
+			gu("104 cancelar 150998");   // desfaz o adicionar com ele ainda na fila
+			gu("105 estado");
+			check("grupo: desfazer um adicionar tira da fila e da lista", has("\"f\":[]") && lista() == "150999");
+			ShowInfo("MGT grupo: volta %d falta %d uma %d esquece %d dois %d novo %d\n", volta, falta, uma, esquece, dois, novo);
+			check("grupo: desfazer volta ao mesmo lugar, a fila aparece no estado e so aceita a propria conta", volta && falta && uma && esquece && dois && novo);
+			map_addiddb(m2);
+			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+			sd->fd = g_sdfd;
+			sd->group = g_grp;
+			sd->status.base_level = g_lv;
+			session[g_fd] = g_old;
+		}
 		ar(sd, "22 vestir 150998 0 0 0 0");
 		midgard::armario_tick(gettick());
 		const bool manual = m2->status.head_top == 0;

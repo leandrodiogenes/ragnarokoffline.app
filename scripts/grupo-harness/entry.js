@@ -1,0 +1,15 @@
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import barra from 'PATCHES/GrupoWidget.js';
+import win from 'PATCHES/GrupoWindow.js';
+import * as S from './stubs/jogo.js';
+barra.setTransport(S.servidor);
+S.liga(t => barra.serverEvent(t));
+barra.prepare();
+barra._host.style.left = '1120px';
+barra._host.style.top = '60px';
+barra.append();
+win.prepare();
+win._host.style.left = '20px';
+win._host.style.top = '20px';
+window.H = { barra, win, UiTheme, S, b: s => barra.getRoot().querySelector(s), w: s => win.getRoot().querySelector(s) };
+if (!location.hash.includes('fechada')) win.abrir();

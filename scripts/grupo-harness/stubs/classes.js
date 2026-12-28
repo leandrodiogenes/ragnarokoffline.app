@@ -1,0 +1,1 @@
+export default { 4257: 'Windhawk', 4255: 'Arch Mage', 4256: 'Cardinal', 4302: 'Sky Emperor', 4240: 'Star Emperor', 4064: 'Mastersmith', 4215: 'Rebellion', 4078: 'Genetic', 4351: 'Spirit Handler', 12: 'Assassin', 25: 'Ninja' };

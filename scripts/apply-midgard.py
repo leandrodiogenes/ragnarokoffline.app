@@ -1230,7 +1230,25 @@ for name, edits in {
         ('midgard::obs_kill(', kill, kill + '\t\tmidgard::obs_kill(*md, first_sd, md->state.npc_killmonster); // Midgard\n'),
         # Caixas do épico 50 (caixas.hpp): Arsenal, Relicário, Costume, Shadow e, com arpg=1, as Caixas ARPG.
         ('#include "midgard/caixas.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/caixas.hpp" // Midgard\n'),
-        ('midgard::caixas_kill(*md, first_sd, type', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
+        ('midgard::caixas_kill(*md, ', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
+        # Loot de MVP para quem você controla (#1548): no sorteio e na entrega do loot, ele faz o papel de quem matou e de quem tem
+        # o direito ao item. EXP, título de MVP e crédito do abate continuam de quem fez.
+        ('#include "midgard/grupo.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/grupo.hpp" // Midgard\n'),
+        ('midgard_dono =', "\t// Looted items have an independent drop position and also don't show special effects when dropped\n",
+         '\t// Midgard: loot de MVP para quem você controla (#1548), daqui até o prêmio de MVP\n'
+         '\tmap_session_data* const midgard_first = first_sd;\n\tmap_session_data* const midgard_killer = sd;\n\tblock_list* const midgard_src = src;\n'
+         '\tmap_session_data* const midgard_dono = midgard::grupo_loot(*md, first_sd);\n'
+         '\tif (midgard_dono != nullptr) {\n\t\tfirst_sd = midgard_dono;\n\t\tif (src != nullptr)\n\t\t\tsrc = sd = midgard_dono;\n\t}\n\n'
+         "\t// Looted items have an independent drop position and also don't show special effects when dropped\n"),
+        ('first_sd = midgard_first;', '\t// MVP Reward\n\tif( mvp_sd != nullptr ){\n',
+         '\tfirst_sd = midgard_first; // Midgard (#1548)\n\tsd = midgard_killer;\n\tsrc = midgard_src;\n\n\t// MVP Reward\n\tif( mvp_sd != nullptr ){\n'),
+        ('midgard_mvp_sd =', '\t\tif( !(map_getmapflag(m, MF_NOMVPLOOT) || type&1) ) {\n',
+         '\t\tmap_session_data* const midgard_mvp_sd = mvp_sd; // Midgard: o prêmio também (#1548)\n'
+         '\t\tif (map_session_data* dono = midgard::grupo_loot(*md, mvp_sd); dono != nullptr)\n\t\t\tmvp_sd = dono;\n'
+         '\t\tif( !(map_getmapflag(m, MF_NOMVPLOOT) || type&1) ) {\n'),
+        ('mvp_sd = midgard_mvp_sd;', '\t\tlog_mvpdrop(mvp_sd, md->mob_id, log_mvp_nameid, log_mvp_exp);\n',
+         '\t\tmvp_sd = midgard_mvp_sd; // Midgard (#1548)\n\t\tlog_mvpdrop(mvp_sd, md->mob_id, log_mvp_nameid, log_mvp_exp);\n'),
+        ('midgard::caixas_kill(*md, midgard_dono', '\t\tmidgard::caixas_kill(*md, first_sd, type,', '\t\tmidgard::caixas_kill(*md, midgard_dono != nullptr ? midgard_dono : first_sd, type,'),
         # Efeitos próprios de item (#1401): recuperar a cada abate e o drop de MVP.
         ('#include "midgard/efeitos.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
         ('midgard::efeito_abate(', kill, kill + '\t\tmidgard::efeito_abate(*md, first_sd, md->state.npc_killmonster); // Midgard: recupera a cada abate (#1401)\n'),

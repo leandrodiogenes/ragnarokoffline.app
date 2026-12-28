@@ -31,6 +31,12 @@
   border:1px solid var(--ui-line);cursor:pointer;transition:border-color .15s,background-color .15s}
 #GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line)}
 #GrupoWidget .gw-m.dead{opacity:.6;cursor:default}
+/* #1547: quem ainda falta entrar, com o mesmo tamanho do cartão de verdade */
+#GrupoWidget .gw-m.falta{cursor:default}
+#GrupoWidget .gw-m.falta:not(.parou) > *{opacity:.55}
+#GrupoWidget .gw-m.falta.parou{border-color:var(--ui-warn)}
+#GrupoWidget .gw-m.falta.parou .gw-act{color:var(--ui-warn)}
+#GrupoWidget .gw-m.falta span.gw-modo{cursor:default}
 /* você: filete de cima na cor de destaque e o selo Jogando */
 #GrupoWidget .gw-m.me{cursor:default;box-shadow:inset 0 3px 0 var(--ui-ac)}
 #GrupoWidget .gw-l1{display:flex;align-items:center;gap:7px;min-width:0}
@@ -130,6 +136,12 @@
 #GrupoWidget.baixo:not(.aviso-cima):is(:hover,.acesa) .gw-foot{top:calc(100% + 36px)}
 #GrupoWidget.aviso-cima:not(.baixo):is(:hover,.acesa) .gw-foot{bottom:calc(100% + 36px)}
 #GrupoWidget.compact:not(.horiz) .gw-foot{white-space:normal}   /* painel estreito: o aviso quebra linha (flutua, não empurra nada) */
+/* #1549: aviso com ação (Desfazer): o botão fica à direita e o aviso aceita o clique */
+#GrupoWidget .gw-foot.com-acao{display:flex;align-items:center;gap:8px;pointer-events:auto;cursor:default}
+#GrupoWidget .gw-foot.com-acao span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#GrupoWidget .gw-foot button{flex:none;height:20px;padding:0 9px;border:1px solid var(--ui-line-2);border-radius:10px;background:var(--ui-tile-h);color:var(--ui-tx);
+  font:600 calc(var(--ui-fs) - 2px)/18px var(--ui-font);cursor:pointer}
+#GrupoWidget .gw-foot button:hover{border-color:var(--ui-ac);color:var(--ui-ac)}
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}

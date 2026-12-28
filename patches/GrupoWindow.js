@@ -20,7 +20,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
-import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import css from './GrupoWindow.css?raw';
 
 const POLL = 3000;
@@ -40,9 +40,11 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<button class="ui-titlebtn ui-x" data-a="close" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body gwn-body">
 		<div class="gwn-l">
-			<div class="gwn-h5">No grupo <span class="ui-muted gwn-cnt"></span><span class="grow"></span><span class="gwn-note">arraste para ordenar</span></div>
+			<div class="gwn-h5">No grupo <span class="ui-muted gwn-cnt"></span><span class="gwn-note">arraste para ordenar</span><span class="grow"></span><button class="ui-btn sm" data-a="desfazer" disabled title="Nenhuma mudança recente no grupo">↶ Desfazer</button></div>
 			<div class="gwn-cards gwn-in"></div>
-			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span><span class="grow"></span><span class="gwn-note" title="A ordem vale na seleção de personagem do login e na janela Personagens">arraste para ordenar</span></div>
+			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span><span class="grow"></span></div>
+			<div class="gwn-barra"><input type="text" data-ui-search data-busca placeholder="Nome ou classe">
+				<button class="ui-btn sm pri" data-a="add-marcados" disabled title="Marque os personagens pela caixinha do card">Adicionar marcados <span class="gwn-n">0</span></button></div>
 			<div class="gwn-cards gwn-out"></div>
 		</div>
 		<div class="gwn-split" title="Arraste para mudar a largura das colunas (clique duplo: padrão)"></div>
@@ -57,6 +59,8 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<label class="ui-switch" title="A câmera sobe às nuvens na troca e desce no personagem novo."><input type="checkbox" data-o="voo"><i></i>Voo de câmera na troca</label>
 				<label class="ui-switch" title="Ao entrar no jogo, quem estava no grupo volta ao seu lado."><input type="checkbox" data-o="volta"><i></i>Voltar com o grupo ao entrar no jogo</label>
 				<label class="ui-switch" title="Ao chegar numa cidade (inclui o arpg_hub), quem do grupo está caído ressuscita com a vida cheia e vem para o seu lado."><input type="checkbox" data-o="revive"><i></i>Ressuscitar os caídos ao chegar na cidade</label>
+				<label class="ui-switch" title="Drops e prêmio de MVP vão para o personagem que você está jogando, com o bônus de drop dele (Gum, cartas, equipamento), seja quem for do grupo que matou. Vale no mesmo mapa e com você de pé. EXP e crédito das caçadas não mudam."><input type="checkbox" data-o="loot"><i></i>Loot de MVP vai para quem você controla</label>
+				<label class="ui-switch" title="A mesma regra para os chefões (mini-bosses)."><input type="checkbox" data-o="lootchefe"><i></i>Incluir chefões na regra do loot</label>
 				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
 				<span class="gwn-note">Cabeçalho da barra</span>
 				<span class="ui-seg gwn-lado" title="Automático: em cima do painel na metade de cima da tela e embaixo na metade de baixo (troca ao arrastar)."><button data-lado="auto">Automático</button><button data-lado="cima">Sempre em cima</button><button data-lado="baixo">Sempre embaixo</button></span>
@@ -69,7 +73,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<span class="ui-seg gwn-exp"><button data-exp="0">Cada um a sua</button><button data-exp="1">Dividir igual</button></span>
 				<div class="gwn-foot">
 					<button class="ui-btn sm" data-a="call" title="Todos para o seu lado">⤓ Chamar todos</button>
-					<button class="ui-btn sm" data-a="soltar" title="Todos os outros saem do jogo; voltam no próximo login se a opção estiver ligada">Soltar todos</button>
+					<button class="ui-btn sm" data-a="soltar" title="Todos os outros saem do grupo e do jogo. Dá para desfazer por 2 minutos.">Soltar todos</button>
 				</div>
 			</div>
 		</div>
@@ -78,6 +82,8 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<b>Grupo de personagens</b>
 		<p>Os personagens do grupo ficam no mundo ao mesmo tempo. Você controla um; os outros jogam pelo Auto Caça no modo de cada um:</p>
 		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quando você troca de mapa todos vão junto.</p>
+		<p><b>Adicionar e tirar</b>: o + e o − no canto do card. Para vários de uma vez, marque a caixinha e use Adicionar marcados. <b>Desfazer</b> volta a última mudança, seja tirar ou adicionar, por 2 minutos (também com <b>Ctrl+Z</b> nesta janela).</p>
+		<p>Quem não conseguir entrar aparece com o motivo, com ↻ para tentar de novo e ✕ para tirar da lista.</p>
 		<p>Clique num personagem da barra para jogar com ele. A ordem da lista é a da barra e das teclas (Esc → Atalhos de teclado, grupo Personagem).</p>
 		<div class="ui-win-foot"><span class="grow"></span><button class="ui-btn sm pri" data-a="help-ok">Entendi</button></div>
 	</div></div>
@@ -148,7 +154,7 @@ function resolverPendentes(g, c) {
 	for (const [cid, x] of pendentes) {
 		const noGrupo = g.some(m => m[0] === cid);
 		const fora = c.find(v => v[0] === cid);
-		const pronto = x.tipo === 'saindo' ? !noGrupo && fora && !fora[4] : noGrupo;
+		const pronto = x.tipo === 'saindo' ? !noGrupo && fora && !fora[4] : noGrupo || (st()?.f || []).some(y => y[0] === cid);   // #1547: já está na fila do servidor
 		if (pronto || agora > x.ate) pendentes.delete(cid);
 	}
 }
@@ -166,10 +172,12 @@ function todos() {
 		if ((v && !!v[5] === x.pode) || Date.now() > x.ate) ligacao.delete(cid);
 	}
 	const pend = cid => pendentes.get(cid)?.tipo || '';
-	const dentro = g.filter(m => pend(m[0]) !== 'saindo').map((m, i) => ({ cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11],
-		modo: m[12] || 0, look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));
+	const daConta = cid => c.find(v => v[0] === cid);
+	const dentro = comFaltas(s).filter(m => pend(m[0]) !== 'saindo').map((m, i) => (m.falta ? { cid: m[0], nome: m[1], job: m[2], base: m[3], jl: daConta(m[0])?.[6] || 0,
+		mapa: daConta(m[0])?.[8] || '', modo: 0, look: lookDe(m[2], daConta(m[0])?.[7]), grupo: true, ordem: i + 1, falta: m.falta, pend: m.falta.desistiu ? '' : faltaTexto(m.falta) } : { cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11],
+		modo: m[12] || 0, look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));   // #1547: quem falta entrar, no lugar dele
 	for (const [cid, x] of pendentes)
-		if (x.tipo === 'entrando' && !g.some(m => m[0] === cid)) {
+		if (x.tipo === 'entrando' && !dentro.some(p => p.cid === cid)) {
 			const v = x.dado;
 			dentro.push({ cid, nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', modo: 0, look: lookDe(v[2], v[7]), grupo: true,
 				ordem: dentro.length + 1, pend: 'entrando…' });
@@ -193,6 +201,10 @@ function foraDoLimite(base) {
 	return de > ate ? `o grupo de agora já passa do limite de ${lim} níveis de diferença: ninguém novo entra`
 		: `fora do limite de ${lim} níveis de diferença do grupo (entra do Nv ${de} ao ${ate})`;
 }
+/** Por que este personagem não pode entrar no grupo ('' = pode). */
+function impede(p) {
+	return p.pend || p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
+}
 const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
 function card(p) {
 	let el = cards.get(p.cid);
@@ -201,17 +213,26 @@ function card(p) {
 		el.className = 'gwn-card';
 		el.dataset.cid = p.cid;
 		el.innerHTML = '<span class="gwn-ord"></span><span class="gwn-badge"></span><div class="gwn-art"><canvas width="150" height="120"></canvas></div>'
+			+ '<button class="gwn-marca" data-marca title="Marcar para adicionar vários de uma vez"></button><button class="ui-iconbtn gwn-mais" data-mais></button>'
 			+ '<b class="gwn-nome"></b><span class="gwn-classe"></span><span class="gwn-nv"></span><span class="gwn-mapa"></span>';
 		cards.set(p.cid, el);
 	}
-	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
-	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}`;
+	const por = impede(p);
+	const mais = el.querySelector('.gwn-mais'), marca = el.querySelector('.gwn-marca');   // #1549
+	const poe = !p.grupo && !p.pend && !por, tira = p.grupo && !p.eu && !p.pend;
+	mais.style.visibility = poe || tira ? '' : 'hidden';
+	mais.textContent = tira ? '−' : '+';
+	mais.title = p.falta ? `Tirar ${p.nome} da lista do grupo` : tira ? `Tirar ${p.nome} do grupo` : `Adicionar ${p.nome} ao grupo`;
+	marca.style.visibility = poe ? '' : 'hidden';
+	marca.classList.toggle('on', marcados.has(p.cid));
+	marca.textContent = marcados.has(p.cid) ? '✓' : '';
+	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}${p.falta?.desistiu ? ' parou' : ''}`;
 	// Só o grupo se arrasta (ordem da barra). "Na conta" não: a ordem da conta se muda na janela Personagens e na seleção do
 	// login, que mostram todos (aqui você e os do grupo ficam em cima, fora da lista, e ordenar ficava confuso; #963).
-	el.draggable = !p.pend && !!p.grupo;
-	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
+	el.draggable = !p.pend && !!p.grupo && !p.falta;
+	el.title = p.falta ? `${p.nome}: ${p.falta.motivo || faltaTexto(p.falta)}` : p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
-	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
+	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
 	el.querySelector('.gwn-classe').textContent = jobName(p.job);
 	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
@@ -224,9 +245,35 @@ function encher(box, lista) {
 	if (quer.length === box.children.length && quer.every((el, i) => box.children[i] === el)) return;
 	box.replaceChildren(...quer);
 }
+// Ctrl+Z (pedido do usuário): só com esta janela na frente, e aí a tecla é sempre dela (nunca vaza para outro atalho do jogo).
+// Num campo de texto não vale: lá o Ctrl+Z desfaz o que foi digitado.
+const teclaDesfazer = Hotkeys.register({ id: 'grupo.desfazer', label: 'Janela do Grupo: desfazer a última mudança', module: 'Grupo de personagens', group: 'personagem',
+	default: { code: 'KeyZ', ctrl: true }, scope: 'window:GrupoWindow', priority: 10, run: () => { desfazerAqui(); return true; } });
+const marcados = new Set();   // #1549: cids marcados em "Na conta"
+let busca = '';
+const plano = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const achou = p => !busca || plano(`${p.nome} ${jobName(p.job)}`).includes(busca);
+/** A linha da busca e do "Adicionar marcados", e o Desfazer: sempre no lugar, só ligam e desligam. */
+function drawBarra(fora) {
+	const pode = new Set(fora.filter(p => !p.pend && !impede(p)).map(p => p.cid));
+	for (const cid of [...marcados]) if (!pode.has(cid)) marcados.delete(cid);
+	$('.gwn-barra .gwn-n').textContent = String(marcados.size);
+	$('[data-a="add-marcados"]').disabled = !marcados.size;
+	const d = $('[data-a="desfazer"]'), t = podeDesfazer();
+	d.disabled = !t;
+	const k = Hotkeys.label(teclaDesfazer.key());
+	d.title = (!t ? 'Nenhuma mudança recente no grupo' : t.tirou ? `Trazer de volta: ${t.nome}` : `Tirar de novo: ${t.nome}`) + (k ? ` (${k})` : '');
+}
+/** Rola só a coluna dos cards. O scrollIntoView rolava também a página do jogo (UI-PADROES → "Proibido"). */
+function rolarAte(el) {
+	const col = $('.gwn-l'), a = col.getBoundingClientRect(), b = el.getBoundingClientRect(), k = a.height / col.offsetHeight || 1;
+	if (b.top < a.top) col.scrollTop -= (a.top - b.top) / k;
+	else if (b.bottom > a.bottom) col.scrollTop += (b.bottom - a.bottom) / k;
+}
 function drawList() {
 	const s = st();
 	const { dentro, fora } = todos();
+	drawBarra(fora);
 	$('.gwn-cnt').textContent = `${dentro.length}/12`;
 	$('.gwn-cnt2').textContent = s?.c ? `${fora.length}` : '';
 	// Quem você escolheu fica escolhido mesmo se some da lista por um instante (volta pela seleção, lista ainda velha).
@@ -235,15 +282,24 @@ function drawList() {
 	if (!sel || !existe(sel)) sel = s?.me || dentro[0]?.cid || 0;
 	const vivos = new Set([...dentro, ...fora].map(p => p.cid));
 	for (const cid of [...cards.keys()]) if (!vivos.has(cid)) cards.delete(cid);
+	// Alguém entrou ou saiu do grupo e mudou o número de linhas de cima: a coluna rola junto e "Na conta" fica parada debaixo do mouse.
+	const out = $('.gwn-out'), mira = $('.gwn-in').children.length && (out.matches(':hover') || $('.gwn-barra').matches(':hover')), col = $('.gwn-l'), k = col.getBoundingClientRect().height / col.offsetHeight || 1, y0 = out.getBoundingClientRect().top;
 	encher($('.gwn-in'), dentro);
-	if (s?.c) encher($('.gwn-out'), fora);
-	if (rolar && cards.get(sel)?.isConnected) { rolar = false; cards.get(sel).scrollIntoView({ block: 'nearest' }); }
-	else if (!$('.gwn-out').children.length) $('.gwn-out').innerHTML = '<div class="ui-sk gwn-sk-card"></div><div class="ui-sk gwn-sk-card"></div>';
+	const dy = (out.getBoundingClientRect().top - y0) / k;
+	if (mira && Math.abs(dy) >= 1) col.scrollTop += dy;
+	const vistos = fora.filter(achou);
+	if (s?.c && (vistos.length || !fora.length)) encher(out, vistos);
+	else if (s?.c) out.innerHTML = '<div class="ui-empty">Nenhum personagem com esse nome ou classe.</div>';
+	if (rolar && cards.get(sel)?.isConnected) { rolar = false; rolarAte(cards.get(sel)); }
+	if (!s?.c && !out.children.length) out.innerHTML = '<div class="ui-sk gwn-sk-card"></div><div class="ui-sk gwn-sk-card"></div>';
 	const o = s?.o || {};
 	const p = globalThis.__grupoTrocaPrefs;
 	$('[data-o="voo"]').checked = !!(p ? p.voo : true);
 	$('[data-o="volta"]').checked = o.volta !== 0;
 	$('[data-o="revive"]').checked = !!o.revive;   // #869
+	$('[data-o="loot"]').checked = o.loot !== 0;   // #1548
+	$('[data-o="lootchefe"]').checked = !!o.lootc;
+	$('[data-o="lootchefe"]').disabled = o.loot === 0;
 	const ni = $('[data-nivel]');   // #864 (não mexe enquanto o jogador digita)
 	if (ni && root().activeElement !== ni) ni.value = String(o.nivel || 0);
 	$('[data-o="barra"]').checked = UIManager.getComponent('GrupoWidget')?.barraLigada?.() !== false;
@@ -259,16 +315,20 @@ function drawList() {
 }
 
 // ---------------------------------------------------------------- direita
+/** O escolhido, quando não é membro no mundo: de fora, ou na fila para entrar (#1547). */
+const semSerMembro = (t = todos()) => t.fora.find(p => p.cid === sel) || t.dentro.find(p => p.cid === sel && (p.falta || p.pend));
 function drawWho() {
-	const s = st(), m = membro(sel);
+	const t = todos(), m = t.dentro.some(p => p.cid === sel) ? membro(sel) : null;   // saindo: já conta como de fora
 	const who = $('.gwn-who');
-	const fora = !m ? todos().fora.find(p => p.cid === sel) : null;
+	const fora = !m ? semSerMembro(t) : null;
 	if (!m && !fora) { who.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; return; }
-	const p = m ? todos().dentro.find(x => x.cid === sel) : fora;
+	const p = m ? t.dentro.find(x => x.cid === sel) : fora;
 	const mine = !!m && p.eu;
-	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : foraDoLimite(p.base));
+	const por = !m && !p.falta && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : foraDoLimite(p.base));
 	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
-		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
+		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-tirar="${p.cid}">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
+		: p.falta || p.pend ? (p.falta?.desistiu ? `<button class="ui-btn sm pri" data-retentar="${p.cid}">↻ Tentar de novo</button><button class="ui-btn sm" data-tirar="${p.cid}">Tirar da lista</button><span class="gwn-note">${esc(p.falta.motivo)}</span>`
+			: `<span class="ui-tag">${esc(p.pend)}</span>`)
 		: !p.online && !p.pode
 			? `<button class="ui-btn sm pri" data-ligar="${p.cid}" title="Cria uma conta interna para ${esc(p.nome)} (a Kafra, o cash e as variáveis continuam na conta principal). Você volta à seleção e entra de novo em alguns segundos.">Ligar à conta</button><span class="gwn-note">Para entrar no grupo, ${esc(p.nome)} precisa de uma conta ligada.</span>`
 			: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`
@@ -278,7 +338,7 @@ function drawWho() {
 		who.innerHTML = '<div class="gwn-sprite"><canvas width="110" height="120"></canvas></div><div class="gwn-who-tx"></div>';
 		canvas = who.querySelector('canvas');
 	}
-	who.querySelector('.gwn-who-tx').innerHTML = `<h3>${esc(p.nome)}</h3><div class="gwn-sub">${esc(jobName(p.job))} · Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''} · ${esc(nomeMapa(p.mapa))}${p.dead ? ' · <span class="ui-bad-tx">caído</span>' : ''}${m ? '' : ' · fora do grupo'}</div>
+	who.querySelector('.gwn-who-tx').innerHTML = `<h3>${esc(p.nome)}</h3><div class="gwn-sub">${esc(jobName(p.job))} · Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''} · ${esc(nomeMapa(p.mapa))}${p.dead ? ' · <span class="ui-bad-tx">caído</span>' : ''}${m || p.grupo ? '' : ' · fora do grupo'}</div>
 		<div class="gwn-acts">${acts}</div>`;
 	desenho(canvas, p.look);
 }
@@ -318,7 +378,7 @@ function paneP() {
 
 function paneC() {
 	const m = membro(sel), c = $('[data-p="c"]');
-	const fora = !m ? todos().fora.find(p => p.cid === sel) : null;   // #822: quem está fora do grupo também
+	const fora = !m ? semSerMembro() : null;   // #822: quem está fora do grupo também
 	if (!m && !fora) { c.innerHTML = ''; return; }
 	const job = m ? m[2] : fora.job, fc = fichaDoJob(job), mine = !!m && m[0] === st()?.me;
 	c.innerHTML = `<div class="gwn-kv"><span>Classe</span><span>${esc(jobName(job))}</span>
@@ -362,7 +422,7 @@ function drawPanes() {
 	if (aba === 'o') return;   // opções do grupo: fixas, valem para todos
 	if (!membro(sel)) {
 		// #822: fora do grupo, a ficha salva no banco (Personagem, Classe e Skills); o Auto Caça ao vivo só no grupo
-		if (!todos().fora.some(p => p.cid === sel)) {
+		if (!semSerMembro()) {
 			root().querySelectorAll('.gwn-pane:not([data-p="o"])').forEach(p => { p.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; });
 			return;
 		}
@@ -466,6 +526,29 @@ function initResize() {
 	split.addEventListener('dblclick', () => { prefs.left = 0; prefs.save?.(); applySplit(); });
 }
 
+/** Pede a lista completa algumas vezes: entrar e sair do mundo leva alguns segundos. */
+function deNovo() {
+	for (const t of [300, 1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r && win.__active) draw(); }), t);
+}
+async function desfazerAqui() {
+	const x = await desfazer();
+	toast(x.texto, x.ok ? 'ok' : 'warn');
+	if (x.ok) deNovo();
+}
+/** #1549: um ou vários pela fila do servidor. O card já vai para o grupo com o selo; quem não puder entrar volta, com o motivo no aviso. */
+async function adicionar(cids) {
+	const c = st()?.c || [];
+	for (const cid of cids) {
+		const v = c.find(x => x[0] === cid);
+		if (v) pendentes.set(cid, { tipo: 'entrando', ate: Date.now() + 8000, dado: [...v] });
+	}
+	draw();
+	const x = await porNoGrupo(cids.map(cid => c.find(v => v[0] === cid) || [cid, 'personagem']));
+	if (!x.ok) { for (const cid of cids) pendentes.delete(cid); draw(); }
+	toast(x.texto, x.ok ? 'ok' : 'bad');
+	deNovo();
+}
+
 win.init = function () {
 	this.draggable('.gwn-title');
 	initResize();
@@ -478,7 +561,21 @@ win.init = function () {
 		if (a === 'help') { $('.gwn-help').hidden = false; return; }
 		if (a === 'help-ok') { $('.gwn-help').hidden = true; return; }
 		if (a === 'call') { const x = await acao('chamar'); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
-		if (a === 'soltar') { const x = await acao('soltar todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'soltar') { const x = await tirar('todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		// #1549: marcar, adicionar vários, +/− do card e Desfazer
+		const doCard = t.closest('.gwn-card')?.dataset.cid;
+		if (doCard && t.closest('[data-marca]')) { if (!marcados.delete(+doCard)) marcados.add(+doCard); drawList(); return; }
+		if (a === 'add-marcados') { const cids = [...marcados]; marcados.clear(); return adicionar(cids); }
+		if (a === 'desfazer') return desfazerAqui();
+		const ret = t.closest('[data-retentar]')?.dataset.retentar;
+		if (ret) { const x = await acao(`retentar ${ret}`); toast(x.texto, x.ok ? 'ok' : 'bad'); return deNovo(); }
+		const sai = t.closest('[data-tirar]')?.dataset.tirar || (doCard && t.closest('[data-mais]') && todos().dentro.some(p => p.cid === +doCard) ? doCard : '');
+		if (sai) {
+			const x = membro(+sai) ? await tirar(+sai) : await acao(`esquecer ${sai}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			return deNovo();
+		}
+		if (doCard && t.closest('[data-mais]')) return adicionar([+doCard]);
 		if (a === 'play' && m) return trocar(m[0], m[1]);
 		if (a === 'ir' && m) { const x = await acao(`ir ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		const ass = t.closest('[data-assumir]');
@@ -510,24 +607,10 @@ win.init = function () {
 			return;
 		}
 		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
-		if (a === 'tirar' && m) {
-			win.marcarSaindo(m[0]);
-			const x = await acao(`soltar ${m[0]}`);
-			if (!x.ok) win.desmarcarSaindo(m[0]);
-			return toast(x.texto, x.ok ? 'ok' : 'bad');
-		}
 		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
 		if (a === 'guia') return UIManager.getComponent('GuiaClasseWindow')?.open?.();
 		const car = t.closest('[data-carrega]')?.dataset.carrega;
-		if (car) {
-			const v = (st()?.c || []).find(x => x[0] === Number(car));
-			if (v) { pendentes.set(v[0], { tipo: 'entrando', ate: Date.now() + 15000, dado: [...v] }); drawList(); }
-			const x = await acao(`carregar ${car}`);
-			if (!x.ok && v) { pendentes.delete(v[0]); drawList(); }
-			toast(x.texto, x.ok ? 'ok' : 'bad');
-			for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), t);
-			return;
-		}
+		if (car) return adicionar([Number(car)]);
 		const ld = t.closest('[data-lado]');   // #843: lado do cabeçalho da barra
 		if (ld) {
 			const v = UIManager.getComponent('GrupoWidget')?.ladoCabecalho?.(ld.dataset.lado);
@@ -558,6 +641,15 @@ win.init = function () {
 		const row = t.closest('.gwn-card');
 		if (row) escolher(+row.dataset.cid);
 	});
+	r.addEventListener('input', e => {   // #1549: busca em "Na conta"
+		if (!e.target?.matches?.('[data-busca]')) return;
+		const out = $('.gwn-out'), nova = plano(e.target.value).trim();
+		// filtrando, a lista guarda a altura que tinha: encolher rolava a coluna e o campo saía de baixo do mouse
+		if (nova && !busca) out.style.minHeight = `${out.offsetHeight}px`;
+		if (!nova) out.style.minHeight = '';
+		busca = nova;
+		drawList();
+	});
 	r.addEventListener('change', async e => {
 		if (e.target?.matches?.('[data-nivel]')) {   // #864: limite de diferença de nível
 			const n = Math.max(0, Math.min(1000, Math.round(+e.target.value) || 0));
@@ -578,6 +670,7 @@ win.init = function () {
 		const o = e.target?.dataset?.o;
 		if (!o) return;
 		const on = e.target.checked;
+		e.target.blur();   // com o foco no interruptor, o Ctrl+Z contaria como digitação
 		if (o === 'voo') {
 			const p = globalThis.__grupoTrocaPrefs;
 			if (p) { p.voo = on; p.save?.(); }
@@ -585,6 +678,10 @@ win.init = function () {
 		} else if (o === 'barra') {
 			UIManager.getComponent('GrupoWidget')?.mostrarBarra?.(on);
 			toast(`Barra do Grupo: ${on ? 'na tela' : 'escondida'}.`);
+		} else if (o === 'loot' || o === 'lootchefe') {   // #1548
+			const x = await acao(`${o} ${on ? 1 : 0}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			pedir(true).then(() => drawList());
 		} else if (o === 'revive') {   // #869
 			const x = await acao(`revive ${on ? 1 : 0}`);
 			toast(x.texto, x.ok ? 'ok' : 'bad');
@@ -654,8 +751,8 @@ win.onKeyDown = function (event) {
  */
 win.marcarSaindo = cid => {
 	const m = membro(cid);
-	if (!m) return;
-	pendentes.set(cid, { tipo: 'saindo', ate: Date.now() + 15000, dado: [...m] });
+	pendentes.delete(cid);   // desfez um adicionar no meio da entrada: some o "entrando…"
+	if (m) pendentes.set(cid, { tipo: 'saindo', ate: Date.now() + 15000, dado: [...m] });
 	if (win.__active) drawList();
 	for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r && win.__active) draw(); }), t);
 };
@@ -663,7 +760,7 @@ win.desmarcarSaindo = cid => { pendentes.delete(cid); if (win.__active) drawList
 win.onTrocaPersonagem = () => { ficha = null; fichaDe = 0; if (win.__active) { draw(); lerFicha(); pedir(true); } };
 aoMudar((s, aviso) => {
 	if (!win.__active) return;
-	if (aviso) return;   // o resultado já vai no toast da ação
+	if (aviso) { if (aviso.evento && aviso.tipo === 'bad') toast(aviso.texto, 'bad'); return; }   // resultado de ação já vai no toast dela; aqui, só a recusa que chega depois (fila)
 	draw();
 });
 /** Reabre depois do teleporte se o jogador deixou aberta (a barra volta a cada mapa). */

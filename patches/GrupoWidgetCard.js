@@ -36,10 +36,41 @@ export function ordemComSub(g) {
 }
 
 /**
+ * #1547: quem ainda falta entrar aparece desde o começo, no lugar dele e com o cartão do mesmo tamanho: a barra não cresce a cada
+ * um que chega. `f` do servidor: [cid, nome, classe, nível, motivo, desistiu, novo, lugar]. Devolve uma lista nova.
+ */
+export function comFaltas(s) {
+	const g = [...(s?.g || [])];
+	for (const [cid, nome, job, base, motivo, desistiu, novo, lugar] of [...(s?.f || [])].sort((a, b) => a[7] - b[7])) {
+		if (g.some(m => m[0] === cid)) continue;
+		const m = [cid, nome, job, base, 0, 0, 0, 0, 0, '', 0, 0, 0, '', 0, 0, 0];
+		m.falta = { motivo, desistiu: !!desistiu, novo: !!novo };
+		g.splice(novo ? g.length : Math.min(lugar, g.length), 0, m);   // novo: no fim, na ordem em que foi pedido
+	}
+	return g;
+}
+/** O texto curto de quem falta. */
+export const faltaTexto = f => (f.desistiu ? 'não voltou' : f.novo ? 'entrando…' : 'voltando…');
+function cardFalta(m, ctx) {
+	const [cid, name, job, blvl] = m, f = m.falta;
+	const act = f.desistiu ? f.motivo || 'não conseguiu entrar' : faltaTexto(f);
+	return `<div class="gw-m falta${f.desistiu ? ' parou' : ''}" data-falta="${cid}" title="${esc(name)}: ${esc(act)}">
+		<div class="gw-l1"><span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
+			${f.desistiu ? `<button class="gw-modo" data-retentar="${cid}" title="Tentar de novo">↻</button><button class="gw-modo" data-esquecer="${cid}" title="Tirar do grupo: ele não volta no próximo login">✕</button>`
+				: `<span class="gw-modo">${faltaTexto(f)}</span>`}</div>
+		<div class="gw-bars"><span class="gw-lb">HP</span><span class="gw-bar-hp" style="--v:0%"><i></i></span><span class="gw-num">–</span>
+			<span class="gw-lb sp">SP</span><span class="gw-bar-sp" style="--v:0%"><i></i></span><span class="gw-num sp">–</span></div>
+		<div class="gw-st"><span>Nv ${blvl}</span></div>
+		<div class="gw-act">${esc(act)}</div>
+	</div>`;
+}
+
+/**
  * Um cartão: nome e classe, modo (ou "Jogando"), tecla, HP e SP com o número à direita, nível,
  * zeny, mochila e peso, e o que ele faz. ctx = { me, g, classe(job), tecla(i) }.
  */
 export function card(m, i, nivel, ctx) {
+	if (m.falta) return cardFalta(m, ctx);
 	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
 	const [zeny = 0, inv = 0, invMax = 0, peso = 0, pesoMax = 0] = m.slice(17, 22);
 	const mine = cid === ctx.me, md = MODOS[modo] || MODOS[0];
@@ -73,7 +104,7 @@ export function lista(ctx) {
 	let html = '', bloco = [], soltos = [];
 	// #843: quem não está num subgrupo fica numa moldura só de borda, com título ("Solo", "Você · Parado"...): todas as
 	// molduras têm a mesma altura e, na horizontal, não sobra espaço vazio embaixo dos cartões soltos
-	const rotulo = m => (m[0] === ctx.me ? 'Você' : m[12] === 1 ? 'Solo' : m[12] === 2 ? 'Parado' : 'Seguindo você');
+	const rotulo = m => (m.falta ? faltaTexto(m.falta).replace(/^./, c => c.toUpperCase()) : m[0] === ctx.me ? 'Você' : m[12] === 1 ? 'Solo' : m[12] === 2 ? 'Parado' : 'Seguindo você');
 	const fechaSoltos = () => {
 		if (!soltos.length) return;
 		const t = [...new Set(soltos.map(([m]) => rotulo(m)))].join(' · ');

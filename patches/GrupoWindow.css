@@ -52,6 +52,18 @@
 #GrupoWindow .gwn-classe{color:var(--ui-ac);font-size:calc(var(--ui-fs) - 1px)}
 #GrupoWindow .gwn-nv{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
 #GrupoWindow .gwn-mapa{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* #1549: busca e adicionar vários; + e − e a caixinha no card. Tudo sempre no lugar: só muda visibility, disabled e o número */
+#GrupoWindow .gwn-barra{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+#GrupoWindow .gwn-barra .ui-search{flex:1;min-width:0}
+#GrupoWindow .gwn-barra .gwn-n{display:inline-block;min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+#GrupoWindow .gwn-out{min-height:420px;align-content:start}
+#GrupoWindow .gwn-out .ui-empty{grid-column:1/-1}
+#GrupoWindow .gwn-mais{position:absolute;right:10px;top:98px;z-index:1;width:24px;height:24px;font-size:16px;line-height:1}
+#GrupoWindow .gwn-marca{position:absolute;left:10px;top:10px;z-index:1;width:20px;height:20px;padding:0;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:var(--ui-field);
+  color:var(--ui-on-ac);font:700 13px/18px var(--ui-font);cursor:pointer}
+#GrupoWindow .gwn-marca:hover{border-color:var(--ui-ac)}
+#GrupoWindow .gwn-marca.on{background:var(--ui-ac);border-color:var(--ui-ac)}
+#GrupoWindow .gwn-card.parou{border-color:var(--ui-warn)}
 #GrupoWindow .gwn-foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 #GrupoWindow .gwn-opcoes{gap:10px;max-width:420px}
 #GrupoWindow .gwn-nivel{display:flex;align-items:center;gap:8px}

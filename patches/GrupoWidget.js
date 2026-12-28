@@ -5,7 +5,8 @@
  *
  * Servidor: módulo Midgard `grupo` (third-party/midgard/.../grupo.hpp), pela ponte @grupoui:
  *   estado [g] · ficha <cid> · trocar <cid> · carregar <cid> · modo <cid> <0|1|2> · chamar [cid] · soltar <cid|todos>
- *   ordem <cid,cid,...> · volta <0|1> · exp <0|1>
+ *   ordem <cid,cid,...> · volta <0|1> · exp <0|1> · loot <0|1> · lootchefe <0|1>
+ *   adicionar <cid,...> · desfazer <cid,...> · cancelar <cid,...> · retentar <cid|todos> · esquecer <cid> (fila de quem falta entrar, `f` do estado)
  *   @@event grupoui mudou | ok <texto> | erro <texto>
  * Desempenho (DESEMPENHO.md): sem grupo não pede nada (espera o `mudou`). Com grupo e a barra visível, `estado g` (sem ir ao
  * banco) a cada `intervalo()` (0,5 / 1 / 2 / 3 s, padrão 3 s, escolhido na engrenagem do rastreador das Caçadas, #904); um pedido não
@@ -22,7 +23,7 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import css from './GrupoWidget.css?raw';
-import { esc, pct, MODOS, lista } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
+import { esc, pct, MODOS, lista, comFaltas, faltaTexto } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
 /** #904: intervalos que a engrenagem do rastreador oferece (ms). */
@@ -32,7 +33,7 @@ export const INTERVALOS = [500, 1000, 2000, 3000];
 const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo' }, 2.0);
 const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.lado : '');
 const save = () => prefs.save();
-export { esc, pct, MODOS };
+export { esc, pct, MODOS, comFaltas, faltaTexto };
 export const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
 /** Cor da classe: uma das cores do tema, fixa por classe (janela do Grupo e Caçadas). */
 const CORES = ['--ui-ac', '--ui-ok', '--ui-warn', '--ui-info', '--ui-gold', '--ui-trait', '--ui-mod', '--ui-hp'];
@@ -56,7 +57,7 @@ widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
 widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#GrupoWidget');
-const visivel = () => prefs.bar && (state?.g?.length || 0) >= 2;
+const visivel = () => prefs.bar && (state?.g?.length || 0) + (state?.f?.length || 0) >= 2;
 
 function teclaDe(i) {
 	try { const k = teclas[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; }
@@ -80,7 +81,7 @@ function draw() {
 	if (b.hidden) return;
 	const g = state.g;
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
-	const html = lista({ me: state.me, g, classe: jobName, tecla: teclaDe });
+	const html = lista({ me: state.me, g: comFaltas(state), classe: jobName, tecla: teclaDe });
 	const list = b.querySelector('.gw-list');
 	if (list.innerHTML !== html) {
 		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
@@ -174,11 +175,18 @@ function cabecalhoNaTela() {
  * fora do painel, como o cabeçalho: aparecer e sumir não mexe nos cartões nem na posição da barra. Some em 6 s.
  */
 let avisoTimer = null;
-export function aviso(texto, tipo) {
+export function aviso(texto, tipo, botao = null, evento = false) {
 	const f = box()?.querySelector('.gw-foot');
 	if (f && visivel() && texto) {
 		f.textContent = texto;
-		f.className = `gw-foot ${tipo}`;
+		f.className = `gw-foot ${tipo}${botao ? ' com-acao' : ''}`;
+		if (botao) {   // #1549: { label, run }
+			const tx = document.createElement('span'), b = document.createElement('button');
+			tx.textContent = texto;
+			b.textContent = botao.label;
+			b.addEventListener('click', e => { e.stopPropagation(); f.hidden = true; botao.run(); });
+			f.replaceChildren(tx, b);
+		}
 		f.hidden = false;
 		// encostada na borda da tela, o aviso iria para fora dela: desta vez aparece do outro lado
 		const b = box();
@@ -186,9 +194,9 @@ export function aviso(texto, tipo) {
 		const r = f.getBoundingClientRect();
 		if (r.bottom > innerHeight || r.top < 0) b.classList.toggle('aviso-cima');
 		clearTimeout(avisoTimer);
-		avisoTimer = setTimeout(() => { f.hidden = true; }, 6000);
+		avisoTimer = setTimeout(() => { f.hidden = true; }, botao ? 12000 : 6000);
 	}
-	for (const fn of ouvintes) { try { fn(state, { texto, tipo }); } catch { /* janela fechada */ } }
+	for (const fn of ouvintes) { try { fn(state, { texto, tipo, evento }); } catch { /* janela fechada */ } }
 }
 
 export async function pedir(completo = false) {
@@ -226,6 +234,55 @@ export async function acao(line, okMsg, quieto = false) {
 	last = '';
 	setTimeout(() => pedir(), 600);
 	return { ok, texto };
+}
+
+// ---------------------------------------------------------------- #1549: Desfazer a última mudança, tirar ou adicionar
+const DESFAZER = 115000;   // o servidor aceita por 2 min
+let ultimo = null;         // { tirou, cids, nome, em }
+const nomeDe = v => (v.length === 1 ? v[0][1] : `${v.length} personagens`);
+/** A última mudança que ainda dá para desfazer: { tirou, cids, nome } ou null. Uma mudança já revertida de outro jeito não conta. */
+export function podeDesfazer() {
+	const u = ultimo, faz = u ? Date.now() - u.em : 0;
+	if (!u || faz > DESFAZER) return null;
+	if (faz < 2000) return u;   // o estado do servidor ainda pode ser o de antes
+	const aqui = cid => [...(state?.g || []), ...(state?.f || [])].some(m => m[0] === cid);
+	return u.cids.some(cid => (u.tirou ? !aqui(cid) : aqui(cid))) ? u : null;
+}
+const botaoDesfazer = () => ({ label: 'Desfazer', run: () => desfazer() });
+/** Adiciona um ou vários: `quem` = linhas da lista "Na conta" ([cid, nome, ...]). O Desfazer passa a ser desta mudança. */
+export async function adicionar(quem) {
+	const x = await acao(`adicionar ${quem.map(v => v[0]).join(',')}`, '', true);
+	if (!x.ok) return x;
+	ultimo = { tirou: false, cids: quem.map(v => v[0]), nome: nomeDe(quem), em: Date.now() };
+	x.texto = `Adicionando ${ultimo.nome} ao grupo...`;
+	aviso(x.texto, 'ok', botaoDesfazer());
+	avisarOuvintes();
+	return x;
+}
+/** Tira um membro (cid) ou todos ('todos'). O aviso da barra traz o Desfazer; a janela do Grupo tem o botão dela. */
+export async function tirar(quem) {
+	const sai = (state?.g || []).filter(m => m[0] !== state.me && (quem === 'todos' || m[0] === quem));
+	const jan = janela();
+	for (const m of sai) jan?.marcarSaindo?.(m[0]);   // #819: o card já vai para "Na conta"
+	const x = await acao(`soltar ${quem}`, '', true);
+	if (!x.ok) { for (const m of sai) jan?.desmarcarSaindo?.(m[0]); return x; }
+	const nome = nomeDe(sai);
+	x.texto = `${nome} ${sai.length === 1 ? 'saiu' : 'saíram'} do grupo.`;
+	ultimo = { tirou: true, cids: sai.map(m => m[0]), nome, em: Date.now() };
+	aviso(x.texto, 'ok', botaoDesfazer());
+	avisarOuvintes();
+	return x;
+}
+/** Desfaz a última mudança: quem saiu volta ao mesmo lugar da barra; quem foi adicionado sai, mesmo no meio da entrada. */
+export async function desfazer() {
+	const t = podeDesfazer();
+	if (!t) return { ok: false, texto: 'Não há mudança recente no grupo para desfazer.' };
+	ultimo = null;
+	for (const cid of t.cids) if (t.tirou) janela()?.desmarcarSaindo?.(cid); else janela()?.marcarSaindo?.(cid);
+	const x = await acao(`${t.tirou ? 'desfazer' : 'cancelar'} ${t.cids.join(',')}`, t.tirou ? `${t.nome}: voltando para o grupo...` : `${t.nome}: fora do grupo de novo.`);
+	if (!x.ok && !t.tirou) for (const cid of t.cids) janela()?.desmarcarSaindo?.(cid);
+	avisarOuvintes();
+	return x;
 }
 
 /** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido). */
@@ -378,10 +435,7 @@ function menu(e, cid) {
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },
 		!mine && '-',
-		!mine && { label: 'Tirar do grupo', danger: true, action: () => {
-			janela()?.marcarSaindo?.(cid);   // #819: a janela do Grupo mostra ele em "Na conta" e pede a lista de novo
-			return acao(`soltar ${cid}`).then(x => { if (!x.ok) janela()?.desmarcarSaindo?.(cid); return x; });
-		} },
+		!mine && { label: 'Tirar do grupo', danger: true, action: () => tirar(cid) },
 	]);
 }
 
@@ -419,10 +473,13 @@ widget.init = function () {
 		if (a === 'call') return acao('chamar');
 		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); WindowPlace.sizeChanged(widget); return; }
 		if (a === 'horiz') { prefs.horiz = !prefs.horiz; save(); draw(); WindowPlace.sizeChanged(widget); return; }   // #843
+		const ret = e.target.closest('[data-retentar]')?.dataset.retentar, esq = e.target.closest('[data-esquecer]')?.dataset.esquecer;   // #1547
+		if (ret) return acao(`retentar ${ret}`);
+		if (esq) return acao(`esquecer ${esq}`);
 		const modo = e.target.closest('[data-modo]');
 		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
 		const m = e.target.closest('.gw-m');
-		if (m && !m.classList.contains('me') && !m.classList.contains('dead')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
+		if (m && !m.classList.contains('me') && !m.classList.contains('dead') && !m.classList.contains('falta')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
 	});
 	// toque (monitor touch): não há hover; o cabeçalho acende por 4 s
 	let toque = 0;
@@ -455,7 +512,7 @@ widget.onRemove = () => { clearInterval(timer); timer = null; };
 widget.serverEvent = function (text) {
 	const t = String(text).trim();
 	const m = /^(ok|erro) (.+)$/.exec(t);
-	if (m) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad');
+	if (m) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad', m[1] === 'ok' && podeDesfazer() ? botaoDesfazer() : null, true);   // "entrou ao seu lado" não tira o Desfazer
 	if (m && m[1] === 'erro') globalThis.__grupoVoo?.cancela?.();   // troca recusada: a câmera desce no mesmo personagem
 	if (t === 'mudou' || m) { last = ''; pedir(janela()?.__active); }
 };
@@ -492,7 +549,7 @@ widget.barraLigada = () => !!prefs.bar;
 const teclas = [];
 for (let i = 0; i < TECLAS; i++) {
 	teclas.push(Hotkeys.register({ id: `grupo.membro${i + 1}`, label: `Jogar com o ${i + 1}º do grupo`, module: 'Grupo de personagens', group: 'personagem',
-		run: () => { const m = state?.g?.[i]; if (m && m[0] !== state.me && !m[11]) trocar(m[0], m[1]); } }));
+		run: () => { const m = comFaltas(state)[i]; if (m && !m.falta && m[0] !== state.me && !m[11]) trocar(m[0], m[1]); } }));
 }
 addEventListener('ro-hotkey-changed', e => { if (String(e.detail?.id || '').startsWith('grupo.membro')) { last = ''; draw(); } });
 

@@ -38,6 +38,7 @@
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
+struct mob_data;
 
 namespace midgard {
 
@@ -97,6 +98,18 @@ map_session_data* grupo_conexao_de(const map_session_data& sd);
 /// Membro tem mais dois campos no fim: modo (0 seguir, 1 solo, 2 parado; MG_GRUPO_MODO do personagem) e o que o bot faz.
 /// Avisos `@@event grupoui mudou` (alguém entrou ou saiu) e `ok|erro <texto>` (resultado de carregar, depois de pôr ao lado). Só GM 99.
 int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message);
+
+/// #1547/#1549: `adicionar <cid,cid,...>` (vários, pela fila) | `desfazer <cid,cid,...>` (quem saiu há menos de 2 min volta ao
+/// mesmo lugar) | `cancelar <cid,cid,...>` (desfaz um adicionar, mesmo no meio da entrada) | `retentar <cid|todos>` e `esquecer <cid>` (quem não conseguiu voltar). O estado traz a fila em
+/// "f":[[cid,"nome",classe,base,"motivo",desistiu,novo,lugar],...]. #1548: `loot <0|1>` e `lootchefe <0|1>` (o.loot, o.lootc).
+
+/// #1547: lista guardada nova. Os presentes ocupam os lugares deles na ordem de agora, os ausentes ficam onde estavam, quem
+/// não estava na lista vai para o fim e `tirar` sai.
+std::vector<uint32> grupo_lista_juntar(const std::vector<uint32>& salva, const std::vector<uint32>& grupo, uint32 tirar);
+
+/// #1548: quem recebe o loot de `md` no lugar de `quem` (o maior dano, ou o MVP): quem você controla, se for do mesmo grupo e
+/// estiver vivo no mapa. nullptr = regra normal. Só MVP; chefões com a opção ligada. Não muda EXP nem crédito de abate.
+map_session_data* grupo_loot(const mob_data& md, map_session_data* quem);
 
 /// @grupo (só GM nível 99 na F0).
 int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message);
