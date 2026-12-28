@@ -658,6 +658,9 @@ if 'npc-pc-walk' not in text:
 # Gestos dos NPCs (#1213, midgard/npcvida.hpp). Valem em qualquer script; sem o NPC ser do editor, só a animação aparece.
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcpose', 'BUILDIN_DEF(npcpose, "i???"), // Midgard: gesto de NPC (#1213)')
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcchamou', 'BUILDIN_DEF(npcchamou, ""), // Midgard: NPC clicado vira e faz o gesto dele (#1213)')
+for nome, tipos, para in (('npcse', 's', 'as condições valem para o jogador?'), ('npcmarca', 'i', 'valor de uma marca, 0 sem ela'), ('npcmarcar', 'ii?', 'soma numa marca, ou põe o valor'),
+                          ('npcmissao', 'i', 'como anda uma missão'), ('npcfalta', 'i', 'o que falta na missão, em português'), ('npcmissaofaz', 'ii', 'aceita ou entrega'), ('npcondas', 's', 'começa o desafio')):
+    add_once(custom / 'script_def.inc', f'BUILDIN_DEF({nome},', f'BUILDIN_DEF({nome}, "{tipos}"), // Midgard: {para} (npcpecas.hpp, épico 94)')
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcoficio', 'BUILDIN_DEF(npcoficio, "?"), // Midgard: NPC que atende alquimia, cozinha... (#1437)')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcoficio)', '''
 /* npcoficio {"<ofício>,<ofício>"} -- quem falou com este NPC pode fabricar enquanto estiver perto dele. Marker: BUILDIN_FUNC(npcoficio) */
@@ -665,6 +668,59 @@ add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcoficio)', '''
 BUILDIN_FUNC(npcoficio)
 {
 	midgard::oficio_falou(st->oid, map_id2sd(st->rid), script_hasdata(st, 2) ? script_getstr(st, 2) : "");
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcse)', '''
+/*
+ * Peças da conversa de um NPC do editor (midgard/npcpecas.hpp). Servem em qualquer script. Marker: BUILDIN_FUNC(npcse)
+ * npcse("<condições>") 1 se todas valem | npcmarca(<marca>) o valor dela | npcmarcar <marca>,<n>{,1} soma n, ou com o 1 põe n
+ * npcmissao(<missão>) 0 pode pegar, 1 em andamento, 2 pronta, 3 já feita | npcfalta(<missão>) texto | npcmissaofaz <missão>,<0 aceita | 1 entrega>
+ * npcondas("<marca>~<minutos>~<monstro>~<n>...") começa; npcondas("") 1 se dá para começar
+ */
+#include "../map/midgard/npcpecas.hpp"
+BUILDIN_FUNC(npcse)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	script_pushint(st, sd != nullptr && midgard::conds_ok(*sd, script_getstr(st, 2), st->oid) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcmarca)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	script_pushint(st, sd != nullptr ? midgard::mark_get(*sd, script_getnum(st, 2)) : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcmarcar)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	if (sd != nullptr)
+		midgard::mark_set(*sd, script_getnum(st, 2), (script_hasdata(st, 4) && script_getnum(st, 4) != 0 ? 0 : midgard::mark_get(*sd, script_getnum(st, 2))) + script_getnum(st, 3));
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcmissao)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	script_pushint(st, sd != nullptr ? midgard::mission_state(*sd, script_getnum(st, 2)) : 3);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcfalta)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	script_pushstrcopy(st, sd != nullptr ? midgard::mission_missing(*sd, script_getnum(st, 2)).c_str() : "");
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcmissaofaz)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	if (sd != nullptr)
+		midgard::mission_do(*sd, script_getnum(st, 2), script_getnum(st, 3) != 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcondas)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	script_pushint(st, sd != nullptr && midgard::waves_start(*sd, script_getstr(st, 2)) ? 1 : 0);
 	return SCRIPT_CMD_SUCCESS;
 }
 ''')
@@ -1095,6 +1151,15 @@ if 'clif_parse_UiRequest' not in text:
     text = text.replace('#include "clif.hpp"\n', '#include "clif.hpp"\n#include "midgard/ponte.hpp" // Midgard: ponte por pacote\n', 1)
     text = text.replace(anchor, '/// Midgard: pedido de janela por pacote (#773).\n'
                         'void clif_parse_UiRequest(int32 fd, map_session_data* sd) {\n\tmidgard::ponte_request(fd, sd);\n}\n\n' + anchor, 1)
+    clif_cpp.write_text(text, encoding='utf-8', newline='\n')
+# #1576: pacote que chega cortado espera o resto. O rAthena derrubava a conexão, e todo pedido grande de janela (salvar um NPC com script) caía às vezes.
+# Só derruba se ele nem coubesse no buffer de leitura; conexão parada cai pelo stall_time de sempre.
+text = clif_cpp.read_text(encoding='utf-8')
+if 'pacote cortado' not in text:
+    anchor = '\tif ((int32)RFIFOREST(fd) < packet_len){\n'
+    if text.count(anchor) != 1:
+        sys.exit('clif.cpp: âncora do pacote incompleto (clif_parse) não encontrada ou repetida')
+    text = text.replace(anchor, anchor + '\t\tif (static_cast<size_t>(packet_len) <= session[fd]->max_rdata)\n\t\t\treturn 0; // Midgard: pacote cortado, o resto vem na próxima leitura (#1576)\n', 1)
     clif_cpp.write_text(text, encoding='utf-8', newline='\n')
 # #774: linhas @@reply/@@event para o jogador (clif_displaymessage do C++ e dispbottom do NPC) viram pacote na sessão da ponte.
 text = clif_cpp.read_text(encoding='utf-8')

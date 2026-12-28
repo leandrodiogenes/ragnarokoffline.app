@@ -3,7 +3,7 @@
  *   NpcMenu.register(info => [entradas do PopupMenu])   // devolve o que oferece para aquele NPC; [] = nada
  *   info: { gid, name, sprite, id, place }              // id: número no Editor de NPCs (0 = NPC do jogo); place: qual dos lugares dele (0, o primeiro)
  * O jogo pergunta `globalThis.__npcMenu(entidade, x, y)` (gancho no MapControl.js, posto pelo editor_npcs.py): true = o clique é nosso. Quem é o NPC, só o
- * servidor sabe (`@npcedui quem <gid>`), então o menu abre quando a resposta chega. Sem nenhuma entrada, não abre: hoje é o caso dos NPCs do jogo.
+ * servidor sabe (`@npcedui quem <gid>`), então o menu abre quando a resposta chega. Sem nenhuma entrada, não abre. NPC do jogo oferece "Trazer para o Editor de NPCs" (#1514).
  */
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';

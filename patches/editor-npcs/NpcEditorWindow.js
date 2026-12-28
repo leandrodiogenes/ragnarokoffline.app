@@ -9,6 +9,8 @@
  * - Sprite Studio (#1358): NpcStudio envia o desenho do NPC salvo. O que volta entra por `offer` no rascunho dele, com um número que só este client conhece
  *   (NpcLive.hold); o Salvar grava o arquivo com número novo, ou troca em todos os NPCs que usam o mesmo desenho, se o GM escolher.
  * - Um NPC pode estar em vários lugares (#1505): `slot` é qual deles a aba Lugar e a prévia mostram; 0 é o primeiro, o único que anda.
+ * - Peças da conversa (épico 94): NpcPecas (catálogo), NpcConversa (a fala), NpcMapa, NpcCampos, NpcTeste, NpcResumo, NpcMarcas (marcas, missões e ações
+ *   guardadas), NpcReceitas, NpcVisto (quem vê, ícone, começar sozinho), NpcMissoes (diário, todo jogador) e NpcMigra (NPC do jogo trazido para cá).
  * - Abrir de fora: globalThis.__npcEditor.open(id?), look(id) na aba Aparência. Botão direito num NPC do mapa: NpcMenu (#1513). Cartão no Esc e atalho (sem tecla de fábrica).
  * Instalado por scripts/mochila/editor_npcs.py.
  */
@@ -37,6 +39,12 @@ import * as Conversa from './NpcConversa.js';
 import * as Sprite from './NpcSprite.js';
 import NpcLive from './NpcLive.js';
 import NpcMenu from './NpcMenu.js';
+import NpcMissoes from './NpcMissoes.js';
+import * as Marcas from './NpcMarcas.js';
+import * as Migra from './NpcMigra.js';
+import * as Receitas from './NpcReceitas.js';
+import * as Visto from './NpcVisto.js';
+import { Known, skills, writeMission } from './NpcPecas.js';
 import NpcPose from './NpcPose.js';
 import * as Gesto from './NpcGesto.js';
 import * as Modelos from './NpcModelos.js';
@@ -51,7 +59,7 @@ import { HAIR, clothColors, hairColors, nameOf as colorName, styles } from './Np
 import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
 
 const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look', along: true }, 1.0);
-const SIZE = { minW: 860, minH: 640, defW: 980, defH: 780 };
+const SIZE = { minW: 1060, minH: 640, defW: 1260, defH: 800 };
 const FRAME = 120, STEP = 96;
 const COLOR = '#ffd35c', PATH = '#5fb8ff';   // tema: dado (marcas no chão: o NPC e onde ele anda)
 const SOURCES = [['npc', 'NPC do jogo'], ['mob', 'Monstro'], ['char', 'Personagem'], ['hom', 'Homúnculo'], ['own', 'Os meus']];
@@ -87,7 +95,7 @@ const CSS = `
 .ne-row small{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}.ne-row.off canvas,.ne-row.off b{opacity:.5}
 .ne-row .dot{width:8px;height:8px;border-radius:50%;flex:none}.ne-row.dirty .dot{background:var(--ui-warn)}
 .ne-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--ui-tx-3);pointer-events:none}
-.ne-side .ui-switch{flex:none}
+.ne-side .ui-switch{flex:none}.ne-seen,.ne-life{display:flex;flex-direction:column;gap:var(--ui-gap);flex:none}.ne-seen .n{width:52px;text-align:right}.ne-side .ne-bar .ui-btn{flex:1;min-width:0;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-top{display:grid;grid-template-columns:190px minmax(0,1fr);gap:var(--ui-pad);flex:none}
 .ne-stage{position:relative;height:190px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-well)}
 .ne-stage canvas{width:100%;height:100%;display:block}
@@ -99,7 +107,7 @@ const CSS = `
 .ne-sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
 .ne-edit .ui-seg button{min-width:86px}
 .ne-pane{flex:1;min-height:0;overflow:hidden auto;display:flex;flex-direction:column;gap:var(--ui-gap)}
-.ne-pane[hidden],.ne-pane [hidden]{display:none}
+.ne-top[hidden],.ne-pane[hidden],.ne-pane [hidden]{display:none}
 .ne-src{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--ui-gap)}
 .ne-bar{display:flex;gap:8px;align-items:center;flex:none}.ne-bar .ui-search{flex:1;min-width:0}.ne-bar .ui-chip{flex:none}
 .ne-grid{flex:1;min-height:0;overflow:hidden scroll;display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));grid-auto-rows:106px;gap:6px;padding:6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);align-content:start}
@@ -136,26 +144,27 @@ const CSS = `
 .ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
 .ui-dialog{z-index:110}.ui-dialog[hidden]{display:none}
 .ui-dialog .box{width:min(640px,96%);max-height:92%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.ui-dialog .box.wide{height:92%}
+.ui-dialog .box.wide{height:92%}.ui-dialog .box.wide>.acts{margin-top:auto}.ui-dialog .box textarea{box-sizing:border-box;max-width:100%}
 .ui-dialog .box>:not(h3):not(p):not(.acts){margin:0 14px}
 .ui-dialog .acts .grow{flex:1}
 .ne-old{height:340px;overflow:hidden auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);position:relative}
 .ne-old .ne-row{cursor:default}.ne-used{height:auto;max-height:240px}.ne-an .ui-chip{flex:none}
 `;
 
-const win = new GUIComponent('NpcEditorWindow', CSS + Arte.CSS + Conversa.CSS + Sprite.CSS + Gesto.CSS + Modelos.CSS + Vida.CSS + MobPicker.CSS + ITEM_CSS);
+const win = new GUIComponent('NpcEditorWindow', CSS + Arte.CSS + Conversa.CSS + Sprite.CSS + Gesto.CSS + Modelos.CSS + Vida.CSS + Marcas.CSS + MobPicker.CSS + ITEM_CSS);
 win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 <div class="ne-title ui-win-title"><span class="ui-title-text">Editor de NPCs</span>
 	<button class="ui-titlebtn ne-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ne-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body ne-main">
 	<div class="ne-side">
 		<div class="ne-bar"><button class="ui-btn pri ne-new" disabled>Novo NPC</button><button class="ui-btn ne-trash" title="NPCs apagados, para trazer de volta">Apagados</button></div>
-			<div class="ne-bar"><button class="ui-btn ne-zip" disabled title="Um .zip feito aqui, no Explorador de GRF ou no Sprite Studio">Abrir pacote…</button><input type="file" class="ne-zin" accept=".zip" hidden></div>
+			<div class="ne-bar"><button class="ui-btn ne-zip" disabled title="Um .zip feito aqui, no Explorador de GRF ou no Sprite Studio">Abrir pacote…</button><button class="ui-btn ne-marks" disabled title="O que os NPCs têm em comum: a memória deles, as missões e as suas ações em código">Marcas e missões…</button><input type="file" class="ne-zin" accept=".zip" hidden></div>
 		<div class="ne-bar"><input class="ne-q" data-ui-search placeholder="Procurar NPC"></div>
 		<label class="ui-switch"><input type="checkbox" class="ne-here"><i></i>Só os deste mapa</label>
 		<div class="ui-panel ne-list"><div class="rows"></div><div class="ne-none">Lendo os NPCs…</div></div>
 	</div>
 	<div class="ne-edit">
+		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button><button data-tab="art">Arte de canto</button><button data-tab="life">Vida</button></div>
 		<div class="ne-top">
 			<div class="ne-stage"><canvas width="380" height="380"></canvas><button class="ui-iconbtn l" title="Girar">↺</button><span></span><button class="ui-iconbtn r" title="Girar">↻</button></div>
 			<div>
@@ -166,7 +175,6 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 				<div class="ln"><span>Ao clicar</span><div><span class="ne-sum ne-does"></span></div></div>
 			</div>
 		</div>
-		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button><button data-tab="art">Arte de canto</button><button data-tab="life">Vida</button></div>
 		<div class="ne-pane" data-pane="look">
 			<div class="ne-bar">${seg(SOURCES, 'src')}</div>
 			<div class="ne-src" data-src="art"><div class="ne-bar"><input class="ne-aq" data-ui-search placeholder="Nome do arquivo ou ID">${NPC_KINDS.map(([v, t]) => `<button class="ui-chip" data-ak="${v}">${t}</button>`).join('')}</div><div class="ne-bar ne-an">${Anim.HTML}<span class="hint ne-sum ne-ac"></span></div><div class="ne-grid"></div></div>
@@ -191,6 +199,7 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 			<div class="ne-bar"><button class="ui-btn sm ne-padd" title="Mais um lugar para este mesmo NPC, no mapa e na célula em que você está agora">+ Pôr também onde estou</button><span class="hint ne-sum ne-pn"></span></div>
 			<div class="ln"><span>Mapa</span><div><span class="ne-sum ne-map"></span></div></div>
 			<div class="ln"><span>Posição</span><div><input class="ui-input num" data-xy="x" inputmode="numeric" maxlength="3" title="X"><input class="ui-input num" data-xy="y" inputmode="numeric" maxlength="3" title="Y"><button class="ui-btn sm ne-pick">Marcar no chão</button><button class="ui-btn sm ne-mine" title="No mapa e na célula em que você está agora">Pôr onde estou</button><button class="ui-btn sm ne-go" title="Leva seu personagem até a frente dele">Ir até ele</button></div></div>
+			<div class="ln"><span>Do jogo</span><div><span class="ne-sum ne-swaps"></span><button class="ui-btn sm ne-back" title="Apaga este NPC, e o do jogo volta na hora">Voltar ao original…</button></div></div>
 			<div class="ln"><span>Rota ou área</span><div><label class="ui-switch"><input type="checkbox" class="ne-along"><i></i>Vai junto quando ele muda de lugar</label><span class="hint ne-sum">Desligado: só ele muda, e os pontos ficam onde estão.</span></div></div>
 			<div class="ln"><span></span><div><span class="hint ne-ph">&nbsp;</span></div></div></div></div>
 			<div class="ui-card"><h3 class="ui-sec">Para onde ele olha</h3><div class="ui-card-body ne-look"><div class="ne-dirs">${DIR_ORDER.map(d => (d < 0 ? '<span></span>' : `<button class="ui-btn" data-dir="${d}" title="${DIR.get(d)[2]}">${DIR.get(d)[1]}</button>`)).join('')}</div><span class="hint">Muitos NPCs do jogo só têm desenho de frente e de costas.</span></div></div>
@@ -210,11 +219,11 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 			<div class="ne-bar"><span class="ne-side2">${seg(Arte.SIDES, 'side')}</span><button class="ui-btn ne-seeart" title="Mostra a arte na tela do jogo por 5 segundos, no lugar em que o jogador vai ver">Ver na tela</button><button class="ui-btn ne-noart">Tirar a arte</button><span class="hint ne-sum ne-ah"></span></div>
 			${Arte.HTML}
 		</div>
-		<div class="ne-pane nv" data-pane="life">${Vida.HTML}</div>
+		<div class="ne-pane nv" data-pane="life"><div class="ne-seen">${Visto.HTML}</div><div class="ne-life">${Vida.HTML}</div></div>
 	</div>
 </div>
 <div class="ui-win-foot ne-foot"><button class="ui-btn ghost danger ne-del">Apagar…</button><button class="ui-btn ghost ne-copy" title="Um NPC novo igual a este">Duplicar</button><button class="ui-btn ghost ne-hist" title="Versões salvas deste NPC">Histórico</button><button class="ui-btn ghost ne-pack" title="Um .zip com o NPC, o desenho e a arte dele">Baixar pacote</button><button class="ui-btn ghost ne-studio" disabled>${StudioSend.LABEL}</button><span class="grow"></span><span class="st">&nbsp;</span>
-	<button class="ui-btn ghost ne-discard" disabled>Descartar</button><button class="ui-btn pri ne-save" disabled>Salvar</button></div>
+	<button class="ui-btn ghost ne-undo" disabled title="Volta a última mudança neste NPC">Desfazer</button><button class="ui-btn ghost ne-discard" disabled>Descartar</button><button class="ui-btn pri ne-save" disabled>Salvar</button></div>
 <div class="ui-dialog ne-dlg" hidden><div class="box"></div></div>
 </div>`;
 win.needFocus = true;
@@ -257,7 +266,29 @@ function edit() {
 	if (!drafts.has(sel)) drafts.set(sel, clone(n));
 	return drafts.get(sel);
 }
-function change(fn, typing = null) { const n = edit(); if (!n) return; fn(n); paintAll(typing); }
+const past = new Map();       // id -> versões de antes, para o Desfazer
+let typed = null, typedAt = 0;
+function change(fn, typing = null) {
+	const n = edit();
+	if (!n) return;
+	if (!typing || typing !== typed || Date.now() - typedAt > 1500) {   // uma palavra digitada volta de uma vez
+		if (!past.has(sel)) past.set(sel, []);
+		const list = past.get(sel);
+		list.push(clone(n));
+		if (list.length > 80) list.shift();
+	}
+	typed = typing;
+	typedAt = Date.now();
+	fn(n);
+	paintAll(typing);
+}
+function undo() {
+	const n = past.get(sel)?.pop();
+	if (!n || busy) return;
+	typed = null;
+	drafts.set(sel, n);
+	paintAll();
+}
 
 function take(p) {
 	here = { map: p.map, x: p.x, y: p.y };
@@ -284,6 +315,8 @@ async function load() {
 	stopPick();
 	try {
 		const p = await call('lista'), arts = await call('artes').catch(() => null);   // servidor de antes: sem nomes
+		if (turn !== loading) return;
+		await Known.load(call).catch(() => {});   // servidor de antes: sem marcas
 		if (turn !== loading) return;
 		if (arts) Arte.setNames(arts.a);
 		take(p);
@@ -594,6 +627,8 @@ function paintPlace(typing = null) {
 	setText($('.ne-carry'), carrying ? 'Cancelar' : 'Mudar a cena de lugar…');
 	setText($('.ne-sh'), carrying ? 'Clique no chão: é onde este NPC fica, e os outros vão junto. Esc cancela.' : !n?.scene.trim() ? 'NPCs com o mesmo nome de cena mudam de lugar juntos.' : loose || isDirty(sel) ? 'Salve os NPCs da cena para poder mudá-la de lugar.' : `Nesta cena: ${all.map(s => s.npc.name).join(', ')}.`);
 	$('.ne-mine').disabled = !n || !here || busy;
+	setText($('.ne-swaps'), !n?.swaps.length ? 'Não substitui nenhum NPC do jogo.' : `Fica no lugar de ${n.swaps.length === 1 ? 'um NPC' : `${n.swaps.length} NPCs`} do jogo, enquanto estiver no mapa.`);
+	$('.ne-back').disabled = !n?.swaps.length || isNew(sel) || busy;
 	$('.ne-go').disabled = !n || isNew(sel) || busy;
 	setText($('.ne-ph'), picking() && !carrying ? 'Clique no chão, no lugar dele. Esc cancela.' : n?.places.length && n.life.walk ? 'Só o do primeiro lugar anda. Nos outros, ele fica parado.' : away ? 'Este lugar é em outro mapa. Marcar no chão o traz para o mapa em que você está.' : '\u00a0');
 	for (const b of $$('[data-dir]')) { b.classList.toggle('on', !!n && Number(b.dataset.dir) === p.dir); b.disabled = !n || busy; }
@@ -603,7 +638,7 @@ const KIND_HINT = { janela: 'Clicar nele abre a janela escolhida.', conversa: 'E
 	placa: 'Mostra um texto, sem nome de quem fala.', enfeite: 'Clicar nele não faz nada.', script: 'Para o que os outros tipos não cobrem.' };
 const TALK_LABEL = { janela: 'Fala antes de abrir (opcional)', fala: 'Fala', placa: 'Texto da placa', loja: 'Fala antes de abrir a loja (opcional)', teleporte: 'O que ele pergunta (opcional)', curandeiro: 'O que ele diz (opcional)' };
 const TALK_HINT = { janela: 'Vazio: a janela abre direto, sem conversa.', loja: 'Vazio: a loja abre direto.', teleporte: 'Vazio: “Para onde você quer ir?”', curandeiro: 'Vazio: ele só pergunta se você aceita o preço; de graça, atende calado.', placa: 'O que está escrito. Cada linha é uma linha da caixa.' };
-let models = null, vida = null;
+let models = null, vida = null, seen_ = null, commons = null;
 /** Ofício (#1437): por si, o das janelas que ele abre; o clique marca ou tira à mão. */
 const both = list => list.join(' e '), wins = list => `${list.length > 1 ? 'as janelas' : 'a janela'} ${both(list.map(o => JanelaHub.labelOf(o.janela) || o.janela))}`;
 function craftHint(n) {
@@ -638,6 +673,7 @@ function paintDoes(typing) {
 	wins.hidden = kind !== 'janela';
 	$('.ne-talk').hidden = !TALKS.has(kind);
 	$('.ne-conv').hidden = kind !== 'conversa';
+	$('.ne-top').hidden = prefs.tab === 'does' && kind === 'conversa';   // o mapa da conversa precisa do lugar; as abas ficam onde estão
 	$('.ne-test').style.visibility = kind === 'conversa' ? '' : 'hidden';
 	$('.ne-talk').classList.toggle('big', kind === 'fala' || kind === 'placa');
 	models.paint(typing);
@@ -751,6 +787,8 @@ function paintFoot() {
 	$('.ne-save').disabled = !d || busy;   // com algo faltando ele continua ligado: o clique diz o que é e leva até lá
 	$('.ne-save').title = `Vale na hora para todos, sem reiniciar${key ? ` (${key})` : ''}`;
 	$('.ne-discard').disabled = !d || busy;
+	$('.ne-undo').disabled = !past.get(sel)?.length || busy;
+	$('.ne-marks').disabled = !here || busy;
 	$('.ne-del').disabled = !n || isNew(sel) || busy;
 	$('.ne-copy').disabled = !n || busy;
 	$('.ne-hist').disabled = !n || isNew(sel) || busy;
@@ -775,6 +813,7 @@ function paintAll(typing = null) {
 	paintDoes(typing);
 	talks.paint(typing);
 	vida.paint(typing);
+	seen_.paint(typing);
 	paintArt();
 	paintFoot();
 	paintGround();
@@ -858,6 +897,7 @@ async function save(where = '') {
 		} else if (art) n.sprite = (await Pacote.putSprite(art.spr, art.act, now?.name || n.name.trim())).id;   // número novo: o Histórico do NPC desfaz
 		const p = await call(`salvar ${isNew(id) ? 0 : id} ${isNew(id) ? 0 : saved.get(id).rev} ${write(n)}`, 30000);
 		drafts.delete(id);
+		if (isNew(id)) past.delete(id);
 		if (sel === id) sel = p.id;
 		take(p);
 		if (p.warn) toast(decodeURIComponent(p.warn), 'warn');
@@ -904,6 +944,53 @@ async function pickMob() {
 	pick.focus();
 	buttons(box, () => { const id = [...pick.chosen][0]; change(n => { n.sprite = id; n.look = null; if (!n.name) n.name = nameFit(MobPicker.nameOf(id)); }); });
 }
+/** Escolher um monstro para uma ação ou missão. */
+async function pickMonster({ done, back = () => {} }) {
+	try { await MobPicker.load((line, ms) => ItemEditLive.call(line, ms)); } catch (error) { fail(error); return; }
+	const box = dialog(`<h3>Que monstro?</h3>${MobPicker.HTML}${acts('&nbsp;', 'Escolher')}`, 'wide'), pick = MobPicker.attach(box, { prefs, one: true, changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
+	pick.focus();
+	buttons(box, () => { done([...pick.chosen][0]); }, back);
+}
+let skillList = null;
+function pickSkill({ done, back = () => {} }) {
+	skillList ||= skills().sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+	const box = dialog(`<h3>Que skill?</h3><input class="ui-input" data-ui-search placeholder="Nome ou ID"><div class="nzl"></div>${acts('&nbsp;', 'Escolher')}`, 'wide'), q = box.querySelector('input'), list = box.querySelector('.nzl');
+	const draw = () => { id = 0; ok.disabled = true; const f = lower(q.value.trim()); list.innerHTML = skillList.filter(([id, name]) => !f || lower(name).includes(f) || String(id).startsWith(f)).slice(0, 300).map(([id, name]) => `<div class="ne-place" data-sk="${id}"><b>${esc(name)}</b><small>${id}</small></div>`).join('') || '<div class="ne-none">Nenhuma com esse nome.</div>'; };
+	q.addEventListener('input', draw);
+	const ok = box.querySelector('[data-a=ok]');
+	let id = 0;
+	ok.disabled = true;
+	list.addEventListener('click', e => { const row = e.target.closest('[data-sk]'); if (!row) return; id = Number(row.dataset.sk); ok.disabled = false; for (const x of list.querySelectorAll('.on')) x.classList.remove('on'); row.classList.add('on'); });
+	list.addEventListener('dblclick', e => { if (e.target.closest('[data-sk]')) ok.click(); });
+	buttons(box, () => { done(id); }, back);
+	draw();
+	q.focus({ preventScroll: true });
+}
+/** Em que NPCs, salvos ou no rascunho, uma marca, missão ou ação guardada é usada. */
+function usedBy(kind, id) {
+	const keys = { marca: ['marca', 'semmarca', 'conta', 'tira', 'soma', 'pede', 'ondas'], missao: ['missao', 'entrega'], meu: ['meu'] }[kind], hit = l => l.some(p => keys.includes(p.k) && Number(p.v[0]) === id);
+	const all = [...[...saved.values()].filter(s => !drafts.has(s.id)).map(s => s.npc), ...drafts.values()];
+	return all.filter(n => hit(n.see) || hit(n.icon?.conds || []) || n.pages.some(p => hit(p.acts) || [...p.opts, ...p.detours].some(o => hit(o.conds)))).map(n => n.name || 'Sem nome');
+}
+/** NPC do jogo -> rascunho aqui (#1514). O original só some quando este for salvo. */
+async function bringGame(gid) {
+	win.open();
+	for (let i = 0; i < 100 && !(here && $('.ne-list')); i++) await new Promise(r => setTimeout(r, 100));
+	if (!here) return;
+	let r;
+	try { r = await call(`origem ${gid}`, 20000); } catch (error) { fail(error); return; }
+	if (r.k === 'outro') { toast('Este tipo de NPC não dá para trazer: só os que conversam e as lojas.', 'warn'); return; }
+	const go = all => {
+		const { npc, how, why, codes } = Migra.bring(r, all);
+		create(npc);
+		prefs.tab = 'does';
+		paintAll();
+		toast(how === 'script' ? `Veio como Script livre: ${why}. Faz tudo o que fazia.` : how === 'loja' ? 'A loja veio inteira. Confira e salve para ela ficar no lugar da do jogo.' : `A conversa veio em formulário${codes ? `, com ${codes} ${codes === 1 ? 'trecho' : 'trechos'} em código` : ''}. Confira, teste e salve.`, how === 'script' ? 'warn' : 'ok');
+	};
+	if (!r.i.length) { go(false); return; }
+	const more = r.i.length + 1, box = dialog(`<h3>Este NPC está em ${more} lugares</h3><p>Trazer todos faz dele um NPC só, com ${more} lugares: mudou, muda em todos. Os do jogo ficam escondidos enquanto o seu estiver no mapa.</p><div class="acts"><button class="ui-btn ghost" data-a="no">Cancelar</button><span class="grow"></span><button class="ui-btn" data-a="one">Só este</button><button class="ui-btn pri" data-a="all"${more > PLACES + 1 ? ' disabled title="Cabem até 61 lugares"' : ''}>Todos os lugares</button></div>`);
+	buttons(box, a => { closeDialog(); go(a === 'all'); return false; });
+}
 function nameFit(s) { let n = s.replace(/[#:"\\]/g, ''); while (bytes(n) > NAME_BYTES) n = n.slice(0, -1); return n.trim(); }
 function pickItem() {
 	if (!cur()?.look) return;
@@ -916,7 +1003,7 @@ function pickItem() {
 function remove() {
 	const s = saved.get(sel);
 	if (!s || busy) return;
-	const box = dialog(`<h3>Apagar ${esc(s.npc.name)}?</h3><p>Ele sai do jogo agora${s.npc.places.length ? `, dos ${s.npc.places.length + 1} lugares` : ''}. Dá para trazer de volta em <b>Apagados</b>.</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">Apagar</button></div>`);
+	const box = dialog(`<h3>Apagar ${esc(s.npc.name)}?</h3><p>Ele sai do jogo agora${s.npc.places.length ? `, dos ${s.npc.places.length + 1} lugares` : ''}. ${s.npc.swaps.length ? `O original do jogo volta na hora.` : ''} Dá para trazer de volta em <b>Apagados</b>.</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">Apagar</button></div>`);
 	buttons(box, async () => {
 		busy = true;
 		paintFoot();
@@ -986,22 +1073,24 @@ const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
 	<p><b>Novo NPC</b> nasce onde você está. Escolha a aparência, o lugar e o que ele faz, e clique em Salvar. Ele aparece na hora, para todos, sem reiniciar.</p>
 	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu. Em Os meus ficam os desenhos que você envia: um par .spr e .act, ou uma imagem comum, parada ou animada.</p>
 	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha. O mesmo NPC pode ficar em vários lugares: “Pôr também onde estou” soma mais um, e o que você muda nele vale em todos. Com “Vai junto” desligado, a rota fica no lugar e só ele muda.</p>
-	<p><b>O que faz:</b> abrir uma janela, conversar, falar ou só enfeitar. Na Conversa, o NPC fala, o jogador escolhe uma opção, e cada opção abre uma janela, faz o NPC responder, leva para um mapa ou termina. Em Trocas e arte, uma fala pode cobrar e dar itens e zeny.</p>
+	<p><b>O que faz:</b> abrir uma janela, conversar, falar ou só enfeitar. Na Conversa, o mapa mostra as falas; clique numa para mudar. Cada fala aceita <b>ações</b> (cobrar, dar, sortear, abençoar, dar missão, rodar um código seu…), cada opção aceita <b>condições</b>, e um <b>desvio</b> leva a outra fala quem já fez algo. “Testar conversa” finge ser outro jogador.</p>
 	<p><b>Ofício:</b> marque Alquimista, Cozinheiro ou os dois. Quem fala com ele pode fabricar enquanto estiver perto. Um NPC que abre a janela Alquimia ou Cozinha já vem marcado. A exigência se liga e desliga no Configurar de cada janela.</p>
 	<p>Loja, Teleporte, Curandeiro e Placa são formulários curtos. Script livre é para quem conhece os scripts do rAthena; “Ver script” mostra o que qualquer formulário gera.</p>
 	<p><b>Vida:</b> gestos ao clicar, ao se despedir e quando alguém chega perto, falas de tempos em tempos, andar numa área ou rota, e quais sons do desenho ele não faz. Depois do gesto, ele volta ao normal.</p>
 	<p><b>Arte de canto:</b> a ilustração ao lado da fala. Use uma do jogo ou envie a sua; o PNG com fundo transparente fica melhor.</p>
 	<p><b>No mapa</b> desligado guarda o NPC sem mostrá-lo. Tudo o que você salva fica no Histórico, e o que você apaga, em Apagados.</p>
-	<p><b>Botão direito</b> num NPC seu, no mapa, abre um menu para editar, mudar de lugar ou apagar.</p>
-	<p>Os NPCs que já vieram com o jogo não aparecem aqui.</p>
+	<p><b>Marcas e missões:</b> a marca é a memória do NPC (“já ajudou o ferreiro”); um põe, qualquer outro pergunta. A missão entra no diário do jogador, e o jogo conta os abates.</p>
+	<p><b>Botão direito</b> num NPC seu abre um menu para editar, mudar de lugar ou apagar. Num NPC do jogo, <b>Trazer para o Editor</b> copia o que ele faz; o original some enquanto o seu estiver no mapa e volta se você apagar o seu.</p>
 	<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`), () => {});
 
 // ---------------------------------------------------------------- abrir, fechar, Esc
-win.setTransport = fn => { ask = fn; NpcLive.setTransport(fn); NpcPose.setTransport(fn); Pacote.setTransport(fn); NpcMenu.setTransport(fn); };
+win.setTransport = fn => { ask = fn; NpcLive.setTransport(fn); NpcPose.setTransport(fn); Pacote.setTransport(fn); NpcMenu.setTransport(fn); NpcMissoes.setTransport(fn); };
 /** ExtensionBridge: "@@event npcpose ...", para todo jogador. */
 win.poseEvent = text => NpcPose.event(text);
 /** ExtensionBridge: "@@event npcvisual", para todo jogador. */
 win.serverEvent = () => NpcLive.sync(true);
+/** ExtensionBridge: "@@event npcmissao", para todo jogador. */
+win.missionEvent = () => NpcMissoes.sync(true);
 window.addEventListener('paste', event => {   // Ctrl+V com uma imagem copiada: vira arte de canto
 	const dlg = win.__active && $('.ne-dlg'), field = event.composedPath?.()[0];
 	if (!dlg || (dlg.hidden ? prefs.tab !== 'art' || !cur() : !artPaste)) return;
@@ -1016,6 +1105,7 @@ window.addEventListener('ro-npcvisual', () => { if (win.__active && here) paintA
 win.mapReady = function () {
 	NpcLive.sync();
 	NpcPose.mapReady();
+	NpcMissoes.sync();
 	if (!this.keepOpen || !ItemEditLive.isGM()) return;
 	if (!this.__active) this.append(); else load();
 };
@@ -1063,14 +1153,17 @@ win.init = function () {
 	$('.ne-here').checked = !!prefs.here;
 	$('.ne-along').checked = prefs.along !== false;
 	gallery = Arte.attach($('[data-pane=art]'), { get: () => cur()?.art?.file || '', pick: file => { change(n => { n.art = { side: n.art?.side ?? 2, file }; }); const n = cur(); if (n && silent(n)) toast('A arte só aparece quando o NPC fala. Em O que faz, use Conversa ou escreva uma fala.', 'warn'); }, fail, upload: (f, got) => { if (cur()) Arte.askUpload({ dialog, close: closeDialog, fail }, f, async (name, text) => { await nameArt(name, text); got(name); }); }, edit: editArt, drop: dropArt });
-	talks = Conversa.create({ box: $('.ne-conv'), npc: cur, change, busy: () => busy, dialog, close: closeDialog, toast, pickItem: pickAny, pickArt, windows: () => JanelaHub.list(),
-		here: spot, poses: () => vida.poses() });
+	commons = Marcas.create({ call, dialog, close: closeDialog, toast, fail, pickItem: pickAny, pickMob: pickMonster, uses: usedBy, changed: () => paintAll() });
+	const shared = { npc: cur, change, busy: () => busy, dialog, close: closeDialog, toast, fail, pickItem: pickAny, pickMob: pickMonster, pickSkill, pickArt, windows: () => JanelaHub.list(), jobs: JOBS,
+		here: spot, poses: () => vida.poses(), newMark: commons.newMark, newMission: commons.newMission, saveOwn: commons.saveOwn };
+	talks = Conversa.create({ box: $('.ne-conv'), ...shared });
+	seen_ = Visto.create({ box: $('.ne-seen'), ...shared, campos: talks.campos });
 	models = Modelos.create({ box: $('.ne-mods'), npc: cur, change, busy: () => busy, here: spot, pickItems: ({ title, taken, done }) => {
 		const box = dialog(`<h3>${esc(title)}</h3>${ITEM_HTML}${acts(`Até ${SHOP} itens. O preço vem com o normal do jogo e dá para mudar.`, 'Adicionar')}`, 'wide'), pick = attachItems(box, { taken, changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
 		pick.focus?.();
 		buttons(box, () => { done([...pick.chosen]); });
 	} });
-	vida = Vida.create({ box: $('[data-pane=life]'), npc: cur, change, busy: () => busy, here: spot, toast, show: showGesture, picking, stopPick, repaint: () => { if (win.__active) vida.paint(); },
+	vida = Vida.create({ box: $('.ne-life'), npc: cur, change, busy: () => busy, here: spot, toast, show: showGesture, picking, stopPick, repaint: () => { if (win.__active) vida.paint(); },
 		pick: ({ label, done }) => AreasNoChao.pick({ rx: 0, ry: 0, color: PATH, label, done }) });
 	on('.ne-kind select', 'change', e => change(n => { n.kind = e.target.value; if (n.kind === 'conversa' && !n.pages.length) n.pages = Conversa.starter(n, JanelaHub.labelOf); }));
 	on('.ne-src-see', 'click', seeScript);
@@ -1086,7 +1179,10 @@ win.init = function () {
 	on('.ne-seeart', 'click', () => { const a = cur()?.art; if (a) Arte.onScreen(a).catch(fail); });
 	on('.ne-close', 'click', () => this.close());
 	on('.ne-help', 'click', help);
-	on('.ne-new', 'click', () => create(blank()));
+	on('.ne-new', 'click', () => Receitas.open({ dialog, close: closeDialog, fail, windows: () => JanelaHub.list(), saveMission: async m => Known.setMissions(await call(`missao 0 ${writeMission(m)}`)), make: part => { create({ ...blank(), ...part }); if (part.kind) source = 'npc'; } }));
+	on('.ne-marks', 'click', () => commons.open());
+	on('.ne-undo', 'click', undo);
+	on('.ne-back', 'click', remove);
 	on('.ne-trash', 'click', () => openOld(null));
 	on('.ne-hist', 'click', () => openOld(sel));
 	on('.ne-copy', 'click', () => { const n = cur(); if (n) { const c = clone(n); c.places = []; moveTo(c, c.map, c.x + 1, c.y); create(c); } });
@@ -1159,7 +1255,7 @@ win.init = function () {
 	on('.ne-wins', 'click', e => { const w = e.target.closest('.ne-win'); if (w) change(n => { n.window = w.dataset.win; }); });
 	on('.ne-craft', 'click', e => { const b = e.target.closest('[data-craft]'); if (b && !b.disabled) toggleCraft(b.dataset.craft); });
 	on('.ne-text', 'input', e => change(n => { n.talk = e.target.value; }, e.target));
-	on('.ne-discard', 'click', () => { stopPick(); drafts.delete(sel); choose(saved.has(sel) ? sel : saved.keys().next().value ?? null); });
+	on('.ne-discard', 'click', () => { stopPick(); drafts.delete(sel); past.delete(sel); choose(saved.has(sel) ? sel : saved.keys().next().value ?? null); });
 	on('.ne-save', 'click', () => save());
 };
 
@@ -1179,8 +1275,8 @@ Hotkeys.register({ id: 'npceditor.open', label: 'Abrir o Editor de NPCs (só GM)
 	? { id: 'npceditor', c: 'hunt', l: 'Editor de NPCs', i: 'user', kw: 'npc criar personagem bancada mestre janela conversa fala sprite aparencia gm editor', note: 'Só GM', run: () => win.open() }
 	: null));
 
-NpcMenu.register(({ id, place }) => {
-	if (!id) return [];
+NpcMenu.register(({ gid, id, place }) => {
+	if (!id) return [{ label: 'Trazer para o Editor de NPCs…', icon: '📥', action: () => bringGame(gid) }];
 	const go = (tab, then = null) => () => win.open(id, { slot: place, tab, then });
 	return [{ label: 'Editar', icon: '✏️', action: go('') }, { label: 'O que ele faz', icon: '💬', action: go('does') }, { label: 'Aparência', icon: '🎨', action: go('look') },
 		{ label: 'Mudar de lugar', icon: '📍', action: go('place', () => { stopPick(); startPick(); }) }, '-', { label: 'Histórico', icon: '🕘', action: go('', () => openOld(id)) }, { label: 'Apagar…', icon: '🗑️', danger: true, action: go('', remove) }];

@@ -302,6 +302,8 @@ for n in cacadas_pool cacadas_mvp_table cacadas_mvp cacadas; do
   sed 's/^S_Reply:\r\{0,1\}$/S_Reply:\n\tif (compare(getarg(1), "@")) debugmes "MGT resp " + getarg(0) + " " + getarg(1);/' "$HERE/../../patches/cacadas/server/npc/$n.txt" \
     | slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n.txt && echo 'npc: npc/test/$n.txt' >> /rathena/conf/import/map_conf.txt"
 done
+# MGT_MIGRA=arquivo: conversas trazidas dos NPCs do jogo (tools/npcs/migrar.mjs --textos), que o selftest manda compilar uma a uma (#1514).
+[ -n "${MGT_MIGRA:-}" ] && slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/migrados.txt" < "$MGT_MIGRA"
 # MGT_NPCS="arquivo1:arquivo2": NPCs de mods alterados, só para conferir a sintaxe.
 IFS=: read -ra extra <<< "${MGT_NPCS:-}"
 for f in "${extra[@]}"; do
@@ -315,7 +317,7 @@ pull /tmp/map.log "$RAW" && sed 's/\x1b\[[0-9;]*m//g' "$RAW" > "$LOG"; rm -f "$R
 [ "$(grep -c MGT "$LOG")" -gt 100 ] || echo "FALHA: o log do caso 5 veio sem as checagens do selftest"
 cac=$(grep -A8 -E 'script error on.*npc/test/cacadas|cacadas_(ctrl|mvp).*rror|Source.*cacadas_|script:.*rror' "$LOG" | head -40)
 [ -z "$cac" ] && echo "  Caçadas: NPCs sem erro" || echo "FALHA: erro de script nas Caçadas: $cac"
-out="$(grep -aE 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' "$LOG" | cut -c1-9000 | head -4000)"
+out="$(grep -aE 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' "$LOG" | grep -v '^Midgard ui: ok|{"map"' | cut -c1-9000 | head -4000)"
 printf '%s\n' "$out" | sed 's/^/  [5] /'
 bad=$(grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' "$LOG" | grep -vE 'MGT' | head -15)
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi

@@ -8,6 +8,9 @@
 //   apagados                   os últimos apagados
 //   ir <id> [n]                leva o GM para a frente do NPC; n = qual dos lugares (0, o primeiro)
 //   quem <gid>                 {"id","k"}: que NPC do editor é este do mapa, e em qual dos lugares; id 0 = não é do editor (menu do botão direito, #1513)
+//   origem <gid>               NPC do jogo, para trazer ao editor (npcmigra.hpp)
+//   marcas, marca, tiramarca, pecas, peca, tirapeca, missoes, missao, tiramissao   catálogo das peças (npcpecas.hpp): "<verbo> <id> <nome> ..."
+//       missoes é de qualquer jogador; mudança avisa todos com "@@event npcmissao"
 //   levar <id> <rev> <mapa> <x> <y>   muda de lugar; com cena (q), leva todos dela, com a mesma distância entre eles
 //   script <id> <texto>        {"s": o script que esse texto gera, em encodeURIComponent}, sem gravar nada
 //   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,0 com som | 1 sem nenhum | "sons calados"]]}
@@ -36,15 +39,22 @@
 //       Alquimia é alquimista. Quem fala com ele pode fabricar enquanto estiver perto.
 //   P = os outros lugares do mesmo NPC (#1505): <mapa>.<x>.<y>.<direção>,... até 60. É um NPC só: tudo o mais vale para todos, inclusive os limites da
 //       conversa. Só o do primeiro lugar (m, p, d) anda; os gestos valem em todos.
+//   V = quem vê o NPC: lista de condições. Quem não cumpre não vê e não clica (o jogo confere a cada segundo).
+//   H = <ícone 0 a 9>!<condições>: ícone de missão em cima da cabeça, para quem cumpre
+//   T = <distância 1 a 14>.<de novo com a mesma pessoa só depois de tantos segundos>.<página>: chegou perto, a conversa começa sozinha nesta fala
+//   X = <nome interno>,...: NPCs do jogo que este substitui (#1514). Ficam escondidos enquanto ele está no mapa, e voltam se ele sair ou for apagado
 //   placa = como fala, sem o nome dele em cima.   q = nome da cena: NPCs com a mesma cena mudam de lugar juntos
 //   s de 19123 a 19998 = desenho próprio, arquivo ro_n_<hash> em data/sprite/npc/ (o launcher grava). O número nunca é reusado.
 //   a = sexo.cabelo.cor do cabelo.cor da roupa.roupa alternativa.topo.meio.baixo.capa.arma.escudo.sentado
 //   c = arte de canto: aparece com a fala; numa conversa, é a de toda página que não tem a sua
 //   b = páginas da conversa (#1208), separadas por "|"; a primeira é a do começo. Uma página: campos separados por "&", nesta ordem
 //     u=<número da página, 1 a 999, não muda ao reordenar>  t=<fala>  c=<arte, como acima>  a=<gesto, sem balão>
-//     x=<cobra>  g=<dá>   lista por ",": z:<zeny> | i:<item>:<quantos> | h (só em g: cura HP e SP)
+//     A=<ações: o que acontece quando o jogador chega nela, npcpecas.hpp>   (até o épico 94: x=<cobra>, g=<dá>; ainda são lidos e viram ações)
+//     t vazio só com ações: ela não mostra nada, só faz. Em t e no texto das opções, {nome}, {nivel}, {classe} e {zeny} viram os do jogador, e {=conta} o valor da conta
+//     D=<desvios>  lista por ",": <página>:<condições>. Antes de tudo, o primeiro que valer leva o jogador para aquela página
 //     l=<limite do que ela dá: 1 uma vez por personagem, 2 por dia por personagem, 3 uma vez por conta, 4 por dia por conta>
-//     o=<opções>  lista por ",": <destino>:<condição>:<texto>; destino = página, 0 = fim, w.<janela> ou m.<mapa>.<x>.<y>; condição "-", n<nível>, z<zeny>, i<item>x<quantos>
+//     o=<opções>  lista por ",": <destino>:<condição>:<texto>; destino = página, 0 = fim, w.<janela> ou m.<mapa>.<x>.<y>; condição "-" ou uma lista de condições
+//        (npcpecas.hpp); as antigas n<nível>, z<zeny> e i<item>x<quantos> ainda são lidas. Se nenhuma opção aparecer para o jogador, entra "Até mais"
 //     f=<sem opções, o que vem depois: p:<página> | w:<janela> | m:<mapa>:<x>:<y>>; sem f, termina
 //   w = nome do registro de janelas do client (patches/JanelaHub.js); o NPC manda "@@event janela <w>"
 //
@@ -86,5 +96,12 @@ npc_data* npcedit_acha(const char* name);
 constexpr const char* NPC_BUFFER = "Master Buffer#hub";
 /// De quem é a loja escondida `shop` (midgard_shop_<id>)? false = não é do editor.
 bool npcedit_loja(const std::string& shop, s_oficio_npc& out);
+
+/// Para o npcpecas: quem usa uma marca, ação guardada ou missão ("" = ninguém); põe de novo os que a usam; e avisa que as missões mudaram.
+std::string npcedit_quem_usa(const char* key, int32 id);
+void npcedit_refaz(const char* key, int32 id);
+void npcedit_missoes_mudaram();
+/// Confere quem vê cada NPC, os ícones e as conversas que começam sozinhas (o timer chama a cada segundo).
+void npcedit_visto();
 
 }  // namespace midgard

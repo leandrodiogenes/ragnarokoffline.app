@@ -1039,6 +1039,33 @@ const std::vector<s_step>& core_steps() {
 		{ 59, "Ferreiro: quantos do material de dungeon, por peca", {   // ferreiro.cpp, semear_dungeons (#1533)
 			"ALTER TABLE `midgard_ferreiro_item` ADD COLUMN IF NOT EXISTS `dungq` smallint unsigned NOT NULL DEFAULT 0 AFTER `dung`",
 		} },
+		// Editor de NPCs, peças (épico 94, npcpecas.hpp). Número de marca ou missão apagada não volta: quem já a tem a teria na nova.
+		{ 60, "Editor de NPCs: marcas, acoes guardadas e missoes", {
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_marca` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `nome` varchar(200) NOT NULL,"
+			" `conta` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `prazo` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_peca` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `nome` varchar(200) NOT NULL,"
+			" `x` mediumtext NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_missao` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `x` text NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB AUTO_INCREMENT=970001 DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

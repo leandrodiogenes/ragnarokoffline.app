@@ -9,6 +9,8 @@
 #include <set>
 #include <vector>
 #include <fstream>
+#include <common/socket.hpp>
+extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include <iterator>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -94,6 +96,8 @@
 #include "mobnovo.hpp"
 #include "mapmobs.hpp"
 #include "npcedit.hpp"
+#include "npcmigra.hpp"
+#include "npcpecas.hpp"
 #include "oficio_npc.hpp"
 #include "npcvida.hpp"
 #include "treino.hpp"
@@ -5097,9 +5101,9 @@ void midgard_selftest() {
 							"|u=3&t=Toma&g=z:500&l=1|u=4&t=Feito&x=i:501:2&g=z:50&l=4&f=w:Alquimia|u=5&t=Tchau&f=m:prontera:156:180";
 						ne("520 salvar 0 0 " + talk + pages);
 						const std::string cid = nid();
-						const bool c_new = has("ok|{") && nd_of(cid) != nullptr && nd_of(cid)->u.scr.script != nullptr && has("c=2,kafra_01.bmp;b=u=1&t=Oi%0A%22voc%C3%AA%22&o=2:-:Comprar%20po%C3%A7%C3%A3o,3:n10:Presente,4:i501x2:Trocar,5:z100:Viajar,w.Alquimia:-:Fazer%20alquimia,m.prontera.156.180:-:Ir,0:-:Nada|u=2&t=Aqui%21&c=0,ep18_maram_01.png&x=z:100&g=i:501:3,h&f=p:1|");
+						const bool c_new = has("ok|{") && nd_of(cid) != nullptr && nd_of(cid)->u.scr.script != nullptr && has("c=2,kafra_01.bmp;b=u=1&t=Oi%0A%22voc%C3%AA%22&o=2:-:Comprar%20po%C3%A7%C3%A3o,3:nivel~10:Presente,4:item~501~2:Trocar,5:zeny~100:Viajar,w.Alquimia:-:Fazer%20alquimia,m.prontera.156.180:-:Ir,0:-:Nada|u=2&t=Aqui%21&c=0,ep18_maram_01.png&A=cobraz~100,da~501~3,cura~&f=p:1|");
 						bool c_no = true;
-						for (const std::string& bad : std::initializer_list<std::string>{ "u=1&t=", "u=1&t=a&f=p:9", "u=1&t=a|u=1&t=b", "u=1&t=a&o=0:n10:x", "u=1&t=a&o=0:-:a%3Ab", "u=1&t=a&o=7:-:a", "u=1&t=a&o=w.:-:a", "u=1&t=a&o=w.a-b:-:a", "u=1&t=a&o=m.nao_existe.5.5:-:a", "u=1&t=a&o=m.prontera.0.0:-:a", "u=1&t=a&o=x.a:-:a", "u=1&t=a&x=i:1201:1", "u=1&t=a&g=i:99999999:1", "u=1&t=a&g=z:0",
+						for (const std::string& bad : std::initializer_list<std::string>{ "u=1&t=", "u=1&t=a&f=p:9", "u=1&t=a|u=1&t=b", "u=1&t=a&o=0:nivel~0:x", "u=1&t=a&A=nada~1", "u=1&t=a&A=da~501", "u=1&t=a&A=marca~99", "u=1&t=a&A=kafra~&o=0:-:x", "u=1&t=a&A=codigo~mes%20(", "u=1&t=a&A=codigo~%7D", "u=1&t=a&o=0:codigo~1%3B:x", "u=1&t=a&A=ondas~0~5", "u=1&t=a&A=bencao~bless~11~5", "u=1&t=&o=0:-:a", "u=1&t=a&o=0:-:a%3Ab", "u=1&t=a&o=7:-:a", "u=1&t=a&o=w.:-:a", "u=1&t=a&o=w.a-b:-:a", "u=1&t=a&o=m.nao_existe.5.5:-:a", "u=1&t=a&o=m.prontera.0.0:-:a", "u=1&t=a&o=x.a:-:a", "u=1&t=a&x=i:1201:1", "u=1&t=a&g=i:99999999:1", "u=1&t=a&g=z:0",
 								"u=1&t=a&x=h", "u=1&t=a&c=0,../x.png", "u=1&t=a&c=3,x.png", "u=1&t=a&f=m:nao_existe:5:5", "u=1&t=a&f=w:a-b", "u=1&t=a&g=i:501:1,i:501:2", "u=1&t=a&l=5", "u=1&t=a&o=0:-:a&f=p:1", "" }) {
 							ne("521 salvar " + cid + " " + nrev(cid) + " " + talk + bad);
 							if (!has("err|")) {
@@ -5399,16 +5403,192 @@ void midgard_selftest() {
 						midgard::npcedit_step();
 						ne("583 lista");
 						const bool k_join = at_of(2) != nullptr && at_of(2)->x == cx + 4 && at_of(2)->ud.dir == 6 && !has("f=copia") && has("n=Outro;") && has((";p=" + std::to_string(cx + 5) + "." + std::to_string(cy) + ";d=6;z=0;s=744;f=loja;l=0,501:50\"").c_str());
+						bool k_free = false;
 						{   // tira o "Outro"
 							const std::string& r = midgard::ui_last_reply;
 							const size_t o_at = r.rfind('[', r.find("n=Outro;"));
 							const std::string oid = std::to_string(std::atoi(r.c_str() + o_at + 1));
+							// um NPC desligado por script (o Tool Dealer do mod, 2026-12-27) não ocupa a célula
+							npc_data* o_nd = npc_name2id(("midgard_npc_" + oid).c_str());
+							const std::string o_cell = spots + "f=enfeite;P=" + home + "." + std::to_string(cx + 5) + "." + std::to_string(cy) + ".4";
+							k_free = o_nd != nullptr && !save(o_cell) && npc_enable(*o_nd, NPCVIEW_DISABLE) && save(o_cell);
+							save(spots + "f=enfeite");
+							ne("585 lista");
 							ne("584 apagar " + oid + " " + nrev(oid));
 						}
-						ShowInfo("MGT lugares: por %d rodar %d recusas %d volta %d tirar %d loja %d juntar %d\n", k_ok, k_run, k_no, k_back, k_less, k_shop, k_join);
-						check("npcedit: um NPC em varios lugares", k_ok && k_run && k_no && k_back && k_who_is && k_less && k_shop && k_join);
+						ShowInfo("MGT lugares: por %d rodar %d recusas %d volta %d tirar %d loja %d juntar %d livre %d\n", k_ok, k_run, k_no, k_back, k_less, k_shop, k_join, k_free);
+						check("npcedit: um NPC em varios lugares", k_ok && k_run && k_no && k_back && k_who_is && k_less && k_shop && k_join && k_free);
+						{   // #1576: um pacote cortado ao meio espera o resto; antes, o rAthena derrubava a conexao
+							int32 f_fd = MAXCONN - 1;
+							while (f_fd > 1 && session[f_fd] != nullptr)
+								--f_fd;
+							socket_data* const f_old = session[f_fd];
+							socket_data f_s{};
+							std::vector<uint8> f_buf(32768, 0);
+							f_buf[0] = 0xf0;
+							f_buf[1] = 0x0c;
+							f_buf[2] = 8511 & 0xff;
+							f_buf[3] = 8511 >> 8;
+							f_s.rdata = f_buf.data();
+							f_s.max_rdata = f_buf.size();
+							f_s.session_data = sd;
+							session[f_fd] = &f_s;
+							block_list* const f_prev = sd->prev;
+							const auto f_key = sd->cryptKey;
+							const auto f_sdfd = sd->fd;
+							sd->prev = nullptr;   // fora do mapa: o pacote inteiro e lido e jogado fora
+							sd->cryptKey = 0;
+							f_s.rdata_size = 3732;
+							default_func_parse(f_fd);
+							const bool f_wait = f_s.flag.eof == 0 && f_s.rdata_pos == 0;
+							f_s.rdata_size = 8511;
+							sd->cryptKey = 0;
+							default_func_parse(f_fd);
+							const bool f_done = f_s.flag.eof == 0 && f_s.rdata_pos == 8511;
+							sd->prev = f_prev;
+							sd->cryptKey = f_key;
+							sd->fd = f_sdfd;
+							session[f_fd] = f_old;
+							ShowInfo("MGT pacote cortado: espera %d le %d\n", f_wait, f_done);
+							check("ponte: pacote cortado ao meio espera o resto", f_wait && f_done);
+						}
 						ne("585 lista");
 						save(spots + "f=enfeite");
+						// peças da conversa (épico 94): condições, ações, marcas, código, missões, ondas, quem vê e conversa que começa sozinha
+						{
+							const int32 p_sd = sd->id, p_zeny = sd->status.zeny, p_lv = sd->status.base_level;
+							const int16 p_m = sd->m, p_x = sd->x, p_y = sd->y;
+							const bool p_db = map_id2sd(sd->id) == sd;
+							if (!p_db) {
+								sd->id = sd->status.account_id;
+								sd->type = BL_PC;
+								map_addiddb(sd);
+							}
+							sd->m = m;
+							sd->x = static_cast<int16>(cx);
+							sd->y = static_cast<int16>(cy);
+							const auto play = [&](const std::string& what) {
+								ne("590 lista");
+								if (!save(spots + "f=conversa;" + what)) {
+									ShowInfo("MGT pecas recusou %s: %.200s\n", what.c_str(), midgard::ui_last_reply.c_str());
+									return false;
+								}
+								if (npc_data* who_npc = nd_of(mid); who_npc != nullptr)
+									run_script(who_npc->u.scr.script, 0, sd->id, who_npc->id);
+								if (sd->st != nullptr)
+									script_free_state(sd->st);
+								return true;
+							};
+							ne("591 marca 0 Ajudou%20o%20ferreiro 0 0");
+							const std::string mk = nid();
+							bool g_mark = has(("[" + mk + ",\"Ajudou%20o%20ferreiro\",0,0]").c_str());
+							ne("592 marca 0 Ajudou%20o%20ferreiro 1 1");
+							g_mark = g_mark && has("err|Já existe");
+							ne("593 marca 0 Di%C3%A1ria 1 1");
+							const std::string md2 = nid();
+							const auto val = [&](const std::string& what) { return midgard::mark_get(*sd, std::atoi(what.c_str())); };
+							const auto cond = [&](const std::string& what) { return midgard::conds_ok(*sd, what, 0); };
+							sd->status.zeny = 1000;
+							g_mark = g_mark && play("b=u=1&t=a&A=marca~" + mk + ",soma~" + mk + "~4,marca~" + md2 + ",daz~50") && val(mk) == 5 && val(md2) == 1 && sd->status.zeny == 1050 && cond("marca~" + mk + "+conta~" + mk + "~5") && !cond("semmarca~" + mk);
+							g_mark = g_mark && pc_setreg2(sd, ("#NM" + md2 + "d").c_str(), 20200101) && val(md2) == 0;   // de outro dia: não vale mais
+							g_mark = g_mark && play("b=u=1&t=a&A=tira~" + mk) && val(mk) == 0;
+							ne("594 tiramarca " + mk);
+							g_mark = g_mark && has("err|Está em uso por: Modelo.");
+							sd->status.base_level = 60;
+							const bool g_cond = cond("nivel~60") && !cond("nivel~61") && cond("zeny~1050+nivel~10") && !cond("zeny~1051") && cond("codigo~Zeny%20%3E%201000") && !cond("codigo~Zeny%20%3E%202000") && cond("dia~1111111") && cond("hora~0~24") && cond("sorte~100") && !cond("item~501~30000")
+								&& !cond("nada~1") && cond("sexo~" + std::to_string(sd->status.sex)) && !cond("cla~") && [&]() {
+									const uint64 was = sd->class_;
+									sd->class_ = pc_jobid2mapid(JOB_RUNE_KNIGHT);
+									const bool got = cond("classe~7") && cond("classe~1") && cond("classe~4054") && !cond("classe~4252") && !cond("classe~2") && !cond("classe~14") && cond("grau~2") && !cond("grau~3");
+									sd->class_ = was;
+									return got;
+								}();
+							// tudo ou nada: falta o item, e nem o zeny sai
+							bool g_act = play("b=u=1&t=a&A=cobraz~100,cobra~501~30000,daz~7") && sd->status.zeny == 1050;
+							g_act = g_act && play("b=u=1&t=&A=cobraz~50,codigo~Zeny%20%2B%3D%205%3B") && sd->status.zeny == 1005;
+							// desvio: a fala muda conforme o jogador, e o código enxerga as variáveis da conversa
+							g_act = g_act && play("b=u=1&t=Ol%C3%A1%20%7Bnome%7D%2C%20%7B%3DBaseLevel%2B1%7D&D=2:nivel~60,3:sorte~100&f=p:3|u=2&t=&A=daz~1,codigo~.%40x%20%3D%2010%3B&f=p:4|u=3&t=&A=daz~500|u=4&t=&D=5:codigo~.%40x%20%3D%3D%2010&A=daz~500|u=5&t=&A=daz~2") && has("&D=2:nivel~60,3:sorte~100&") && sd->status.zeny == 1008;
+							sd->status.zeny = 1005;
+							ne("595 peca 0 Pagar%20dez Zeny%20%2B%3D%2010%3B");
+							const std::string pc_id = nid();
+							g_act = g_act && has("ok|{") && play("b=u=1&t=&A=meu~" + pc_id) && sd->status.zeny == 1015;
+							ne("596 peca " + pc_id + " Pagar%20vinte Zeny%20%2B%3D%2020%3B");
+							midgard::npcedit_step();
+							if (npc_data* who_npc = nd_of(mid); who_npc != nullptr)
+								run_script(who_npc->u.scr.script, 0, sd->id, who_npc->id);
+							if (sd->st != nullptr)
+								script_free_state(sd->st);
+							g_act = g_act && sd->status.zeny == 1035;   // mudou no catálogo, mudou no NPC
+							ne("597 tirapeca " + pc_id);
+							g_act = g_act && has("err|Está em uso");
+							ne("598 peca 0 Ruim mes%20(");
+							g_act = g_act && has("err|");
+							// todas as ações viram um script que compila
+							ne("599 lista");
+							const std::string every = "b=u=1&t=a&A=exp~10~10,sorteio~501~1~50~502~2~50,troca~501~2~502~1,senha~abra,pede~" + mk + "~1~9,bencao~bless~10~5,zera~3,muda~7,montaria~,carrinho~,falcao~,salva~-~0~0,salva~prontera~156~180,ident~,mapa~prontera~156~180,efeito~42,espera~2,avisa~Oi%20%22voc%C3%AA%22&f=p:2|u=2&t=b&A=kafra~";
+							const bool g_all = save(spots + "f=conversa;" + every) || (ShowInfo("MGT pecas: %.300s\n", midgard::ui_last_reply.c_str()), false);
+							// missão: aceitar, matar, entregar, repetir amanhã
+							ne("600 missao 0 n=Ca%C3%A7ar%20Poring;d=Traga;k=1002.2;i=;r=1;h=0");
+							const std::string qs = nid();
+							const int32 qid = std::atoi(qs.c_str());
+							bool g_quest = qid >= 970001 && quest_search(qid) != nullptr && midgard::mission_state(*sd, qid) == 0;
+							g_quest = g_quest && play("b=u=1&t=a&A=missao~" + qs) && midgard::mission_state(*sd, qid) == 1 && cond("missao~" + qs + "~1") && midgard::mission_missing(*sd, qid).find("2 Poring") != std::string::npos;
+							g_quest = g_quest && play("b=u=1&t=a&A=entrega~" + qs + ",daz~100") && sd->status.zeny == 1035;
+							for (int32 i = 0; i < sd->num_quests; ++i)
+								if (sd->quest_log[i].quest_id == qid)
+									sd->quest_log[i].count[0] = 2;
+							g_quest = g_quest && midgard::mission_state(*sd, qid) == 2 && play("b=u=1&t=a&A=entrega~" + qs + ",daz~100") && sd->status.zeny == 1135 && midgard::mission_state(*sd, qid) == 3;
+							pc_setreg2(sd, ("NQ" + qs).c_str(), 20200101);
+							g_quest = g_quest && midgard::mission_state(*sd, qid) == 0;
+							ne("601 missao 0 n=Vazia;d=;r=0;h=0");
+							g_quest = g_quest && has("err|Diga o que a missão pede");
+							ne("602 lista");
+							save(spots + "f=enfeite");
+							ne("603 tiramissao " + qs);
+							g_quest = g_quest && has("ok|{");
+							// quem vê: some só para quem não cumpre; e a conversa que começa sozinha
+							midgard::npcvida_testing = true;
+							bool g_see = save(spots + "f=conversa;b=u=1&t=&A=daz~3;V=nivel~61;H=0!nivel~1;T=5.1000.1");
+							const int32 z0 = sd->status.zeny;
+							midgard::npcedit_visto();
+							g_see = g_see && nd_of(mid) != nullptr && npc_is_cloaked(nd_of(mid), sd) && sd->status.zeny == z0;
+							sd->status.base_level = 61;
+							midgard::npcedit_visto();
+							g_see = g_see && !npc_is_cloaked(nd_of(mid), sd) && sd->status.zeny == z0 + 3;
+							midgard::npcedit_visto();
+							g_see = g_see && sd->status.zeny == z0 + 3;
+							midgard::npcvida_testing = false;
+							// migração: acha o corpo certo no meio do arquivo
+							std::string body;
+							const bool g_from = midgard::npcmigra_corpo("// {\nprontera,1,1,4\tscript\tA#1::Outro\t1,{\n\tmes \"}\"; // }\n}\nprontera,2,2,4\tscript\tB\t2,{\n\tmes \"b\";\n\tif (1) { close; }\n}\n", "B", body) && body == "\n\tmes \"b\";\n\tif (1) { close; }\n"
+								&& midgard::npcmigra_corpo("prontera,1,1,4\tscript\tA#1::Outro\t1,1,1,{\n\tmes \"}\"; // }\n}\n", "Outro", body) && body == "\n\tmes \"}\"; // }\n" && !midgard::npcmigra_corpo("x", "Outro", body);
+							sd->status.zeny = p_zeny;
+							sd->status.base_level = p_lv;
+							sd->m = p_m;
+							sd->x = p_x;
+							sd->y = p_y;
+							if (!p_db) {
+								map_deliddb(sd);
+								sd->id = p_sd;
+							}
+							ShowInfo("MGT pecas: marcas %d condicoes %d acoes %d todas %d missao %d ver %d migrar %d\n", g_mark, g_cond, g_act, g_all, g_quest, g_see, g_from);
+							check("npcedit: pecas da conversa", g_mark && g_cond && g_act && g_all && g_quest && g_see && g_from);
+							ne("604 lista");
+							save(spots + "f=enfeite");
+						}
+						if (std::ifstream mig("npc/test/migrados.txt"); mig) {   // #1514: as conversas que o conversor monta compilam?
+							int32 good = 0, bad = 0;
+							for (std::string line; std::getline(mig, line);) {
+								ne("604 lista");
+								if (save(spots + line))
+									++good;
+								else if (++bad <= 60)
+									ShowInfo("MGT migrado recusado: %.160s || %.300s\n", midgard::ui_last_reply.c_str(), line.c_str());
+							}
+							ShowInfo("MGT migrados: %d compilam, %d nao\n", good, bad);
+							ne("604 lista");
+							save(spots + "f=enfeite");
+						}
 						// NPCs do arpg_hub (#1506): todos no mundo, com script que compila, e o Master Buffer achado pelo nome antigo
 						{
 							const char* const names[] = { "Master Buffer", "Tool Dealer", "Reset Girl", "Plagiarism Master", "Kafra", "Return to Prontera" };
@@ -5453,8 +5633,35 @@ void midgard_selftest() {
 								}
 								return got;
 							}();
+							// salvar de novo cada um, so com a direcao trocada: nenhum pode esbarrar num lugar em que ninguem mexeu (o de Yuno divide a celula com uma Kafra)
+							int32 h_saved = 0;
+							bool h_yuno = false;
+							for (const char* what : { "n=Master%20Buffer;", "n=Tool%20Dealer;", "n=Reset%20Girl;", "n=Plagiarism%20Master;", "n=ARPG%20Hub%20Teleporter;", "n=Kafra;" }) {
+								ne("590 lista");
+								const std::string all = midgard::ui_last_reply;
+								const size_t from = all.find(std::string("\"e=1;") + what);
+								if (from == std::string::npos)
+									continue;
+								const size_t row = all.rfind('[', from);
+								std::string text = all.substr(from + 1, all.find('"', from + 1) - from - 1);
+								const std::string hid = std::to_string(std::atoi(all.c_str() + row + 1));
+								h_yuno = h_yuno || text.find("yuno.152.187") != std::string::npos;
+								const size_t dir = text.find(";d=");
+								text[dir + 3] = text[dir + 3] == '2' ? '6' : '2';
+								ne("591 salvar " + hid + " " + nrev(hid) + " " + text);
+								if (has("ok|{"))
+									++h_saved;
+								else
+									ShowInfo("MGT hub nao salva %s %.200s\n", what, midgard::ui_last_reply.c_str());
+							}
+							int32 h_kafra = 0;
+							if (const int16 ym = map_mapname2mapid("yuno"); ym >= 0)
+								for (int32 i = 0; i < map_getmapdata(ym)->npc_num; ++i)
+									if (const npc_data* yn = map_getmapdata(ym)->npc[i]; yn != nullptr && yn->x == 152 && yn->y == 187)
+										++h_kafra;
+							ShowInfo("MGT hub salvar de novo: %d de 6, yuno no texto %d, npcs na celula de yuno %d\n", h_saved, h_yuno, h_kafra);
 							ShowInfo("MGT hub: todos %d nome antigo %d buffs %d\n", h_all, h_buf, h_run);
-							check("npcedit: NPCs do arpg_hub", h_all && h_buf && h_run);
+							check("npcedit: NPCs do arpg_hub", h_all && h_buf && h_run && h_saved == 6 && h_yuno && h_kafra >= 2);
 						}
 						ne("564 lista");
 						ne("565 apagar " + pid + " " + nrev(pid));

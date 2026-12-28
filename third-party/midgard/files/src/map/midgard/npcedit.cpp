@@ -33,6 +33,8 @@
 #include "itemedit.hpp"
 #include "midgard.hpp"
 #include "npcedit_hub.hpp"
+#include "npcmigra.hpp"
+#include "npcpecas.hpp"
 #include "npctexto.hpp"
 #include "npcvida.hpp"
 #include "observatory.hpp"
@@ -50,19 +52,21 @@ constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
 constexpr int32 MAP_ROOM = 8;             // vagas de NPC que o mapa guarda para o próprio jogo
 constexpr size_t LOOKS = 12;
 constexpr int32 OWN_MIN = 19123, OWN_MAX = 19998;   // desenhos próprios: o client trata até 19998 como NPC, e o jogo não usa nada dali
-constexpr size_t PAGES = 40, OPTIONS = 8, OPTION_BYTES = 60, LINES_MAX = 10, TEXT_MAX = 28000;
+constexpr size_t PAGES = 40, OPTIONS = 8, OPTION_BYTES = 60, LINES_MAX = 10, TEXT_MAX = 28000, SWAPS = 61;
 constexpr int32 ZENY_MAX = 2000000000, AMOUNT_MAX = 30000;
 enum e_state { HIDDEN = 0, SHOWN = 1, NO_MAP = 2, NO_SPRITE = 3, FULL = 4 };
 
 struct s_art { int32 side = -1; std::string file; };
 struct s_thing { char kind = 'z'; int32 id = 0, qty = 0; };   // z zeny, i item, h cura
-struct s_option { int32 to = 0; std::string window, map; int32 x = 0, y = 0; char cond = '-'; int32 a = 0, b = 0; std::string text; };
+struct s_option { int32 to = 0; std::string window, map; int32 x = 0, y = 0; t_pieces conds; std::string text; };
+struct s_detour { int32 to = 0; t_pieces conds; };
 struct s_page {
+	std::vector<s_detour> detours;        // antes de tudo: o primeiro que valer leva a outra página
 	int32 uid = 0, limit = 0, next = 0, x = 0, y = 0;
 	std::string talk, window, map;
 	s_art art;
 	s_gesture gesture;                    // sem balão: a fala já está na caixa
-	std::vector<s_thing> cost, give;
+	t_pieces acts;
 	std::vector<s_option> options;
 	char after = '-';                     // sem opções: p página, w janela, m mapa
 };
@@ -79,6 +83,9 @@ struct s_npc {
 	int32 fee = 0, minutes = 10;
 	std::vector<std::string> buffs;
 	std::string script, scene;
+	t_pieces see, icon_if;                // quem vê; quem vê o ícone
+	int32 icon = -1, touch = 0, touch_again = 60, touch_page = 0;
+	std::vector<std::string> swaps;       // NPCs do jogo que ele substitui
 	bool crafts_set = false;              // false: valem os ofícios das janelas que ele abre
 	std::vector<std::string> crafts;
 	bool on = true;
@@ -180,18 +187,14 @@ bool parse_things(const std::string& s, bool give, std::vector<s_thing>& out) {
 bool parse_cond(const std::string& s, s_option& o) {
 	if (s == "-")
 		return true;
-	if (s.size() < 2 || std::strchr("nzi", s[0]) == nullptr)
+	if (s.find('~') != std::string::npos)
+		return pieces_parse(s, false, o.conds).empty();
+	if (s.size() < 2 || std::strchr("nzi", s[0]) == nullptr)   // de antes do épico 94
 		return false;
-	o.cond = s[0];
 	const std::vector<std::string> v = split(s.substr(1), 'x');
-	if (v.size() != (o.cond == 'i' ? 2u : 1u))
+	if (v.size() != (s[0] == 'i' ? 2u : 1u))
 		return false;
-	for (const std::string& n : v)
-		if (!digits(n, 10) || std::strtoll(n.c_str(), nullptr, 10) > ZENY_MAX || num(n) < 1)
-			return false;
-	o.a = num(v[0]);
-	o.b = v.size() > 1 ? num(v[1]) : 0;
-	return true;
+	return pieces_parse(s[0] == 'n' ? "nivel~" + v[0] : s[0] == 'z' ? "zeny~" + v[0] : "item~" + v[0] + "~" + v[1], false, o.conds).empty();
 }
 /// Para onde a opção leva: página, fim (0), janela ou outro mapa, sem precisar de uma página no meio.
 bool parse_target(const std::string& s, s_option& o) {
@@ -217,25 +220,44 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 		s_page p;
 		std::map<char, std::string> f;
 		for (const std::string& part : split(raw, '&'))
-			if (part.size() < 3 || part[1] != '=' || std::strchr("utcxglofa", part[0]) == nullptr || !f.emplace(part[0], part.substr(2)).second)
+			if (part.size() < 2 || part[1] != '=' || std::strchr("utcxglofaAD", part[0]) == nullptr || !f.emplace(part[0], part.substr(2)).second)
 				return "Conversa inválida.";
 		const std::string where = "Fala " + std::to_string(out.size() + 1) + ": ";
 		if (!digits(f['u'], 3) || (p.uid = num(f['u'])) < 1 || !uids.insert(p.uid).second)
 			return "Conversa inválida.";
 		if (const std::string why = talk_why(f['t'], p.talk); !why.empty())
 			return where + why;
-		if (blank(p.talk))
-			return where + "escreva a fala.";
 		if (f.count('c') != 0 && !parse_art(f['c'], p.art))
 			return where + "arte de canto inválida.";
 		if (f.count('a') != 0 && (!gesture_parse(f['a'], p.gesture) || !p.gesture.text.empty()))
 			return where + "gesto inválido.";
-		if ((f.count('x') != 0 && !parse_things(f['x'], false, p.cost)) || (f.count('g') != 0 && !parse_things(f['g'], true, p.give)))
-			return where + "confira o que ela cobra e o que ela dá.";
+		if (f.count('x') != 0 || f.count('g') != 0) {   // de antes do épico 94
+			std::vector<s_thing> cost, give;
+			if ((f.count('x') != 0 && !parse_things(f['x'], false, cost)) || (f.count('g') != 0 && !parse_things(f['g'], true, give)))
+				return where + "confira o que ela cobra e o que ela dá.";
+			for (const s_thing& t : cost)
+				p.acts.push_back(t.kind == 'z' ? s_piece{ "cobraz", { std::to_string(t.qty) } } : s_piece{ "cobra", { std::to_string(t.id), std::to_string(t.qty) } });
+			for (const s_thing& t : give)
+				p.acts.push_back(t.kind == 'h' ? s_piece{ "cura", {} } : t.kind == 'z' ? s_piece{ "daz", { std::to_string(t.qty) } } : s_piece{ "da", { std::to_string(t.id), std::to_string(t.qty) } });
+		}
+		if (f.count('A') != 0)
+			if (const std::string why = pieces_parse(f['A'], true, p.acts); !why.empty())
+				return where + why;
+		if (blank(p.talk) && p.acts.empty() && f.count('D') == 0 && f.count('f') == 0)
+			return where + "escreva a fala.";
+		for (const std::string& one : split(f['D'], ',')) {
+			const size_t cut = one.find(':');
+			s_detour t;
+			if (cut == std::string::npos || !digits(one.substr(0, cut), 3) || p.detours.size() >= 12)
+				return where + "confira os desvios (até 12).";
+			t.to = num(one.substr(0, cut));
+			if (const std::string why = pieces_parse(one.substr(cut + 1), false, t.conds); !why.empty() || t.conds.empty())
+				return where + "desvio: " + (why.empty() ? "diga quando ele vale." : why);
+			p.detours.push_back(t);
+		}
 		if (f.count('l') != 0 && (!digits(f['l'], 1) || (p.limit = num(f['l'])) > 4))
 			return where + "limite inválido.";
 		if (f.count('o') != 0) {
-			bool always = false;
 			for (const std::string& one : split(f['o'], ',')) {
 				const std::vector<std::string> v = split(one, ':');
 				s_option o;
@@ -248,13 +270,10 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 				for (const unsigned char c : o.text)
 					if (c < 32 || c == ':')
 						return where + "o texto da opção não pode ter dois-pontos.";
-				always = always || o.cond == '-';
 				p.options.push_back(o);
 			}
 			if (p.options.size() > OPTIONS)
 				return where + "cabem até 8 opções.";
-			if (!always)
-				return where + "deixe pelo menos uma opção sem condição.";
 		}
 		if (f.count('f') != 0) {
 			const std::vector<std::string> v = split(f['f'], ':');
@@ -272,6 +291,11 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 			} else
 				return where + "escolha o que vem depois.";
 		}
+		const bool ends = std::any_of(p.acts.begin(), p.acts.end(), [](const s_piece& a) { return a.key == "kafra" || a.key == "janela"; });
+		if (ends && (!p.options.empty() || p.after != '-'))
+			return where + "abrir a Kafra ou uma janela termina a conversa. Tire as opções e o que vem depois dela.";
+		if (!p.options.empty() && blank(p.talk))
+			return where + "escreva o que ele diz antes das opções.";
 		out.push_back(p);
 	}
 	if (out.empty())
@@ -282,18 +306,14 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 		bool ok = out[i].after != 'p' || uids.count(out[i].next) != 0;
 		for (const s_option& o : out[i].options)
 			ok = ok && (o.to == 0 || uids.count(o.to) != 0);
+		for (const s_detour& t : out[i].detours)
+			ok = ok && uids.count(t.to) != 0 && t.to != out[i].uid;
 		if (!ok)
 			return "Fala " + std::to_string(i + 1) + ": leva a uma fala que não existe mais.";
 	}
 	return "";
 }
 std::string art_text(const s_art& a) { return std::to_string(a.side) + "," + a.file; }
-std::string things_text(const std::vector<s_thing>& list) {
-	std::string s;
-	for (const s_thing& t : list)
-		s += (s.empty() ? "" : ",") + (t.kind == 'h' ? std::string("h") : t.kind == 'z' ? "z:" + std::to_string(t.qty) : "i:" + std::to_string(t.id) + ":" + std::to_string(t.qty));
-	return s;
-}
 std::string pages_text(const std::vector<s_page>& pages) {
 	std::string s;
 	for (const s_page& p : pages) {
@@ -302,15 +322,15 @@ std::string pages_text(const std::vector<s_page>& pages) {
 			s += "&c=" + art_text(p.art);
 		if (p.gesture.any())
 			s += "&a=" + gesture_text(p.gesture);
-		if (!p.cost.empty())
-			s += "&x=" + things_text(p.cost);
-		if (!p.give.empty())
-			s += "&g=" + things_text(p.give);
+		for (size_t i = 0; i < p.detours.size(); ++i)
+			s += (i == 0 ? "&D=" : ",") + std::to_string(p.detours[i].to) + ":" + pieces_text(p.detours[i].conds, false);
+		if (!p.acts.empty())
+			s += "&A=" + pieces_text(p.acts, true);
 		if (p.limit != 0)
 			s += "&l=" + std::to_string(p.limit);
 		std::string o;
 		for (const s_option& e : p.options)
-			o += (o.empty() ? "" : ",") + target_text(e) + ":" + e.cond + (e.cond == '-' ? "" : std::to_string(e.a)) + (e.cond == 'i' ? "x" + std::to_string(e.b) : "") + ":" + pct(e.text);
+			o += (o.empty() ? "" : ",") + target_text(e) + ":" + (e.conds.empty() ? "-" : pieces_text(e.conds, false)) + ":" + pct(e.text);
 		if (!o.empty())
 			s += "&o=" + o;
 		if (p.after == 'p')
@@ -424,7 +444,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwtcblghkqPOouixvjry", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcblghkqPOVHTXouixvjry", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -500,6 +520,31 @@ std::string parse(const std::string& text, s_npc& o) {
 		if (f["O"] != "-" && !oficio_lista(f["O"], o.crafts))
 			return "Ofício desconhecido.";
 	}
+	if (f.count("V") != 0)
+		if (const std::string why = pieces_parse(f["V"], false, o.see); !why.empty())
+			return "Quem vê o NPC: " + why;
+	if (f.count("H") != 0) {
+		const size_t at = f["H"].find('!');
+		if (at != 1 || !digits(f["H"].substr(0, 1), 1))
+			return "Ícone inválido.";
+		o.icon = num(f["H"].substr(0, 1));
+		if (const std::string why = pieces_parse(f["H"].substr(2), false, o.icon_if); !why.empty())
+			return "Ícone na cabeça: " + why;
+	}
+	if (f.count("T") != 0) {
+		const std::vector<std::string> v = split(f["T"], '.');
+		if (v.size() != 3 || !digits(v[0], 2) || (o.touch = num(v[0])) < 1 || o.touch > AREA_SIZE || !digits(v[1], 5) || !digits(v[2], 3) || (o.touch_page = num(v[2])) < 1)
+			return "Começar sozinho: confira a distância (1 a 14 células).";
+		o.touch_again = num(v[1]);
+		if (o.kind != "conversa" || std::none_of(o.pages.begin(), o.pages.end(), [&](const s_page& p) { return p.uid == o.touch_page; }))
+			return "Começar sozinho: escolha uma fala que existe.";
+	}
+	for (const std::string& one : split(f["X"], ',')) {
+		std::string ex;
+		if (!unpct(one, ex) || ex.empty() || ex.size() > NPC_NAME_LENGTH || o.swaps.size() >= SWAPS)
+			return "Pedido inválido.";
+		o.swaps.push_back(ex);
+	}
 	return life_parse(f, o.life);
 }
 /// Abre esta janela, direto, pela conversa ou pelo script?
@@ -508,7 +553,7 @@ bool opens(const s_npc& o, const std::string& window) {
 		return o.window == window;
 	if (o.kind == "conversa")
 		return std::any_of(o.pages.begin(), o.pages.end(), [&](const s_page& p) {
-			return p.window == window || std::any_of(p.options.begin(), p.options.end(), [&](const s_option& e) { return e.window == window; });
+			return p.window == window || std::any_of(p.acts.begin(), p.acts.end(), [&](const s_piece& a) { return a.key == "janela" && a.v[0] == window; }) || std::any_of(p.options.begin(), p.options.end(), [&](const s_option& e) { return e.window == window; });
 		});
 	if (o.kind != "script")
 		return false;
@@ -559,6 +604,14 @@ std::string normal(const s_npc& o) {
 			list += (list.empty() ? "" : ",") + key;
 		s += ";O=" + (list.empty() ? "-" : list);
 	}
+	if (!o.see.empty())
+		s += ";V=" + pieces_text(o.see, false);
+	if (o.icon >= 0)
+		s += ";H=" + std::to_string(o.icon) + "!" + pieces_text(o.icon_if, false);
+	if (o.touch != 0)
+		s += ";T=" + std::to_string(o.touch) + "." + std::to_string(o.touch_again) + "." + std::to_string(o.touch_page);
+	for (size_t i = 0; i < o.swaps.size(); ++i)
+		s += (i == 0 ? ";X=" : ",") + pct(o.swaps[i]);
 	return s + life_text(o.life);
 }
 
@@ -608,6 +661,36 @@ std::string quoted(const std::string& s) {
 	}
 	return o + "\"";
 }
+/// Texto que o jogador lê: {nome}, {nivel}, {classe}, {zeny} e {=conta} viram o valor na hora.
+std::string spoken(const std::string& s) {
+	static const std::pair<const char*, const char*> WORDS[] = { { "nome", "strcharinfo(0)" }, { "nivel", "BaseLevel" }, { "classe", "jobname(Class)" }, { "zeny", "Zeny" } };
+	std::string out, plain;
+	const auto add = [&](const std::string& piece) { out += (out.empty() ? "" : " + ") + piece; };
+	for (size_t at = 0; at < s.size();) {
+		const size_t end = s[at] == '{' ? s.find('}', at) : std::string::npos;
+		std::string code;
+		if (end != std::string::npos) {
+			const std::string in = s.substr(at + 1, end - at - 1);
+			for (const auto& [word, what] : WORDS)
+				if (in == word)
+					code = what;
+			if (in.size() > 1 && in[0] == '=')
+				code = "(" + in.substr(1) + ")";
+		}
+		if (code.empty()) {
+			plain += s[at++];
+			continue;
+		}
+		if (!plain.empty() || out.empty())
+			add(quoted(plain));
+		plain.clear();
+		add(code);
+		at = end + 1;
+	}
+	if (!plain.empty() || out.empty())
+		add(quoted(plain));
+	return out;
+}
 std::string says(const s_npc& o, const std::string& talk, const s_art& art) {
 	std::string s;
 	if (art.side >= 0)
@@ -615,7 +698,7 @@ std::string says(const s_npc& o, const std::string& talk, const s_art& art) {
 	if (o.kind != "placa")
 		s += "\tmes " + quoted("[" + o.name + "]") + ";\n";
 	for (const std::string& line : split(talk, '\n'))
-		s += "\tmes " + quoted(line.empty() ? " " : line) + ";\n";
+		s += "\tmes " + spoken(line.empty() ? " " : line) + ";\n";
 	return s;
 }
 constexpr const char* BYE = "\tclose2;\n\tcutin \"\",255;\n";
@@ -623,42 +706,43 @@ std::string item_name(int32 id) {
 	const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id));
 	return it != nullptr ? it->ename : "#" + std::to_string(id);
 }
-/// Uma página é um rótulo. Cobrança, limite e peso são conferidos antes de qualquer troca: ou tudo acontece, ou nada.
+/// Uma página é um rótulo. O que ela pede (limite, itens, espaço, senha, missão) é conferido antes de qualquer troca: ou tudo acontece, ou nada.
 std::string page_body(int32 id, const s_npc& o, const s_page& p) {
 	const s_art& art = p.art.side >= 0 ? p.art : o.art;
 	const std::string label = "L_" + std::to_string(p.uid), mark = std::string(p.limit > 2 ? "#" : "") + "NE" + std::to_string(id) + "_" + std::to_string(p.uid);
 	const auto refuse = [&](const std::string& when, const std::string& talk) { return "\tif (" + when + ") {\n" + says(o, talk, art) + "\tgoto L_X;\n\t}\n"; };
-	std::string s = label + ":\n", need, list, weight;
+	const s_act_code acts = acts_code(p.acts, o.name);
+	const bool silent = blank(p.talk);
+	std::string s = label + ":\n";
+	for (const s_detour& t : p.detours)
+		s += "\tif (" + conds_code(t.conds) + ") goto L_" + std::to_string(t.to) + ";\n";
 	if (p.limit == 1 || p.limit == 3)
 		s += refuse(mark, "Isso é só uma vez, e você já recebeu.");
 	else if (p.limit != 0)
 		s += "\t.@day = atoi(gettimestr(\"%Y%m%d\",9));\n" + refuse(mark + " == .@day", "Por hoje é só. Volte amanhã.");
-	for (const s_thing& t : p.cost) {
-		need += (need.empty() ? "" : " || ") + (t.kind == 'z' ? "Zeny < " : "countitem(" + std::to_string(t.id) + ") < ") + std::to_string(t.qty);
-		list += "\n- " + std::to_string(t.qty) + (t.kind == 'z' ? " zeny" : " " + item_name(t.id));
-	}
-	if (!need.empty())
-		s += refuse(need, "Você precisa de:" + list);
-	for (const s_thing& t : p.give)
-		if (t.kind == 'i')
-			weight += (weight.empty() ? "" : ",") + std::to_string(t.id) + "," + std::to_string(t.qty);
-	if (!weight.empty())
-		s += refuse("!checkweight(" + weight + ")", "Sua mochila está cheia ou pesada demais. Abra espaço e volte.");
-	for (const s_thing& t : p.cost)
-		s += t.kind == 'z' ? "\tZeny -= " + std::to_string(t.qty) + ";\n" : "\tdelitem " + std::to_string(t.id) + "," + std::to_string(t.qty) + ";\n";
+	s += acts.ask;
+	if (!acts.need.empty())
+		s += refuse(acts.need, "Você precisa de:" + acts.list);
+	s += acts.late;
+	if (!acts.weight.empty())
+		s += refuse(acts.weight, "Sua mochila está cheia ou pesada demais. Abra espaço e volte.");
 	if (p.limit != 0)
 		s += "\t" + mark + " = " + (p.limit == 1 || p.limit == 3 ? "1" : ".@day") + ";\n";
-	for (const s_thing& t : p.give)
-		s += t.kind == 'h' ? "\tpercentheal 100,100;\n" : t.kind == 'z' ? "\tZeny += " + std::to_string(t.qty) + ";\n" : "\tgetitem " + std::to_string(t.id) + "," + std::to_string(t.qty) + ";\n";
+	s += acts.run;
 	if (p.gesture.any())
 		s += "\tnpcpose " + std::to_string(p.gesture.pose) + "," + std::to_string(p.gesture.secs) + "," + std::to_string(p.gesture.emote) + ";\n";
-	s += says(o, p.talk, art);
+	if (!silent)
+		s += says(o, p.talk, art);
 	if (!p.options.empty()) {
-		std::string all, go;
+		std::string all, go, none;
 		for (size_t i = 0; i < p.options.size(); ++i) {
 			const s_option& e = p.options[i];
-			const std::string when = e.cond == 'n' ? "BaseLevel >= " + std::to_string(e.a) : e.cond == 'z' ? "Zeny >= " + std::to_string(e.a) : "countitem(" + std::to_string(e.a) + ") >= " + std::to_string(e.b);
-			all += (all.empty() ? "" : ",") + (e.cond == '-' ? quoted(e.text) : "(" + when + ") ? " + quoted(e.text) + " : \"\"");
+			const std::string var = ".@v" + std::to_string(i + 1);
+			if (!e.conds.empty()) {
+				s += "\t" + var + " = " + conds_code(e.conds) + ";\n";
+				none += (none.empty() ? "" : " || ") + var;
+			}
+			all += (all.empty() ? "" : ",") + (e.conds.empty() ? spoken(e.text) : var + " ? (" + spoken(e.text) + ") : \"\"");
 			const std::string picked = "\tif (.@go == " + std::to_string(i + 1) + ") ";
 			if (e.to != 0)
 				go += picked + "goto L_" + std::to_string(e.to) + ";\n";
@@ -667,11 +751,18 @@ std::string page_body(int32 id, const s_npc& o, const s_page& p) {
 			else if (!e.map.empty())
 				go += picked + "{\n\twarp " + quoted(e.map) + "," + std::to_string(e.x) + "," + std::to_string(e.y) + ";\n\tend;\n\t}\n";
 		}
+		if (std::all_of(p.options.begin(), p.options.end(), [](const s_option& e) { return !e.conds.empty(); }))
+			all += ",(" + none + ") ? \"\" : \"Até mais\"";   // ninguém fica preso numa fala sem saída
 		return s + "\t.@go = select(" + all + ");\n\tclear;\n" + go + "\tend;\n";   // o clear fecha a caixa e a arte: a próxima página abre limpa
 	}
-	if (p.after == 'p')
-		return s + "\tnext;\n\tgoto L_" + std::to_string(p.next) + ";\n";
-	s += BYE;
+	if (p.after == 'p') {
+		const auto to = std::find_if(o.pages.begin(), o.pages.end(), [&](const s_page& q) { return q.uid == p.next; });
+		const bool quiet = to != o.pages.end() && blank(to->talk);
+		return s + (silent ? "" : quiet ? BYE : "\tnext;\n") + "\tgoto L_" + std::to_string(p.next) + ";\n";
+	}
+	if (!silent)
+		s += BYE;
+	s += acts.last;
 	if (p.after == 'w')
 		s += "\tdispbottom " + quoted("@@event janela " + p.window) + ";\n";
 	else if (p.after == 'm')
@@ -723,7 +814,10 @@ std::string body_of(int32 id, const s_npc& o) {
 	if (o.kind == "conversa") {
 		for (const s_page& p : o.pages)
 			s += page_body(id, o, p);
-		return s + "L_X:\n" + BYE + "\tend;\n}\n";
+		s += "L_X:\n" + std::string(BYE) + "\tend;\n";
+		if (o.touch != 0)
+			s += "OnPerto:\n\tgoto L_" + std::to_string(o.touch_page) + ";\n";
+		return s + "}\n";
 	}
 	if (o.kind != "enfeite" && !blank(o.talk))
 		s += says(o, o.talk, o.art) + BYE;
@@ -824,6 +918,8 @@ TIMER_FUNC(npcedit_timer) {
 }
 TIMER_FUNC(npcvida_timer) {
 	npcvida_tick();
+	npcedit_visto();
+	pecas_tick();
 	return 0;
 }
 TIMER_FUNC(npcflow_timer) {
@@ -851,27 +947,26 @@ bool can_go(const std::string& map, int32 x, int32 y) {
 	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
 	return mapdata != nullptr && mapdata->instance_id <= 0 && x > 0 && y > 0 && x < mapdata->xs && y < mapdata->ys && map_getcell(m, static_cast<int16>(x), static_cast<int16>(y), CELL_CHKREACH);
 }
-/// Itens e mapas da conversa existem? "" = sim.
+/// O que a conversa cita existe no servidor? "" = sim.
 std::string check_pages(const s_npc& o) {
+	if (const std::string why = pieces_check(o.see, false); !why.empty())
+		return "Quem vê o NPC: " + why;
+	if (const std::string why = pieces_check(o.icon_if, false); !why.empty())
+		return "Ícone na cabeça: " + why;
 	for (size_t i = 0; i < o.pages.size(); ++i) {
 		const s_page& p = o.pages[i];
 		const std::string where = "Fala " + std::to_string(i + 1) + ": ";
+		if (const std::string why = pieces_check(p.acts, true); !why.empty())
+			return where + why;
+		for (const s_detour& t : p.detours)
+			if (const std::string why = pieces_check(t.conds, false); !why.empty())
+				return where + "desvio: " + why;
 		for (const s_option& e : p.options) {
-			if (e.cond == 'i' && !item_db.exists(static_cast<t_itemid>(e.a)))
-				return where + "o item " + std::to_string(e.a) + " não existe no servidor.";
+			if (const std::string why = pieces_check(e.conds, false); !why.empty())
+				return where + why;
 			if (!e.map.empty() && !can_go(e.map, e.x, e.y))
 				return where + "não dá para chegar em " + e.map + " " + std::to_string(e.x) + ", " + std::to_string(e.y) + ".";
 		}
-		for (const std::vector<s_thing>* list : { &p.cost, &p.give })
-			for (const s_thing& t : *list) {
-				const std::shared_ptr<item_data> it = t.kind == 'i' ? item_db.find(static_cast<t_itemid>(t.id)) : nullptr;
-				if (t.kind == 'i' && it == nullptr)
-					return where + "o item " + std::to_string(t.id) + " não existe no servidor.";
-				if (it != nullptr && list == &p.cost && !itemdb_isstackable2(it.get()))
-					return where + it->ename + " não empilha: só dá para cobrar item que empilha, para não levar um equipamento seu com refino ou carta.";
-				if (it != nullptr && !itemdb_isstackable2(it.get()) && t.qty > 20)
-					return where + "dê no máximo 20 de um item que não empilha.";
-			}
 		if (p.after == 'm' && !can_go(p.map, p.x, p.y))
 			return where + "não dá para chegar em " + p.map + " " + std::to_string(p.x) + ", " + std::to_string(p.y) + ".";
 	}
@@ -927,6 +1022,19 @@ std::string compile_why(int32 id, const s_npc& o) {
 	const std::string why = itemedit_script_why(body_of(id, o), "midgard/npcedit");
 	return why.empty() ? "" : o.kind == "script" ? why : "O servidor não entendeu a fala. O NPC continua como estava.";
 }
+/// Desligado ou escondido para todos: não ocupa a célula. O `disablenpc` de um script não mexe no `state` do npc_data, só nestes dois.
+bool unseen(const npc_data& nd) { return nd.is_invisible || (nd.sc.option & (OPTION_HIDE | OPTION_CLOAK)) != 0; }
+/// Este lugar já era dele, com ele no mapa? Então não se confere de novo quem mais está ali: mudar um lugar não pode esbarrar em outro em que o GM não mexeu
+/// (o Master Buffer de Yuno nasceu na célula de uma Kafra, 2026-12-27).
+bool kept(int32 id, const s_place& p) {
+	const auto it = g_saved.find(id);
+	if (it == g_saved.end() || !it->second.npc.on)
+		return false;
+	for (int32 k = 0; k < places_of(it->second.npc); ++k)
+		if (const s_place q = place_of(it->second.npc, k); q.map == p.map && q.x == p.x && q.y == p.y)
+			return true;
+	return false;
+}
 /// Dá para pôr o NPC no lugar `k`? "" = sim. `mine`: quem não conta como ocupando a célula.
 std::string check_place(int32 id, const s_npc& o, int32 k, const std::set<const npc_data*>& mine) {
 	const s_place p = place_of(o, k);
@@ -945,8 +1053,10 @@ std::string check_place(int32 id, const s_npc& o, int32 k, const std::set<const 
 		return "";
 	if (state_of(id, o, k) == FULL)
 		return "O mapa já tem NPCs demais.";
+	if (kept(id, p))
+		return "";
 	for (int32 i = 0; i < mapdata->npc_num; ++i)
-		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && nd->x == p.x && nd->y == p.y && nd->class_ != JT_FAKENPC && nd->state == NPCVIEW_ENABLE)
+		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && std::find(o.swaps.begin(), o.swaps.end(), nd->exname) == o.swaps.end() && nd->x == p.x && nd->y == p.y && nd->class_ != JT_FAKENPC && !unseen(*nd))
 			return std::string("Já existe um NPC nesse lugar: ") + std::string(nd->name).substr(0, std::string(nd->name).find('#')) + ".";
 	return "";
 }
@@ -1172,6 +1282,13 @@ std::string move_scene(map_session_data& sd, int32 id, const std::string& map, i
 std::string handle(map_session_data& sd, const std::string& verb, std::istringstream& in) {
 	if (verb == "desenhos")
 		return sprites_json();
+	std::string rest;
+	const auto mark = in.tellg();
+	std::getline(in >> std::ws, rest);
+	if (const std::string got = pecas_ui(pc_get_group_level(&sd) >= 99, verb, rest, pct(sd.status.name)); !got.empty())
+		return got;
+	in.clear();
+	in.seekg(mark);
 	if (verb == "vida")
 		return npcvida_bases(sd.m);
 	if (pc_get_group_level(&sd) < 99)
@@ -1206,6 +1323,8 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (!(in >> word) || !digits(word, 10))
 		return "err|Pedido inválido.";
 	const int32 id = num(word);
+	if (verb == "origem")
+		return npcmigra_origem(id);
 	if (verb == "quem") {
 		const npc_data* nd = map_id2nd(id);
 		int32 who = 0, k = 0;
@@ -1279,12 +1398,131 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	return "err|Pedido desconhecido.";
 }
 
+// ---------------------------------------------------------------- quem vê, ícone, conversa que começa sozinha e NPC do jogo substituído
+
+struct s_seen { bool hidden = false, icon = false; t_tick greeted = 0; bool near = false; };
+std::map<std::pair<uint32, int32>, s_seen> g_seen;   // (personagem, gid)
+std::set<std::string> g_covered;
+
 }  // namespace
+/// Uma vez por segundo: cada jogador vê, ou não, os NPCs do mapa dele. O esconder por jogador é do próprio rAthena (NPCVIEW_CLOAK).
+void npcedit_visto() {
+	static bool skip = false;
+	if ((skip = !skip) && !npcvida_testing)
+		return;
+	const t_tick now = gettick();
+	std::map<std::pair<uint32, int32>, s_seen> next;
+	for (const auto& [id, s] : g_saved) {
+		const s_npc& o = s.npc;
+		if (o.see.empty() && o.icon < 0 && o.touch == 0)
+			continue;
+		for (int32 k = 0; k < places_of(o); ++k) {
+			npc_data* nd = live_of(id, k);
+			if (nd == nullptr)
+				continue;
+			s_mapiterator* iter = mapit_getallusers();
+			for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter))) {
+				if (sd == nullptr || sd->m != nd->m || (!npcvida_testing && (sd->fd <= 0 || sd->prev == nullptr || population_engine_is_population_pc(sd->id))))
+					continue;
+				const std::pair<uint32, int32> key = { sd->status.char_id, nd->id };
+				const auto it = g_seen.find(key);
+				s_seen was = it != g_seen.end() ? it->second : s_seen{};
+				if (sd->npc_id != 0) {     // conversando: nada muda no meio
+					next[key] = was;
+					continue;
+				}
+				const bool hide = !o.see.empty() && !conds_ok(*sd, o.see, nd->id);
+				if (hide != npc_is_cloaked(nd, sd))
+					npc_enable_target(*nd, sd->status.char_id, hide ? NPCVIEW_CLOAKON : NPCVIEW_CLOAKOFF);
+				const bool icon = o.icon >= 0 && !hide && conds_ok(*sd, o.icon_if, nd->id);
+				if (icon != was.icon)
+					clif_quest_show_event(sd, nd, icon ? static_cast<e_questinfo_types>(o.icon) : QTYPE_NONE, icon ? QMARK_YELLOW : QMARK_NONE);
+				was.hidden = hide;
+				was.icon = icon;
+				if (o.touch != 0) {
+					const bool near = !hide && std::abs(sd->x - nd->x) <= o.touch && std::abs(sd->y - nd->y) <= o.touch;
+					if (near && !was.near && !pc_isdead(sd) && sd->st == nullptr && (was.greeted == 0 || DIFF_TICK(now, was.greeted) >= static_cast<t_tick>(o.touch_again) * 1000)) {
+						was.greeted = now;
+						npc_event(sd, (std::string(nd->exname) + "::OnPerto").c_str(), 0);
+					}
+					was.near = near;
+				}
+				next[key] = was;
+			}
+			mapit_free(iter);
+		}
+	}
+	for (const auto& [key, was] : g_seen)   // o prazo de quem se afastou, ou trocou de mapa, continua contando
+		if (next.count(key) == 0 && was.greeted != 0 && DIFF_TICK(now, was.greeted) < 86400000 && map_id2nd(key.second) != nullptr)
+			next[key] = { false, false, was.greeted, false };
+	g_seen.swap(next);
+}
+namespace {
+/// Esconde os NPCs do jogo substituídos e devolve os que não são mais.
+int32 swap_step(const std::set<std::string>& covered) {
+	int32 n = 0;
+	for (const std::string& ex : covered)
+		if (npc_data* nd = npc_name2id(ex.c_str()); nd != nullptr && (nd->sc.option & OPTION_HIDE) == 0) {
+			npc_enable(*nd, NPCVIEW_DISABLE);
+			++n;
+		}
+	for (const std::string& ex : g_covered)
+		if (covered.count(ex) == 0)
+			if (npc_data* nd = npc_name2id(ex.c_str()); nd != nullptr) {
+				npc_enable(*nd, NPCVIEW_ENABLE);
+				++n;
+			}
+	g_covered = covered;
+	return n;
+}
+bool npc_uses(const s_npc& o, const char* key, int32 id) {
+	if (pieces_use(o.see, key, id) || pieces_use(o.icon_if, key, id))
+		return true;
+	for (const s_page& p : o.pages) {
+		if (pieces_use(p.acts, key, id))
+			return true;
+		for (const s_detour& t : p.detours)
+			if (pieces_use(t.conds, key, id))
+				return true;
+		for (const s_option& e : p.options)
+			if (pieces_use(e.conds, key, id))
+				return true;
+	}
+	return o.kind == "script" && std::string(key) == "marca" && (o.script.find("npcmarca(" + std::to_string(id) + ")") != std::string::npos || o.script.find("npcmarcar " + std::to_string(id) + ",") != std::string::npos);
+}
+
+}  // namespace
+
+std::string npcedit_quem_usa(const char* key, int32 id) {
+	std::string who;
+	for (const auto& [n, s] : g_saved)
+		if (npc_uses(s.npc, key, id))
+			who += (who.empty() ? "" : ", ") + s.npc.name;
+	return who;
+}
+void npcedit_refaz(const char* key, int32 id) {
+	for (const auto& [n, s] : g_saved)
+		if (npc_uses(s.npc, key, id)) {
+			g_broken.erase(n);
+			for (auto& [slot, text] : g_live)
+				if (slot.first == n)
+					text.clear();
+		}
+	npcedit_step();
+}
+void npcedit_missoes_mudaram() {
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter)))
+		if (sd != nullptr && sd->fd > 0 && !population_engine_is_population_pc(sd->id))
+			clif_displaymessage(sd->fd, "@@event npcmissao");
+	mapit_free(iter);
+}
 
 int32 npcedit_step() {
 	if (!ready())
 		return 0;
 	int32 n = 0;
+	std::set<std::string> covered;        // NPCs do jogo que um nosso substitui agora
 	for (const auto& [id, s] : g_saved) {
 		n += take_all(id, places_of(s.npc));   // lugares que ele não tem mais
 		bool shown = false;
@@ -1309,7 +1547,11 @@ int32 npcedit_step() {
 		}
 		if (!shown && g_shops.count(id) != 0)
 			drop_shop(id);
+		if (shown)
+			for (const std::string& ex : s.npc.swaps)
+				covered.insert(ex);
 	}
+	n += swap_step(covered);
 	return n;
 }
 
@@ -1448,6 +1690,7 @@ void npcedit_init() {
 	g_sprites.clear();
 	g_live.clear();
 	g_shops.clear();
+	g_seen.clear();
 	g_broken.clear();
 	npcvida_clear();
 	oficio_clear();
@@ -1458,6 +1701,7 @@ void npcedit_init() {
 	g_arts.clear();
 	for (const auto& r : rows_of("SELECT `arquivo`, `nome`, `fora` FROM `midgard_npcedit_arte`", 3))
 		g_arts[r[0]] = { r[1], r[2] == "1" };
+	pecas_init();
 	join_copies();
 	for (const auto& r : rows_of("SELECT `id`, `x`, `por` FROM `midgard_npcedit`", 3)) {
 		s_npc npc;
@@ -1532,6 +1776,7 @@ void npcedit_final() {
 	g_broken.clear();
 	npcvida_clear();
 	oficio_clear();
+	pecas_final();
 }
 
 std::vector<std::string> npcedit_oficios(int32 gid) {

@@ -20,7 +20,7 @@ const slotItem = id => ({ ITID: id, IsIdentified: 1 });
 const sells = id => ItemMeta.sellPrice(slotItem(id)) || 0;
 const cheap = x => x.price > 0 && x.price < sells(x.id) * 1.24;
 
-const COMMANDS = [['mes', 'mes "texto";', 'uma linha na caixa de conversa'], ['next', 'next;', 'botão para continuar'], ['close', 'close;', 'fecha e termina'], ['close2', 'close2;', 'fecha e continua o script'], ['select', 'select("Sim","Não")', 'pergunta; devolve 1, 2...'],
+export const COMMANDS = [['mes', 'mes "texto";', 'uma linha na caixa de conversa'], ['next', 'next;', 'botão para continuar'], ['close', 'close;', 'fecha e termina'], ['close2', 'close2;', 'fecha e continua o script'], ['select', 'select("Sim","Não")', 'pergunta; devolve 1, 2...'],
 	['getitem', 'getitem 501,1;', 'dá um item'], ['delitem', 'delitem 501,1;', 'tira um item'], ['countitem', 'countitem(501)', 'quantos ele tem'], ['checkweight', 'checkweight(501,1)', 'cabe na mochila?'], ['warp', 'warp "prontera",156,180;', 'leva para um mapa'],
 	['percentheal', 'percentheal 100,100;', 'cura HP e SP em %'], ['sc_start', 'sc_start SC_BLESSING,600000,10;', 'dá um efeito, em ms'], ['npctalk', 'npctalk "texto";', 'balão de fala, também no chat'], ['npcpose', 'npcpose 3,2;', 'toca uma animação (número, segundos)'], ['emotion', 'emotion ET_SMILE;', 'emote do NPC'],
 	['cutin', 'cutin "kafra_01",2;', 'arte de canto (255 tira)'], ['dispbottom', 'dispbottom "@@event janela Alquimia";', 'abre uma janela pelo nome'], ['callshop', 'callshop "nome",0;', 'abre uma loja'], ['rand', 'rand(1,100)', 'sorteia um número'], ['end', 'end;', 'termina'],
