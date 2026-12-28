@@ -97,9 +97,9 @@ export function card(m, i, nivel, ctx) {
 	const act = dead ? `caído${longe ? ` · ${esc(map)}` : ''}` : mi ? `${mine ? 'na missão' : esc(faz || 'a caminho')} · ${esc(mi)}` : longe ? `${lug === 1 ? 'descansando' : 'esperando você'} · ${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
 	return `<div class="${cls}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
 		<div class="gw-l1"><span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
-			${mine ? '<span class="gw-joga" title="Você está com este personagem (líder da party)">Jogando</span>'
+			${mine ? '<span class="gw-joga" title="Você está com este personagem' + (m.visita ? ', fora do grupo' : ' (líder da party)') + '">Jogando</span>'
 				: longe ? selo(cid, lug) : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
-			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span></div>
+			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : m.visita ? '' : i + 1}</span></div>
 		<div class="gw-bars"><span class="gw-lb">HP</span><span class="gw-bar-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%"><i></i></span><span class="gw-num${low ? ' low' : ''}" title="HP ${hp} / ${hpMax}">${curto(hp)} / ${curto(hpMax)}</span>
 			<span class="gw-lb sp">SP</span><span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num sp" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
 		<div class="gw-st"><span title="Nível de base / classe">Nv ${blvl}/${jlvl}</span><span class="z" title="Zeny: ${Number(zeny).toLocaleString('pt-BR')}">◎ ${curto(zeny)}</span>

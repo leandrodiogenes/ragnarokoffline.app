@@ -3087,7 +3087,7 @@ function askGoMode(h, slot, mvp = null) {
 		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
 		box.append(el('p', 'cw-go-sub', mvp?.abates ? mvp.note.trim() : mvp ? `Alvo: ${mobs}.${mvp.note}` : `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
 		const done = async value => { shade.remove(); if (value) await irComo(tab); resolve(value); };
-		if (doGrupo().length > 1) {   // #1552: sozinho ou com o grupo, lembrado por aba
+		if (doGrupo().length > 1 && !UIManager.getComponent('GrupoWidget')?.estado?.()?.v) {   // #1552; com um morador (#1605) você vai sempre sozinho: sozinho ou com o grupo, lembrado por aba
 			const quem = el('div', 'cw-go-quem'), seg = el('span', 'ui-seg');
 			quem.append(el('span', '', 'Quem vai'), seg);
 			for (const [v, t, d] of [['grupo', 'Com o grupo', 'Quem está com você vai junto'], ['so', 'Sozinho', 'Quem está com você vai descansar. Chamar todos, na barra do Grupo, traz de volta']]) {
@@ -3169,7 +3169,7 @@ let rawAsk = null;         // transporte sem o `para`
 const grupo = { loaded: false, loading: null, chars: [] };   // [{ cid, nome, job, eu, st, wk, erro }]
 function membros() {
 	const g = grupoEstado();
-	return g?.g?.length >= 2 ? g.g.map(m => ({ cid: m[0], nome: m[1], job: m[2], eu: m[0] === g.me })) : [];
+	return g?.g?.length >= 2 && !g.v ? g.g.map(m => ({ cid: m[0], nome: m[1], job: m[2], eu: m[0] === g.me })) : [];
 }
 function alvoNome() { return membros().find(m => m.cid === alvo)?.nome || ''; }
 /** Linha do seletor e a aba Grupo: só com grupo. Quem saiu do grupo deixa de ser o escolhido. */

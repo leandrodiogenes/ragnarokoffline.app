@@ -80,6 +80,9 @@ map_session_data* grupo_lider_de(const map_session_data& sd);
 
 /// Os dois estão no mesmo grupo de personagens (#792: o Auto Caça configura um membro pela sua conexão).
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b);
+/// #1604: `dono` cuida do grupo de `s`: é dele, ou joga com um morador do lounge enquanto o grupo descansa (a visita). Para configurar
+/// e tocar as missões; para lutar junto (loot, buffs, caçadas, dungeon) vale o `grupo_mesmo`, que a visita não passa.
+bool grupo_cuida(const map_session_data& dono, const map_session_data& s);
 /// Dungeons próprias (#1415): todos os personagens carregados do grupo, com `sd` primeiro (sozinho = só ele).
 std::vector<map_session_data*> grupo_membros(map_session_data& sd);
 /// Traz para o lado de `sd` os membros sem client, como o Chamar da janela. Quantos vieram.
@@ -103,6 +106,10 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message);
 /// mesmo lugar) | `cancelar <cid,cid,...>` (desfaz um adicionar, mesmo no meio da entrada) | `retentar <cid|todos>` e `esquecer <cid>` (quem não conseguiu voltar). O estado traz a fila em
 /// "f":[[cid,"nome",classe,base,"motivo",desistiu,novo,lugar],...]. #1548: `loot <0|1>` e `lootchefe <0|1>` (o.loot, o.lootc).
 
+/// #1604: `trocar <cid>` também aceita um morador do lounge. Você joga com ele fora do grupo (a visita): quem estava com você vai
+/// descansar, as missões continuam e "v" do estado traz a linha dele. `trocar` para alguém do grupo volta; `entrar` põe a visita no
+/// grupo, se o nível deixar. Chamar, sozinho, segurar, alvo, usar, adicionar e usar composição são recusados com o motivo.
+
 /// #1547: lista guardada nova. Os presentes ocupam os lugares deles na ordem de agora, os ausentes ficam onde estavam, quem
 /// não estava na lista vai para o fim e `tirar` sai.
 std::vector<uint32> grupo_lista_juntar(const std::vector<uint32>& salva, const std::vector<uint32>& grupo, uint32 tirar);
@@ -110,6 +117,10 @@ std::vector<uint32> grupo_lista_juntar(const std::vector<uint32>& salva, const s
 /// #1548: quem recebe o loot de `md` no lugar de `quem` (o maior dano, ou o MVP): quem você controla, se for do mesmo grupo e
 /// estiver vivo no mapa. nullptr = regra normal. Só MVP; chefões com a opção ligada. Não muda EXP nem crédito de abate.
 map_session_data* grupo_loot(const mob_data& md, map_session_data* quem);
+
+/// Só o autoteste: a troca na hora, sem o temporizador.
+void grupo_test_troca(map_session_data& cur, map_session_data& nxt);
+void grupo_test_sair(map_session_data& sd);
 
 /// @grupo (só GM nível 99 na F0).
 int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message);

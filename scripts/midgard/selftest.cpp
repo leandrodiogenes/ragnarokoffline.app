@@ -6435,6 +6435,78 @@ void midgard_selftest() {
 				grupo_on_quit(*m2);
 				const bool fica = morador_fica(*sd, *m2);
 				check("morador: saiu do grupo e voltou para o lounge", fica && morador_e(150998) && !grupo_mesmo(*sd, *m2) && m2->m == lounge_mapa(*sd));
+				{   // Jogar com um morador, sem sair do mundo (#1604)
+					const auto gid0 = sd->group_id;
+					sd->group_id = 99;
+					sd->state.pc_loaded = true;
+					auto troca = [&](map_session_data* de, map_session_data* para) {
+						for (map_session_data* q : { de, para }) {
+							q->state.warping = q->state.changemap = 0;
+							q->battle_status.hp = std::max<uint32>(q->battle_status.hp, 1);
+							if (q->prev == nullptr)
+								map_addblock(q);
+						}
+						g_s.wdata_size = 0;
+						grupo_test_troca(*de, *para);
+						const bool foi = para->fd == g_fd && de->fd == 0 && g_s.session_data == para;
+						para->state.warping = para->state.changemap = 0;   // o "mapa carregado" do client não existe aqui
+						if (para->prev == nullptr)
+							map_addblock(para);
+						return foi;
+					};
+					auto gv = [&](const char* line) { g_s.wdata_size = 0; grupo_ui(0, m2, line); };
+					const bool ida = troca(sd, m2);
+					ShowInfo("MGT visita: ida %d, visita %d, eu do grupo %d, fui para %s\n", ida, grupo_visita(*m2), grupo_tem(*sd), map_getmapdata(sd->m)->name);
+					check("visita: joga com o morador, fora do grupo, e quem voce deixou descansa no lounge", ida && grupo_visita(*m2) && !grupo_tem(*m2) && !morador_e(150998) && grupo_tem(*sd)
+						&& grupo_lugar(*sd) == LUGAR_DESCANSO && sd->m == lounge_mapa(*m2) && grupo_conexao_de(*sd) == m2);
+					gv("320 estado");
+					const bool est = has("\"me\":150998,\"pr\":") && has(",\"v\":[150998,") && has("\"g\":[[150999,") && !has("\"c\":[[150998,");
+					gv("321 chamar");
+					const bool nao1 = has("err|Você está com Membro");
+					gv("322 adicionar 150997");
+					const bool nao2 = has("err|Você está com Membro");
+					ShowInfo("MGT visita: estado %d chamar %d adicionar %d\n", est, nao1, nao2);
+					check("visita: o estado separa voce do grupo, e o grupo nao vem junto", est && nao1 && nao2 && grupo_membros(*m2).size() == 1 && !grupo_mesmo(*m2, *sd) && grupo_cuida(*m2, *sd));
+					const auto lv = sd->status.base_level;
+					sd->status.base_level = 100;
+					gv("323 nivel 30");
+					gv("324 entrar");
+					const bool barra = has("err|Membro (Nv 200)") && grupo_visita(*m2);
+					sd->status.base_level = 190;
+					gv("325 nivel 0");
+					const bool volta_foi = troca(m2, sd);
+					morador_tique(true);
+					ShowInfo("MGT visita: barra %d volta %d morador %d grupo %d\n", barra, volta_foi, morador_e(150998), grupo_tem(*sd));
+					check("visita: o limite de nivel vale para entrar no grupo", barra);
+					check("visita: volta para quem voce deixou, e o morador fica no lounge", volta_foi && morador_e(150998) && !grupo_tem(*sd) && !grupo_visita(*sd) && grupo_lugar(*sd) == LUGAR_JUNTO && m2->m == lounge_mapa(*sd));
+					// entra no grupo de verdade
+					sd->group_id = 99;
+					const bool ida2 = troca(sd, m2);
+					gv("326 entrar");
+					const bool entrou2 = has("ok|") && grupo_mesmo(*sd, *m2) && !grupo_visita(*m2);
+					const bool volta2 = troca(m2, sd);
+					check("visita: dentro do limite, entra no grupo", ida2 && entrou2 && volta2 && grupo_mesmo(*sd, *m2) && !morador_e(150998));
+					pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+					grupo_on_quit(*m2);
+					morador_fica(*sd, *m2);
+					// sair do jogo como visita leva o grupo junto
+					sd->group_id = 99;
+					const bool ida3 = troca(sd, m2);
+					const bool antes = grupo_tem(*sd);
+					grupo_test_sair(*m2);
+					check("visita: ao sair do jogo, o grupo sai junto", ida3 && antes && !grupo_tem(*sd) && !grupo_visita(*m2));
+					m2->fd = 0;
+					sd->fd = g_fd;
+					g_s.session_data = sd;
+					sd->group_id = gid0;
+					m2->group_id = 0;
+					sd->group = player_group_db.find(99);
+					m2->group = player_group_db.find(0);
+					sd->status.base_level = lv;
+					grupo_lugar_poe(*sd, LUGAR_JUNTO);
+					lounge_solta(150999);
+					morador_fica(*sd, *m2);
+				}
 				gu("311 mora todos");
 				const std::string todos_m = mora();
 				gu("312 mora 150998 0");

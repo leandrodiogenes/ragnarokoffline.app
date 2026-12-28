@@ -3,7 +3,7 @@
  * - pose deitada de quem descansa (#1565): só o desenho; no servidor ele está em pé. Vem no estado (@grupoui estado, posição 25) e vai para o
  *   NpcPose, que a mantém enquanto ele não anda;
  * - clique em quem descansa (#1567): janela pequena com uma fala e os botões Vir comigo, Jogar com ele, Mandar caçar e Ficha. Num morador,
- *   que está fora do grupo (#1598): Entrar no grupo (com o limite de nível), Tirar do lounge e Ficha;
+ *   que está fora do grupo (#1598): Jogar com ele (#1605, sem loading), Entrar no grupo (com o limite de nível), Tirar do lounge e Ficha;
  * - lugares do lounge (#1565): editor nas Opções da janela do Grupo (`editor(caixa, toast)`), marcando o ponto no chão com o AreasNoChao;
  * - menu do item (#1557, #1558): Mandar para ▸ e Usar em todos.
  * Servidor: lounge.hpp e grupo_extra.hpp. Instalado por scripts/mochila/grupo.py.
@@ -20,7 +20,7 @@ import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import AreasNoChao from 'UI/Components/MapaMonstros/AreasNoChao.js';
 import NpcPose from 'UI/Components/NpcEditor/NpcPose.js';
-import { grupoEstado, aoMudar, perguntar, acao, trocar, esc, jobName, lugarDe, dura, nomeMapa, ondeMissao, moradores, pedir } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, perguntar, acao, trocar, esc, jobName, lugarDe, dura, nomeMapa, ondeMissao, moradores, pedir, visita } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import css from './GrupoLounge.css?raw';
 
 const st = () => grupoEstado(), membros = () => st()?.g || [], outros = () => membros().filter(m => m[0] !== st()?.me);
@@ -52,8 +52,9 @@ const win = new GUIComponent('GrupoFala', css);
 win.render = () => `<div id="GrupoFala" class="ui-win"><div class="ui-win-title gf-title"><span class="ui-title-text"></span><button class="ui-titlebtn ui-x" data-a="x" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body"><div class="gf-tx"></div><div class="ui-muted gf-sub"></div>
 	<div class="gf-b"></div></div></div>`;
-const B = { vem: ['Vem comigo', 'pri'], joga: ['Jogar com ele'], caca: ['Mandar caçar…'], ficha: ['Ficha'], entra: ['Entrar no grupo', 'pri'], sai: ['Tirar do lounge'] };
-const botoes = (v, preso = '') => v.map(k => `<button class="ui-btn ${B[k][1] || ''}" data-a="${k}" ${k === preso ? 'disabled' : ''}>${B[k][0]}</button>`).join('');
+const B = { vem: ['Vem comigo'], joga: ['Jogar com ele'], caca: ['Mandar caçar…'], ficha: ['Ficha'], entra: ['Entrar no grupo'], sai: ['Tirar do lounge'] };
+/** O primeiro é o principal; `preso` = o que fica desligado (o motivo vai no texto de cima). */
+const botoes = (v, preso = '') => v.map((k, i) => `<button class="ui-btn ${i ? '' : 'pri'}" data-a="${k}" ${k === preso ? 'disabled' : ''}>${B[k][0]}</button>`).join('');
 win.placement = false;   // abre perto do clique, não guarda lugar
 let com = 0;
 const $ = s => win.getRoot()?.querySelector(s);
@@ -63,6 +64,7 @@ win.init = function () {
 		const a = e.target.closest('[data-a]')?.dataset.a, m = membros().find(x => x[0] === com), jan = UIManager.getComponent('GrupoWindow');
 		if (!a) return;
 		if (a === 'entra' || a === 'sai') return morador(a);
+		if (a === 'joga' && !m) { const nome = $('.ui-title-text').textContent; win.remove(); trocar(com, nome); return; }   // morador (#1605)
 		if (a !== 'x' && a !== 'ficha' && !m) { win.remove(); return; }
 		win.remove();
 		if (a === 'vem') acao(`chamar ${com}`);
@@ -88,10 +90,11 @@ async function conversa(m, mora = false) {
 	const ultima = (st()?.ms || []).find(x => x.fim && x.q.split(',').some(y => +y.split(':')[0] === com)), h = win._host;
 	$('.ui-title-text').textContent = m[1];
 	$('.gf-tx').textContent = '…';
-	const limite = mora ? UIManager.getComponent('GrupoWindow')?.limite?.(m[3]) || '' : '';
-	$('.gf-b').innerHTML = mora ? botoes(['entra', 'sai', 'ficha'], limite ? 'entra' : '') : botoes(['vem', 'joga', 'caca', 'ficha']);
-	if (mora) $('.gf-sub').textContent = `${jobName(m[2])} · Nv ${m[3]} · mora no lounge${limite ? `. Não entra no grupo: ${limite}.` : ''}`;
-	else $('.gf-sub').textContent = `${jobName(m[2])} · Nv ${m[3]}${ultima ? ` · última missão: ${ondeMissao(ultima)}, ${dura(ultima.s)}` : ''}`;
+	const fora = !!visita(), limite = mora && !fora ? UIManager.getComponent('GrupoWindow')?.limite?.(m[3]) || '' : '';
+	$('.gf-b').innerHTML = mora ? botoes(['joga', 'entra', 'sai', 'ficha'], limite || fora ? 'entra' : '') : fora ? botoes(['joga', 'vem', 'caca', 'ficha'], 'vem') : botoes(['vem', 'joga', 'caca', 'ficha']);
+	const aviso = fora ? '. Você está fora do grupo: volte para alguém dele para chamar os outros.' : '';
+	if (mora) $('.gf-sub').textContent = `${jobName(m[2])} · Nv ${m[3]} · mora no lounge${limite ? `. Não entra no grupo: ${limite}.` : aviso}`;
+	else $('.gf-sub').textContent = `${jobName(m[2])} · Nv ${m[3]}${ultima ? ` · última missão: ${ondeMissao(ultima)}, ${dura(ultima.s)}` : ''}${aviso}`;
 	h.style.left = `${Math.max(8, Math.min(innerWidth - 340, Mouse.screen.x + 24))}px`;
 	h.style.top = `${Math.max(8, Math.min(innerHeight - 220, Mouse.screen.y - 60))}px`;
 	const r = await perguntar(`fala ${com}`).catch(() => '');

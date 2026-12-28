@@ -505,7 +505,7 @@ void uma(map_session_data& dono, s_missao& m) {
 	// quem saiu do grupo ou ainda está entrando não conta agora
 	std::vector<map_session_data*> aqui;
 	for (const s_membro& x : m.equipe)
-		if (map_session_data* s = no_jogo(x); s != nullptr && grupo_mesmo(dono, *s))
+		if (map_session_data* s = no_jogo(x); s != nullptr && grupo_cuida(dono, *s))
 			aqui.push_back(s);
 	if (aqui.empty())
 		return;

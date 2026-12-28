@@ -62,7 +62,10 @@ widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
 widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#GrupoWidget');
-const visivel = () => prefs.bar && (state?.g?.length || 0) + (state?.f?.length || 0) >= 2;
+/** #1604: você joga com um morador do lounge, fora do grupo (a visita): a linha dele, no formato de `g`, ou null. O grupo segue em `g`, sem você. */
+export const visita = () => (Array.isArray(state?.v) && state.v[0] === state.me ? Object.assign([...state.v], { visita: true }) : null);
+export const FORA_DO_GRUPO = 'Você está com um personagem de fora do grupo. Volte para alguém do grupo, ou entre no grupo';
+const visivel = () => prefs.bar && (state?.g?.length || 0) + (state?.f?.length || 0) >= (visita() ? 1 : 2);
 
 function teclaDe(i) {
 	try { const k = teclas[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; }
@@ -88,7 +91,8 @@ function draw() {
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
 	b.querySelector('[data-a="solo"]').disabled = !podeSozinho();
 	b.querySelector('[data-a="call"]').disabled = !podeChamar();
-	const html = lista({ me: state.me, g: comFaltas(state), classe: jobName, tecla: teclaDe, missao: textoMissao });
+	const eu = visita();   // no fim da lista: os cartões do grupo não mudam de lugar
+	const html = lista({ me: state.me, g: [...comFaltas(state), ...(eu ? [eu] : [])], classe: jobName, tecla: teclaDe, missao: textoMissao });
 	const list = b.querySelector('.gw-list');
 	if (list.innerHTML !== html) {
 		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
@@ -104,8 +108,8 @@ function draw() {
 
 // ---------------------------------------------------------------- lugares, missões e composições (épico 95)
 const outros = () => (state?.g || []).filter(m => m[0] !== state.me);
-export const podeSozinho = () => outros().some(m => lugarDe(m) === 0 || lugarDe(m) === 3);
-export const podeChamar = () => outros().some(m => lugarDe(m) !== 2);
+export const podeSozinho = () => !visita() && outros().some(m => lugarDe(m) === 0 || lugarDe(m) === 3);
+export const podeChamar = () => !visita() && outros().some(m => lugarDe(m) !== 2);
 /** Moradores do lounge (#1598): [cid, id no mapa (0 = não está lá), pose, nome, classe, base, motivo], um por personagem da lista da conta. */
 export const moradores = () => state?.mr || [];
 export const missaoDe = id => (state?.ms || []).find(x => x.id === id);
@@ -120,6 +124,8 @@ export function ondeMissao(x) {
 	return +tipo === 0 ? nomeMapa(alvo) : x.mob ? `${nomeMob(x.mob)} · ${nomeMapa(x.mp)}` : x.fim ? ['', 'MVPs', 'Chefes', 'Por abates'][+tipo] : 'esperando um alvo';
 }
 function textoMissao(id) { const x = missaoDe(id); return x ? `${ondeMissao(x)} · ${dura(x.s)}` : 'missão'; }
+/** #1604: a visita passa a ser do grupo, se o nível deixar. */
+export async function entrarNoGrupo() { return acao('entrar'); }
 export async function irSozinho() { return acao('sozinho'); }
 export async function chamarTodos() { return acao('chamar'); }
 /** Composições (#1554): a lista vem no estado completo e fica guardada entre os pedidos curtos. */
@@ -456,7 +462,7 @@ function syncTimer() {
 const janela = () => UIManager.getComponent('GrupoWindow');
 
 function menu(e, cid) {
-	const m = state?.g?.find(x => x[0] === cid);
+	const fora = visita(), m = fora?.[0] === cid ? fora : state?.g?.find(x => x[0] === cid);
 	if (!m) return;
 	const [, name, , , , , , , , , , dead, modo = 0] = m;
 	const mine = cid === state.me, segue = m[16] || 0, lug = lugarDe(m), naMissao = lug === 2;
@@ -465,10 +471,11 @@ function menu(e, cid) {
 		.map(x => ({ label: `Seguir ${x[1]}${x[0] === state.me ? ' (mesmo depois de trocar)' : ''}`, checked: modo === 0 && segue === x[0], action: async () => { await acao(`segue ${cid} ${x[0]}`); if (modo !== 0) acao(`modo ${cid} 0`); } }));
 	PopupMenu.open(e.clientX, e.clientY, [
 		{ title: name },
+		fora === m && { label: 'Entrar no grupo', icon: '＋', hint: janela()?.limite?.(m[3]) || 'Você passa a jogar com o grupo', disabled: !!janela()?.limite?.(m[3]), action: entrarNoGrupo },
 		!mine && { label: `Jogar com ${name}`, icon: '⇄', disabled: !!dead, hint: dead ? 'Está caído' : '', action: () => trocar(cid, name) },
 		!mine && dead && { label: 'Levantar', icon: '✚', hint: 'Ressurreição de quem tiver no mapa, ou um Token of Siegfried', action: () => acao(`levantar ${cid}`) },
 		!mine && '-',
-		!mine && { label: 'Vir com você', icon: '⤓', hint: lug ? '' : 'Traz para o seu lado', action: () => acao(`chamar ${cid}`) },
+		!mine && { label: 'Vir com você', icon: '⤓', disabled: !!fora, hint: fora ? 'Você está fora do grupo' : lug ? '' : 'Traz para o seu lado', action: () => acao(`chamar ${cid}`) },
 		!mine && { label: 'Deixar descansando', icon: '☾', disabled: lug === 1, hint: lug === 1 ? 'Já está descansando' : '', action: () => acao(`descansar ${cid}`) },
 		!mine && (naMissao ? { label: 'Ver a missão', icon: '⚔', action: () => janela()?.verMissao?.(m[23]) } : { label: 'Mandar caçar…', icon: '⚔', action: () => janela()?.mandarCacar?.({ quem: [cid] }) }),
 		!mine && '-',
@@ -478,10 +485,10 @@ function menu(e, cid) {
 		!mine && !naMissao && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
 		!mine && !naMissao && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },
 		'-',
-		mine && { label: 'Ir sozinho', icon: '☾', disabled: !podeSozinho(), hint: podeSozinho() ? 'Os outros vão descansar' : 'Ninguém está com você', action: irSozinho },
+		mine && { label: 'Ir sozinho', icon: '☾', disabled: !podeSozinho(), hint: fora ? 'Você está fora do grupo' : podeSozinho() ? 'Os outros vão descansar' : 'Ninguém está com você', action: irSozinho },
 		mine && { label: 'Chamar todos', icon: '⤓', disabled: !podeChamar(), action: chamarTodos },
-		mine && { label: 'Todos no meu alvo', icon: '⌖', action: () => acao('alvo') },
-		mine && { label: 'Segurem a posição', icon: '⚓', checked: !!state.o?.segura, action: () => acao('segurar') },
+		mine && { label: 'Todos no meu alvo', icon: '⌖', disabled: !!fora, action: () => acao('alvo') },
+		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
 		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
@@ -586,7 +593,7 @@ function avisoDoGrupo(tipo, id, texto) {
 	pedir(janela()?.__active);
 }
 /** GrupoTroca: a conexão passou para `gid`. Os cartões ficam e só o "você" muda; o estado novo chega depois do mapa. */
-widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); avisarOuvintes(); } };
+widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid) || moradores().some(m => m[0] === gid)) { state = { ...state, me: gid, v: 0 }; last = ''; draw(); avisarOuvintes(); } };
 /** Troca de personagem do grupo (#801): pede o estado na hora. */
 widget.onTrocaPersonagem = () => { readyAt = 0; pedir(); };
 /** #813: o GrupoTroca lê o estado (quem é o líder) e pede a troca antes da seleção de personagem. */
@@ -631,7 +638,10 @@ const vizinho = passo => () => {
 const atalho = (id, label, run) => Hotkeys.register({ id: `grupo.${id}`, label, module: 'Grupo de personagens', group: 'personagem', run });
 atalho('proximo', 'Jogar com o próximo do grupo', vizinho(1));
 atalho('antes', 'Jogar com o anterior do grupo', vizinho(-1));
-atalho('ultimo', 'Voltar ao último personagem que você usou', () => { const m = state?.g?.find(x => x[0] === anterior); if (m && !m[11]) trocar(m[0], m[1]); });
+atalho('ultimo', 'Voltar ao último personagem que você usou', () => {
+	const m = state?.g?.find(x => x[0] === anterior), mora = moradores().find(x => x[0] === anterior && x[1]);
+	if (m ? !m[11] : mora) trocar(anterior, m ? m[1] : mora[3]);
+});
 atalho('sozinho', 'Grupo: ir sozinho', irSozinho);
 atalho('chamar', 'Grupo: chamar todos', chamarTodos);
 atalho('alvo', 'Grupo: todos no meu alvo', () => acao('alvo'));

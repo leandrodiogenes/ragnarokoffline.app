@@ -1704,6 +1704,7 @@ BotWindow.toggle = function () { if (this.__active) this.close(); else this.open
 // ---------------------------------------------------------------- #792: configurar um membro do grupo
 function membrosDoGrupo() {
 	const g = grupoEstado();
+	if (g?.v && g.g?.length) return { ...g, g: [...g.g, g.v] };   // #1605: você está com um morador, fora do grupo
 	return g?.g?.length >= 2 ? g : null;
 }
 function drawWho() {

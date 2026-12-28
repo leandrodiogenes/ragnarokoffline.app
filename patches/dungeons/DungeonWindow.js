@@ -151,7 +151,7 @@ function drawTrack() {
 	clearInterval(ticking);
 	const i = state?.in, d = i && byId.get(i.id);
 	if (!d) { track.hide(); return; }
-	const others = (grupoEstado()?.g?.length || 0) > 1;
+	const others = (grupoEstado()?.g?.length || 0) > 1 && !grupoEstado().v;
 	track.show({
 		head: d.n, time: i.wait ? '' : clock(left()),
 		goal: i.wait ? 'Abrindo a dungeon…' : i.in ? 'Tempo que falta' : i.idle ? 'Entre antes que ela feche' : 'Aberta: tem gente dentro',

@@ -220,7 +220,7 @@ const chave = (k, t) => `<label class="ui-switch"><input type="checkbox" data-g-
 /** Por que ele não pode ir ('' = pode). */
 const impede = m => (m[0] === eu() ? 'você está com ele' : lugarDe(m) === 2 ? 'já está em missão' : saldo(m) <= 0 ? `mais tempo às ${hora()}` : '');
 /** Quem lidera a escolha (o capitão, ou você enquanto ninguém foi marcado): o nível dele diz se o mapa serve. */
-const lider = () => P(F.quem[0]) || P(eu()) || [];
+const lider = () => P(F.quem[0]) || P(eu()) || st()?.v || [];
 function formulario() {
 	F.quem = F.quem.filter(c => P(c) && !impede(P(c)));
 	const vagas = (op().max || 4) - emMissao();

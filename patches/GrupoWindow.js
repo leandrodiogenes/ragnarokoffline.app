@@ -20,7 +20,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
-import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura, moradores } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura, moradores, visita, entrarNoGrupo, FORA_DO_GRUPO } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import * as Telas from './GrupoTelas.js';   // Visão geral, Missões e Composições (épico 95)
 import { editor as editorLounge } from 'UI/Components/GrupoLounge/GrupoLounge.js';   // #1565
 import css from './GrupoWindow.css?raw';
@@ -104,7 +104,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<p>Os personagens do grupo ficam no mundo ao mesmo tempo. Você controla um; os outros jogam pelo Auto Caça no modo de cada um:</p>
 		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quem está com você vai junto quando você troca de mapa.</p>
 		<p><b>Lugares</b>: além de estar com você, ele pode <b>descansar</b> no lounge ou ir em <b>missão</b> sem você. Ir sozinho manda todos descansar; Chamar todos traz de volta, no modo em que estavam. Trocou para alguém que está longe? Os outros ficam <b>esperando</b> ali e se defendem.</p>
-		<p><b>Moradores do lounge</b>: em Opções do grupo, marque quem fica no lounge mesmo fora do grupo. Clique em um deles no mapa para conversar ou chamar para o grupo; aí o limite de nível vale.</p>
+		<p><b>Moradores do lounge</b>: em Opções do grupo, marque quem fica no lounge mesmo fora do grupo. Clique em um deles no mapa para conversar, <b>jogar com ele</b> ou chamar para o grupo; no grupo, o limite de nível vale. Jogando com um morador, os outros descansam e as missões continuam; clique em alguém da barra para voltar.</p>
 		<p><b>Missões</b>: um personagem ou uma equipe caça num mapa, ou atrás de MVPs e chefes. O primeiro é o capitão. Cada um tem o seu tempo de missão, que cresce todo dia e não gasta enquanto você joga com ele.</p>
 		<p><b>Composições</b>: guardam a arrumação do grupo e trocam tudo com um clique ou uma tecla.</p>
 		<p><b>Adicionar e tirar</b>: o + e o − no canto do card. Para vários de uma vez, marque a caixinha e use Adicionar marcados. <b>Desfazer</b> volta a última mudança, seja tirar ou adicionar, por 2 minutos (também com <b>Ctrl+Z</b> nesta janela).</p>
@@ -212,6 +212,8 @@ function todos() {
 	const ids = new Set(dentro.map(p => p.cid));   // a lista da conta pode estar velha (pedida antes de uma troca)
 	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4] && !mora.has(v[0]), mora: mora.get(v[0]) || null, noLounge: !!v[9], pode: ligacao.has(v[0]) ? ligacao.get(v[0]).pode : !!v[5],
 		look: lookDe(v[2], v[7]), grupo: false, pend: pend(v[0]) === 'saindo' ? 'saindo…' : '' }));
+	const v = visita();   // #1604: você, com um morador, fora do grupo
+	if (v) fora.unshift({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[4], mapa: v[9], eu: true, pode: true, mora: mora.get(v[0]) || null, look: lookDe(v[2], v[14]), grupo: false, pend: '' });
 	for (const [cid, x] of pendentes)
 		if (x.tipo === 'saindo' && !fora.some(p => p.cid === cid)) {
 			const m = x.dado;
@@ -230,7 +232,7 @@ function foraDoLimite(base) {
 }
 /** Por que este personagem não pode entrar no grupo ('' = pode). */
 function impede(p) {
-	return p.pend || p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
+	return p.pend || p.grupo || p.eu ? '' : visita() ? 'você está fora do grupo: volte para alguém dele para adicionar' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
 }
 const figurinhas = new Map();   // onde:cid -> canvas pequeno das telas novas
 const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
@@ -247,7 +249,7 @@ function card(p) {
 	}
 	const por = impede(p);
 	const mais = el.querySelector('.gwn-mais'), marca = el.querySelector('.gwn-marca');   // #1549
-	const poe = !p.grupo && !p.pend && !por, tira = p.grupo && !p.eu && !p.pend;
+	const poe = !p.grupo && !p.pend && !por && !p.eu, tira = p.grupo && !p.eu && !p.pend;
 	mais.style.visibility = poe || tira ? '' : 'hidden';
 	mais.textContent = tira ? '−' : '+';
 	mais.title = p.falta ? `Tirar ${p.nome} da lista do grupo` : tira ? `Tirar ${p.nome} do grupo` : `Adicionar ${p.nome} ao grupo`;
@@ -258,9 +260,9 @@ function card(p) {
 	// Só o grupo se arrasta (ordem da barra). "Na conta" não: a ordem da conta se muda na janela Personagens e na seleção do
 	// login, que mostram todos (aqui você e os do grupo ficam em cima, fora da lista, e ordenar ficava confuso; #963).
 	el.draggable = !p.pend && !!p.grupo && !p.falta;
-	el.title = p.falta ? `${p.nome}: ${p.falta.motivo || faltaTexto(p.falta)}` : p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
+	el.title = p.eu && !p.grupo ? 'Você está com este personagem, fora do grupo' : p.falta ? `${p.nome}: ${p.falta.motivo || faltaTexto(p.falta)}` : p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
-	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.linha ? Telas.seloLugar(p.linha) : p.noLounge ? '<span class="ui-tag">☾ lounge</span>' : '';
+	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.linha ? Telas.seloLugar(p.linha) : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.noLounge ? '<span class="ui-tag">☾ lounge</span>' : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
 	el.querySelector('.gwn-classe').textContent = jobName(p.job);
 	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
@@ -352,14 +354,15 @@ function drawWho() {
 	if (!m && !fora) { who.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; return; }
 	const p = m ? t.dentro.find(x => x.cid === sel) : fora;
 	const mine = !!m && p.eu;
-	const por = !m && !p.falta && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : foraDoLimite(p.base));
+	const por = !m && !p.falta && !p.eu && (visita() ? 'você está fora do grupo: volte para alguém dele para adicionar' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : foraDoLimite(p.base));
 	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
 		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-tirar="${p.cid}">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
 		: p.falta || p.pend ? (p.falta?.desistiu ? `<button class="ui-btn sm pri" data-retentar="${p.cid}">↻ Tentar de novo</button><button class="ui-btn sm" data-tirar="${p.cid}">Tirar da lista</button><span class="gwn-note">${esc(p.falta.motivo)}</span>`
 			: `<span class="ui-tag">${esc(p.pend)}</span>`)
+		: p.eu ? `<span class="ui-tag ac">você está com ele</span><button class="ui-btn sm pri" data-a="entrar" ${foraDoLimite(p.base) ? 'disabled' : ''}>Entrar no grupo</button><span class="gwn-note">${esc(foraDoLimite(p.base) || 'Os outros estão descansando. Clique em um deles, na barra, para voltar.')}</span>`
 		: !p.online && !p.pode
 			? `<button class="ui-btn sm pri" data-ligar="${p.cid}" title="Cria uma conta interna para ${esc(p.nome)} (a Kafra, o cash e as variáveis continuam na conta principal). Você volta à seleção e entra de novo em alguns segundos.">Ligar à conta</button><span class="gwn-note">Para entrar no grupo, ${esc(p.nome)} precisa de uma conta ligada.</span>`
-			: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`
+			: `${p.noLounge ? `<button class="ui-btn sm pri" data-jogar="${p.cid}" title="Troca para ele, sem carregar o jogo de novo. Ele joga fora do grupo, e quem está com você vai descansar">Jogar com ele</button>` : ''}<button class="ui-btn sm ${p.noLounge ? '' : 'pri'}" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`
 				+ `<button class="ui-btn sm" data-mora="${p.cid}" data-v="${p.mora ? 0 : 1}" title="${p.mora ? 'Ele sai do lounge e do jogo.' : 'Fica no mundo, no lounge, sem entrar no grupo. Não caça nem ganha EXP, e o limite de nível não vale para ele.'}">${p.mora ? 'Tirar do lounge' : '☾ Morar no lounge'}</button>`
 				+ (!p.online && p.pode && !p.pend && !p.noLounge ? `<button class="ui-btn sm" data-desligar="${p.cid}" title="Devolve ${esc(p.nome)} à conta principal, para jogar com ele do jeito normal pela seleção de personagem. Você volta à seleção e entra de novo em alguns segundos.">Desligar da conta</button>` : '');
 	let canvas = who.querySelector('canvas');
@@ -378,7 +381,7 @@ function drawLugar(who, p, m, mine) {
 	let l = who.querySelector('.gwn-lugar');
 	if (!l) { l = document.createElement('div'); l.className = 'gwn-lugar'; who.append(l); }
 	const lug = m && !mine ? lugarDe(m) : -1, mi = lug === 2 ? missaoDe(m[23]) : null;
-	const nota = !m && p.noLounge ? 'Mora no lounge, fora do grupo.' : !m ? 'Adicione ao grupo para escolher o lugar.' : mine ? 'Você está com este personagem.' : lug === 1 ? 'Não vem junto; volta no modo em que estava.' : lug === 3 ? 'Ficou ali até você voltar ou chamar.' : mi ? `${ondeMissao(mi)}, há ${dura(mi.s)}.` : 'Vem junto quando você troca de mapa.';
+	const nota = !m && p.eu ? 'Você está com este personagem, fora do grupo.' : !m && p.noLounge ? 'Mora no lounge, fora do grupo.' : !m ? 'Adicione ao grupo para escolher o lugar.' : mine ? 'Você está com este personagem.' : lug === 1 ? 'Não vem junto; volta no modo em que estava.' : lug === 3 ? 'Ficou ali até você voltar ou chamar.' : mi ? `${ondeMissao(mi)}, há ${dura(mi.s)}.` : 'Vem junto quando você troca de mapa.';
 	l.innerHTML = `<span>Lugar</span><span class="ui-seg">${[[0, 'Com você'], [1, '☾ Descansando'], [2, '⚔ Em missão…']].map(([k, t]) => `<button data-lugar="${k}" class="${lug === k || (k === 0 && lug === 3) ? 'on' : ''}" ${lug < 0 ? 'disabled' : ''}>${t}</button>`).join('')}</span><span class="gwn-note" title="${esc(nota)}">${esc(nota)}</span>`;
 }
 /** A faixa de cima (composições, Ir sozinho, Chamar todos) e as abas: sempre no lugar, só ligam e desligam. */
@@ -388,6 +391,7 @@ function drawFaixa() {
 	if (html !== faixaHtml || !$('.gwn-comps').firstChild) { faixaHtml = html; $('.gwn-comps').innerHTML = html; }
 	$('.gwn-faixa [data-a="solo"]').disabled = !podeSozinho();
 	$('.gwn-faixa [data-a="call"]').disabled = !podeChamar();
+	$('.gwn-faixa').title = visita() ? `${FORA_DO_GRUPO}.` : '';
 	root().querySelectorAll('.gwn-top button').forEach(b => b.classList.toggle('on', b.dataset.tela === tela));
 	$('.gwn-top .c').textContent = String((st()?.ms || []).filter(x => !x.fim).length);
 	root().querySelectorAll('[data-tela-de]').forEach(x => { x.hidden = x.dataset.telaDe !== tela; });
@@ -467,7 +471,7 @@ function paneC() {
 	const m = membro(sel), c = $('[data-p="c"]');
 	const fora = !m ? semSerMembro() : null;   // #822: quem está fora do grupo também
 	if (!m && !fora) { c.innerHTML = ''; return; }
-	const job = m ? m[2] : fora.job, fc = fichaDoJob(job), mine = !!m && m[0] === st()?.me;
+	const job = m ? m[2] : fora.job, fc = fichaDoJob(job), mine = sel === st()?.me;
 	c.innerHTML = `<div class="gwn-kv"><span>Classe</span><span>${esc(jobName(job))}</span>
 		<span>Ficha do Guia</span><span>${fc ? esc(fc.ficha.classes[fc.key]?.nome || jobName(job)) : 'ainda não há ficha para esta classe'}</span></div>
 		${fc ? `<div><button class="ui-btn sm" data-a="guia" ${mine ? '' : 'disabled title="O Guia de Classe abre com o personagem que você controla: troque para ele."'}>Abrir o Guia de Classe</button></div>` : ''}
@@ -514,7 +518,7 @@ function drawPanes() {
 			return;
 		}
 		if (aba === 'a') {
-			$('[data-p="a"]').innerHTML = '<div class="ui-empty">O Auto Caça dele aparece quando ele está no grupo (no mundo ao seu lado). A configuração dele continua no Auto Caça, com ele no grupo ou jogando com ele.</div>';
+			$('[data-p="a"]').innerHTML = sel === st()?.me ? '<div class="ui-empty">Você está com este personagem: o Auto Caça dele é o seu, na janela de sempre.</div>' : '<div class="ui-empty">O Auto Caça dele aparece quando ele está no grupo (no mundo ao seu lado). A configuração dele continua no Auto Caça, com ele no grupo ou jogando com ele.</div>';
 			return;
 		}
 		if (!ficha || fichaDe !== sel) lerFicha();
@@ -537,7 +541,7 @@ function draw() {
 
 async function lerFicha() {
 	if (!win.__active || !sel) return;
-	if (!membro(sel) && fichaDe === sel && ficha) return;   // #822: fora do grupo a ficha vem do banco e não muda: uma vez só
+	if (!membro(sel) && sel !== st()?.me && fichaDe === sel && ficha) return;   // #822: fora do grupo a ficha vem do banco e não muda: uma vez só
 	const pedido = sel;
 	let r = '';
 	try { r = await perguntar(`ficha ${pedido}`); } catch { return; }
@@ -658,6 +662,9 @@ win.init = function () {
 		if (a === 'help') { $('.gwn-help').hidden = false; return; }
 		if (a === 'help-ok') { $('.gwn-help').hidden = true; return; }
 		if (a === 'call' || a === 'solo') { const x = a === 'call' ? await acao('chamar') : await irSozinho(); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'entrar') { const x = await entrarNoGrupo(); toast(x.texto, x.ok ? 'ok' : 'bad'); return deNovo(); }   // #1604
+		const jg = t.closest('[data-jogar]')?.dataset.jogar;
+		if (jg) return trocar(+jg, todos().fora.find(p => p.cid === +jg)?.nome || '');
 		if (a === 'mora-todos') return morar('todos');   // #1598
 		if (a === 'mora-ninguem') return morar('ninguem');
 		const mo = t.closest('[data-mora]');

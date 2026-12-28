@@ -78,7 +78,8 @@ void cuidar(s_casa& casa, map_session_data& dono, const std::vector<uint32>& lis
 			it = casa.aqui.erase(it);
 			continue;
 		}
-		if (!tem(lista, cid)) {
+		// Quem está na conta de login principal nunca sai enquanto você joga com outro: é por ele que se volta à seleção (#813, #1604).
+		if (!tem(lista, cid) && s->status.account_id != conta_de(*s)) {
 			lounge_solta(cid);
 			grupo_tirar_do_jogo(cid);
 			it = casa.aqui.erase(it);
@@ -283,6 +284,7 @@ bool morador_verbo(map_session_data& sd, const std::string& verbo, const std::st
 		Sql_FreeResult(mmysql_handle);
 		if (quem == "todos") {
 			std::map<uint32, uint32> da_conta;   // conta de login -> personagem
+			da_conta[sd.status.account_id] = sd.status.char_id;
 			for (const map_session_data* s : grupo_todos(sd))
 				da_conta[s->status.account_id] = s->status.char_id;
 			lista.clear();
@@ -307,8 +309,11 @@ bool morador_verbo(map_session_data& sd, const std::string& verbo, const std::st
 				lista.push_back(cid);
 			map_session_data* s = sd_de(cid);
 			const bool no_grupo = cid == sd.status.char_id || (s != nullptr && grupo_mesmo(*s, sd));
-			out = "ok|" + eu->nome + (liga == 0 ? (no_grupo ? " não volta mais para o lounge ao sair do grupo." : " saiu do lounge.")
-				: no_grupo ? " fica no lounge quando sair do grupo." : " está indo para o lounge.");
+			if (liga == 0 && morador_e(cid) && eu->aid == conta_de(sd))
+				out = "ok|" + eu->nome + " não mora mais no lounge, mas fica lá até você sair do jogo: é da conta principal.";
+			else
+				out = "ok|" + eu->nome + (liga == 0 ? (no_grupo ? " não volta mais para o lounge ao sair do grupo." : " saiu do lounge.")
+					: no_grupo ? " fica no lounge quando sair do grupo." : " está indo para o lounge.");
 		}
 	} else {
 		out = "err|Pedido inválido.";

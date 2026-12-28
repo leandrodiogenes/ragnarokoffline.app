@@ -7,9 +7,10 @@ window.LOG = [];
 let evento = () => {};
 export const liga = fn => { evento = fn; };
 const m = cid => [cid, T[cid][0], T[cid][1], T[cid][2], 60, 150000, 189000, 9000, 14000, 'moc_fild20', cid === srv.me ? 1 : 0, 0, cid === srv.me ? 0 : 1, cid === srv.me ? '' : 'caçando', LOOK, 1, 0, 13900000, 112, 600, 1800, 10000, srv.lugar[cid]?.[0] || 0, srv.lugar[cid]?.[1] || 0, srv.saldo[cid] ?? 12600, srv.lugar[cid]?.[0] === 1 ? 2 : 0, cid + 7000000];
-const noLounge = x => (srv.la || []).includes(x) && !srv.g.includes(x);   // moradores (#1598)
+const noLounge = x => (srv.la || []).includes(x) && !srv.g.includes(x) && x !== srv.me;   // moradores (#1598)
 const chegar = () => { const x = srv.mora.find(y => !srv.la.includes(y) && !srv.g.includes(y) && y !== 150014); if (x) { srv.la.push(x); evento('mudou'); setTimeout(chegar, 300); } };
-const estado = c => JSON.stringify({ me: srv.me, g: srv.g.map(m), c: c ? Object.keys(T).map(Number).filter(x => !srv.g.includes(x)).map(x => [x, T[x][0], T[x][1], T[x][2], noLounge(x) ? 1 : 0, 1, 50, LOOK, noLounge(x) ? 'arpg_hub' : 'prontera', noLounge(x) ? 1 : 0]) : [],
+const visita = () => !srv.g.includes(srv.me);   // #1605
+const estado = c => JSON.stringify({ me: srv.me, v: visita() ? m(srv.me) : 0, g: srv.g.map(m), c: c ? Object.keys(T).map(Number).filter(x => !srv.g.includes(x) && x !== srv.me).map(x => [x, T[x][0], T[x][1], T[x][2], noLounge(x) ? 1 : 0, 1, 50, LOOK, noLounge(x) ? 'arpg_hub' : 'prontera', noLounge(x) ? 1 : 0]) : [],
 	mr: (srv.mora || []).map(x => [x, noLounge(x) ? 7000 + x % 100 : 0, x % 3, noLounge(x) ? T[x][0] : '', noLounge(x) ? T[x][1] : 0, noLounge(x) ? T[x][2] : 0, x === 150014 ? 'a conta de Shura já tem um personagem no jogo.' : '']),
 	f: srv.f.map(x => [x.cid, T[x.cid][0], T[x.cid][1], T[x.cid][2], x.motivo || '', x.desistiu ? 1 : 0, x.novo ? 1 : 0, srv.salva.includes(x.cid) ? srv.salva.indexOf(x.cid) : srv.salva.length]), o: srv.o, ms: srv.ms, ...(c ? { cp: srv.cp } : {}) });
 export function fila(cids, novo) {
@@ -54,6 +55,10 @@ export async function servidor(cmd, line) {
 	if (v === 'sozinho') { for (const c of outros) if ((srv.lugar[c]?.[0] || 0) !== 2) srv.lugar[c] = [1, 0]; return nota('Todos foram descansar.'); }
 	if (v === 'chamar') { for (const c of a ? [+a] : outros) { const x = srv.ms.find(y => !y.fim && y.eq.some(e => e[0] === c)); if (x) { if (!a) continue; x.eq = x.eq.filter(e => e[0] !== c); if (!x.eq.length) fim(x); } srv.lugar[c] = [0, 0]; } return nota('Chamado.'); }
 	if (v === 'descansar') { for (const c of ids) srv.lugar[c] = [1, 0]; return nota('Foi descansar.'); }
+	const FORA = 'err|Você está com um personagem que não é do grupo. Volte para alguém do grupo, ou entre no grupo, para fazer isso.';
+	if (visita() && ['chamar', 'sozinho', 'segurar', 'alvo', 'usar', 'carregar', 'adicionar', 'desfazer'].includes(v)) return FORA;
+	if (v === 'trocar') { const era = srv.me; srv.me = +a; if (!srv.g.includes(+a)) for (const c of srv.g) if ((srv.lugar[c]?.[0] || 0) !== 2) srv.lugar[c] = [1, 0]; if (!srv.g.includes(era)) srv.la.push(era); window.TROCA = +a; setTimeout(() => window.H?.barra.trocou(+a), 10); return nota('Trocando...'); }
+	if (v === 'entrar') { if (srv.recusa[srv.me]) return `err|${srv.recusa[srv.me]}`; srv.g.push(srv.me); srv.lugar[srv.me] = [0, 0]; return nota('Entrou no grupo.'); }
 	if (v === 'mora') {
 		const m = srv.mora || [];
 		srv.mora = a === 'todos' ? Object.keys(T).map(Number) : a === 'ninguem' ? [] : +resto[1] ? [...m, +a] : m.filter(x => x !== +a);

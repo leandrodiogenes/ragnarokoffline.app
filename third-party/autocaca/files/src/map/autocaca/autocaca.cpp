@@ -8501,7 +8501,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		rest += used;
 		map_session_data* alvo = map_charid2sd(static_cast<int32>(cid));
 		if (alvo != sd) {
-			if (alvo == nullptr || !midgard::grupo_mesmo(*sd, *alvo)) {
+			if (alvo == nullptr || !midgard::grupo_cuida(*sd, *alvo)) {
 				ui_reply(sd, req, "erro|Este personagem nao esta no seu grupo agora.");
 				return 0;
 			}

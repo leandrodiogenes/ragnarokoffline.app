@@ -51,6 +51,8 @@ size_t grupo_entrar(map_session_data& sd, const std::vector<uint32>& cids, int32
 bool grupo_trazer(map_session_data& dono, map_session_data& s);
 
 // ---- moradores do lounge (morador.cpp, #1598)
+/// Joga com um morador, fora do grupo (#1604)?
+bool grupo_visita(const map_session_data& sd);
 /// É de algum grupo?
 bool grupo_tem(const map_session_data& s);
 /// Personagens online da conta principal, com e sem client.

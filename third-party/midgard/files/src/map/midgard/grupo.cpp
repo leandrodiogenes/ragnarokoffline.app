@@ -180,13 +180,26 @@ void say(int32 fd, const std::string& text) {
 		clif_displaymessage(fd, ("Grupo: " + text).c_str());
 }
 
-/// Quem do grupo tem a conexão agora (fd > 0), ou nullptr.
+/// #1604: a "visita". Você joga com um morador do lounge, que não é do grupo, e o grupo continua no mundo: `g_dono` aponta para ele, mas
+/// ele não está em `g_grupos`. Quem cuida do grupo (tique, missões, avisos, Kafra) é a conexão dele.
+uint32 chave_visitada(uint32 cid) {
+	for (const auto& [chave, dono] : g_dono)
+		if (dono == cid)
+			if (const auto it = g_grupos.find(chave); it != g_grupos.end() && std::find(it->second.begin(), it->second.end(), cid) == it->second.end())
+				return chave;
+	return 0;
+}
+
+/// Quem tem a conexão do grupo agora (fd > 0): um membro ou a visita. nullptr = ninguém.
 map_session_data* com_conexao(uint32 chave) {
 	auto it = g_grupos.find(chave);
 	if (it == g_grupos.end())
 		return nullptr;
 	for (uint32 cid : it->second)
 		if (map_session_data* s = map_charid2sd(cid); s != nullptr && s->fd > 0)
+			return s;
+	if (const auto dn = g_dono.find(chave); dn != g_dono.end())
+		if (map_session_data* s = map_charid2sd(dn->second); s != nullptr && s->fd > 0)
 			return s;
 	return nullptr;
 }
@@ -208,6 +221,13 @@ uint32 chave_de(const map_session_data& sd) {
 	auto it = g_de.find(sd.status.char_id);
 	return it == g_de.end() ? 0 : it->second;
 }
+
+/// O grupo de que `sd` cuida: o dele, ou o que ele visita (#1604).
+uint32 grupo_da(const map_session_data& sd) {
+	const uint32 chave = chave_de(sd);
+	return chave != 0 ? chave : chave_visitada(sd.status.char_id);
+}
+bool visita(const map_session_data& sd) { return chave_de(sd) == 0 && chave_visitada(sd.status.char_id) != 0; }
 
 /// #803 (subgrupos): quem o membro segue, guardado no personagem (MG_GRUPO_SEGUE = char_id; 0 = quem você controla).
 uint32 segue_cid(map_session_data& s) {
@@ -238,7 +258,7 @@ map_session_data* seguido(map_session_data& s, map_session_data* dono) {
 
 /// Membro carregado do grupo de `sd` pelo nome (sem caixa) ou char_id.
 map_session_data* achar_membro(const map_session_data& sd, const std::string& alvo) {
-	const uint32 chave = chave_de(sd);
+	const uint32 chave = grupo_da(sd);
 	auto it = g_grupos.find(chave);
 	if (chave == 0 || it == g_grupos.end() || alvo.empty())
 		return nullptr;
@@ -283,7 +303,10 @@ void sair_do_grupo(uint32 cid) {
 		return;
 	auto& lista = it->second;
 	lista.erase(std::remove(lista.begin(), lista.end(), cid), lista.end());
-	if (lista.size() <= 1) {
+	// Com uma visita cuidando dele (#1604), o grupo existe até com um só: é para ele que ela volta.
+	const auto dn = g_dono.find(chave);
+	const map_session_data* dono = dn != g_dono.end() && dn->second != cid ? map_charid2sd(dn->second) : nullptr;
+	if (lista.size() <= (dono != nullptr && visita(*dono) ? 0u : 1u)) {
 		for (uint32 resto : lista)
 			g_de.erase(resto);
 		g_grupos.erase(it);
@@ -393,6 +416,21 @@ std::string visual(const map_session_data& s) {
 	return o.str();
 }
 
+TIMER_FUNC(grupo_volta_timer);
+bool na_lista_salva(map_session_data& sd, uint32 cid);
+/// Por que alguém de nível `nivel` não cabe num grupo que vai de `menor` a `maior` (#864). "" = cabe, ou não há limite.
+std::string fora_do_limite(const std::string& nome, int32 nivel, int32 menor, int32 maior) {
+	const int64 lim = config_int("grupo", "nivel_dif", 0);
+	if (lim <= 0 || nivel <= 0 || std::max(maior, nivel) - std::min(menor, nivel) <= lim)
+		return "";
+	const int64 de = std::max<int64>(1, maior - lim), ate = menor + lim;
+	return nome + " (Nv " + std::to_string(nivel) + ") não pode entrar: o limite é de " + std::to_string(lim) + " níveis de diferença no grupo"
+		+ (de <= ate ? ", e hoje entra quem tem do Nv " + std::to_string(de) + " ao " + std::to_string(ate) + "." : ", e o grupo de agora já passa disso.");
+}
+std::string recusa_visita(const map_session_data& sd) {
+	return std::string("Você está com ") + sd.status.name + ", que não é do grupo. Volte para alguém do grupo, ou entre no grupo, para fazer isso.";
+}
+
 /// A troca de verdade. Roda num timer: o clif_parse que leu o @grupo continua no laço com o sd antigo.
 TIMER_FUNC(grupo_troca_timer) {
 	map_session_data* cur = map_charid2sd(id);
@@ -401,7 +439,10 @@ TIMER_FUNC(grupo_troca_timer) {
 		return 0;
 	const int32 fd = cur->fd;
 	std::string why = nxt->fd != 0 ? std::string(nxt->status.name) + " já está com uma conexão." : "";
-	if (why.empty() && chave_de(*cur) != chave_de(*nxt))
+	// #1604: ida para um morador do lounge, e volta dele para alguém do grupo.
+	const bool ida = morador_e(nxt->status.char_id) && conta_de(*cur) == conta_de(*nxt);
+	const bool volta = !ida && visita(*cur) && chave_de(*nxt) == grupo_da(*cur);
+	if (why.empty() && !ida && !volta && (chave_de(*nxt) == 0 || chave_de(*cur) != chave_de(*nxt)))
 		why = std::string(nxt->status.name) + " não é do seu grupo.";
 	if (why.empty() && (!nxt->state.pc_loaded || pc_isdead(nxt)))
 		why = std::string(nxt->status.name) + (pc_isdead(nxt) ? " está morto." : " ainda está carregando.");
@@ -425,9 +466,18 @@ TIMER_FUNC(grupo_troca_timer) {
 	// andando (as viagens do próprio bot, como o preparo, contam como andando).
 	// #1553: quem está descansando ou em missão pode ser assumido onde está. O time que estava com você fica esperando ali
 	// (se defende, não sai do lugar) até você voltar ou chamar.
-	const int32 lnxt = grupo_lugar(*nxt);
+	const int32 lnxt = ida ? static_cast<int32>(LUGAR_DESCANSO) : grupo_lugar(*nxt);
+	// Você entrou no jogo com alguém fora do limite de nível, sem o grupo, e troca para um do grupo guardado: o grupo volta com ele.
+	const bool reune = ida && grupo_da(*cur) == 0 && !pc_readaccountreg(cur, add_str("#MG_GRUPO_SEMVOLTA")) && na_lista_salva(*cur, nxt->status.char_id);
+	uint32 visitado = ida ? grupo_da(*cur) : 0;
+	if (ida && visitado == 0 && !reune) {   // você estava sem grupo: quem você deixa espera no lounge, e é para ele que se volta
+		garantir_tique();
+		visitado = cur->status.char_id;
+		g_grupos[visitado] = { visitado };
+		g_de[visitado] = visitado;
+	}
 	const bool longe = lnxt == LUGAR_DESCANSO || lnxt == LUGAR_MISSAO;
-	for (map_session_data* s : grupo_todos(*cur)) {
+	for (map_session_data* s : ida ? std::vector<map_session_data*>{} : grupo_todos(*cur)) {
 		if (longe && s != nxt && grupo_lugar(*s) == LUGAR_JUNTO) {
 			grupo_lugar_poe(*s, LUGAR_ESPERA);
 			if (s != cur)
@@ -440,6 +490,10 @@ TIMER_FUNC(grupo_troca_timer) {
 	}
 	if (nxt->state.dead_sit == 2 && pc_setstand(nxt, true))
 		clif_standing(*nxt);
+	if (ida) {
+		morador_solta(nxt->status.char_id);
+		grupo_lugar_poe(*nxt, LUGAR_JUNTO);
+	}
 	lounge_solta(nxt->status.char_id);
 	const bool eu_cacando = autocaca_em_ciclo(static_cast<int32>(cur->status.char_id));
 	const map_data* nmd = map_getmapdata(nxt->m);
@@ -494,7 +548,8 @@ TIMER_FUNC(grupo_troca_timer) {
 	clif_displaymessage(fd, ("@@event grupo troca " + visual(*nxt)).c_str());
 	nxt->state.connect_new = 1;
 	g_trocou.insert(nxt->status.char_id);
-	g_dono[chave_de(*nxt)] = nxt->status.char_id;
+	if (const uint32 chave = ida ? visitado : chave_de(*nxt); chave != 0)
+		g_dono[chave] = nxt->status.char_id;
 	g_papel_login.insert(nxt->status.char_id);   // o 1º mapa dele não mexe no papel: a troca decide
 	if (!continua)
 		autocaca_papel(nxt, "jogo");   // #806: quem você assume usa o perfil de jogo; caçando, continua no de membro até a resposta
@@ -502,7 +557,23 @@ TIMER_FUNC(grupo_troca_timer) {
 		nxt->status.name, nxt->status.char_id);
 	if (pc_setpos(nxt, nxt->mapindex, nxt->x, nxt->y, CLR_OUTSIGHT) != SETPOS_OK)
 		ShowWarning("Midgard grupo: pc_setpos falhou depois da troca para %s.\n", nxt->status.name);
-	if (fila_grupo && nxt->m == cur->m)
+	if (ida)
+		for (map_session_data* s : visitado != 0 ? grupo_todos(*nxt) : std::vector<map_session_data*>{})
+			if (s != nxt && s->fd == 0 && grupo_lugar(*s) != LUGAR_MISSAO)   // quem está em missão continua
+				lounge_descansar(*nxt, *s);
+	if ((ida || volta) && chave_de(*cur) == 0)
+		morador_chegou(*cur);   // volta para o lounge; se não é da lista dos moradores, sai do jogo
+	if (volta)
+		if (const auto g = g_grupos.find(chave_de(*nxt)); g != g_grupos.end() && g->second.size() <= 1) {   // você não tinha grupo
+			const uint32 chave = g->first;
+			g_grupos.erase(g);
+			g_dono.erase(chave);
+			g_de.erase(nxt->status.char_id);
+			grupo_lugar_poe(*nxt, LUGAR_JUNTO);
+		}
+	if (reune)
+		add_timer(gettick() + 1500, grupo_volta_timer, static_cast<int32>(nxt->status.char_id), 0);
+	if (!ida && fila_grupo && nxt->m == cur->m)
 		autocaca_gfila_continuar(nxt);   // #842: o bot de quem você assume continua a fila do grupo (mesma parada, ou a próxima)
 	return 0;
 }
@@ -519,6 +590,8 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 			*depois = true;
 		return motivo;
 	};
+	if (!morador && visita(sd))
+		return passa(recusa_visita(sd));   // senão o novo membro abriria outro grupo, com a visita dentro
 	ler_contas();   // Ligar à conta de novo cria outra conta interna (a de antes foi apagada no Desligar): o cache ficaria velho
 	if (carregando_quantos() > 4)
 		return passa("espere os que estão carregando.");
@@ -566,7 +639,7 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 		solto = nullptr;
 	if (solto == nullptr && (map_charid2sd(cid) != nullptr || carregando(cid)))
 		return passa(nome + " já está no jogo.");
-	if (const int64 lim = config_int("grupo", "nivel_dif", 0); limite && !morador && lim > 0 && nivel > 0) {
+	if (limite && !morador) {
 		// faixa do grupo de agora: quem você controla e quem está com você
 		int32 menor = sd.status.base_level, maior = sd.status.base_level;
 		if (auto it = g_grupos.find(chave); it != g_grupos.end())
@@ -575,12 +648,8 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 					menor = std::min<int32>(menor, s->status.base_level);
 					maior = std::max<int32>(maior, s->status.base_level);
 				}
-		if (std::max(maior, nivel) - std::min(menor, nivel) > lim) {
-			const int64 de = std::max<int64>(1, maior - lim), ate = menor + lim;
-			return nome + " (Nv " + std::to_string(nivel) + ") não pode entrar: o limite é de " + std::to_string(lim)
-				+ " níveis de diferença no grupo" + (de <= ate ? ", e hoje entra quem tem do Nv " + std::to_string(de) + " ao "
-				+ std::to_string(ate) + "." : ", e o grupo de agora já passa disso.");
-		}
+		if (const std::string por = fora_do_limite(nome, nivel, menor, maior); !por.empty())
+			return por;
 	}
 	if (solto != nullptr) {
 		if (morador)
@@ -648,6 +717,8 @@ std::string lista(map_session_data& sd) {
 /// Troca para `alvo` (nome ou char_id do grupo). "" = pedida; senão o motivo.
 std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
 	map_session_data* nxt = achar_membro(sd, alvo);
+	if (nxt == nullptr)
+		nxt = morador_achar(sd, std::strtoul(alvo.c_str(), nullptr, 10));   // #1604
 	if (nxt == &sd)
 		return "você já está com esse personagem.";
 	if (nxt == nullptr)
@@ -659,6 +730,8 @@ std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
 /// `todos` (o "Chamar todos"): também quem descansa ou espera. Sem isso, só quem já está com você (dungeons). Quem está em missão só
 /// vem se for chamado pelo nome (`so`).
 int32 acao_chamar(map_session_data& sd, uint32 so = 0, bool todos = true) {
+	if (visita(sd))
+		return 0;   // #1604: o grupo não vem para o lado de quem não é dele (o limite de nível)
 	int32 n = 0;
 	const std::vector<map_session_data*> grupo = grupo_todos(sd);
 	for (map_session_data* s : grupo) {
@@ -799,7 +872,7 @@ std::string acao_ir(map_session_data& sd, uint32 cid) {
 
 /// #792: a ordem da barra (e das teclas). `cids` = char_ids do grupo na ordem nova; quem faltar fica no fim, como estava.
 bool acao_ordem(map_session_data& sd, const std::string& cids) {
-	auto it = g_grupos.find(chave_de(sd));
+	auto it = g_grupos.find(grupo_da(sd));
 	if (it == g_grupos.end())
 		return false;
 	std::vector<uint32> nova;
@@ -831,7 +904,7 @@ std::vector<uint32> lista_salva(map_session_data& sd) {
 size_t acao_soltar(map_session_data& sd, const std::string& alvo) {
 	std::vector<uint32> sair;
 	if (alvo == "todos") {
-		if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+		if (auto it = g_grupos.find(grupo_da(sd)); it != g_grupos.end())
 			for (uint32 cid : it->second)
 				if (map_session_data* s = map_charid2sd(cid); s != nullptr && s->fd == 0)
 					sair.push_back(cid);
@@ -999,7 +1072,7 @@ std::string mochila(const map_session_data& s) {
 std::string estado_json(map_session_data& sd, bool conta = true) {
 	std::string g, c;
 	std::vector<uint32> membros;
-	if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+	if (auto it = g_grupos.find(grupo_da(sd)); it != g_grupos.end())
 		membros = it->second;
 	else
 		membros.push_back(sd.status.char_id);
@@ -1007,19 +1080,28 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	std::unordered_map<uint32, uint32> contas_do_lounge;   // #1598: conta de login -> morador que está no mundo
 	for (const map_session_data* s : morador_todos(sd))
 		contas_do_lounge[s->status.account_id] = s->status.char_id;
-	for (uint32 cid : membros) {
-		map_session_data* s = map_charid2sd(cid);
-		if (s == nullptr)
-			continue;
-		contas_no_mapa.insert(s->status.account_id);
+	contas_no_mapa.insert(sd.status.account_id);
+	const auto linha = [](map_session_data* s) {
+		const uint32 cid = s->status.char_id;
 		const status_data& st = s->battle_status;
-		g += std::string(g.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
+		return "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
 			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
 			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(missao_modo(*s, modo_de(*s))) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
 			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
 			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
+	};
+	for (uint32 cid : membros) {
+		map_session_data* s = map_charid2sd(cid);
+		if (s == nullptr)
+			continue;
+		contas_no_mapa.insert(s->status.account_id);
+		g += (g.empty() ? "" : ",") + linha(s);
 	}
+	const map_session_data* principal = map_id2sd(conta_de(sd));   // #1604: quem está na conta principal; a volta à seleção passa por ele
+	if (principal != nullptr && !principal->state.active)
+		principal = nullptr;
+	const bool fora = visita(sd);   // #1604: você joga com um morador; a linha dele vai à parte
 	if (conta)
 		ler_contas();   // lista completa (janela aberta): relê as contas ligadas; Ligar/Desligar mudam elas na seleção, no char-server
 	const std::string contas = contas_sql(conta_de(sd));
@@ -1033,7 +1115,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			for (int32 i = 0; i < 19; ++i)
 				Sql_GetData(mmysql_handle, i, &d[i], nullptr);
 			const uint32 cid = std::strtoul(d[0], nullptr, 10), aid = std::strtoul(d[1], nullptr, 10);
-			if (std::find(membros.begin(), membros.end(), cid) != membros.end())
+			if (cid == sd.status.char_id || std::find(membros.begin(), membros.end(), cid) != membros.end())
 				continue;
 			std::string look = "[";
 			for (int32 i = 7; i <= 17; ++i)
@@ -1060,7 +1142,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	}
 	const party_data* p = sd.status.party_id ? party_search(sd.status.party_id) : nullptr;
 	const int32 volta = pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMVOLTA")) ? 0 : 1;
-	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"g\":[" + g + "],\"c\":[" + c + "],\"f\":[" + f + "],\"o\":{\"volta\":" + std::to_string(volta)
+	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"pr\":" + (principal != nullptr ? "[" + std::to_string(principal->status.char_id) + ",\"" + jesc(principal->status.name) + "\"]" : "0") + ",\"v\":" + (fora ? linha(&sd) : "0") + ",\"g\":[" + g + "],\"c\":[" + c + "],\"f\":[" + f + "],\"o\":{\"volta\":" + std::to_string(volta)
 		+ ",\"exp\":" + std::to_string(p != nullptr ? int(p->party.exp) : 0) + ",\"party\":" + std::to_string(p != nullptr ? 1 : 0)
 		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0))   // #864
 		+ ",\"revive\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_REVIVE")) ? 1 : 0)   // #869
@@ -1244,7 +1326,8 @@ TIMER_FUNC(grupo_tick) {
 		// #869: com a opção ligada, você numa zona segura (cidade, inclui o arpg_hub) ressuscita os membros caídos e os traz
 		// para o seu lado.
 		const map_data* dmd = map_getmapdata(dono->m);
-		const bool revive = dmd != nullptr && dmd->getMapFlag(MF_TOWN) && pc_readaccountreg(dono, add_str("#MG_GRUPO_REVIVE")) != 0;
+		const bool eh_visita = chave_de(*dono) != chave;   // #1604
+		const bool revive = !eh_visita && dmd != nullptr && dmd->getMapFlag(MF_TOWN) && pc_readaccountreg(dono, add_str("#MG_GRUPO_REVIVE")) != 0;
 		for (uint32 cid : membros) {
 			map_session_data* s = map_charid2sd(cid);
 			if (revive && s != nullptr && s != dono && s->fd == 0 && s->state.active && pc_isdead(s) && !g_espera.count(cid) && grupo_lugar(*s) == LUGAR_JUNTO) {
@@ -1267,7 +1350,9 @@ TIMER_FUNC(grupo_tick) {
 			const int32 lugar = grupo_lugar(*s);
 			if (lugar == LUGAR_MISSAO)
 				continue;   // missao_tique
-			if (lugar == LUGAR_DESCANSO) {
+			if (lugar == LUGAR_DESCANSO || eh_visita) {   // a visita não leva ninguém junto
+				if (lugar != LUGAR_DESCANSO)
+					lounge_descansar(*dono, *s);
 				lounge_cuidar(*dono, *s);
 				continue;
 			}
@@ -1282,7 +1367,8 @@ TIMER_FUNC(grupo_tick) {
 			grupo_lugar_poe(*dono, LUGAR_JUNTO);   // saiu do lounge com você: já não está descansando
 		missao_tique(*dono);
 		extra_tique(*dono);
-		cuidar_party(*dono, membros);
+		if (!eh_visita)
+			cuidar_party(*dono, membros);
 	}
 	return 0;
 }
@@ -1302,7 +1388,7 @@ void salvar_grupo(map_session_data& dono, uint32 tirar) {
 	if (dono.fd <= 0 || !dono.vars_ok)
 		return;
 	std::vector<uint32> grupo;
-	if (auto it = g_grupos.find(chave_de(dono)); it != g_grupos.end())
+	if (auto it = g_grupos.find(grupo_da(dono)); it != g_grupos.end())
 		grupo = it->second;
 	// Com a volta desligada ninguém ausente é esperado: vale quem está aqui.
 	const bool volta = pc_readaccountreg(&dono, add_str("#MG_GRUPO_SEMVOLTA")) == 0;
@@ -1401,7 +1487,7 @@ size_t por_na_fila(map_session_data& sd, const std::vector<uint32>& cids, bool n
 	std::vector<uint32> quero;
 	for (uint32 cid : cids) {
 		map_session_data* s = map_charid2sd(static_cast<int32>(cid));
-		if (cid == 0 || cid == sd.status.char_id || (s != nullptr && chave_de(*s) != 0 && chave_de(*s) == chave_de(sd)))
+		if (cid == 0 || cid == sd.status.char_id || (s != nullptr && chave_de(*s) != 0 && chave_de(*s) == grupo_da(sd)))
 			continue;
 		quero.push_back(cid);
 		ids += (ids.empty() ? "" : ",") + std::to_string(cid);
@@ -1502,9 +1588,39 @@ size_t acao_desfazer(map_session_data& sd, const std::string& alvo) {
 
 /// Login (#788): quem estava no grupo da última vez volta ao seu lado. Uma vez por login; a fila cuida do resto (#1547).
 std::unordered_set<uint32> g_voltou;
+/// Quem entrou no jogo sem trazer o grupo, por estar fora do limite de nível (#1604): quem é do grupo e mora no lounge vai para lá.
+std::unordered_set<uint32> g_sem_grupo;
+bool na_lista_salva(map_session_data& sd, uint32 cid) {
+	const std::vector<uint32> l = lista_salva(sd);
+	return std::find(l.begin(), l.end(), cid) != l.end();
+}
+/// Quem não é do grupo guardado e está longe demais no nível de alguém dele entra sozinho. "" = o grupo vem.
+std::string volta_recusa(map_session_data& sd) {
+	const std::vector<uint32> l = lista_salva(sd);
+	if (l.empty() || config_int("grupo", "nivel_dif", 0) <= 0 || std::find(l.begin(), l.end(), sd.status.char_id) != l.end())
+		return "";
+	std::string ids;
+	for (const uint32 cid : l)
+		ids += (ids.empty() ? "" : ",") + std::to_string(cid);
+	int32 menor = 0, maior = 0;
+	if (SQL_SUCCESS != Sql_Query(mmysql_handle, "SELECT MIN(`base_level`), MAX(`base_level`) FROM `char` WHERE `char_id` IN (%s)", ids.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return "";
+	}
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[2] = {};
+		Sql_GetData(mmysql_handle, 0, &d[0], nullptr);
+		Sql_GetData(mmysql_handle, 1, &d[1], nullptr);
+		menor = d[0] != nullptr ? std::atoi(d[0]) : 0;
+		maior = d[1] != nullptr ? std::atoi(d[1]) : 0;
+	}
+	Sql_FreeResult(mmysql_handle);
+	return maior == 0 || fora_do_limite("", sd.status.base_level, menor, maior).empty() ? ""
+		: "O grupo não veio: " + std::string(sd.status.name) + " não é dele e está fora do limite de nível. Quem mora no lounge está lá.";
+}
 TIMER_FUNC(grupo_volta_timer) {
 	map_session_data* sd = map_charid2sd(id);
-	if (sd == nullptr || sd->fd <= 0 || chave_de(*sd) != 0)
+	if (sd == nullptr || sd->fd <= 0 || grupo_da(*sd) != 0)
 		return 0;
 	if (!sd->state.active || sd->prev == nullptr || !sd->vars_ok) {
 		// #1547: 3 s depois do mapa você pode estar num teleporte ou o banco ainda respondendo: antes o grupo não voltava mais.
@@ -1515,6 +1631,11 @@ TIMER_FUNC(grupo_volta_timer) {
 	ler_contas();   // #811: o char-server pode ter ligado uma conta nova na seleção (Ligar à conta); fora de outra consulta
 	if (pc_readaccountreg(sd, add_str("#MG_GRUPO_SEMVOLTA")))
 		return 0;   // #792: "Voltar com o grupo ao entrar no jogo" desligado na janela do Grupo
+	if (const std::string por = volta_recusa(*sd); !por.empty()) {   // #1604
+		g_sem_grupo.insert(sd->status.char_id);
+		avisar_widget(sd, "ok " + por);
+		return 0;
+	}
 	const size_t n = por_na_fila(*sd, lista_salva(*sd), false);
 	if (n > 0)
 		avisar_widget(sd, "ok Trazendo o grupo de volta: " + std::to_string(n) + " personagem(ns).");
@@ -1537,8 +1658,8 @@ map_session_data* grupo_lider_de(const map_session_data& sd) {
 	if (chave == 0)
 		return nullptr;
 	map_session_data* dono = com_conexao(chave);
-	if (dono == nullptr)
-		return nullptr;
+	if (dono == nullptr || chave_de(*dono) != chave)
+		return nullptr;   // sem ninguém, ou com uma visita (#1604): ninguém a segue
 	if (dono == &sd) {
 		// #835: você joga com ele e o bot dele está ligado: segue o membro escolhido (subgrupo), se houver
 		if (segue_cid(const_cast<map_session_data&>(sd)) == 0)
@@ -1559,6 +1680,8 @@ map_session_data* grupo_conexao_de(const map_session_data& sd) {
 
 std::vector<map_session_data*> grupo_membros(map_session_data& sd) {   // #1551: só quem está com você
 	std::vector<map_session_data*> v{ &sd };
+	if (visita(sd))
+		return v;
 	for (map_session_data* s : grupo_todos(sd))
 		if (s != &sd && (s->fd > 0 || grupo_lugar(*s) == LUGAR_JUNTO))
 			v.push_back(s);
@@ -1582,7 +1705,7 @@ void grupo_lugar_poe(map_session_data& s, int32 lugar) {
 int32 grupo_modo(map_session_data& s) { return modo_de(s); }
 std::vector<map_session_data*> grupo_todos(const map_session_data& sd) {
 	std::vector<map_session_data*> v;
-	if (const auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+	if (const auto it = g_grupos.find(grupo_da(sd)); it != g_grupos.end())
 		for (const uint32 cid : it->second)
 			if (map_session_data* s = map_charid2sd(static_cast<int32>(cid)); s != nullptr)
 				v.push_back(s);
@@ -1625,7 +1748,7 @@ size_t grupo_entrar(map_session_data& sd, const std::vector<uint32>& cids, int32
 	return por_na_fila(sd, cids, false);
 }
 bool grupo_trazer(map_session_data& dono, map_session_data& s) {
-	if (s.fd != 0 || !s.state.active)
+	if (s.fd != 0 || !s.state.active || visita(dono))
 		return false;
 	missao_tira(s, "foi chamado por você");
 	lounge_solta(s.status.char_id);
@@ -1643,13 +1766,43 @@ bool grupo_voltando(map_session_data& dono) {
 	return it != g_falta.end() && std::any_of(it->second.begin(), it->second.end(), [](const s_falta& f) { return !f.desistiu; });
 }
 std::vector<uint32> grupo_salvos(map_session_data& dono) {
-	return pc_readaccountreg(&dono, add_str("#MG_GRUPO_SEMVOLTA")) ? std::vector<uint32>{} : lista_salva(dono);
+	return pc_readaccountreg(&dono, add_str("#MG_GRUPO_SEMVOLTA")) || g_sem_grupo.count(dono.status.char_id) ? std::vector<uint32>{} : lista_salva(dono);
 }
 std::string grupo_carregar_morador(map_session_data& dono, uint32 cid, bool& passa) {
 	const std::string r = carregar(dono, std::to_string(cid), false, &passa, true);
 	return r.rfind("carregando", 0) == 0 ? "" : r;
 }
 void grupo_tirar_do_jogo(uint32 cid) { tirar_do_jogo(cid); }
+
+bool grupo_visita(const map_session_data& sd) { return visita(sd); }
+bool grupo_cuida(const map_session_data& dono, const map_session_data& s) {
+	return chave_de(s) != 0 && chave_de(s) == grupo_da(dono);
+}
+/// "Entrar no grupo" (#1604): a visita passa a ser membro, se couber no limite de nível.
+std::string acao_entrar(map_session_data& sd) {
+	const uint32 chave = chave_visitada(sd.status.char_id);
+	if (chave_de(sd) != 0 || chave == 0)
+		return "Você já está no grupo.";
+	std::vector<uint32>& lista = g_grupos[chave];
+	if (lista.size() >= MAX_MEMBROS)
+		return "O grupo já tem " + std::to_string(MAX_MEMBROS) + " personagens.";
+	int32 menor = sd.status.base_level, maior = sd.status.base_level;
+	for (const map_session_data* s : grupo_todos(sd)) {
+		menor = std::min<int32>(menor, s->status.base_level);
+		maior = std::max<int32>(maior, s->status.base_level);
+	}
+	if (const std::string por = fora_do_limite(sd.status.name, sd.status.base_level, menor, maior); !por.empty())
+		return por;
+	lista.push_back(sd.status.char_id);
+	g_de[sd.status.char_id] = chave;
+	g_dono[chave] = sd.status.char_id;
+	grupo_lugar_poe(sd, LUGAR_JUNTO);
+	salvar_grupo(sd);
+	return "";
+}
+void grupo_test_troca(map_session_data& cur, map_session_data& nxt) {
+	grupo_troca_timer(INVALID_TIMER, gettick(), static_cast<int32>(cur.status.char_id), static_cast<intptr_t>(nxt.status.char_id));
+}
 
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
@@ -1858,7 +2011,13 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		return 0;
 	}
 	std::string out;
-	if (verbo == "estado") {
+	static const char* const SO_DO_GRUPO[] = { "chamar", "sozinho", "segurar", "alvo", "usar", "carregar", "adicionar", "desfazer" };
+	if (visita(*sd) && ((verbo == "comp" && alvo.rfind("usa ", 0) == 0) || std::any_of(std::begin(SO_DO_GRUPO), std::end(SO_DO_GRUPO), [&](const char* v) { return verbo == v; }))) {
+		out = "err|" + recusa_visita(*sd);   // #1604
+	} else if (verbo == "entrar") {
+		const std::string why = acao_entrar(*sd);
+		out = why.empty() ? std::string("ok|") + sd->status.name + " entrou no grupo. Os outros continuam descansando: use Chamar todos." : "err|" + why;
+	} else if (verbo == "estado") {
 		out = "ok|" + estado_json(*sd, alvo != "g");
 	} else if (verbo == "trocar" && !alvo.empty()) {
 		const std::string why = acao_trocar(*sd, alvo);
@@ -1868,7 +2027,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = (r.rfind("carregando", 0) == 0 ? "ok|" : "err|") + r;
 	} else if (verbo == "adicionar" && !alvo.empty()) {   // #1549: vários de uma vez, pela fila
 		const std::vector<uint32> cids = ler_cids(alvo);
-		const auto g = g_grupos.find(chave_de(*sd));
+		const auto g = g_grupos.find(grupo_da(*sd));
 		const size_t tem = g != g_grupos.end() ? g->second.size() : 1;
 		if (tem + cids.size() > MAX_MEMBROS) {
 			out = "err|Não cabe: o grupo tem " + std::to_string(tem) + " de " + std::to_string(MAX_MEMBROS) + " personagens.";
@@ -2107,8 +2266,15 @@ bool grupo_loaded(map_session_data& sd) {
 		morador_chegou(sd);
 		return true;
 	}
-	entrar_no_grupo(*lider, sd.status.char_id);
-	ordenar_grupo(*lider);
+	if (visita(*lider)) {   // #1604: carregava para o grupo quando você trocou para um morador
+		const uint32 chave = grupo_da(*lider);
+		g_grupos[chave].push_back(sd.status.char_id);
+		g_de[sd.status.char_id] = chave;
+		grupo_lugar_poe(sd, LUGAR_DESCANSO);
+	} else {
+		entrar_no_grupo(*lider, sd.status.char_id);
+		ordenar_grupo(*lider);
+	}
 	salvar_grupo(*lider);   // #788: volta no próximo login
 	// Põe ao lado só depois de carregar tudo: o TABLE_CART pode chegar antes da mochila, e é com ela que o rAthena monta o
 	// visual (status_set_viewdata). Quem nasceu antes aparecia como Novice para os outros até trocar (#799).
@@ -2162,6 +2328,14 @@ void grupo_map_loaded(map_session_data& sd) {
 	clif_changed_dir(sd, SELF);
 }
 
+/// Só o autoteste, que roda com o servidor ainda parado: a saída de verdade, e não a do desligamento.
+bool g_test_rodando = false;
+void grupo_test_sair(map_session_data& sd) {
+	g_test_rodando = true;
+	grupo_on_quit(sd);
+	g_test_rodando = false;
+}
+
 void grupo_on_quit(map_session_data& sd) {
 	const uint32 cid = sd.status.char_id;
 	g_carregando.erase(cid);
@@ -2171,12 +2345,13 @@ void grupo_on_quit(map_session_data& sd) {
 	g_kafra_pedida.erase(cid);
 	g_kafra_pronta.erase(cid);
 	morador_on_quit(sd);   // #1598
-	const uint32 chave = chave_de(sd);
+	g_sem_grupo.erase(cid);
+	const uint32 chave = grupo_da(sd);   // #1604: a visita que sai leva o grupo, como quem é dele
 	if (chave == 0)
 		return;
 	auto dn = g_dono.find(chave);
 	const bool era_dono = sd.fd > 0 || (dn != g_dono.end() && dn->second == cid);
-	if (era_dono && global_core->is_running()) {
+	if (era_dono && (g_test_rodando || global_core->is_running())) {
 		// Quem tem a conexão saiu (logout, seleção de personagem, queda; também depois da espera de logout de 10 s, já com o
 		// fd zerado): o grupo sai junto.
 		std::vector<uint32> outros;
@@ -2232,7 +2407,7 @@ map_session_data* grupo_loot(const mob_data& md, map_session_data* quem) {
 				return nullptr;
 			return cap;
 		}
-	if (dono == nullptr || dono->m != md.m || !dono->state.active || dono->prev == nullptr || pc_isdead(dono))
+	if (dono == nullptr || dono->m != md.m || !dono->state.active || dono->prev == nullptr || pc_isdead(dono) || !grupo_mesmo(*dono, *quem))
 		return nullptr;
 	if (pc_readaccountreg(dono, add_str("#MG_GRUPO_SEMLOOT")) != 0 || (!mvp && pc_readaccountreg(dono, add_str("#MG_GRUPO_LOOTCHEFE")) == 0))
 		return nullptr;

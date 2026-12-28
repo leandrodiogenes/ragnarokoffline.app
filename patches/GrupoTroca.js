@@ -437,8 +437,8 @@ function avisarJanelas() {
 
 /**
  * #813: controlando um membro (conta interna), voltar à seleção de personagem levava o client ao char-server com a conta do
- * membro, onde não há seleção. Antes de pedir a seleção, troca para o líder (o personagem da conta principal, `m[15]` no
- * estado do grupo) e só então segue. O MapEngine liga o Escape.onCharSelectionRequest a cada login: o envoltório é refeito
+ * membro, onde não há seleção. Antes de pedir a seleção, troca para o personagem que está na conta principal (`pr` no estado do
+ * grupo: do grupo ou morador do lounge, #1604) e só então segue. O MapEngine liga o Escape.onCharSelectionRequest a cada login: o envoltório é refeito
  * no mapa pronto, uma vez por função.
  */
 function envolverSelecao() {
@@ -447,8 +447,8 @@ function envolverSelecao() {
 	if (typeof orig !== 'function' || orig.__grupo) return;
 	const envolta = function (...args) {
 		const st = UIManager.getComponent('GrupoWidget')?.estado?.();
-		const lider = st?.g?.find(m => m[15] === 1);
-		if (!lider || lider[0] === st.me || lider[11]) return orig.apply(this, args);
+		const lider = Array.isArray(st?.pr) ? st.pr : st?.g?.find(m => m[15] === 1);
+		if (!lider || lider[0] === st.me || st.g?.find(m => m[0] === lider[0])?.[11]) return orig.apply(this, args);
 		const widget = UIManager.getComponent('GrupoWidget');
 		let feito = false;
 		const seguir = () => {
