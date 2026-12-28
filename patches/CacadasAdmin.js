@@ -44,6 +44,7 @@ import { nextLevelExp,
 	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES,
 	CLASSES, CLASS_KEY, classListName
 } from './CacadasShared.js';
+import { AB, abData, loadAbates, abConfig, abQuest } from './CacadasAbates.js';
 import html from './CacadasAdmin.html?raw';
 import css from './CacadasAdmin.css?raw';
 
@@ -1942,7 +1943,7 @@ function mrStateText(r) {
 	if (r.st === 2) return { cls: 'off', text: 'Desligado', sub: '' };
 	if (r.st === 3) return { cls: 'off', text: 'Sem mapa', sub: 'mapa não existe' };
 	if (r.st === 4) return { cls: 'off', text: 'Fora', sub: 'outro do grupo está vivo' };
-	if (r.st === 5) return { cls: 'off', text: 'Por abates', sub: r.next < 0 ? 'contagem em pausa' : `${r.next} de 5720` };
+	if (r.st === 5) return { cls: 'off', text: 'Por abates', sub: `${fmt(r.next)} abates` };
 	const left = r.next - now;
 	return left <= 15 ? { cls: 'soon', text: 'Nascendo', sub: 'próximo ciclo (15s)' } : { cls: 'dead', text: 'Morto', sub: `nasce em ${mrDur(left)}` };
 }
@@ -1991,6 +1992,40 @@ function mrTick() {
 		loadMr().finally(() => { mrTick.busy = false; });
 	}
 }
+/** MVPs por abates (#1590): meta e espera de cada mapa. Vale na hora; diminuir a meta pode completar uma contagem em andamento. */
+function drawAbates() {
+	const wrap = el('div', 'ca-ab');
+	wrap.append(el('b', 'ca-ab-t', 'MVPs por abates'), el('span', 'ca-hint small', 'Meta: quantos abates chamam o chefe (nos mapas com "de cada", por tipo; no Biolabs, por tipo e por rodada). Espera: minutos depois que ele morre. Vale na hora.'));
+	const quest = el('input'), lq = el('label', 'ca-mr-check');
+	quest.type = 'checkbox';
+	quest.checked = abData.quest;
+	quest.disabled = !abData.at;
+	quest.addEventListener('change', async () => {
+		try { await abQuest(quest.checked); message(quest.checked ? 'O bot e o Ir caçar voltam a exigir a quest de cada mapa.' : 'Para entrar basta o nível do mapa.', 'ok'); }
+		catch (error) { quest.checked = abData.quest; message(error.message, 'error'); }
+	});
+	lq.title = 'Vale para o bot e para o Ir caçar. Desligado: basta o nível mínimo do mapa. A entrada a pé, pelo NPC, sempre pede a quest.';
+	lq.append(quest, el('span', '', 'Exigir a quest para entrar'));
+	const grid = el('div', 'ca-ab-grid');
+	wrap.append(lq, grid);
+	if (!abData.at) { grid.append(el('span', 'ca-hint', abData.erro || 'Lendo as contagens...')); loadAbates().then(() => { if (abData.at && CacadasAdmin.__active && mode === 'mvp') drawMr(); }); return wrap; }
+	for (const map of Object.keys(AB)) {
+		const d = abData.maps.get(map);
+		if (!d) continue;
+		let meta = d.meta, espera = d.em;
+		const nome = el('span', 'ca-ab-n', mapName(map));
+		nome.title = `${AB[map].mobs.map(mobName).join(', ')}\nAgora: ${fmt(d.f)} de ${fmt(d.n)}`;
+		const grava = async (m, e, texto) => {
+			try { await abConfig(map, m, e); message(`${map}: ${texto}`, 'ok'); drawMr(); } catch (error) { message(error.message, 'error'); }
+		};
+		const volta = button('Padrão', 'ca-btn tiny', () => grava(-1, -1, 'meta e espera de volta ao padrão.'), `Volta para ${fmt(d.pm)} e ${d.pe} min`);
+		volta.disabled = d.meta === d.pm && d.em === d.pe;
+		grid.append(nome, numberInput(meta, v => { meta = v; }, { min: 1, max: 100000, width: 72 }), el('span', 'ca-hint', d.c ? 'de cada' : 'no total'),
+			numberInput(espera, v => { espera = v; }, { min: 0, max: 100000, width: 62 }), el('span', 'ca-hint', 'min de espera'),
+			button('ok', 'ca-btn tiny primary', () => grava(meta, espera, 'meta e espera salvas.')), volta);
+	}
+	return wrap;
+}
 function drawMr() {
 	const box = $('.ca-mr');
 	if (!box) return;
@@ -2020,6 +2055,8 @@ function drawMr() {
 	sum.append(spawnAll, stats, button('⟳', 'ca-btn tiny', () => loadMr(), 'Recarregar'));
 	cfg.append(sum);
 	box.append(cfg);
+
+	box.append(drawAbates());
 
 	// Filtro
 	const bar = el('div', 'ca-mr-bar');

@@ -353,7 +353,12 @@
 #CacadasWindow .cw-fila-ent { display: flex; align-items: center; gap: 5px; cursor: pointer; }
 #CacadasWindow .cw-fila-ent input { accent-color: var(--ui-ac); }
 #CacadasWindow .cw-fila-modo { height: 26px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; }
-#CacadasWindow .cw-fila-go { margin-left: auto; }
+#CacadasWindow .cw-fila-go { margin-left: auto; min-width: 150px; }
+#CacadasWindow .cw-fila.todas { flex-direction: column; align-items: stretch; gap: 5px; }
+#CacadasWindow .cw-fila-l { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+#CacadasWindow .cw-fila-l b { color: var(--ui-gold); }
+#CacadasWindow .cw-fila-l b.on { color: var(--ui-ok); }
+#CacadasWindow .cw-fila-l span { color: var(--ui-tx-2); }
 
 /* ---- Coletar tudo (#1186): faixa presa no alto da aba Ativas e o quadro do resultado ---- */
 #CacadasWindow .cw-coleta {
@@ -379,6 +384,7 @@
 #CacadasWindow .cw-q:hover { opacity: 1; border-color: var(--ui-ac); }
 #CacadasWindow .cw-q.on { opacity: 1; background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); font-weight: bold; }
 #CacadasWindow .cw-q.on:hover { filter: var(--ui-hov-f); }
+#CacadasWindow .cw-mvph-max.larga { width: 68px !important; }
 #CacadasWindow .cw-mvph-max { width: 52px; height: 24px; margin: 0 2px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; text-align: center; }
 
 /* Caçadas agrupadas por mapa (2+ no mesmo mapa) */
@@ -431,6 +437,16 @@
 #CacadasWindow .cw-boss .cw-star { position: absolute; left: 3px; top: 2px; }
 #CacadasWindow .cw-boss-card { position: absolute; right: 4px; top: 4px; }
 #CacadasWindow .cw-boss-card.miss { box-shadow: 0 0 0 2px var(--ui-ok), 0 0 6px color-mix(in srgb, var(--ui-ok) 53%, transparent); }
+/* tempo total de respawn (#1591) e contagem dos por abates (#1590): a linha existe sempre, mesmo vazia */
+#CacadasWindow .cw-boss-total { width: 100%; min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-3); }
+#CacadasWindow .cw-boss-pb { width: 100%; height: 5px; flex: none; }
+#CacadasWindow .cw-map-total { margin-left: 6px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
+#CacadasWindow .cw-ab-total { flex: none; margin-bottom: 4px; }
+#CacadasWindow .cw-ab-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px; padding: 3px 2px; }
+#CacadasWindow .cw-ab-row .ui-progress { grid-column: 1 / -1; height: 5px; }
+#CacadasWindow .cw-ab-row .cw-obj-count { font-variant-numeric: tabular-nums; }
+#CacadasWindow .cw-ab-row.ok { opacity: .5; }
+#CacadasWindow .cw-ab-quem { display: flex; flex-wrap: wrap; gap: 4px; }
 #CacadasWindow .cw-boss-frag { position: absolute; right: 4px; top: 36px; padding: 0 5px; border-radius: 8px; font: bold calc(var(--ui-fs) - 3px) var(--ui-font); background: var(--ui-tile); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 #CacadasWindow .cw-boss-frag.s3 { background: var(--ui-well); color: var(--ui-ok); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-boss-foot { width: 100%; min-height: 20px; margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
@@ -438,6 +454,7 @@
 #CacadasWindow .cw-boss-kind { padding: 1px 6px; border-radius: 4px; font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); letter-spacing: .3px; }
 #CacadasWindow .cw-boss-kind.chefe { background: var(--ui-ac); color: var(--ui-on-ac); }
 #CacadasWindow .cw-boss-kind.mvp { background: var(--ui-ac); color: var(--ui-on-ac); }
+#CacadasWindow .cw-boss-kind.abates { background: var(--ui-well); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 
 /* Indicar chefes (#411) */
 #CacadasWindow .cw-fchip.manage.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-warn); }

@@ -5,7 +5,7 @@
 // classe Normal) e `del` = monstros de classe Boss que deixam de ser chefe; listas "id,id,..." (até 1024 letras). MVP nunca é chefe.
 // Mudou a lista: o Álbum refaz o tier das cartas (album_chefes_changed) e recalcula quem está no jogo.
 //   @bestui <req> chefe-set <monstro> <0|1|2> -> ok|{"add":[ids],"del":[ids]}   0 = como a classe manda, 1 = é chefe, 2 = não é chefe
-//   @bestui <req> chefes -> ok|{"now":unix,"list":[[monstro,"nome",nível,carta,grupo,[["mapa",total,mortos,s até o próximo,teleporte 0|1]]]],"miss":[cartas]}
+//   @bestui <req> chefes -> ok|{"now":unix,"list":[[monstro,"nome",nível,carta,grupo,[["mapa",total,mortos,s até o próximo,teleporte 0|1,respawn mín s,máx s]]]],"miss":[cartas]}
 //      miss: cartas de chefe e de MVP que ainda faltam completar no Álbum da conta (vazio com o Álbum desligado).
 //      Funciona mesmo com o Bestiário desligado. Só entra chefe que nasce em algum mapa e dá EXP (bonecos de treino e baús ficam fora).
 //      grupo: 0 chefe (até 5 por mapa), 1 em bando (6 ou mais num mapa), 2 sem teleporte (nenhum mapa dele aceita teleporte).
@@ -37,6 +37,7 @@ struct s_chefe_state {
 	int32 total = 0;  ///< monstros que as linhas de spawn pedem
 	int32 dead = 0;   ///< esperando renascer
 	int64 next = 0;   ///< segundos até o próximo nascer (0 = nenhum esperando)
+	int32 dmin = 0, dmax = 0;  ///< quanto ele demora para renascer, em segundos (#1591; linhas de spawn diferentes = a faixa toda)
 	int32 alive() const { return total > dead ? total - dead : 0; }
 };
 /// Estado de todos os chefes, por (mapa, monstro). Uma passada pelos monstros e pelas listas de spawn dos mapas.

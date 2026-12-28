@@ -61,6 +61,19 @@ const std::vector<s_regra> REGRAS = {
 	{ "pay_d03_i", { { 3759 } }, { { 3758 } }, false, 50, 0, 1, 10, -1, -1 },
 	{ "prt_mz03_i", { { 20521, 20522, 20523, 20524 } }, { { 20520 } }, true, 1, 120 },
 };
+/// O que o jogo pede para entrar (os NPCs do quests_illusion_dungeons.txt). O bot e o Ir caçar pedem só o nível; a quest, só com a chave
+/// `quest` ligada (#1597). Entrar sem ela não atrapalha: os NPCs de dentro só avançam quem está no passo certo.
+struct s_acesso { const char* mapa; const char* var; int32 min; int32 nivel; const char* texto; };
+const std::vector<s_acesso> ACESSOS = {
+	{ "tur_d04_i", "ill_turtle", 1, 150, "quest do Knight Aylvar, em alberta 211,28" },
+	{ "ant_d02_i", "ill_anthell", 3, 160, "quest do Mirko, em anthell02 177,190" },
+	{ "iz_d04_i", "ill_underwater", 5, 140, "quest do Jerrymon, em izlude 132,54" },
+	{ "iz_d05_i", "ill_underwater", 5, 180, "quest do Jerrymon, em izlude 132,54" },
+	{ "com_d02_i", "", 0, 160, "" },
+	{ "ein_d02_i", "ill_teddy", 3, 150, "quest do Coughing young man, em einbroch 149,242; a entrada é em ein_dun01 189,87" },
+	{ "pay_d03_i", "illusion_moonlight", 6, 100, "quest da Moonlight em Payon; a entrada é em pay_dun03 140,46" },
+	{ "prt_mz03_i", "ill_laby", 2, 170, "quest do labirinto; a entrada é em prt_maze01 99,23" },
+};
 /// Chefes que nascem pelo script deles (entrega e orbes): só não podem sumir.
 struct s_guarda { const char* mapa; int32 mob; const char* evento; };
 const std::vector<s_guarda> GUARDAS = {
@@ -84,7 +97,7 @@ struct s_estado {
 	// gravado
 	int32 vez = 0, ciclos = 0;
 	int64 espera = 0;              // hora em que o próximo chefe pode nascer
-	int64 nasceu = 0;
+	int64 nasceu = 0, fim = 0;     // o chefe vivo nasceu em; o último morreu em
 	int16 x = 0, y = 0;            // último abate que contou
 	std::map<int32, int32> n;      // tipo -> abates da rodada (meta da soma: tudo no tipo 0)
 	std::map<int32, int32> feitas; // tipo -> rodadas completas
@@ -92,6 +105,7 @@ struct s_estado {
 	s_bicho chefe;
 	//
 	bool sujo = false, ja = false; // gravar; gravar agora
+	bool tela = false;             // contar a quem está no mapa
 	bool sorte = false;            // Moonlight: o abate acertou a chance
 	int64 tenta = 0;               // o monstro não pôde nascer: só tenta de novo depois disto
 };
@@ -152,7 +166,7 @@ int64 feitos(const s_estado& e) {
 }
 
 // ---------------------------------------------------------------- banco
-// v1|vez|ciclos|espera|nasceu|x,y|tipo=n,...|tipo=rodadas,...|mini:x:y,...|chefe:x:y
+// v1|vez|ciclos|espera|nasceu|x,y|tipo=n,...|tipo=rodadas,...|mini:x:y,...|chefe:x:y|última morte (desde a #1593)
 
 std::string junta(const std::map<int32, int32>& l) {
 	std::string o;
@@ -167,7 +181,7 @@ std::string texto(const s_estado& e) {
 	for (const auto& [mob, b] : e.minis)
 		minis += (minis.empty() ? "" : ",") + junta(b);
 	return "v1|" + std::to_string(e.vez) + "|" + std::to_string(e.ciclos) + "|" + std::to_string(e.espera) + "|" + std::to_string(e.nasceu) + "|"
-		+ std::to_string(e.x) + "," + std::to_string(e.y) + "|" + junta(e.n) + "|" + junta(e.feitas) + "|" + minis + "|" + (e.chefe.mob > 0 ? junta(e.chefe) : "");
+		+ std::to_string(e.x) + "," + std::to_string(e.y) + "|" + junta(e.n) + "|" + junta(e.feitas) + "|" + minis + "|" + (e.chefe.mob > 0 ? junta(e.chefe) : "") + "|" + std::to_string(e.fim);
 }
 std::vector<std::string> parte(const std::string& s, char sep) {
 	std::vector<std::string> out(1);
@@ -214,6 +228,8 @@ void le_texto(s_estado& e, const std::string& s) {
 		if (const s_bicho b = bicho(p); b.mob > 0)
 			e.minis[b.mob] = b;
 	e.chefe = bicho(f[9]);
+	if (f.size() > 10)
+		e.fim = std::atoll(f[10].c_str());
 }
 void le_banco() {
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `mapa`, `estado` FROM `midgard_abates`")) {
@@ -303,13 +319,16 @@ void encerra(s_estado& e, int64 agora) {
 	e.minis.clear();
 	e.chefe = s_bicho();
 	e.nasceu = 0;
+	e.fim = agora;
 	e.sorte = false;
 	if (e.r != nullptr) {
 		e.espera = agora + static_cast<int64>(e.espera_min) * 60;
 		e.vez = (e.vez + 1) % static_cast<int32>(e.r->chefes.size());
 	}
-	e.sujo = e.ja = true;
+	e.sujo = e.ja = e.tela = true;
 }
+
+void manda_aviso(const char* qual, const s_estado& e, int32 mob);
 
 void conta(s_estado& e, int32 tipo, int16 x, int16 y) {
 	if (e.chefe.mob > 0)
@@ -319,10 +338,14 @@ void conta(s_estado& e, int32 tipo, int16 x, int16 y) {
 		return;
 	int32& n = e.n[e.r->cada ? tipo : 0];
 	if (n < e.meta && !(e.r->rodadas > 1 && le(e.feitas, tipo) >= e.r->rodadas)) {
+		const int64 t = total(e), quase = t - t / 10;   // faltam 10% (os 4 guardiões do labirinto não avisam: cada um é visível)
+		const int64 antes = feitos(e);
 		++n;
 		e.x = x;
 		e.y = y;
-		e.sujo = true;
+		e.sujo = e.tela = true;
+		if (t >= 20 && antes < quase && feitos(e) >= quase)
+			manda_aviso("quase", e, chefes(e)[0]);
 	}
 	if (e.r->chance > 0 && n >= e.meta && rnd() % 100 < e.r->chance)
 		e.sorte = true;
@@ -345,7 +368,7 @@ void cuida(s_estado& e, int64 agora) {
 				falhou(e, e.chefe.mob, agora);
 				return;
 			}
-			e.sujo = true;
+			e.sujo = e.tela = true;
 			avisa(e, true, e.chefe, true);
 		} else if (e.chefe.avisar)
 			avisa(e, true, e.chefe, true);
@@ -363,13 +386,17 @@ void cuida(s_estado& e, int64 agora) {
 					continue;
 				it = e.minis.emplace(mini, s_bicho()).first;
 				it->second.mob = mini;
-				e.sujo = e.ja = true;
+				e.sujo = e.ja = e.tela = true;
 			}
 			if (vivo(e, it->second) == nullptr && !cria(e, it->second)) {
 				falhou(e, mini, agora);
 				return;
 			}
 		}
+	if (e.espera > 0 && e.espera <= agora) {   // acabou a espera
+		e.espera = 0;
+		e.sujo = e.tela = true;
+	}
 	if (e.espera > agora || !(e.r->chance > 0 ? e.sorte : completo(e)))
 		return;
 	const std::vector<int32>& l = chefes(e);
@@ -385,8 +412,11 @@ void cuida(s_estado& e, int64 agora) {
 	e.nasceu = agora;
 	e.espera = 0;
 	e.sorte = false;
-	e.sujo = e.ja = true;
+	e.sujo = e.ja = e.tela = true;
 	avisa(e, true, b, false);
+	if (e.r->cada && e.r->rodadas > 1)
+		return;   // lhz_dun_n: o relógio das Caçadas já anuncia (F_CCM_Born)
+	manda_aviso("nasceu", e, b.mob);
 }
 
 void le_config() {
@@ -398,6 +428,9 @@ void le_config() {
 			continue;
 		e.meta = static_cast<int32>(std::clamp<int64>(config_int(MODULO, ("meta_" + mapa).c_str(), e.r->meta), 1, 100000));
 		e.espera_min = static_cast<int32>(std::clamp<int64>(config_int(MODULO, ("espera_" + mapa).c_str(), e.r->espera), 0, 100000));
+		for (auto& [tipo, n] : e.n)   // meta menor que o que já foi feito: fica completo, sem passar
+			n = std::min(n, e.meta);
+		e.tela = true;
 	}
 }
 
@@ -441,6 +474,47 @@ void agenda() {
 		return;
 	g_marcado = true;
 	add_timer(gettick() + 1, abates_timer, 1, 0);
+}
+
+// ---------------------------------------------------------------- janela
+
+std::string falta_acesso(const map_session_data& sd, const std::string& mapa) {
+	for (const s_acesso& a : ACESSOS)
+		if (mapa == a.mapa)
+			return static_cast<int32>(sd.status.base_level) < a.nivel ? "nível " + std::to_string(a.nivel)
+				: a.var[0] != '\0' && config_int(MODULO, "quest", 0) != 0 && pc_readregistry(&sd, add_str(a.var)) < a.min ? a.texto : "";
+	return "";
+}
+std::string json(const std::string& mapa, const s_estado& e, const map_session_data* sd) {
+	std::string t, bs;
+	for (const int32 id : tipos(e)) {
+		const auto mini = e.minis.find(mini_de(id));
+		t += (t.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(e.r->cada ? std::min(le(e.n, id), e.meta) : 0) + ","
+			+ std::to_string(le(e.feitas, id)) + (e.r->rodadas > 1 && mini != e.minis.end() ? ",1]" : ",0]");
+	}
+	for (const int32 id : chefes(e))
+		bs += (bs.empty() ? "" : ",") + std::to_string(id);
+	const mob_data* md = e.chefe.mob > 0 ? vivo(e, e.chefe) : nullptr;
+	std::string s = "{\"m\":\"" + mapa + "\",\"c\":" + (e.r->cada ? "1" : "0") + ",\"meta\":" + std::to_string(e.meta) + ",\"rod\":" + std::to_string(e.r->rodadas)
+		+ ",\"ch\":" + std::to_string(e.r->chance) + ",\"t\":[" + t + "],\"f\":" + std::to_string(feitos(e)) + ",\"n\":" + std::to_string(total(e))
+		+ ",\"e\":" + std::to_string(e.espera > static_cast<int64>(time(nullptr)) ? e.espera : 0) + ",\"em\":" + std::to_string(e.espera_min)
+		+ ",\"b\":" + (e.chefe.mob > 0 ? "[" + std::to_string(e.chefe.mob) + "," + std::to_string(md != nullptr ? md->x : e.chefe.x) + "," + std::to_string(md != nullptr ? md->y : e.chefe.y) + "]" : "0")
+		+ ",\"bs\":[" + bs + "],\"u\":" + std::to_string(e.fim) + ",\"z\":" + std::to_string(e.ciclos)
+		+ ",\"pm\":" + std::to_string(e.r->meta) + ",\"pe\":" + std::to_string(e.r->espera);
+	if (sd != nullptr)
+		s += ",\"a\":\"" + falta_acesso(*sd, mapa) + "\"";
+	return s + "}";
+}
+/// Manda a linha a todo client ligado (m < 0) ou aos que estão no mapa. Membro do grupo sem client tem fd 0.
+void manda(int16 m, const std::string& linha) {
+	s_mapiterator* it = mapit_getallusers();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+		if (const map_session_data* sd = BL_CAST(BL_PC, bl); sd != nullptr && sd->fd > 0 && (m < 0 || sd->m == m) && !population_engine_is_population_pc(sd->id))
+			clif_displaymessage(sd->fd, linha.c_str());
+	mapit_free(it);
+}
+void manda_aviso(const char* qual, const s_estado& e, int32 mob) {
+	manda(-1, std::string("@@event cacadas abaviso ") + qual + " " + e.r->mapa + " " + std::to_string(mob));
 }
 
 std::string resumo(const std::string& mapa, const s_estado& e, int64 agora) {
@@ -493,6 +567,12 @@ void abates_passo(int64 agora) {
 	for (auto& [mapa, e] : g_mapas)
 		if (e.ja || (hora && e.sujo))
 			grava(mapa, e);
+	for (auto& [mapa, e] : g_mapas)
+		if (e.tela) {
+			e.tela = false;
+			if (e.r != nullptr && e.m >= 0 && map_getmapdata(e.m)->users > 0)
+				manda(e.m, "@@event cacadas abates " + json(mapa, e, nullptr));
+		}
 	entrega_avisos();
 }
 
@@ -547,7 +627,7 @@ void abates_morte(const mob_data& md, const map_session_data* first, const block
 				}
 			e.x = md.x;
 			e.y = md.y;
-			e.sujo = e.ja = true;
+			e.sujo = e.ja = e.tela = true;
 		} else
 			mini->second.gid = 0;
 		agenda();
@@ -561,7 +641,7 @@ void abates_morte(const mob_data& md, const map_session_data* first, const block
 
 // ------------------------------------------------------------------ script e GM
 
-int64 abates_api(const std::string& op, const std::string& mapa) {
+int64 abates_api(const std::string& op, const std::string& mapa, const map_session_data* sd) {
 	if (op == "liga") {
 		if (!ready()) {
 			ShowError("Midgard abates: nucleo desligado; os MVPs por abates nao vao nascer.\n");
@@ -584,11 +664,96 @@ int64 abates_api(const std::string& op, const std::string& mapa) {
 		return std::max<int64>(0, e.espera - static_cast<int64>(time(nullptr)));
 	if (op == "vivo")
 		return e.chefe.mob;
+	if (op == "acesso")
+		return sd != nullptr && e.r != nullptr && falta_acesso(*sd, mapa).empty() ? 1 : 0;
+	if (op == "x" || op == "y") {
+		const mob_data* md = e.chefe.mob > 0 ? vivo(e, e.chefe) : nullptr;
+		return md == nullptr ? 0 : op == "x" ? md->x : md->y;
+	}
 	if (op == "tira" && e.chefe.mob > 0) {
 		encerra(e, static_cast<int64>(time(nullptr)));
 		agenda();
 		return 1;
 	}
+	return 0;
+}
+
+std::vector<std::string> abates_mapas() {
+	std::vector<std::string> l;
+	for (const s_regra& r : REGRAS)
+		l.push_back(r.mapa);
+	return l;
+}
+bool abates_bot(const map_session_data& sd, const std::string& mapa, s_abates_bot& o) {
+	const auto it = g_mapas.find(mapa);
+	if (!g_ligado || it == g_mapas.end() || it->second.r == nullptr || it->second.m < 0)
+		return false;
+	const s_estado& e = it->second;
+	o = s_abates_bot();
+	o.m = e.m;
+	o.vivo = e.chefe.mob > 0;
+	o.chefe = o.vivo ? e.chefe.mob : chefes(e)[0];
+	o.ciclos = e.ciclos;
+	o.espera = std::max<int64>(0, e.espera - static_cast<int64>(time(nullptr)));
+	o.sem_espera = e.espera_min == 0;
+	o.fim = e.fim;
+	o.falta = std::max<int64>(0, total(e) - feitos(e));
+	o.acesso = falta_acesso(sd, mapa);
+	if (o.vivo)
+		o.alvos = { e.chefe.mob };
+	else {
+		for (const auto& [mob, b] : e.minis)
+			o.alvos.push_back(mob);
+		for (const int32 t : tipos(e))   // na soma (e na Moonlight, que depende da sorte) todos contam até o chefe nascer
+			if (!e.r->cada || (!tipo_pronto(e, t) && e.minis.count(mini_de(t)) == 0 && existe(e, t)))
+				o.alvos.push_back(t);
+	}
+	return true;
+}
+
+int32 abates_ui(int32 fd, map_session_data* sd, const char* message) {
+	if (sd == nullptr || message == nullptr)
+		return -1;
+	std::istringstream in(message);
+	std::string req, op, mapa;
+	in >> req >> op >> mapa;
+	std::string out = "err|Pedido desconhecido.";
+	const auto it = g_mapas.find(mapa);
+	const bool acha = it != g_mapas.end() && it->second.r != nullptr && it->second.m >= 0;
+	if (!g_ligado)
+		out = "err|Os MVPs por abates estão desligados neste servidor.";
+	else if (op == "quest" && pc_get_group_level(sd) < GM_LEVEL)
+		out = "err|Só para GM.";
+	else if (op == "quest" && !set_config_int(MODULO, "quest", mapa == "1" ? 1 : 0, sd->status.name))
+		out = "err|Não consegui gravar.";
+	else if (op == "lista" || op == "quest") {
+		out.clear();
+		for (const s_regra& r : REGRAS)
+			if (const s_estado& e = g_mapas[r.mapa]; e.m >= 0)
+				out += (out.empty() ? "" : ",") + json(r.mapa, e, sd);
+		out = "ok|{\"now\":" + std::to_string(static_cast<int64>(time(nullptr))) + ",\"gm\":" + (pc_get_group_level(sd) >= GM_LEVEL ? "1" : "0") + ",\"q\":" + (config_int(MODULO, "quest", 0) != 0 ? "1" : "0") + ",\"l\":[" + out + "]}";
+	} else if (!acha)
+		out = "err|Mapa desconhecido.";
+	else if (op == "mapa")
+		out = "ok|" + json(mapa, it->second, sd);
+	else if (op == "cfg") {
+		int64 meta = 0, espera = 0;
+		in >> meta >> espera;
+		const s_regra& r = *it->second.r;
+		if (pc_get_group_level(sd) < GM_LEVEL)
+			out = "err|Só para GM.";
+		else if (in.fail() || meta < -1 || meta == 0 || meta > 100000 || espera < -1 || espera > 100000)
+			out = "err|Meta de 1 a 100.000 e espera de 0 a 100.000 minutos.";
+		else if (!set_config_int(MODULO, ("meta_" + mapa).c_str(), meta < 0 ? r.meta : meta, sd->status.name)
+			|| !set_config_int(MODULO, ("espera_" + mapa).c_str(), espera < 0 ? r.espera : espera, sd->status.name))
+			out = "err|Não consegui gravar.";
+		else {
+			le_config();
+			agenda();
+			out = "ok|" + json(mapa, it->second, sd);
+		}
+	}
+	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
 
@@ -635,7 +800,7 @@ int32 abates_cmd(int32 fd, map_session_data* sd, const char* message) {
 		e.sorte = false;
 	} else
 		e.espera = n > 0 ? agora + n * 60 : 0;
-	e.sujo = e.ja = true;
+	e.sujo = e.ja = e.tela = true;
 	agenda();
 	clif_displaymessage(fd, resumo(mapa, e, agora).c_str());
 	return 0;

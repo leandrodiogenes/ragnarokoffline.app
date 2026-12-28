@@ -31,6 +31,8 @@ bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<u
 void autocaca_test_end(map_session_data* sd);
 /// Autoteste (#1454): roda um turno do bot agora e devolve o que ele está fazendo.
 std::string autocaca_test_turno(map_session_data* sd);
+/// Autoteste (#1592, #1593): anda a caca de MVPs, chefes e abates ate `now` e devolve "fase|mapa|alvos|" + a resposta do mvph.
+std::string autocaca_test_caca(map_session_data* sd, int64 now);
 /// Habilidades ligadas do rodizio salvo (aba Ataque), na ordem.
 std::vector<uint16> autocaca_rotation(map_session_data* sd);
 

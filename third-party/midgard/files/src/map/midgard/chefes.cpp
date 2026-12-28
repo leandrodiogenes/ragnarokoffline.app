@@ -11,6 +11,7 @@
 
 #include <sstream>
 
+#include "../battle.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
@@ -86,8 +87,17 @@ std::map<std::pair<int16, uint32>, s_chefe_state> collect(int16 only_m, uint32 o
 			&& (only_mob == 0 || static_cast<uint32>(s->id) == only_mob) && is_chefe(static_cast<uint32>(s->id));
 	};
 	auto add_line = [&](const spawn_data* s) {
-		if (wanted(s) && seen.insert(s).second)
-			out[{ static_cast<int16>(s->m), static_cast<uint32>(s->id) }].total += s->num;
+		if (!wanted(s) || !seen.insert(s).second)
+			return;
+		s_chefe_state& st = out[{ static_cast<int16>(s->m), static_cast<uint32>(s->id) }];
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(s->id);   // a mesma conta do mob_setdelayspawn
+		const int64 rate = mob == nullptr ? 100 : status_has_mode(&mob->status, MD_STATUSIMMUNE) ? battle_config.boss_spawn_delay
+			: status_has_mode(&mob->status, MD_IGNOREMELEE | MD_IGNOREMAGIC | MD_IGNORERANGED | MD_IGNOREMISC) ? battle_config.plant_spawn_delay : battle_config.mob_spawn_delay;
+		const int32 a = static_cast<int32>(std::max<int64>(5, static_cast<int64>(s->delay1) * rate / 100 / 1000));
+		const int32 b = static_cast<int32>(std::max<int64>(5, (static_cast<int64>(s->delay1) + s->delay2) * rate / 100 / 1000));
+		st.dmin = st.total == 0 ? a : std::min(st.dmin, a);
+		st.dmax = std::max(st.dmax, b);
+		st.total += s->num;
 	};
 	for (int32 i = 0; i < map_num; ++i) {
 		if (only_m >= 0 && i != only_m)
@@ -177,7 +187,7 @@ std::string chefes_list(map_session_data* sd) {
 			any_warp |= warp;
 			most = std::max(most, st.total);
 			list += (list.empty() ? "[\"" : ",[\"") + std::string(mapdata->name) + "\"," + std::to_string(st.total) + "," + std::to_string(st.dead) + ","
-				+ std::to_string(st.next) + (warp ? ",1]" : ",0]");
+				+ std::to_string(st.next) + (warp ? ",1," : ",0,") + std::to_string(st.dmin) + "," + std::to_string(st.dmax) + "]";
 		}
 		if (list.empty())
 			continue;

@@ -50,6 +50,7 @@
 #include <ctime>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -64,6 +65,7 @@
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
+#include "../midgard/abates.hpp"  // #1593: MVPs por abates
 #include "../midgard/alquimia.hpp"  // #1347: pocoes de cura em %
 #include "../midgard/bestiary.hpp"
 #include "../midgard/chefes.hpp"
@@ -1645,6 +1647,7 @@ const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
 /// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
 mob_data* alvo_do_lider(map_session_data* sd, Bot& b);
 bool alvo_da_fila(map_session_data* sd, int32 mob_id);
+bool alvo_dos_abates(map_session_data* sd, int32 mob_id);
 
 /**
  * #872: o Defensor (no Seguir) so entra na luta por causa deste monstro? Quando ele esta batendo em quem ele segue, nele
@@ -1701,7 +1704,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		}
 		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada. #872: no Defensor, a ameaca vale mesmo
 		// desmarcada. #873: alvo da parada da fila do grupo neste mapa vale para todo membro do grupo.
-		if (!wanted(b, md->mob_id) && !(aggro && b.defend) && !ameaca && !alvo_da_fila(sd, md->mob_id))
+		if (!wanted(b, md->mob_id) && !(aggro && b.defend) && !ameaca && !alvo_da_fila(sd, md->mob_id) && !alvo_dos_abates(sd, md->mob_id))
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now && (!aggro || on_unit))
@@ -5132,7 +5135,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.buf", "con.kafra", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
+	"con.vel", "con.cura", "con.exp", "con.buf", "con.kafra", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "chf.lista", "chf.max", "chf.modo", "abt.lista", "abt.max", "abt.volta", "mvp.lista", "mvp.max", "mvp.modo",
 	"cls.zeny", "cls.endow", "cls.hide", "cls.hom", "cls.hate", "cls.feel" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -5507,11 +5510,11 @@ void ui_reply(map_session_data* sd, const char* req, const std::string& payload)
 
 /// Tudo que a janela precisa: config, monstros do mapa, status.
 // ---------------------------------------------------------------- caça de MVPs (F9b-5)
-// Lista: mvp.lista (mob_id,...), mvp.max (mortes ate desistir; padrao 3). O respawn vem do relogio persistente das
+// #1592/#1593: tres cacas separadas (MVPs, Chefes e Por abates): ver HuntKind. mvp.max = mortes ate desistir (padrao 3). O respawn vem do relogio persistente das
 // Caçadas (npc/cacadas_mvp.txt): tabela $@ccm_mob/$@ccm_map$/$@ccm_key$ e $ccm_n_<chave> = quando nasce (unix, s),
 // $ccm_x_<chave> = 1 desligado pelo admin.
 // #407: a lista aceita chefes (base unica do midgard/chefes.hpp). Chefe nao tem relogio: vivo = nao esta esperando o
-// timer do spawn nativo. Com MVP e chefe vivos, vai no MVP primeiro; entre chefes, na ordem em que foram marcados.
+// timer do spawn nativo. Entre chefes, vai na ordem em que foram marcados.
 
 struct MvpSpawn { int32 mob = 0; std::string map, key; bool chefe = false; };  // chefe: #407, respawn nativo
 
@@ -6686,7 +6689,7 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 /// "Ir caçar" das Caçadas com o bot (F9b-1): o pedido fica guardado ate o personagem chegar no mapa.
 struct Pending {
 	std::string map;            // nome do mapa de destino
-	int32 mode = 1;             // 1 automatico (marca os alvos), 2 so os alvos (desmarca o resto), 0 nao mexe (fallback)
+	int32 mode = 1;             // 1 automatico (marca os alvos), 2 so os alvos (desmarca o resto), 0 nao mexe (fallback), 3 so os alvos sem gravar (#1593)
 	int32 slot = -1;            // espaço da caçada ativa (-1 = do quadro, ainda nao aceita)
 	std::vector<int32> mobs;    // monstros da caçada (vazio = qualquer monstro do mapa)
 	bool fila = false;          // veio da fila de caçadas (F9b-3)
@@ -6717,6 +6720,15 @@ std::vector<int32> map_mob_ids(int16 m) {
 }
 
 void apply_pending(map_session_data* sd, const Pending& p) {
+	if (p.mode == 3) {   // MVPs por abates: a lista do mapa fica como voce deixou; o mvph_step troca os alvos conforme a contagem anda
+		cmd_cacar(sd, nullptr);
+		auto ab = g_bots.find(sd->status.char_id);
+		if (ab != g_bots.end() && ab->second.mode == Mode::Hunt) {
+			ab->second.want = p.mobs;
+			ab->second.hunt_mvp = ab->second.mvp_first = true;
+		}
+		return;
+	}
 	if (p.mode == 0) {
 		cmd_cacar(sd, nullptr);
 		auto fb = g_bots.find(sd->status.char_id);
@@ -7000,7 +7012,7 @@ void go_rest(map_session_data* sd, Bot& b) {
 						y = static_cast<int16>(nd->y + dy);
 					}
 	const std::string where = m >= 0 ? map_getmapdata(m)->name : "?";
-	stop(sd, b, mvph_active(sd->status.char_id) ? "nada vivo no mapa de fallback; a caca de MVPs espera o proximo"
+	stop(sd, b, mvph_active(sd->status.char_id) ? "nada vivo no mapa de fallback; a caca ligada espera o proximo"
 		: "nada vivo no mapa de fallback");
 	if (m >= 0 && sd->m != m && pc_setpos(sd, map_id2index(m), x, y, CLR_TELEPORT) == SETPOS_OK)
 		say(sd, "[Auto Caca] descansando em %s.", where.c_str());
@@ -7496,38 +7508,131 @@ bool mvp_alive(int16 m, int32 mob) {
 	return found;
 }
 
+// #1592: tres cacas separadas, cada uma com a sua lista, limite de mortes e modo. So uma roda por vez em cada personagem.
+//   1 MVPs: mvp.lista (mob_id,...)   2 Chefes: chf.lista (mob_id,...)   3 Por abates: abt.lista (mapa,...; midgard/abates.hpp)
+// abt.volta: minutos para o bot voltar a um mapa sem espera (Moonlight), para nao ficar em laco nele.
+enum HuntKind : int32 { HUNT_MVP = 1, HUNT_CHEFE = 2, HUNT_ABATES = 3 };
+struct HuntKeys { const char *lista, *max, *modo, *nome, *nenhum; };
+const HuntKeys& hunt_keys(int32 tipo) {
+	static const HuntKeys K[] = {
+		{ "mvp.lista", "mvp.max", "mvp.modo", "caca de MVPs", "Nenhum MVP da lista vivo agora" },
+		{ "chf.lista", "chf.max", "chf.modo", "caca de chefes", "Nenhum chefe da lista vivo agora" },
+		{ "abt.lista", "abt.max", "abt.volta", "caca dos MVPs por abates", "Todos os mapas por abates marcados estao em espera" },
+	};
+	return K[std::clamp(tipo, 1, 3) - 1];
+}
+int32 hunt_max(map_session_data* sd, int32 tipo) {   // sem valor proprio, o da caca antiga
+	return static_cast<int32>(std::clamp<int64>(cfg_int(sd, hunt_keys(tipo).max, cfg_int(sd, "mvp.max", 3)), 0, 50));
+}
+int32 hunt_modo(map_session_data* sd, int32 tipo) {
+	return cfg_int(sd, hunt_keys(tipo == HUNT_CHEFE ? HUNT_CHEFE : HUNT_MVP).modo, cfg_int(sd, "mvp.modo", 2)) == 1 ? 1 : 2;
+}
+int32 abt_volta(map_session_data* sd) { return static_cast<int32>(std::clamp<int64>(cfg_int(sd, "abt.volta", 120), 0, 10000)); }
+
+std::vector<std::string> parse_maps(const std::string& text) {
+	const std::vector<std::string> all = midgard::abates_mapas();
+	std::vector<std::string> out;
+	std::string cur;
+	for (size_t i = 0; i <= text.size(); ++i) {
+		if (i < text.size() && text[i] != ',') {
+			cur += text[i];
+			continue;
+		}
+		if (std::find(all.begin(), all.end(), cur) != all.end() && std::find(out.begin(), out.end(), cur) == out.end())
+			out.push_back(cur);
+		cur.clear();
+	}
+	return out;
+}
+std::string join_maps(const std::vector<std::string>& l) {
+	std::string out;
+	for (const std::string& m : l)
+		out += (out.empty() ? "" : ",") + m;
+	return out;
+}
+/// Ate a #1592 a lista era uma so, com MVPs e chefes. Divide a que houver, tambem a de um perfil antigo que acabou de ser aplicado.
+void hunt_separa(map_session_data* sd) {
+	const std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
+	if (ids.empty())
+		return;
+	std::vector<int32> mvps, chefes = parse_ids(cfg_str(sd, "chf.lista"));
+	std::vector<std::string> mapas = parse_maps(cfg_str(sd, "abt.lista"));
+	const std::vector<std::string> abates = midgard::abates_mapas();
+	const std::vector<MvpSpawn> spawns = mvp_spawns();
+	for (const int32 id : ids) {
+		const auto sp = std::find_if(spawns.begin(), spawns.end(), [id](const MvpSpawn& s) { return s.mob == id; });
+		if (sp != spawns.end() && std::find(abates.begin(), abates.end(), sp->map) != abates.end()) {
+			if (std::find(mapas.begin(), mapas.end(), sp->map) == mapas.end())
+				mapas.push_back(sp->map);
+		} else if (sp == spawns.end() && midgard::is_chefe(static_cast<uint32>(id))) {
+			if (std::find(chefes.begin(), chefes.end(), id) == chefes.end())
+				chefes.push_back(id);
+		} else
+			mvps.push_back(id);
+	}
+	if (mvps.size() == ids.size())
+		return;
+	cfg_put_str(sd, "mvp.lista", join_ids(mvps));
+	cfg_put_str(sd, "chf.lista", join_ids(chefes));
+	cfg_put_str(sd, "abt.lista", join_maps(mapas));
+}
+
 struct MvpHunt {
-	int32 phase = 0;                  // 0 escolhendo/esperando (ou no fallback), 1 indo/caçando o MVP
+	int32 tipo = HUNT_MVP;
+	int32 phase = 0;                  // 0 escolhendo/esperando (ou no fallback), 1 indo/caçando o alvo
 	int32 deaths = 0;
 	MvpSpawn cur;
 	t_tick since = 0, check = 0;
 	bool fb_sent = false, wait_said = false;
 	std::unordered_map<std::string, t_tick> skip;  // chave -> pular ate
+	// por abates (#1593)
+	std::string so;                   // "Ir cacar" de um mapa so: acaba quando o chefe dele morre
+	int32 ciclos = 0;                 // quantas vezes o chefe tinha caido quando o bot chegou
+	bool chefe_vivo = false;
+	t_tick vazio = 0;                 // desde quando nao ha nenhum alvo vivo no mapa
+	std::vector<int32> mobs;          // alvos de agora
 };
-std::unordered_map<int32, MvpHunt> g_mvph;  // char_id -> caça de MVP ligada
+std::unordered_map<int32, MvpHunt> g_mvph;  // char_id -> caça ligada
 
 bool mvph_active(int32 char_id) {
 	return g_mvph.count(char_id) > 0;
+}
+
+/// #1593: o grupo no mesmo mapa ajuda na contagem, mesmo com o monstro desmarcado na lista dele (como na fila do grupo, #873).
+bool alvo_dos_abates(map_session_data* sd, int32 mob_id) {
+	for (const auto& [cid, h] : g_mvph) {
+		if (h.tipo != HUNT_ABATES || h.phase != 1 || std::find(h.mobs.begin(), h.mobs.end(), mob_id) == h.mobs.end())
+			continue;
+		map_session_data* quem = map_charid2sd(cid);
+		if (quem != nullptr && quem != sd && quem->m == sd->m && midgard::grupo_mesmo(*sd, *quem))
+			return true;
+	}
+	return false;
+}
+
+/// A janela das Cacadas reflete o fim da caca.
+void mvph_avisa(map_session_data* sd) {
+	clif_displaymessage(sd->fd, "@@event cacadas refresh");
 }
 
 bool mvph_on_death(map_session_data* sd, Bot& b) {
 	auto it = g_mvph.find(sd->status.char_id);
 	if (it == g_mvph.end())
 		return false;
-	const int32 lim = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "mvp.max", 3), 0, 50));
+	const int32 lim = hunt_max(sd, it->second.tipo);
 	if (++it->second.deaths <= lim)
 		return false;  // segue a morte normal (preparo e volta, se ligado)
-	g_mvph.erase(it);
-	clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
 	char why[96];
-	snprintf(why, sizeof(why), "caca de MVP encerrada: morreu %d vez(es) (limite %d)", lim + 1, lim);
+	snprintf(why, sizeof(why), "%s encerrada: morreu %d vez(es) (limite %d)", hunt_keys(it->second.tipo).nome, lim + 1, lim);
+	g_mvph.erase(it);
+	mvph_avisa(sd);
 	const std::string fb = b.fb_map;
 	if (!(b.fb_morte && go_fallback(sd, fb, why)))
 		stop(sd, b, why);
 	return true;
 }
 
-/// Vai caçar o MVP do spawn `sp` (teleporte para um ponto livre do mapa, só ele marcado na lista daquele mapa).
+/// Vai caçar `sp` (teleporte para um ponto livre do mapa). MVP e chefe: marcado na lista daquele mapa. Por abates: `mobs`, sem gravar nada.
 bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 	const int16 m = map_mapname2mapid(sp.map.c_str());
 	if (m < 0)
@@ -7537,27 +7642,136 @@ bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 		stop(sd, old->second, nullptr);
 	Pending p;
 	p.map = sp.map;
-	p.mode = cfg_int(sd, "mvp.modo", 2) == 1 ? 1 : 2;  // 1 automatico (MVP + os marcados do mapa), 2 so o MVP
-	p.mobs = { sp.mob };
+	p.mode = h.tipo == HUNT_ABATES ? 3 : hunt_modo(sd, h.tipo);  // 1 automatico (o alvo + os marcados do mapa), 2 so o alvo
+	p.mobs = h.tipo == HUNT_ABATES ? h.mobs : std::vector<int32>{ sp.mob };
 	p.until = gettick() + 30000;
 	g_pending[sd->status.char_id] = p;
 	h.phase = 1;
 	h.cur = sp;
 	h.since = now;
+	h.vazio = 0;
 	h.fb_sent = false;
 	h.wait_said = false;
 	std::shared_ptr<s_mob_db> db = mob_db.find(sp.mob);
-	say(sd, "[Auto Caca] %s: indo atras de %s em %s.", hunt_kind(sp), db ? db->name.c_str() : "?", sp.map.c_str());
+	if (h.tipo == HUNT_ABATES)
+		say(sd, "[Auto Caca] Por abates: indo para %s (%s).", sp.map.c_str(), h.chefe_vivo ? "o chefe esta vivo" : "completar a contagem");
+	else
+		say(sd, "[Auto Caca] %s: indo atras de %s em %s.", hunt_kind(sp), db ? db->name.c_str() : "?", sp.map.c_str());
 	int16 ax = 0, ay = 0;
-	arrival_cell(m, p.mobs, ax, ay);  // #492: cair onde da para chegar ao MVP/chefe vivo (senao, ao acaso)
+	arrival_cell(m, p.mobs, ax, ay);  // #492: cair onde da para chegar ao alvo vivo (senao, ao acaso)
 	if (sd->m != m && pc_setpos(sd, map_id2index(m), ax, ay, CLR_TELEPORT) != SETPOS_OK) {
 		g_pending.erase(sd->status.char_id);
 		h.phase = 0;
 		h.skip[sp.key] = now + 600000;
-		say(sd, "[Auto Caca] %s: nao foi possivel ir para %s.", hunt_kind(sp), sp.map.c_str());
+		say(sd, "[Auto Caca] nao foi possivel ir para %s.", sp.map.c_str());
 		return false;
 	}
 	return true;
+}
+
+/// Algum dos alvos vivo no mapa? Senao, `volta` = segundos ate o primeiro renascer (0 = nenhum esperando).
+bool abt_algum(int16 m, const std::vector<int32>& mobs, int64& volta) {
+	volta = 0;
+	bool vivo = false;
+	MobScan it(m);
+	for (block_list* bl = it.first(); it.exists() && !vivo; bl = it.next()) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (md->m != m || md->master_id != 0 || std::find(mobs.begin(), mobs.end(), md->mob_id) == mobs.end())
+			continue;
+		if (md->spawn_timer == INVALID_TIMER) {
+			vivo = md->status.hp > 0;
+			continue;
+		}
+		if (const TimerData* td = get_timer(md->spawn_timer); td != nullptr) {
+			const int64 left = std::max<int64>(1, DIFF_TICK(td->tick, gettick()) / 1000);
+			volta = volta == 0 ? left : std::min(volta, left);
+		}
+	}
+	return vivo;
+}
+
+/// No mapa por abates: acabou ali (o chefe caiu, ou nao ha o que fazer agora)? `fim` = a caca de um mapa so terminou.
+bool abt_acabou(map_session_data* sd, MvpHunt& h, Bot& b, t_tick now, bool& fim) {
+	midgard::s_abates_bot e;
+	fim = false;
+	if (!midgard::abates_bot(*sd, h.cur.map, e)) {
+		fim = true;
+		return true;
+	}
+	if (e.ciclos != h.ciclos) {
+		say(sd, "[Auto Caca] Por abates: chefe de %s derrotado.", h.cur.map.c_str());
+		fim = !h.so.empty();
+		return true;
+	}
+	if (e.vivo != h.chefe_vivo) {
+		h.chefe_vivo = e.vivo;
+		h.since = now;
+	}
+	int64 volta = 0;
+	if (abt_algum(e.m, e.alvos, volta))
+		h.vazio = 0;
+	else if (h.vazio == 0)
+		h.vazio = now;
+	h.mobs = e.alvos;
+	b.want = e.alvos;
+	b.hunt_mvp = b.mvp_first = true;
+	if (!h.so.empty())
+		return false;   // voce escolheu este mapa: espera nele o que faltar nascer
+	if (e.vivo && DIFF_TICK(now, h.since) > 15 * 60000) {
+		say(sd, "[Auto Caca] Por abates: o chefe de %s nao caiu em 15 min, pulando por 10 min.", h.cur.map.c_str());
+		h.skip[h.cur.key] = now + 600000;
+		return true;
+	}
+	if (h.vazio != 0 && DIFF_TICK(now, h.vazio) > 60000) {   // os guardioes do labirinto demoram 1 h para renascer
+		const int64 s = std::clamp<int64>(volta + 5, 60, 7200);
+		say(sd, "[Auto Caca] Por abates: em %s falta esperar renascer (%d min); indo para o proximo.", h.cur.map.c_str(), static_cast<int32>((s + 59) / 60));
+		h.skip[h.cur.key] = now + s * 1000;
+		return true;
+	}
+	return false;
+}
+
+/// O mapa por abates da vez: chefe vivo primeiro; depois, fora da espera, onde falta menos. `next` = o que libera antes.
+bool abt_escolhe(map_session_data* sd, MvpHunt& h, int64 unix, t_tick now, MvpSpawn& best, MvpSpawn& next, int64& next_due) {
+	bool achou = false;
+	int64 nota = 0;
+	const std::vector<std::string> want = h.so.empty() ? parse_maps(cfg_str(sd, "abt.lista")) : std::vector<std::string>{ h.so };
+	for (const std::string& mapa : want) {
+		midgard::s_abates_bot e;
+		if (!midgard::abates_bot(*sd, mapa, e) || !e.acesso.empty() || e.alvos.empty())
+			continue;
+		MvpSpawn sp;
+		sp.mob = e.chefe;
+		sp.map = mapa;
+		sp.key = "abt_" + mapa;
+		int64 falta = 0;   // segundos ate poder ir
+		if (h.so.empty()) {
+			if (!e.vivo) {
+				falta = e.espera;
+				if (e.sem_espera && e.fim > 0)
+					falta = std::max(falta, e.fim + static_cast<int64>(abt_volta(sd)) * 60 - unix);
+			}
+			if (const auto sk = h.skip.find(sp.key); sk != h.skip.end())
+				falta = std::max<int64>(falta, DIFF_TICK(sk->second, now) / 1000);
+		}
+		if (falta > 0) {
+			if (next.map.empty() || unix + falta < next_due) {
+				next = sp;
+				next_due = unix + falta;
+			}
+			continue;
+		}
+		const int64 n = e.vivo ? -1 : e.falta;
+		if (achou && n >= nota)
+			continue;
+		achou = true;
+		nota = n;
+		best = sp;
+		h.ciclos = e.ciclos;
+		h.chefe_vivo = e.vivo;
+		h.mobs = e.alvos;
+	}
+	return achou;
 }
 
 void mvph_step(t_tick now) {
@@ -7579,78 +7793,75 @@ void mvph_step(t_tick now) {
 		const int64 unix = static_cast<int64>(time(nullptr));
 		if (h.phase == 1) {
 			if (!running) {
-				say(sd, "[Auto Caca] caca de MVP encerrada (o bot parou).");
-				clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
+				say(sd, "[Auto Caca] %s encerrada (o bot parou).", hunt_keys(h.tipo).nome);
+				mvph_avisa(sd);
 				it = g_mvph.erase(it);
 				continue;
 			}
-			const int16 m = map_mapname2mapid(h.cur.map.c_str());
-			std::shared_ptr<s_mob_db> db = mob_db.find(h.cur.mob);
-			if (!mvp_alive(m, h.cur.mob) && hunt_due(h.cur, unix) > unix) {
-				say(sd, "[Auto Caca] %s: %s derrotado (renasce em %lld min).", hunt_kind(h.cur), db ? db->name.c_str() : "?",
-					static_cast<long long>((hunt_due(h.cur, unix) - unix + 59) / 60));
-				h.phase = 0;
-				stop(sd, bi->second, nullptr);
-			} else if (DIFF_TICK(now, h.since) > 15 * 60000) {
-				say(sd, "[Auto Caca] %s: %s nao apareceu em 15 min, pulando por 10 min.", hunt_kind(h.cur), db ? db->name.c_str() : "?");
-				h.skip[h.cur.key] = now + 600000;
-				h.phase = 0;
-				stop(sd, bi->second, nullptr);
-			} else {
-				++it;
-				continue;
-			}
-		}
-		// fase 0: algum MVP da lista vivo (ou nascendo em 30 s)?
-		const std::vector<int32> want = parse_ids(cfg_str(sd, "mvp.lista"));
-		const MvpSpawn* best = nullptr;
-		const MvpSpawn* same_alive = nullptr;
-		int64 best_due = 0, next_due = 0;
-		const MvpSpawn* next = nullptr;
-		const std::vector<MvpSpawn> all = mvp_spawns();
-		for (const MvpSpawn& sp : all) {
-			if (std::find(want.begin(), want.end(), sp.mob) == want.end() || mvp_off(sp))
-				continue;
-			auto sk = h.skip.find(sp.key);
-			if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
-				continue;
-			const int64 due = mvp_due(sp);
-			if (sp.mob == h.cur.mob && due <= unix && mvp_alive(map_mapname2mapid(sp.map.c_str()), sp.mob))
-				same_alive = &sp;
-			if (due <= unix + 30) {
-				if (best == nullptr || due < best_due) {
-					best = &sp;
-					best_due = due;
+			if (h.tipo == HUNT_ABATES) {
+				bool fim = false;
+				if (!abt_acabou(sd, h, bi->second, now, fim)) {
+					++it;
+					continue;
 				}
-			} else if (next == nullptr || due < next_due) {
-				next = &sp;
-				next_due = due;
+				h.phase = 0;
+				stop(sd, bi->second, fim ? "a caca deste mapa terminou" : nullptr);
+				if (fim) {
+					mvph_avisa(sd);
+					it = g_mvph.erase(it);
+					continue;
+				}
+			} else {
+				const int16 m = map_mapname2mapid(h.cur.map.c_str());
+				std::shared_ptr<s_mob_db> db = mob_db.find(h.cur.mob);
+				if (!mvp_alive(m, h.cur.mob) && hunt_due(h.cur, unix) > unix) {
+					say(sd, "[Auto Caca] %s: %s derrotado (renasce em %lld min).", hunt_kind(h.cur), db ? db->name.c_str() : "?",
+						static_cast<long long>((hunt_due(h.cur, unix) - unix + 59) / 60));
+					h.phase = 0;
+					stop(sd, bi->second, nullptr);
+				} else if (DIFF_TICK(now, h.since) > 15 * 60000) {
+					say(sd, "[Auto Caca] %s: %s nao apareceu em 15 min, pulando por 10 min.", hunt_kind(h.cur), db ? db->name.c_str() : "?");
+					h.skip[h.cur.key] = now + 600000;
+					h.phase = 0;
+					stop(sd, bi->second, nullptr);
+				} else {
+					++it;
+					continue;
+				}
 			}
 		}
-		// #407: sem MVP vivo, os chefes marcados (MVP sempre antes de chefe). Chefe nao tem relogio: vivo e quem nao espera renascer.
-		std::vector<MvpSpawn> chefes;
-		if (same_alive == nullptr && best == nullptr) {
-			chefes = chefe_spawns(want);
-			for (const MvpSpawn& sp : chefes) {
+		// fase 0: alguem da lista vivo (ou, MVP, nascendo em 30 s)?
+		MvpSpawn best, next;
+		bool achou = false, mesmo = false;
+		int64 best_due = 0, next_due = 0;
+		if (h.tipo == HUNT_ABATES)
+			achou = abt_escolhe(sd, h, unix, now, best, next, next_due);
+		else {
+			const std::vector<int32> want = parse_ids(cfg_str(sd, hunt_keys(h.tipo).lista));
+			for (const MvpSpawn& sp : h.tipo == HUNT_MVP ? mvp_spawns() : chefe_spawns(want)) {
+				if (std::find(want.begin(), want.end(), sp.mob) == want.end() || mvp_off(sp))
+					continue;
 				auto sk = h.skip.find(sp.key);
 				if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
 					continue;
 				const int64 due = hunt_due(sp, unix);
-				if (due <= unix) {
-					if (h.cur.chefe && sp.key == h.cur.key)
-						same_alive = &sp;
-					if (best == nullptr) {
-						best = &sp;
+				if (due <= unix + (sp.chefe ? 0 : 30)) {
+					// continua no que ja estava: o mesmo MVP vivo em outro mapa, ou o chefe do mesmo mapa
+					const bool m = due <= unix && (sp.chefe ? sp.key == h.cur.key : sp.mob == h.cur.mob && mvp_alive(map_mapname2mapid(sp.map.c_str()), sp.mob));
+					if (!achou || (m && !mesmo) || (!mesmo && !sp.chefe && due < best_due)) {   // chefe: a ordem em que foram marcados
+						best = sp;
 						best_due = due;
 					}
-				} else if (next == nullptr || due < next_due) {
-					next = &sp;
+					achou = true;
+					mesmo = mesmo || m;
+				} else if (next.map.empty() || due < next_due) {
+					next = sp;
 					next_due = due;
 				}
 			}
 		}
-		if (same_alive != nullptr || best != nullptr) {
-			mvph_go(sd, h, *(same_alive != nullptr ? same_alive : best), now);
+		if (achou) {
+			mvph_go(sd, h, best, now);
 			++it;
 			continue;
 		}
@@ -7658,28 +7869,57 @@ void mvph_step(t_tick now) {
 			h.fb_sent = true;
 			Bot cfgb;
 			load_cfg(sd, cfgb);
-			if (!cfgb.fb_map.empty() && go_fallback(sd, cfgb.fb_map, "nenhum MVP ou chefe da lista vivo agora")) {
+			if (!cfgb.fb_map.empty() && go_fallback(sd, cfgb.fb_map, hunt_keys(h.tipo).nenhum)) {
 				++it;
 				continue;
 			}
 		}
 		if (!running && !h.wait_said) {
 			h.wait_said = true;
-			if (next != nullptr) {
-				std::shared_ptr<s_mob_db> db = mob_db.find(next->mob);
-				say(sd, "[Auto Caca] Nenhum MVP ou chefe da lista vivo agora. Proximo: %s em %s, daqui a %lld min. Esperando.",
-					db ? db->name.c_str() : "?", next->map.c_str(), static_cast<long long>((next_due - unix + 59) / 60));
+			if (!next.map.empty()) {
+				std::shared_ptr<s_mob_db> db = mob_db.find(next.mob);
+				say(sd, "[Auto Caca] %s. Proximo: %s em %s, daqui a %lld min. Esperando.", hunt_keys(h.tipo).nenhum,
+					db ? db->name.c_str() : "?", next.map.c_str(), static_cast<long long>((next_due - unix + 59) / 60));
 			} else {
-				say(sd, "[Auto Caca] Nenhum MVP ou chefe da lista tem spawn conhecido. Esperando.");
+				say(sd, "[Auto Caca] %s.", h.tipo == HUNT_ABATES ? "Nenhum mapa por abates marcado aceita este personagem. Esperando"
+					: h.tipo == HUNT_CHEFE ? "Nenhum chefe da lista tem spawn conhecido. Esperando" : "Nenhum MVP da lista tem spawn conhecido. Esperando");
 			}
 		}
 		++it;
 	}
 }
 
+/// ok|<ligada: 0 a 3>|<mapa da caca de um mapa so>|<MVPs>|<max>|<modo>|<chefes>|<max>|<modo>|<mapas>|<max>|<abt.volta>
 std::string mvph_reply(map_session_data* sd) {
-	return "ok|" + join_ids(parse_ids(cfg_str(sd, "mvp.lista"))) + "|" + std::to_string(cfg_int(sd, "mvp.max", 3)) + "|"
-		+ (g_mvph.count(sd->status.char_id) ? "1" : "0") + "|" + std::to_string(cfg_int(sd, "mvp.modo", 2));
+	hunt_separa(sd);
+	const auto it = g_mvph.find(sd->status.char_id);
+	std::string out = "ok|" + std::to_string(it != g_mvph.end() ? it->second.tipo : 0) + "|" + (it != g_mvph.end() ? it->second.so : "");
+	for (const int32 k : { HUNT_MVP, HUNT_CHEFE })
+		out += "|" + join_ids(parse_ids(cfg_str(sd, hunt_keys(k).lista))) + "|" + std::to_string(hunt_max(sd, k)) + "|" + std::to_string(hunt_modo(sd, k));
+	return out + "|" + join_maps(parse_maps(cfg_str(sd, "abt.lista"))) + "|" + std::to_string(hunt_max(sd, HUNT_ABATES)) + "|" + std::to_string(abt_volta(sd));
+}
+/// Poe (on) ou tira da lista do tipo k os itens separados por virgula.
+void mvph_marca(map_session_data* sd, int32 k, const std::string& itens, bool on) {
+	hunt_separa(sd);
+	if (k == HUNT_ABATES) {
+		std::vector<std::string> l = parse_maps(cfg_str(sd, "abt.lista"));
+		for (const std::string& m : parse_maps(itens)) {
+			l.erase(std::remove(l.begin(), l.end(), m), l.end());
+			if (on)
+				l.push_back(m);
+		}
+		cfg_put_str(sd, "abt.lista", join_maps(l));
+		return;
+	}
+	std::vector<int32> l = parse_ids(cfg_str(sd, hunt_keys(k).lista));
+	for (const int32 id : parse_ids(itens)) {
+		const auto at = std::find(l.begin(), l.end(), id);
+		if (on && at == l.end() && l.size() < static_cast<size_t>(MAX_IGNORE) && mob_db.find(id) != nullptr)
+			l.push_back(id);
+		else if (!on && at != l.end())
+			l.erase(at);
+	}
+	cfg_put_str(sd, hunt_keys(k).lista, join_ids(l));
 }
 
 /// Chamado pelo timer: quem tem pedido e ja chegou no mapa (ha 1,5 s, com o mapa carregado) liga o bot.
@@ -8314,65 +8554,73 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		ui_reply(sd, req, "ok|" + suggest_json(sd, rest != nullptr && rest[0] == 'm'));
 	} else if (strcmp(verb, "mvph") == 0) {
 		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-set") == 0) {
-		int32 mob = 0, on = 0;
-		std::shared_ptr<s_mob_db> db;
-		if (sscanf(rest, "%d %d", &mob, &on) < 2 || (db = mob_db.find(mob)) == nullptr) {
-			ui_reply(sd, req, "erro|monstro invalido");
+	} else if (strncmp(verb, "mvph-", 5) == 0) {
+		// #1592: k = 1 MVPs, 2 Chefes, 3 Por abates
+		//   mvph-set <k> <id ou mapa,...> <0|1> | mvph-limpar <k> | mvph-opt <k> <mortes> <modo; em 3, abt.volta> | mvph-iniciar <k> [mapa] | mvph-parar
+		std::istringstream in(rest != nullptr ? rest : "");
+		int32 k = 0;
+		if (strcmp(verb, "mvph-parar") == 0) {
+			const auto at = g_mvph.find(sd->status.char_id);
+			if (at != g_mvph.end()) {
+				say(sd, "[Auto Caca] %s desligada (o bot continua como esta).", hunt_keys(at->second.tipo).nome);
+				g_mvph.erase(at);
+			}
+			ui_reply(sd, req, mvph_reply(sd));
 			return 0;
 		}
-		std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
-		ids.erase(std::remove(ids.begin(), ids.end(), mob), ids.end());
-		if (on != 0 && ids.size() < static_cast<size_t>(MAX_IGNORE))
-			ids.push_back(mob);
-		cfg_put_str(sd, "mvp.lista", join_ids(ids));
-		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-todos") == 0 || strcmp(verb, "mvph-chefes") == 0) {
-		// soma aos que já estão marcados: "todos os MVPs" mantém os chefes e "todos os chefes" (#404) mantém os MVPs
-		std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
-		auto add = [&ids](int32 id) { if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id); };
-		if (strcmp(verb, "mvph-todos") == 0)
-			for (const MvpSpawn& sp : mvp_spawns())
-				add(sp.mob);
-		else
-			for (const uint32 id : midgard::chefes_main())
-				add(static_cast<int32>(id));
-		if (ids.size() > static_cast<size_t>(MAX_IGNORE))
-			ids.resize(MAX_IGNORE);
-		cfg_put_str(sd, "mvp.lista", join_ids(ids));
-		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-limpar") == 0) {
-		cfg_put_str(sd, "mvp.lista", "");
-		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-opt") == 0) {
-		int32 mx = 3, modo = 0;
-		const int32 got = sscanf(rest, "%d %d", &mx, &modo);
-		if (got < 1 || mx < 0 || mx > 50 || (got == 2 && modo != 1 && modo != 2)) {
-			ui_reply(sd, req, "erro|limite de mortes de 0 a 50");
+		if (!(in >> k) || k < 1 || k > 3) {
+			ui_reply(sd, req, "erro|Pedido invalido.");
 			return 0;
 		}
-		cfg_put_int(sd, "mvp.max", mx);
-		if (got == 2)
-			cfg_put_int(sd, "mvp.modo", modo);
-		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-iniciar") == 0) {
-		if (pc_isdead(sd)) {
-			ui_reply(sd, req, "erro|O personagem esta caido.");
+		if (strcmp(verb, "mvph-set") == 0) {
+			std::string itens;
+			int32 on = 0;
+			if (!(in >> itens >> on)) {
+				ui_reply(sd, req, "erro|Pedido invalido.");
+				return 0;
+			}
+			mvph_marca(sd, k, itens, on != 0);
+		} else if (strcmp(verb, "mvph-limpar") == 0) {
+			hunt_separa(sd);
+			cfg_put_str(sd, hunt_keys(k).lista, "");
+		} else if (strcmp(verb, "mvph-opt") == 0) {
+			int32 mx = 3, modo = 0;
+			if (!(in >> mx >> modo) || mx < 0 || mx > 50 || (k != HUNT_ABATES && modo != 1 && modo != 2) || (k == HUNT_ABATES && (modo < 0 || modo > 10000))) {
+				ui_reply(sd, req, "erro|limite de mortes de 0 a 50");
+				return 0;
+			}
+			cfg_put_int(sd, hunt_keys(k).max, mx);
+			cfg_put_int(sd, hunt_keys(k).modo, modo);
+		} else if (strcmp(verb, "mvph-iniciar") == 0) {
+			std::string mapa;
+			in >> mapa;
+			hunt_separa(sd);
+			midgard::s_abates_bot e;
+			const char* erro = nullptr;
+			if (pc_isdead(sd))
+				erro = "erro|O personagem esta caido.";
+			else if (!mapa.empty() && (k != HUNT_ABATES || !midgard::abates_bot(*sd, mapa, e)))
+				erro = "erro|Mapa desconhecido.";
+			else if (!mapa.empty() && !e.acesso.empty())
+				erro = "erro|Este personagem ainda nao pode entrar nesse mapa.";
+			else if (mapa.empty() && cfg_str(sd, hunt_keys(k).lista).empty())
+				erro = "erro|Marque pelo menos um (botao do robo na lista).";
+			if (erro != nullptr) {
+				ui_reply(sd, req, erro);
+				return 0;
+			}
+			g_prep.erase(sd->status.char_id);
+			g_pending.erase(sd->status.char_id);
+			MvpHunt h;
+			h.tipo = k;
+			h.so = mapa;
+			g_mvph[sd->status.char_id] = h;   // so uma por vez: esta toma o lugar da que estivesse ligada
+			ensure_timer();
+			say(sd, "[Auto Caca] %s ligada.", hunt_keys(k).nome);
+		} else {
+			ui_reply(sd, req, "erro|Pedido desconhecido.");
 			return 0;
 		}
-		if (parse_ids(cfg_str(sd, "mvp.lista")).empty()) {
-			ui_reply(sd, req, "erro|Marque pelo menos um MVP ou chefe (botao do robo na lista).");
-			return 0;
-		}
-		g_prep.erase(sd->status.char_id);
-		g_pending.erase(sd->status.char_id);
-		g_mvph[sd->status.char_id] = MvpHunt{};
-		ensure_timer();
-		say(sd, "[Auto Caca] caca de MVP ligada.");
-		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-parar") == 0) {
-		if (g_mvph.erase(sd->status.char_id) > 0)
-			say(sd, "[Auto Caca] caca de MVP desligada (o bot continua como esta).");
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "fila") == 0) {
 		ui_reply(sd, req, fila_reply(sd));
@@ -8479,7 +8727,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		if (g_prep.erase(sd->status.char_id) > 0)
 			say(sd, "[Auto Caca] preparo cancelado: pedido seu.");
 		if (g_mvph.erase(sd->status.char_id) > 0) {
-			say(sd, "[Auto Caca] caca de MVP desligada: pedido seu.");
+			say(sd, "[Auto Caca] caca desligada: pedido seu.");
 			clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
 		}
 		g_pending.erase(sd->status.char_id);
@@ -8561,6 +8809,16 @@ std::vector<uint16> autocaca_rotation(map_session_data* sd) {
 		if (s.on && s.id != 0 && std::find(out.begin(), out.end(), s.id) == out.end())
 			out.push_back(s.id);
 	return out;
+}
+
+std::string autocaca_test_caca(map_session_data* sd, int64 now) {
+	using namespace autocaca;
+	mvph_step(static_cast<t_tick>(now));
+	pending_step(static_cast<t_tick>(now));
+	const auto it = g_mvph.find(sd->status.char_id);
+	if (it == g_mvph.end())
+		return "-|||" + mvph_reply(sd);
+	return std::to_string(it->second.phase) + "|" + it->second.cur.map + "|" + join_ids(it->second.mobs) + "|" + mvph_reply(sd);
 }
 
 std::string autocaca_test_turno(map_session_data* sd) {

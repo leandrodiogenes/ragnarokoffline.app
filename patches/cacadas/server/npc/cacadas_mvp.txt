@@ -403,6 +403,7 @@ function	script	F_CCM_Clean	{
 // Estado de todos: "ok|agora|i:mob:mapa:estado:nasce:morte:abates:matador:nasceu~..."
 // estado: 1 vivo, 0 morto (esperando), 2 desligado, 3 mapa inexistente,
 // 4 outro do grupo está vivo, 5 nasce por abates ("nasce" = abates feitos; na espera também conta).
+// No fim, para a janela: respawn mínimo e máximo em segundos, já com o tempo do admin e o $ccm_mul (#1591; 0 = nasce por abates).
 // Grupo morto: todos mostram a mesma hora (quem foi sorteado só se sabe quando nasce).
 function	script	F_CCM_State	{
 	.@now = gettimetick(2);
@@ -437,6 +438,12 @@ function	script	F_CCM_State	{
 		if (getarg(0, 0))  // admin: + x, y, área, tempo padrão (s), variação, tempo próprio (min), "onde conta.carta" (só MVP criado)
 			.@o$ += ":" + $@ccm_x[.@i] + ":" + $@ccm_y[.@i] + ":" + $@ccm_xs[.@i] + ":" + $@ccm_ys[.@i]
 				+ ":" + $@ccm_d1[.@i] + ":" + $@ccm_d2[.@i] + ":" + getd("$ccm_m_" + .@k$) + ":" + $@ccm_fl$[.@i];
+		else {
+			.@t = getd("$ccm_m_" + .@k$) * 60;
+			if (.@t < 1) .@t = $@ccm_d1[.@i];
+			if ($@ccm_bykill[.@i]) .@o$ += ":0:0";
+			else .@o$ += ":" + (.@t * $ccm_mul / 100) + ":" + ((.@t + $@ccm_d2[.@i]) * $ccm_mul / 100);
+		}
 	}
 	freeloop(0);
 	return "ok|" + .@now + "|" + .@o$;

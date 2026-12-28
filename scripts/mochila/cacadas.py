@@ -38,7 +38,7 @@ def apply(root, rb):
     # janela + painel admin (+ módulo compartilhado entre os dois)
     for name in ("CacadasWindow.js", "CacadasWindow.html", "CacadasWindow.css",
                  "CacadasAdmin.js", "CacadasAdmin.html", "CacadasAdmin.css", "CacadasShared.js",
-                 "CacadasArena.js"):
+                 "CacadasArena.js", "CacadasAbates.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     # Épico 57: cartão de carta compartilhado (aba Fragmentos; o Álbum migra depois)
     tile = rb / "src/UI/Components/CartaTile"
@@ -69,6 +69,19 @@ def apply(root, rb):
         s, "Quest.append();",
         "\n\t\tcacadasArena.mapReady();",
         "cacadasArena.mapReady();", "MapEngine.js")
+    # Épico 96 (#1594): widget dos MVPs por abates (aparece sozinho nos mapas deles).
+    s, _ = _insert_after(
+        s, "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
+        "\nimport { cacadasAbates } from 'UI/Components/CacadasWindow/CacadasWindow.js';",
+        "{ cacadasAbates }", "MapEngine.js")
+    s, _ = _insert_after(
+        s, "CompanionPanel.prepare();",
+        "\n\t\t\tcacadasAbates.prepare();",
+        "cacadasAbates.prepare();", "MapEngine.js")
+    s, _ = _insert_after(
+        s, "Quest.append();",
+        "\n\t\tcacadasAbates.mapReady();",
+        "cacadasAbates.mapReady();", "MapEngine.js")
     # O ícone e o rastreador voltam a cada mapa pronto (o warp desmonta tudo).
     s, _ = _insert_after(
         s, "Quest.append();",
@@ -104,5 +117,9 @@ def apply(root, rb):
         s, "\tItemInfo: TOP_LEFT,",
         "\n\tCacadasArena: TOP_LEFT,",
         "CacadasArena: TOP_LEFT", "UIScale.js")
+    s, _ = _insert_after(
+        s, "\tItemInfo: TOP_LEFT,",
+        "\n\tCacadasAbates: TOP_LEFT,",
+        "CacadasAbates: TOP_LEFT", "UIScale.js")
     path.write_text(s, encoding="utf-8")
     print("installed Cacadas window + HUD icon + tracker + admin panel")

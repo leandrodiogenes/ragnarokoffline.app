@@ -349,3 +349,9 @@
 #CacadasAdmin .ca-mr-own, #CacadasAdmin .ca-mr-acts { display: flex; align-items: center; gap: 4px; }
 #CacadasAdmin .ca-mr-count { display: flex; align-items: center; gap: 4px; }
 #CacadasAdmin .ca-mr-kills { color: var(--ui-tx); text-align: right; }
+
+/* MVPs por abates (#1590) */
+#CacadasAdmin .ca-ab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; padding: 8px 10px; background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); border-radius: 7px; }
+#CacadasAdmin .ca-ab-t { color: var(--ui-gold); }
+#CacadasAdmin .ca-ab-grid { flex: 1 1 100%; display: grid; grid-template-columns: minmax(160px, 300px) repeat(6, auto); justify-content: start; align-items: center; gap: 4px 8px; }
+#CacadasAdmin .ca-ab-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

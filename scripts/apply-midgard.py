@@ -915,8 +915,17 @@ add_once(custom / 'script.inc', 'BUILDIN_FUNC(abates_api)', '''
 #include "../map/midgard/abates.hpp"
 BUILDIN_FUNC(abates_api)
 {
-	script_pushint64(st, midgard::abates_api(script_getstr(st, 2), script_hasdata(st, 3) ? script_getstr(st, 3) : ""));
+	script_pushint64(st, midgard::abates_api(script_getstr(st, 2), script_hasdata(st, 3) ? script_getstr(st, 3) : "", map_id2sd(st->rid)));
 	return SCRIPT_CMD_SUCCESS;
+}
+''')
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(abatesui)', 'ACMD_DEF(abatesui), // Midgard: MVPs por abates, janela')
+add_once(custom / 'atcommand.inc', 'Marker: atcommand_midgard_abatesui */', '''
+/* @abatesui -- MVPs por abates nas Cacadas e no widget (#1590, #1594). Marker: atcommand_midgard_abatesui */
+#include "../map/midgard/abates.hpp"
+ACMD_FUNC(abatesui)
+{
+	return midgard::abates_ui(fd, sd, message);
 }
 ''')
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(abates)', 'ACMD_DEF(abates), // Midgard: MVPs por abates')

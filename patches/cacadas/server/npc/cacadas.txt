@@ -760,6 +760,33 @@ OnRequest:
 			warp .@mp$, 0, 0;
 			end;
 		}
+	} else if (.@op$ == "abwarp") {
+		// abwarp <mapa> [chefe] (#1590, #1594): teleporte para um mapa por abates, só para quem já pode entrar nele (as Ilusões não
+		// aceitam teleporte comum). "chefe" = ao lado do chefe vivo.
+		.@mp$ = .@atcmd_parameters$[2];
+		.@x = 0; .@y = 0;
+		if (.@atcmd_parameters$[3] == "chefe") {
+			.@x = abates_api("x", .@mp$);
+			.@y = abates_api("y", .@mp$);
+		}
+		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
+		else if (abates_api("total", .@mp$) < 1) .@out$ = "err|Mapa desconhecido.";
+		else if (!abates_api("acesso", .@mp$)) .@out$ = "err|Este personagem ainda não pode entrar nesse mapa.";
+		else if (.@atcmd_parameters$[3] == "chefe" && .@x < 1) .@out$ = "err|O chefe não está vivo agora.";
+		else if (Hp < 1) .@out$ = "err|Você está caído.";
+		else if (strcharinfo(3) != .@mp$ && getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
+		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
+		else {
+			if (.tp_cost > 0) Zeny -= .tp_cost;
+			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
+			callsub S_Reply, .@req, "ok|warp|" + .@mp$;
+			if (.@x > 0) {   // sem lugar livre em volta: a própria célula do chefe
+				getfreecell .@mp$, .@fx, .@fy, .@x, .@y, 4, 4, 0;
+				if (.@fx > 0) { .@x = .@fx; .@y = .@fy; }
+			}
+			warp .@mp$, .@x, .@y;
+			end;
+		}
 	} else if (.@op$ == "fragtrade") {
 		.@mob = atoi(.@atcmd_parameters$[2]);
 		.@have = getd("#ccf_" + .@mob);

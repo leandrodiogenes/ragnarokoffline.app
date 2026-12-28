@@ -7257,6 +7257,94 @@ void midgard_selftest() {
 		mata("iz_d04_i", 20803, 3);
 		abates_passo(agora);
 		check("abates: admin tira o chefe e ele nao volta", abates_api("vivo", "iz_d04_i") == 20811 && abates_api("tira", "iz_d04_i") == 1 && (abates_passo(agora), abates_api("vivo", "iz_d04_i") == 0));
+		{   // janela, acesso e as três caças do bot (#1590 a #1593)
+			const auto diz = [&](const char* q) { return midgard::ui_last_reply.find(q) != std::string::npos; };
+			abates_ui(0, sd, "1 lista");
+			ShowInfo("MGT abates lista: %s\n", midgard::ui_last_reply.c_str());
+			int32 mapas = 0;
+			for (size_t at = 0; (at = midgard::ui_last_reply.find("{\"m\":\"", at)) != std::string::npos; ++at) ++mapas;
+			check("abates: a janela recebe os 9 mapas", mapas == 9 && diz("\"m\":\"lhz_dun_n\",\"c\":1,\"meta\":110,\"rod\":4"));
+			map_addiddb(sd);   // online: a caça do bot procura o personagem pelo número dele
+			const int32 lv = sd->status.base_level;
+			s_abates_bot e;
+			sd->status.base_level = 159;
+			const bool fora = abates_bot(*sd, "com_d02_i", e) && !e.acesso.empty();
+			sd->status.base_level = 260;
+			const bool dentro = abates_bot(*sd, "com_d02_i", e) && e.acesso.empty() && abates_bot(*sd, "lhz_dun_n", e) && e.acesso.empty();
+			const bool livre = abates_bot(*sd, "tur_d04_i", e) && e.acesso.empty() && abates_api("acesso", "ant_d02_i", sd) == 1;
+			sd->status.base_level = 149;
+			const bool fraco = abates_bot(*sd, "tur_d04_i", e) && e.acesso == "nível 150";
+			sd->status.base_level = 260;
+			check("abates: de fabrica basta o nivel, sem a quest", livre && fraco);
+			set_config_int("abates", "quest", 1, "teste");
+			const bool sem = abates_bot(*sd, "tur_d04_i", e) && !e.acesso.empty();
+			pc_setregistry(sd, add_str("ill_turtle"), 1);
+			check("abates: com a opcao ligada, a quest volta a ser exigida", fora && dentro && sem && abates_bot(*sd, "tur_d04_i", e) && e.acesso.empty() && abates_api("acesso", "tur_d04_i", sd) == 1 && abates_api("acesso", "ant_d02_i", sd) == 0);
+
+			autocaca_ui_atcommand(0, sd, "1 mvph-set 1 1039,3220,1096 1");
+			const std::string l1 = autocaca_test_caca(sd, gettick());
+			ShowInfo("MGT caca: %s\n", l1.c_str());
+			check("bot: a lista antiga se divide em MVPs, chefes e abates", l1.find("|1039|") != std::string::npos && l1.find("|1096|") != std::string::npos && l1.find("|lhz_dun_n|") != std::string::npos);
+			autocaca_ui_atcommand(0, sd, "1 mvph-set 3 lhz_dun_n 0");
+			autocaca_ui_atcommand(0, sd, "1 mvph-set 3 tur_d04_i,ant_d02_i 1");
+			const block_list* prev0 = sd->prev;
+			const int16 m1 = sd->m;
+			const bool ativo = sd->state.active;
+			abates_api("tira", "tur_d04_i");
+			abates_passo(agora);
+			abates_api("tira", "tur_d04_i");
+			for (const int32 id : { 3799, 3800, 3801, 3802, 3803 }) mata("tur_d04_i", id, 100);
+			const auto grupo_antes = sd->group;
+			sd->group = player_group_db.find(99);
+			abates_cmd(0, sd, "espera tur_d04_i 120");   // os testes de cima adiantam o relógio e já tinham acabado com a espera
+			sd->m = map_mapname2mapid("tur_d04_i");   // já está no mapa: o bot não precisa teleportar o personagem de mentira
+			sd->state.active = 1;
+			autocaca_ui_atcommand(0, sd, "1 mvph-iniciar 3");
+			int64 rel = gettick() + 5000;
+			const std::string espera = autocaca_test_caca(sd, rel);
+			ShowInfo("MGT caca espera: %s\n", espera.c_str());
+			check("bot: mapa em espera fica para depois, e o sem acesso nem conta", espera.rfind("0|", 0) == 0 && espera.find("|ok|3|") != std::string::npos);
+			abates_cmd(0, sd, "espera tur_d04_i 0");
+			rel += 3000;
+			const std::string vai = autocaca_test_caca(sd, rel);
+			rel += 2000;
+			autocaca_test_caca(sd, rel);
+			rel += 2000;
+			autocaca_test_caca(sd, rel);
+			ShowInfo("MGT caca vai: %s (%s)\n", vai.c_str(), autocaca_estado(sd->status.char_id));
+			check("bot: vai completar a contagem, com os cinco tipos", vai.rfind("1|tur_d04_i|3799,3800,3801,3802,3803|", 0) == 0);
+			mata("tur_d04_i", 3799, 25);
+			rel += 3000;
+			const std::string menos = autocaca_test_caca(sd, rel);
+			check("bot: tipo completo deixa de ser alvo", menos.rfind("1|tur_d04_i|3800,3801,3802,3803|", 0) == 0);
+			for (const int32 id : { 3800, 3801, 3802, 3803 }) mata("tur_d04_i", id, 25);
+			abates_passo(agora);
+			rel += 3000;
+			const std::string chefe = autocaca_test_caca(sd, rel);
+			check("bot: com o chefe vivo, so ele e o alvo", chefe.rfind("1|tur_d04_i|3804|", 0) == 0);
+			const bool caiu = mata_chefe();
+			rel += 3000;
+			const std::string fim = autocaca_test_caca(sd, rel);
+			ShowInfo("MGT caca fim: %s\n", fim.c_str());
+			check("bot: chefe morto, larga o mapa em espera e aguarda o proximo", caiu && fim.rfind("0|tur_d04_i|", 0) == 0 && !autocaca_is_hunting(sd->status.char_id));
+			autocaca_ui_atcommand(0, sd, "1 mvph-iniciar 2");
+			check("bot: ligar outra caca desliga a anterior", autocaca_test_caca(sd, rel).find("|ok|2|") != std::string::npos);
+			autocaca_ui_atcommand(0, sd, "1 mvph-iniciar 3 ant_d02_i");
+			check("bot: sem acesso, o Ir cacar recusa", autocaca_test_caca(sd, rel).find("|ok|2|") != std::string::npos);
+			autocaca_ui_atcommand(0, sd, "1 off");
+			for (const char* q : { "1 mvph-limpar 1", "1 mvph-limpar 2", "1 mvph-limpar 3" }) autocaca_ui_atcommand(0, sd, q);
+			sd->m = m1;
+			sd->state.active = ativo;
+			sd->status.base_level = lv;
+			sd->group = grupo_antes;
+			pc_setregistry(sd, add_str("ill_turtle"), 0);
+			set_config_int("abates", "quest", 0, "teste");
+			map_deliddb(sd);
+			check("bot: o personagem de teste volta como estava", sd->prev == prev0);
+			const std::string ch = chefes_list(sd);
+			check("chefes: a janela recebe o respawn minimo e maximo", ch.find(",1,") != std::string::npos && std::count(ch.begin(), ch.end(), '[') > 50);
+			ShowInfo("MGT chefes: %s\n", ch.substr(0, 400).c_str());
+		}
 		sd->type = tipo_antes;
 	}
 	{  // Banco (#1424): item que o script põe no chão conta como caminho
