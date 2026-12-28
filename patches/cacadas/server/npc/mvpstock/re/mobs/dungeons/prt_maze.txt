@@ -122,38 +122,9 @@ prt_mz03_i	monster	Chaotic Silvano	20523,1,3600000,0,"prt_mz03_i_boss::OnMobDead
 prt_mz03_i	monster	Chaotic Cecilia	20524,1,3600000,0,"prt_mz03_i_boss::OnMobDead"
 
 -	script	prt_mz03_i_boss	-1,{
+// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)
 	end;
 OnMobDead:
 	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
-	if (playerattached() < 1)
-		end;
-	if (.boss_spawn || .cooldown || .count[killedrid] == 1)
-		end;
-	.count[killedrid] = 1;
-
-	if (.count[20521] == 1 && .count[20522] == 1 && .count[20523] == 1 && .count[20524] == 1) {
-		.boss_spawn = true;
-		.count[20521] = 0;
-		.count[20522] = 0;
-		.count[20523] = 0;
-		.count[20524] = 0;
-		killmonster "prt_mz03_i", "prt_mz03_i_boss::OnBossDeath";
-		mapannounce "prt_mz03_i", "A terrible presence has descended from beyond the chaos of the deep abyss.", bc_map, 0x70dbdb;
-		getunitdata( killedgid, .@data );
-		monster "prt_mz03_i", .@data[UMOB_X], .@data[UMOB_Y], "--ja--", 20520,1, "prt_mz03_i_boss::OnBossDeath";	// ILL_BAPHOMET
-		end;
-	}
-	end;
-OnBossDeath:
-	mapannounce "prt_mz03_i", "The Invincible state of Chaos Baphomet has been lifted.", bc_map, 0x70dbdb;
-	killmonster "prt_mz03_i", "prt_mz03_i_boss::OnBossDeath";
-	.boss_spawn = false;
-	.cooldown = true;
-	initnpctimer;
-	end;
-
-OnTimer7200000:
-	.cooldown = false;
-	stopnpctimer;
 	end;
 }

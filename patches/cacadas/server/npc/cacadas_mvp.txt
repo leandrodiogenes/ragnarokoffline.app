@@ -15,7 +15,8 @@
 // Tabela (gerada): F_CCM_Table -> $@ccm_map$/x/y/xs/ys/mob/d1/d2/key$.
 // Grupos ($@ccm_grp$ = NPC do servidor que cria o MVP; #144): um vivo por vez. O
 // sorteado é o único com $ccm_n_ de verdade; os outros ficam com 2147483647, que o
-// bot lê como "não vai nascer". $@ccm_bykill = nasce por abates (lhz_dun_n), não por tempo.
+// bot lê como "não vai nascer". $@ccm_bykill = nasce por abates (lhz_dun_n), não por tempo: quem conta, espera e cria o MVP é o
+// map-server (midgard/abates.hpp, #1589), que avisa o NPC `abates`, no fim deste arquivo.
 // MVPs criados no Editor de monstros (#1139): o map-server entrega a lista em $@mgo_row$[] ("monstro|mapa|segundos|quantos|
 // onde conta|carta|nível|nome", total em $@mgo_n - 1) e chama OnOwn; F_CCM_Own refaz as linhas depois de $@ccm_base e os
 // MVPs do fim de $@cc_mvp. Um spawn por MVP, com a chave "<mapa>_<monstro>_<n>": o relógio e o tempo próprio valem como nos outros.
@@ -247,14 +248,14 @@ function	script	F_CCM_Groups	{
 	return;
 }
 
-// O script de um grupo por abates criou o MVP: getarg = grupo, monstro, GID.
+// O map-server criou o MVP de um grupo por abates: getarg = grupo, monstro, GID, voltou (1 = já estava vivo antes do reinício).
 function	script	F_CCM_Born	{
 	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++)
 		if ($@ccm_grp$[.@i] == getarg(0) && $@ccm_mob[.@i] == getarg(1)) break;
 	if (.@i >= getarraysize($@ccm_mob) || getarg(2) < 1) return;
 	$@ccm_gid[.@i] = getarg(2);
-	$@ccm_prog = 0;
 	callfunc "F_CCM_Only", .@i, 0;
+	if (getarg(3, 0)) return;
 	setd "$ccm_s_" + $@ccm_key$[.@i], gettimetick(2);
 	$@ccm_nt$ = $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i];
 	callfunc "F_CCM_Flush";
@@ -371,7 +372,9 @@ function	script	F_CCM_Remove	{
 	if (!.@f1) setmapflag .@m$, MF_NOMOBLOOT;
 	if (!.@f2) setmapflag .@m$, MF_NOMVPLOOT;
 	$@ccm_rm = .@g;
+	if ($@ccm_bykill[.@i]) abates_api "tira", .@m$;  // senão ele volta: só some quando alguém mata
 	if (unitexists(.@g)) unitkill .@g;
+	if ($@ccm_bykill[.@i]) callfunc "F_CCM_Dead", .@g, "";
 	if (!.@f1) removemapflag .@m$, MF_NOMOBLOOT;
 	if (!.@f2) removemapflag .@m$, MF_NOMVPLOOT;
 	if ($@ccm_gid[.@i] == .@g) {  // o evento não rodou: fecha à mão
@@ -399,7 +402,7 @@ function	script	F_CCM_Clean	{
 
 // Estado de todos: "ok|agora|i:mob:mapa:estado:nasce:morte:abates:matador:nasceu~..."
 // estado: 1 vivo, 0 morto (esperando), 2 desligado, 3 mapa inexistente,
-// 4 outro do grupo está vivo, 5 nasce por abates ("nasce" = abates feitos, ou -hora em que a contagem volta).
+// 4 outro do grupo está vivo, 5 nasce por abates ("nasce" = abates feitos; na espera também conta).
 // Grupo morto: todos mostram a mesma hora (quem foi sorteado só se sabe quando nasce).
 function	script	F_CCM_State	{
 	.@now = gettimetick(2);
@@ -425,7 +428,7 @@ function	script	F_CCM_State	{
 		else if ($@ccm_grp$[.@i] != "" && .@galive) .@st = 4;
 		else if ($@ccm_bykill[.@i]) {
 			.@st = 5;
-			.@next = ($@ccm_pause > .@now) ? -$@ccm_pause : $@ccm_prog;
+			.@next = abates_api("feitos", $@ccm_map$[.@i]);
 		} else if ($@ccm_grp$[.@i] != "") .@next = .@gnext;
 		if (.@st == 2 || .@st == 4) .@next = 0;
 		.@o$ += (.@i ? "~" : "") + .@i + ":" + $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i] + ":" + .@st
@@ -525,4 +528,49 @@ function	script	F_CCM_Admin	{
 		return "warp|" + $@ccm_map$[.@i] + "|" + .@x + "|" + .@y;
 	}
 	return "err|Pedido desconhecido.";
+}
+
+// =============================================================================
+// MVPs por abates (#1589): lhz_dun_n e as Ilusões. A contagem, a espera e o chefe são do map-server e ficam no banco
+// (midgard/abates.hpp). Este NPC liga o controle e faz o que é do mapa: anúncios, vez da Luanda e NPCs da Bomi.
+// O nome não pode começar com "cacadas_": o Bestiário deixa de fora os chefes desses eventos.
+// $@ab_volta = 1: o chefe já estava vivo (reinício do servidor, ou sumiu sem ninguém matar). Volta sem anúncio.
+// =============================================================================
+-	script	abates	-1,{
+	end;
+
+OnInit:
+	abates_api "liga";
+	end;
+
+OnMorto:  // evento dos chefes; quem trata a morte é o map-server
+	end;
+
+OnNasceu:
+	.@m$ = $@ab_map$;
+	if (.@m$ == "lhz_dun_n") callfunc "F_CCM_Born", .@m$, $@ab_mob, $@ab_gid, $@ab_volta;
+	if (.@m$ == "gef_d01_i") {  // com o Dracula vivo a Bomi dorme no caixão; o script dele a acorda na morte
+		disablenpc "Wizard#ilgf01";
+		enablenpc "Wizard#ilgf001";
+		disablenpc "Dracula#ilgf02";
+	}
+	if ($@ab_volta) end;
+	if (.@m$ == "lhz_dun_n") mapannounce .@m$, "Voice of Reaper: It's been a while.", bc_map;
+	else if (.@m$ == "tur_d04_i") mapannounce .@m$, "Ominous Turtle General : Who interferes with my authority!!!", bc_map, 0x70dbdb;
+	else if (.@m$ == "ant_d02_i") mapannounce .@m$, "An inaudible noise approaches...", bc_map, 0x70dbdb;
+	else if (.@m$ == "pay_d03_i") mapannounce .@m$, "Angry Moonlight Flower: Who dares bully us again? They're in a lot of trouble!", bc_map, 0x70dbdb;
+	else if (.@m$ == "prt_mz03_i") mapannounce .@m$, "A terrible presence has descended from beyond the chaos of the deep abyss.", bc_map, 0x70dbdb;
+	else if ($@ab_mob == 20273) mapannounce .@m$, "Ancient Tao Gunka: Is it time to show off your megalithic power?", bc_map, 0x70DBDB;
+	else if ($@ab_mob == 20277) mapannounce .@m$, "Ancient Wootan Defender: I guess I'll have to step in after all these useless guys.", bc_map, 0x70DBDB;
+	end;
+
+OnMorreu:
+	.@m$ = $@ab_map$;
+	if (.@m$ == "lhz_dun_n") {
+		callfunc "F_CCM_Dead", $@ab_gid, $@ab_quem$;
+		mapannounce .@m$, "Voice of Reaper: See you soon.", bc_map, 0x00FF00;
+	}
+	else if (.@m$ == "prt_mz03_i") mapannounce .@m$, "The Invincible state of Chaos Baphomet has been lifted.", bc_map, 0x70dbdb;
+	else if (.@m$ == "com_d02_i") donpcevent "illusion_luanda::OnVirou";
+	end;
 }

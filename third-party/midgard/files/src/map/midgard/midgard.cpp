@@ -61,6 +61,7 @@
 #include "ferreiro.hpp"
 #include "tecelao.hpp"
 #include "forge.hpp"
+#include "abates.hpp"
 #include "album.hpp"
 #include "armario.hpp"
 #include "banco.hpp"
@@ -1066,6 +1067,14 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`id`)"
 			") ENGINE=InnoDB AUTO_INCREMENT=970001 DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 61, "MVPs por abates: contagem, espera e chefe vivo", {   // abates.hpp (#1589); um texto por mapa
+			"CREATE TABLE IF NOT EXISTS `midgard_abates` ("
+			" `mapa` varchar(24) NOT NULL,"
+			" `estado` text NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`mapa`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1397,6 +1406,7 @@ void init() {
 	treino_init();
 	motor_init();  // dungeons próprias (#1415)
 	dpsmeter_init();
+	abates_init();  // MVPs por abates (#1589): lê o banco; só trabalha depois do abates_api("liga") do NPC
 	loot_init();
 	lootf_init();
 	skill_builds_init();
@@ -1452,6 +1462,7 @@ void final() {
 	treino_final();
 	motor_final();
 	dpsmeter_final();
+	abates_final();
 	loot_final();
 	lootf_final();
 	caixa_final();

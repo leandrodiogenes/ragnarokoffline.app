@@ -43,6 +43,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
 #include "../storage.hpp"
+#include "abates.hpp"
 #include "affix_rule.hpp"
 #include "album.hpp"
 #include "bossnia.hpp"
@@ -7107,6 +7108,156 @@ void midgard_selftest() {
 		sd->battle_status = era.bs;
 		sd->type = era.type;
 		sd->id = era.id;
+	}
+	{  // MVPs por abates (#1589): a contagem, a espera e o chefe vivo aguentam reinício, sumiço e morte sem ninguém
+		using namespace midgard;
+		const auto reg = [](const char* v) { return static_cast<int32>(mapreg_readreg(add_str(v))); };
+		const auto monstro = [](const char* mapa, int32 id, const char* ev) { return map_id2md(mob_once_spawn(nullptr, map_mapname2mapid(mapa), 0, 0, "--ja--", id, 1, ev, SZ_SMALL, AI_NONE)); };
+		static spawn_data natural;   // só para o monstro parecer nascido no mapa
+		const bl_type tipo_antes = sd->type;
+		sd->type = BL_PC;
+		const auto mata = [&](const char* mapa, int32 id, int32 n) {
+			mob_data* md = monstro(mapa, id, mapa == std::string("com_d02_i") ? ("illusion_luanda::OnMob" + std::to_string(id)).c_str() : "");
+			if (md == nullptr) return;
+			if (md->npc_event[0] == '\0') md->spawn = &natural;
+			for (int32 i = 0; i < n; ++i) abates_morte(*md, sd, sd, false);
+			md->spawn = nullptr;
+			unit_free(md, CLR_OUTSIGHT);
+		};
+		const auto mata_chefe = [&]() {
+			mob_data* md = map_id2md(reg("$@ab_gid"));
+			if (md == nullptr) return false;
+			abates_morte(*md, sd, sd, false);
+			unit_free(md, CLR_OUTSIGHT);
+			return true;
+		};
+		const int64 agora = static_cast<int64>(time(nullptr));
+		check("abates: ligado pelo NPC nos 11 mapas", abates_api("liga", "") == 11);
+		for (const int32 id : { 3799, 3800, 3801, 3802, 3803 }) mata("tur_d04_i", id, 124);
+		abates_passo(agora);
+		check("abates: 124 de cada nao chamam o chefe", abates_api("feitos", "tur_d04_i") == 620 && abates_api("vivo", "tur_d04_i") == 0);
+		for (const int32 id : { 3799, 3800, 3801, 3802 }) mata("tur_d04_i", id, 50);
+		abates_passo(agora);
+		check("abates: sobra de um tipo nao compensa outro", abates_api("feitos", "tur_d04_i") == 624 && abates_api("vivo", "tur_d04_i") == 0);
+		{
+			mob_data* escravo = monstro("tur_d04_i", 3803, "");
+			escravo->master_id = 1;
+			abates_morte(*escravo, sd, sd, false);
+			escravo->master_id = 0;
+			abates_morte(*escravo, sd, sd, false);
+			unit_free(escravo, CLR_OUTSIGHT);
+			check("abates: escravo e invocado nao contam", abates_api("feitos", "tur_d04_i") == 624);
+		}
+		abates_passo(agora + 11);   // grava
+		const std::string meio = abates_texto("tur_d04_i");
+		abates_rele();
+		check("abates: a contagem volta do banco", abates_texto("tur_d04_i") == meio && abates_api("feitos", "tur_d04_i") == 624);
+		mata("tur_d04_i", 3803, 1);
+		abates_passo(agora);
+		const int32 g1 = reg("$@ab_gid");
+		check("abates: meta completa, o chefe nasce e o NPC fica sabendo", abates_api("vivo", "tur_d04_i") == 3804 && map_id2md(g1) != nullptr && map_id2md(g1)->mob_id == 3804 && reg("$@ab_volta") == 0);
+		mata("tur_d04_i", 3799, 5);
+		check("abates: com o chefe vivo nada muda", abates_api("feitos", "tur_d04_i") == 625);
+		mob_dead(map_id2md(g1), nullptr, 0);   // morte de verdade, sem jogador nenhum
+		abates_passo(agora);
+		const int32 g2 = reg("$@ab_gid");
+		check("abates: morto sem ninguem, o chefe volta", g2 != g1 && map_id2md(g2) != nullptr && reg("$@ab_volta") == 1 && abates_api("vivo", "tur_d04_i") == 3804);
+		const int16 cx = map_id2md(g2)->x, cy = map_id2md(g2)->y;
+		{ midgard::kill_ignore_scope gm; status_kill(map_id2md(g2)); }   // @killmonster
+		abates_passo(agora);
+		const int32 g3 = reg("$@ab_gid");
+		check("abates: @killmonster nao encerra, e ele volta no mesmo lugar", g3 != g2 && map_id2md(g3) != nullptr && map_id2md(g3)->x == cx && map_id2md(g3)->y == cy);
+		unit_free(map_id2md(g3), CLR_OUTSIGHT);
+		abates_rele();   // reinício com ele vivo
+		check("abates: reinicio com o chefe vivo", abates_api("vivo", "tur_d04_i") == 3804);
+		abates_passo(agora);
+		check("abates: depois do reinicio ele esta no mapa", reg("$@ab_gid") != g3 && map_id2md(reg("$@ab_gid")) != nullptr && map_id2md(reg("$@ab_gid"))->status.hp == map_id2md(reg("$@ab_gid"))->status.max_hp);
+		status_damage(sd, map_id2md(reg("$@ab_gid")), 1000000000, 0, 0, 0, 0, 0);   // o jogador mata, pelo mob_dead
+		check("abates: morto por jogador, zera e comeca a espera", abates_api("vivo", "tur_d04_i") == 0 && abates_api("feitos", "tur_d04_i") == 0 && abates_api("espera", "tur_d04_i") > 7100);
+		for (const int32 id : { 3799, 3800, 3801, 3802, 3803 }) mata("tur_d04_i", id, 125);
+		abates_passo(agora + 11);
+		check("abates: na espera conta, mas o chefe nao nasce", abates_api("feitos", "tur_d04_i") == 625 && abates_api("vivo", "tur_d04_i") == 0);
+		abates_rele();
+		check("abates: a espera tambem volta do banco", abates_api("espera", "tur_d04_i") > 7100);
+		abates_passo(agora + 7300);
+		check("abates: acabou a espera, ele nasce sozinho", abates_api("vivo", "tur_d04_i") == 3804 && mata_chefe());
+
+		// Moonlight: 50 abates e depois 10% por abate, sem espera
+		mata("pay_d03_i", 3759, 49);
+		abates_passo(agora);
+		const bool cedo = abates_api("vivo", "pay_d03_i") != 0;
+		int32 n = 49;
+		for (; n < 600 && abates_api("vivo", "pay_d03_i") == 0; ++n) { mata("pay_d03_i", 3759, 1); abates_passo(agora); }
+		ShowInfo("MGT abates: Moonlight nasceu com %d abates\n", n);
+		check("abates: Moonlight so depois de 50, com sorte", !cedo && n >= 50 && abates_api("vivo", "pay_d03_i") == 3758 && mata_chefe() && abates_api("espera", "pay_d03_i") == 0);
+
+		// Luanda: um chefe de cada vez, cada um com os seus monstros
+		mata("com_d02_i", 20274, 80);
+		const bool outro = abates_api("feitos", "com_d02_i") == 0;
+		mata("com_d02_i", 20270, 75);
+		abates_passo(agora);
+		const bool gunka = abates_api("vivo", "com_d02_i") == 20273 && mata_chefe();
+		check("abates: Luanda comeca no Tao Gunka e passa a vez", outro && gunka && abates_api("vez", "com_d02_i") == 1);
+		abates_passo(agora);   // avisa o script do mapa
+		mata("com_d02_i", 20275, 75);
+		abates_passo(agora + 7300);
+		check("abates: depois vem o Wootan Defender", abates_api("vivo", "com_d02_i") == 20277 && mata_chefe() && abates_api("vez", "com_d02_i") == 0);
+
+		// lhz_dun_n: 4 rodadas por tipo, e o mini-chefe vivo não pode se perder
+		const auto mini = [&](int32 id) -> mob_data* {
+			mob_data* achei = nullptr;
+			s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+			for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+				if (bl->m == map_mapname2mapid("lhz_dun_n") && static_cast<mob_data*>(bl)->mob_id == id && std::strcmp(static_cast<mob_data*>(bl)->npc_event, "abates::OnMorto") == 0) achei = static_cast<mob_data*>(bl);
+			mapit_free(it);
+			return achei;
+		};
+		mata("lhz_dun_n", 3208, 200);
+		abates_passo(agora);
+		const bool um = abates_api("feitos", "lhz_dun_n") == 110 && mini(3214) != nullptr;
+		if (mini(3214) != nullptr) unit_free(mini(3214), CLR_OUTSIGHT);
+		abates_rele();
+		abates_passo(agora);
+		check("abates: mini-chefe do lhz_dun_n volta depois do reinicio", um && mini(3214) != nullptr && abates_api("feitos", "lhz_dun_n") == 110);
+		bool rodadas = true;
+		for (const int32 id : { 3208, 3209, 3210, 3211, 3212, 3213, 3226, 3227, 3228, 3229, 3230, 3231, 3232 })
+			for (int32 r = 0; r < 4; ++r) {
+				rodadas = rodadas && abates_api("vivo", "lhz_dun_n") == 0;
+				mata("lhz_dun_n", id, 110);
+				abates_passo(agora);
+				mob_data* m = mini(id + 6 + (id > 3219 ? 1 : 0));
+				if (m == nullptr) { rodadas = false; continue; }
+				abates_morte(*m, sd, sd, false);
+				unit_free(m, CLR_OUTSIGHT);
+			}
+		check("abates: lhz_dun_n fecha em 5720 com as 52 mortes de mini-chefe", rodadas && abates_api("feitos", "lhz_dun_n") == 5720 && abates_api("total", "lhz_dun_n") == 5720);
+		abates_passo(agora);
+		const int32 quem = static_cast<int32>(abates_api("vivo", "lhz_dun_n"));
+		const std::string chave = "$ccm_n_lhz_dun_n_" + std::to_string(quem) + "_0";
+		check("abates: o MVP do lhz_dun_n nasce e as Cacadas sabem qual e", quem >= 3220 && quem <= 3246 && mapreg_readreg(add_str(chave.c_str())) == 0);
+		check("abates: morto, as Cacadas contam e a espera e de 100 min", mata_chefe() && abates_api("espera", "lhz_dun_n") > 5900 && abates_api("espera", "lhz_dun_n") <= 6000);
+		abates_passo(agora);
+		check("abates: as Cacadas fecham o MVP", mapreg_readreg(add_str(chave.c_str())) == 2147483647 && mapreg_readreg(add_str(("$ccm_c_lhz_dun_n_" + std::to_string(quem) + "_0").c_str())) == 1);
+
+		// Ktullanux: nasce pelo script dos orbes; aqui só não pode sumir
+		mob_data* k = monstro("ice_d03_i", 3796, "bosseff#frozen::OnBossDead");
+		const bool viu = k != nullptr && abates_api("vivo", "ice_d03_i") == 3796;
+		if (k != nullptr) unit_free(k, CLR_OUTSIGHT);
+		abates_passo(agora);
+		abates_rele();
+		abates_passo(agora);
+		k = map_id2md(reg("$@ab_gid"));
+		check("abates: Ktullanux volta com o evento do script dele", viu && k != nullptr && k->mob_id == 3796 && std::strcmp(k->npc_event, "bosseff#frozen::OnBossDead") == 0);
+		check("abates: Ktullanux morto por jogador nao volta", mata_chefe() && (abates_passo(agora + 11), abates_api("vivo", "ice_d03_i") == 0));
+		mob_data* d = monstro("gef_d01_i", 3757, "ill_vampire_spawn_dracula::OnMobDead");
+		check("abates: Dracula guardado, e so com o evento dele", d != nullptr && abates_api("vivo", "gef_d01_i") == 3757 && (abates_morte(*d, sd, sd, false), abates_api("vivo", "gef_d01_i") == 0));
+		if (d != nullptr) unit_free(d, CLR_OUTSIGHT);
+
+		check("abates: a meta muda por configuracao", set_config_int("abates", "meta_iz_d04_i", 3, "teste") && (abates_passo(agora), abates_api("total", "iz_d04_i") == 3));
+		mata("iz_d04_i", 20803, 3);
+		abates_passo(agora);
+		check("abates: admin tira o chefe e ele nao volta", abates_api("vivo", "iz_d04_i") == 20811 && abates_api("tira", "iz_d04_i") == 1 && (abates_passo(agora), abates_api("vivo", "iz_d04_i") == 0));
+		sd->type = tipo_antes;
 	}
 	{  // Banco (#1424): item que o script põe no chão conta como caminho
 		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");

@@ -906,6 +906,29 @@ BUILDIN_FUNC(mercado_api)
 }
 ''')
 
+# MVPs por abates (#1589): o NPC das Caçadas liga e consulta; @abates é do GM.
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(abates_api', 'BUILDIN_DEF(abates_api, "s?"), // Midgard: MVPs por abates (#1589)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(abates_api)', '''
+/*==========================================
+ * abates_api("<op>"{, "<mapa>"}) -> numero. Protocolo em midgard/abates.hpp. Marker: BUILDIN_FUNC(abates_api)
+ *------------------------------------------*/
+#include "../map/midgard/abates.hpp"
+BUILDIN_FUNC(abates_api)
+{
+	script_pushint64(st, midgard::abates_api(script_getstr(st, 2), script_hasdata(st, 3) ? script_getstr(st, 3) : ""));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(abates)', 'ACMD_DEF(abates), // Midgard: MVPs por abates')
+add_once(custom / 'atcommand.inc', 'Marker: atcommand_midgard_abates */', '''
+/* @abates -- MVPs por abates, so GM (#1589). Marker: atcommand_midgard_abates */
+#include "../map/midgard/abates.hpp"
+ACMD_FUNC(abates)
+{
+	return midgard::abates_cmd(fd, sd, message);
+}
+''')
+
 # @legui: ponte do Legado.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''
@@ -1283,6 +1306,9 @@ for name, edits in {
         ('midgard_once.fell(', '\t\t\tdrop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);\n',
          '\t\t\tif (midgard_once.fell(entry->nameid)) // Midgard (#942)\n\t\t\t\tcontinue;\n\n'
          '\t\t\tdrop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);\n'),
+        # MVPs por abates (#1589): conta a morte e guarda o chefe que o script de uma Ilusão criou.
+        ('#include "midgard/abates.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/abates.hpp" // Midgard\n'),
+        ('midgard::abates_morte(', kill, kill + '\t\tmidgard::abates_morte(*md, first_sd, src, md->state.npc_killmonster); // Midgard: MVPs por abates (#1589)\n'),
         # Campo de Treino (#500, #507): monstro do campo nasce com evento (sem OnNPCKillEvent); escolta própria desligada não invoca.
         ('#include "midgard/treino.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
         ('midgard::treino_on_spawn(', '\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n',
@@ -1290,6 +1316,8 @@ for name, edits in {
         # entrada própria: a árvore já aplicada tem o treino_on_spawn e não este
         ('midgard::luta_on_spawn(', '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n',
          '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n\tmidgard::luta_on_spawn(*md); // Midgard: fases por HP (#1051)\n'),
+        ('midgard::abates_nasceu(', '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n',
+         '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n\tmidgard::abates_nasceu(*md); // Midgard: MVPs por abates (#1589)\n'),
         ('midgard::treino_no_skill(', '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n',
          '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n\tif (midgard::treino_no_skill(*md)) // Midgard: Campo de Treino, dummy sem skills\n\t\treturn 0;\n'),
         ('midgard::treino_block_summon(', 'int32 mob_summonslave(mob_data *md2,int32 *value,int32 amount,uint16 skill_id)\n{\n',

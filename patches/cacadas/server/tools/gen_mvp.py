@@ -46,10 +46,74 @@ LHZ_TIMER = ("OnTimer6000000: // delay1 = 6000000 ms (100 min)\n\tstopnpctimer;\
              "\tsleep rand(0,30)*60000; // 0 to 30 minutes\nOnInit:\n")
 ASK = "\tend;\nOnCcmSpawn:  // [cacadas] chamado por F_CCM_Spawn\n"
 NEW = " $@ccm_new = $@mobid[0];"
-N_MOBS = "F_Rand(3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246)"
-# callfunc: o mod carrega antes do Global_Functions, e `F_Rand(` direto não compila (o NPC inteiro sumia)
-N_CALL = N_MOBS.replace("F_Rand(", 'callfunc("F_Rand",')
-N_BOSS = f'\t\t\tmonster "lhz_dun_n",140,230,"--en--", {N_MOBS},1, "lhz_dun_n::OnMyMVPDead";\n'
+# MVPs por abates (#1589): a contagem, a espera e o chefe são do map-server (midgard/abates.hpp). Do script do rAthena fica só o
+# evento dos monstros, com o HOOK. arquivo -> [scripts]
+ABATES = {
+    "npc/re/mobs/dungeons/lhz_dun_n.txt": ["lhz_dun_n"],
+    "npc/re/mobs/dungeons/tur_dun.txt": ["illusion_turtle_boss"],
+    "npc/re/mobs/dungeons/anthell.txt": ["ant_d02_i_boss"],
+    "npc/re/mobs/dungeons/iz_dun.txt": ["iz_d04_i_boss", "iz_d05_i_boss"],
+    "npc/re/mobs/dungeons/ein_dun.txt": ["ein_d02_i_boss"],
+    "npc/re/mobs/dungeons/pay_dun.txt": ["illusion_mob#moonlight"],
+    "npc/re/mobs/dungeons/prt_maze.txt": ["prt_mz03_i_boss"],
+    "npc/re/mobs/dungeons/beach_dun.txt": ["illusion_luanda"],
+}
+ABATES_NOTA = "// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)"
+# Luanda: os monstros também são do script (dois grupos, um por vez). O map-server diz de quem é a vez e chama OnVirou.
+LUANDA = """	end;
+OnMob20270: callsub( S_Mob, 20270, 5 );	// ILL_TRI_JOINT
+OnMob20271: callsub( S_Mob, 20271, 5 );	// ILL_STALACTIC_GOLEM
+OnMob20272: callsub( S_Mob, 20272, 5 );	// ILL_MEGALITH
+OnMob20274: callsub( S_Mob, 20274, 4 );	// ILL_STONE_SHOOTER
+OnMob20275: callsub( S_Mob, 20275, 4 );	// ILL_WOOTAN_SHOOTER
+OnMob20276: callsub( S_Mob, 20276, 4 );	// ILL_WOOTAN_FIGHTER
+S_Mob:
+	.@group = getarg(1);
+	if (.@group != .group)
+		end;
+	.@mob_id = getarg(0);
+	sleep 5000;
+	if (.@group == .group)
+		monster "com_d02_i",0,0,"--ja--",.@mob_id,1,"illusion_luanda::OnMob" + .@mob_id;
+	end;
+
+OnVirou:
+	if (.swap == 0) {	// ILL_TAO_GUNKA
+		mapannounce "com_d02_i", "Ancient Tao Gunka: Megaliths, it's time to crouch and hold your breath.", bc_map, 0x70DBDB;
+		sleep 2000;
+		mapannounce "com_d02_i", "Ancient Tao Gunka: We'll grow stronger as we unhook and step out into the world.", bc_map, 0x70DBDB;
+		sleep 2000;
+		mapannounce "com_d02_i", "Ancient Tao Gunka: Crouch. When you crouch, you megalith.", bc_map, 0x70DBDB;
+	}
+	else {	// ILL_WOOTAN_DEFENDER
+		mapannounce "com_d02_i", "Ancient Wootan Defender: Ugh.. Quite a dangerous wound..", bc_map, 0x70DBDB;
+		sleep 2000;
+		mapannounce "com_d02_i", "Ancient Wootan Defender: You pushed me, a warrior of the Wootan tribe, this far. It's pretty good. It's a pity, but I'm going to step down now.", bc_map, 0x70DBDB;
+		sleep 2000;
+		mapannounce "com_d02_i", "Ancient Wootan Defender: Listen to all Wootans! Leave now and commit to the next one.", bc_map, 0x70DBDB;
+	}
+	sleep 1000;
+	.group = 0;	// quem ia renascer do grupo antigo não renasce mais
+	for ( .@i = 0; .@i < 3; ++.@i ) {
+		.@mob_id = 20270 + .@i + .swap;
+		killmonster "com_d02_i", "illusion_luanda::OnMob" + .@mob_id;
+	}
+	callsub( S_SpawnInit );
+	end;
+
+S_SpawnInit:
+	.swap = 4 * abates_api("vez", "com_d02_i");	// 0 = Tao Gunka, 4 = Wootan Defender (soma no ID do monstro)
+	.group = 5 - .swap / 4;	// UMOB_GROUP_ID
+	for ( .@i = 0; .@i < 3; ++.@i ) {
+		.@mob_id = 20270 + .@i + .swap;
+		monster "com_d02_i",0,0,"--ja--",.@mob_id,50,"illusion_luanda::OnMob" + .@mob_id;
+	}
+	return;
+
+OnInit:
+	callsub( S_SpawnInit );
+	end;
+"""
 # arquivo -> [(trecho original, trecho novo, quantas vezes)]
 SCRIPT_PATCHES = {
     "npc/re/mobs/fields/niflheim.txt": [
@@ -67,13 +131,6 @@ SCRIPT_PATCHES = {
         ("OnMyMVPDead:\n", 'OnMyMVPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
         ("OnLhzMvPDead:\n", 'OnLhzMvPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
         ("\tinitnpctimer;\nOnMy99Dead:", "OnMy99Dead:", 2),
-    ],
-    "npc/re/mobs/dungeons/lhz_dun_n.txt": [
-        ("\t\t.lhz_dun_n[.@mob_id]++;\n\t\tif (.lhz_dun_n[.@mob_id] == 110)",
-         "\t\t.lhz_dun_n[.@mob_id]++;\n\t\t$@ccm_prog++;  // [cacadas] abates de 5720 (13 tipos x 4 x 110)\n\t\tif (.lhz_dun_n[.@mob_id] == 110)", 1),
-        (N_BOSS, f'\t\t\t.@mvp = {N_CALL};\n' + N_BOSS.replace(N_MOBS, ".@mvp")
-         + '\t\t\tcallfunc "F_CCM_Born", "lhz_dun_n", .@mvp, $@mobid[0];  // [cacadas]\n', 1),
-        ("OnMyMVPDead:\n", 'OnMyMVPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
     ],
 }
 
@@ -141,6 +198,24 @@ def inject_kill_hook(lines, npc, label):
     return False
 
 
+def strip_counter(lines, npc, labels):
+    """Troca o corpo do script `npc` (até o "}" da coluna 0): sobram os labels dos monstros com o HOOK, ou o texto da Luanda."""
+    head = re.compile(r"^[^/\t][^\t]*\tscript\t" + re.escape(npc) + r"\t[^\t]*\{\s*$")
+    at = [i for i, line in enumerate(lines) if head.match(line.rstrip("\r"))]
+    if len(at) != 1:
+        sys.exit(f"{npc}: achei {len(at)} scripts com esse nome")
+    end = next(i for i in range(at[0] + 1, len(lines)) if lines[i].rstrip("\r") == "}")
+    if npc == "illusion_luanda":
+        body = LUANDA.rstrip("\n").split("\n")
+    else:
+        if not labels:
+            sys.exit(f"{npc}: nenhum monstro com evento deste script")
+        body = ["\tend;"]
+        for label in labels:
+            body += [f"{label}:", HOOK, "\tend;"]
+    lines[at[0] + 1:end] = [ABATES_NOTA] + body
+
+
 def main():
     images = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_IMAGES
     index = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_INDEX
@@ -198,6 +273,9 @@ def main():
         for npc, label in sorted(kill_labels(lines)):
             if inject_kill_hook(lines, npc, label):
                 touched = True
+        for npc in ABATES.get(rel, []):
+            strip_counter(lines, npc, sorted(label for n, label in kill_labels(lines) if n == npc))
+            touched = True
         if rel in SCRIPT_PATCHES:
             text = "\n".join(lines)
             for old, new, times in SCRIPT_PATCHES[rel]:

@@ -135,33 +135,9 @@ ant_d02_i	monster	Diligent Soldier Andre	21387,15,5000,0,"ant_d02_i_boss::OnMobD
 ant_d02_i	monster	Diligent Vitata	21394,15,5000,0,"ant_d02_i_boss::OnMobDead"
 
 -	script	ant_d02_i_boss	-1,{
+// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)
 	end;
 OnMobDead:
 	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
-	if (playerattached()) {
-		if (.count < 3000)	// todo value ?
-			.count++;
-		if (!.boss_spawn && !.cooldown && .count == 3000) {
-			.boss_spawn = true;
-			.count = 0;
-			killmonster "ant_d02_i", "ant_d02_i_boss::OnBossDeath";
-			mapannounce "ant_d02_i", "An inaudible noise approaches...", bc_map, "0x70dbdb";
-			getunitdata( killedgid, .@data );
-			monster "ant_d02_i", .@data[UMOB_X], .@data[UMOB_Y], "--ja--", 21395,1, "ant_d02_i_boss::OnBossDeath";	// ILL_MAYA
-			end;
-		}
-	}
-	end;
-OnBossDeath:
-	// note: no mapannounce
-	killmonster "ant_d02_i", "ant_d02_i_boss::OnBossDeath";
-	.boss_spawn = false;
-	.cooldown = true;
-	initnpctimer;
-	end;
-
-OnTimer7200000:
-	.cooldown = false;
-	stopnpctimer;
 	end;
 }

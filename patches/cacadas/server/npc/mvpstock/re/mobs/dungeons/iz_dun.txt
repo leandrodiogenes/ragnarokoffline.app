@@ -131,33 +131,10 @@ iz_d04_i	monster	Deep Sea Marse	20804,45,5000,0,"iz_d04_i_boss::OnMobDead"
 iz_d04_i	monster	Deep Sea Deviace	20803,45,5000,0,"iz_d04_i_boss::OnMobDead"
 
 -	script	iz_d04_i_boss	-1,{
+// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)
 	end;
 OnMobDead:
 	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
-	if (playerattached()) {
-		if (.count < 1500)	// todo value ?
-			.count++;
-		if (!.boss_spawn && !.cooldown && .count == 1500) {
-			.boss_spawn = true;
-			.count = 0;
-			killmonster "iz_d04_i", "iz_d04_i_boss::OnBossDeath";
-			// mapannounce "iz_d04_i", "", bc_map;	// todo
-			getunitdata( killedgid, .@data );
-			monster "iz_d04_i", .@data[UMOB_X], .@data[UMOB_Y], "--ja--", 20811,1, "iz_d04_i_boss::OnBossDeath";	// ILL_KRAKEN
-			end;
-		}
-	}
-	end;
-OnBossDeath:
-	killmonster "iz_d04_i", "iz_d04_i_boss::OnBossDeath";
-	.boss_spawn = false;
-	.cooldown = true;
-	initnpctimer;
-	end;
-
-OnTimer7200000:
-	.cooldown = false;
-	stopnpctimer;
 	end;
 }
 
@@ -168,32 +145,9 @@ iz_d05_i	monster	Deep Sea Sedora	20806,45,5000,0,"iz_d05_i_boss::OnMobDead"
 iz_d05_i	monster	Deep Sea King Dramoh	20810,45,5000,0,"iz_d05_i_boss::OnMobDead"
 
 -	script	iz_d05_i_boss	-1,{
+// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)
 	end;
 OnMobDead:
 	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
-	if (playerattached()) {
-		if (.count < 1500)	// todo value ?
-			.count++;
-		if (!.boss_spawn && !.cooldown && .count == 1500) {
-			.boss_spawn = true;
-			.count = 0;
-			killmonster "iz_d05_i", "iz_d05_i_boss::OnBossDeath";
-			// mapannounce "iz_d05_i", "", bc_map;	// todo
-			getunitdata( killedgid, .@data );
-			monster "iz_d05_i", .@data[UMOB_X], .@data[UMOB_Y], "--ja--", 20843,1, "iz_d05_i_boss::OnBossDeath";	// ILL_ABYSMAL_WITCH
-			end;
-		}
-	}
-	end;
-OnBossDeath:
-	killmonster "iz_d05_i", "iz_d05_i_boss::OnBossDeath";
-	.boss_spawn = false;
-	.cooldown = true;
-	initnpctimer;
-	end;
-
-OnTimer7200000:
-	.cooldown = false;
-	stopnpctimer;
 	end;
 }

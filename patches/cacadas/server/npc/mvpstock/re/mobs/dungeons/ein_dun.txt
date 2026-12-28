@@ -64,33 +64,9 @@ ein_d02_i	monster	Piece of Spirit	 20262,15
 ein_d02_i	monster	Spirit Dwelling Obsidian	 20263,15
 
 -	script	ein_d02_i_boss	-1,{
+// [cacadas] contagem, espera e chefe: map-server (midgard/abates.hpp, #1589); avisos no NPC `abates` (cacadas_mvp.txt)
 	end;
 OnMobDead:
 	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
-	if (playerattached()) {
-		if (.count < 2500)
-			.count++;
-		if (!.boss_spawn && !.cooldown && .count == 2500) {
-			.boss_spawn = true;
-			.count = 0;
-			killmonster "ein_d02_i", "ein_d02_i_boss::OnBossDeath";
-			// mapannounce "ein_d02_i", "", bc_map;	// Unknown text
-			getunitdata( killedgid, .@data );
-			monster "ein_d02_i", .@data[UMOB_X], .@data[UMOB_Y], "--ja--", 20260,1, "ein_d02_i_boss::OnBossDeath";	// ILL_TEDDY_BEAR_S
-			end;
-		}
-	}
-	end;
-OnBossDeath:
-	// (no announce)
-	killmonster "ein_d02_i", "ein_d02_i_boss::OnBossDeath";
-	.boss_spawn = false;
-	.cooldown = true;
-	initnpctimer;
-	end;
-
-OnTimer7200000:
-	.cooldown = false;
-	stopnpctimer;
 	end;
 }
