@@ -9,10 +9,12 @@ const app = path.resolve(import.meta.dirname, '../..'), rb = process.env.ROBROWS
 const require = createRequire(path.join(rb, 'package.json'));
 const { rolldown } = await import(pathToFileURL(require.resolve('rolldown')));
 const kit = 'UI/Components/UiTheme/';
+const dicas = /^UI\/Components\/Tooltips\/((?:HoverCard|HoverPlace)\.js)$/;   // a caixa das dicas é a de verdade (#1587)
 const plugin = {
 	name: 'album',
 	resolveId(id, from) {
 		if (id.startsWith(kit)) return path.join(app, 'patches/theme', id.slice(kit.length));
+		if (dicas.test(id)) return path.join(app, 'patches', dicas.exec(id)[1]);
 		if (id.endsWith('?raw')) return path.join(path.dirname(from), id.slice(0, -4)) + '?raw';
 		if (id.startsWith('.')) { const p = path.join(path.dirname(from), id); return fs.existsSync(p) ? p : null; }
 		if (/^(UI|Core|DB|Plugins|Utils|Renderer)\//.test(id)) return path.join(import.meta.dirname, 'jogo.mjs') + `?m=${id}`;

@@ -88,6 +88,30 @@ globalThis.testeCombos = async () => {
 	sim.bag[qual] = 1; $('.al-refresh').click(); await W(300);
 	ck('carta na mochila mostra Depositar sem mover nada', [...card(falta.name).querySelectorAll('.al-kacts button')].some(b => b.textContent === 'Depositar') && pos() === pb);
 	delete sim.bag[qual];
+	// caminho para o próximo nível (#1587): Reflexos Verdadeiros no nível 2, com 3 cartas de chefe em 5 de 6
+	const nome = 'Reflexos Verdadeiros', combo = sim.combos.find(k => k.name === nome), antes = { ...sim.have }, [mvp, ...chefes] = combo.cards, conta = () => [...card(nome).querySelectorAll('.al-mini > div:last-child')].map(d => d.textContent), linha = () => card(nome).querySelector('.al-kline').textContent;
+	const nivel = async n => { sim.have[mvp] = 1; chefes.forEach((c, i) => { sim.have[c] = i < 3 ? n : n + 1; }); $('.al-refresh').click(); await W(300); }, dep = () => [...card(nome).querySelectorAll('.al-kacts button')].find(b => b.textContent === 'Depositar');
+	await nivel(5); const pn = pos();
+	ck('nível 2: conta até a meta do 3 e diz quantas faltam', conta().join() === ['1/1', '5/6', '5/6', '5/6', ...Array(10).fill('6/6')].join() && linha() === 'Nível 2 de 3 (+25%)faltam 3 cartas para o nível 3', [conta(), linha()]);
+	ck('só as que faltam em destaque', card(nome).querySelectorAll('.al-next').length === 3 && !card(nome).querySelector('.al-mini:not(.full)') && !dep());
+	ck('a linha do nível cabe em todo card', $$('.al-kline').every(l => l.scrollWidth <= l.clientWidth));
+	sim.bag[chefes[0]] = 4; $('.al-refresh').click(); await W(300);
+	ck('Depositar aparece para subir de nível, sem mover nada', !!dep() && pos() === pn);
+	dep().click(); await W(50);
+	ck('deposita só o que falta para o nível', $('.al-over').textContent.includes('nível 3') && $$('.al-over .al-list label').length === 1 && $('.al-over .al-list b').textContent === '+1', $('.al-over').textContent);
+	key('Escape'); await W(50);
+	const alvo = card(nome).querySelector('.al-kline'), rolo = $('.al-kscroll'); rolo.scrollTop += alvo.getBoundingClientRect().top - rolo.getBoundingClientRect().top - 120; await W(50);
+	const cx = alvo.getBoundingClientRect(); alvo.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, composed: true, pointerType: 'mouse', clientX: cx.left + 20, clientY: cx.top + 5 })); await W(50);
+	const dica = document.getElementById('HoverCard')?.shadowRoot.querySelector('.hc:not(.pin).on');
+	ck('dica do tema, sem title nativo', !!dica && !card(nome).querySelector('.al-kline [title], .al-kline[title]') && dica.querySelectorAll('.s')[0].querySelectorAll('.row').length === 3 && /\+19 → \+23/.test(dica.textContent) && /na mochila: 4/.test(dica.textContent), dica?.innerText);
+	const perto = (x, y) => { alvo.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, composed: true, pointerType: 'mouse', clientX: x, clientY: y })); const b = dica.getBoundingClientRect(), dx = Math.max(b.left - x, x - b.right), dy = b.top - y; return [dx > 0 && dx <= 40, dy <= 32, dx, dy]; };
+	const pontos = [cx.left + 5, cx.left + cx.width / 2, Math.min(cx.right, innerWidth) - 5].map(x => perto(x, cx.top + 5));
+	ck('a dica abre colada no cursor, em qualquer ponto da linha', pontos.every(p => p[0] && p[1]), pontos);
+	delete sim.bag[chefes[0]]; await nivel(6);
+	ck('nível 3: sem próximo passo', linha() === 'Nível 3 de 3 (+50%)nível máximo' && !card(nome).querySelector('.al-next') && card(nome).querySelector('.al-kbonus').textContent.includes('+23'), linha());
+	await nivel(2); ck('incompleto: conta até o que o combo pede', conta().slice(0, 5).join() === '1/1,2/3,2/3,2/3,3/3' && /11 de 14 cartas$/.test(linha()), [conta(), linha()]);
+	const lg = host.style.width; host.style.width = '900px'; await nivel(5); ck('a linha do nível cabe no card mais estreito', $$('.al-kline').every(l => l.scrollWidth <= l.clientWidth), $$('.al-kline').filter(l => l.scrollWidth > l.clientWidth).map(l => [l.textContent, l.clientWidth])); host.style.width = lg;
+	for (const c of combo.cards) { if (antes[c] === undefined) delete sim.have[c]; else sim.have[c] = antes[c]; } $('.al-refresh').click(); await W(300);
 	// outras abas e limites
 	$('[data-tab=bonus]').click(); await W(50); const bonus = !$('.al-kscroll') && !!$('.al-wide h4') && !$('.al-wide').classList.contains('combos'); $('[data-tab=cards]').click(); await W(50); const cards = !$('.al-grid').parentNode.hidden; $('[data-tab=combos]').click(); await W(50);
 	ck('ir e voltar das outras abas', bonus && cards && $$('.al-kcard').length === 77);

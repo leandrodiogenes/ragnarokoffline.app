@@ -32,6 +32,7 @@ import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import { createTip, section, footer } from 'UI/Components/Tooltips/HoverCard.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';   // #1023: "Onde dropa" abre o Atlas no monstro (actions.findMob)
 import html from './AlbumWindow.html?raw';
 import css from './AlbumWindow.css?raw';
@@ -105,23 +106,21 @@ const comboLimit = () => cfg?.combos || 4;
 const repetidas = () => Object.entries(data?.have || {}).reduce((s, [id, n]) => s + (n > 1 && cat?.has(+id) ? n - 1 : 0), 0);
 /** Nível do combo (#1490): 0 incompleto; 2 com toda carta comum e de chefe completa; 3 com o dobro. Só de MVP fica no 1. Mesma conta do combo_level do album.cpp. */
 const comboCommons = k => k.cards.filter(id => cat.get(id)?.tier !== 3);
-const comboLevel = k => {
-	if (k.cards.some(id => have(id) < comboNeed(k, id))) return 0;
-	const list = comboCommons(k), all = times => list.every(id => have(id) >= need(id) * times);
+const comboLevel = (k, count = have) => {
+	if (k.cards.some(id => count(id) < comboNeed(k, id))) return 0;
+	const list = comboCommons(k), all = times => list.every(id => count(id) >= need(id) * times);
 	return !list.length ? 1 : all(2) ? 3 : all(1) ? 2 : 1;
 };
+/** Cópias que a carta precisa para o combo chegar ao próximo nível (#1587); no 3, a meta dele. Carta de MVP não evolui: sempre 1. */
+const comboTarget = (k, id, level = comboLevel(k)) => (!level || cat.get(id)?.tier === 3 ? comboNeed(k, id) : need(id) * (level > 1 ? 2 : 1));
+/** O próximo nível (0 = já está no último) e as cartas que ainda faltam para ele. */
+function comboNext(k) {
+	const level = comboLevel(k), next = level < (comboCommons(k).length ? 3 : 1) ? level + 1 : 0;
+	return { level, next, short: next ? k.cards.filter(id => have(id) < comboTarget(k, id, level)) : [] };
+}
 const EXTRA = [25, 50, 6, 18, -3, 5, 10, 20, 40];   // cfg.extra: % do nível 2 e do 3, começo e fim do dia, fuso, Dust do MVP por nível
 const evoPct = level => (level > 1 ? (cfg?.extra || EXTRA)[level - 2] : 0);
 const comboBonus = (k, level = comboLevel(k)) => k.bonus.map(([n, v]) => [n, CRESCE.has(n) ? Math.floor(v * (100 + evoPct(level)) / 100 + 0.5) : v]);
-/** A linha do nível tem sempre a mesma forma; o que falta fazer vai no title. */
-function levelLine(k) {
-	const level = Math.max(1, comboLevel(k)), commons = comboCommons(k), line = el('small', `al-lvl l${level}`);
-	line.textContent = commons.length ? `Nível ${level} de 3${level > 1 ? ` (+${evoPct(level)}%)` : ''}` : 'Só MVP';
-	const falta = times => commons.filter(id => have(id) < need(id) * times).length;
-	line.title = !commons.length ? 'Combo só com cartas de MVP não evolui.'
-		: `Nível 2 (+${evoPct(2)}%): todas as cartas comuns e de chefe completas no álbum${falta(1) ? `, faltam ${falta(1)}` : ' ✓'}.\nNível 3 (+${evoPct(3)}%): o dobro dessas cópias${falta(2) ? `, faltam ${falta(2)}` : ' ✓'}.\nCresce o bônus de atributo e de dano; os outros efeitos ficam iguais.`;
-	return line;
-}
 const comboSlot = k => { const i = data.active.indexOf(k.id); return i >= 0 && i < comboLimit(); };
 const isDone = id => have(id) >= need(id);
 const natural = c => (c.src & NATURAL) !== 0;
@@ -580,10 +579,11 @@ function withdrawAsk(id) {
 		const left = have(id) - q.value(), lose = [];
 		if (isDone(id) && left < need(id)) lose.push(`o bônus da carta (${perText(c)})`);
 		for (const k of combos) if (data.active.includes(k.id) && k.cards.includes(id) && left < comboNeed(k, id)) lose.push(`o combo ${k.name}`);
+			else if (data.active.includes(k.id) && k.cards.includes(id) && comboLevel(k, x => (x === id ? left : have(x))) < comboLevel(k)) lose.push(`o nível ${comboLevel(k)} do combo ${k.name}`);
 		warn.textContent = lose.length ? `Você perde ${lose.join(' e ')} até depositar de novo.` : '';
 	};
 	q.onchange();
-	dialog(`Sacar ${c.name}`, [el('p', '', `A carta vai para a mochila de quem está jogando. Custa ${zeny(cfg.fee[1])} por cópia.${extra(id) ? ` Você tem ${extra(id)} além da meta: sacar essas não tira bônus.` : ''}`), q, warn],
+	dialog(`Sacar ${c.name}`, [el('p', '', `A carta vai para a mochila de quem está jogando. Custa ${zeny(cfg.fee[1])} por cópia.${extra(id) ? ` Você tem ${extra(id)} além da meta: sacar essas não tira o bônus da carta.` : ''}`), q, warn],
 		[btn('Sacar', () => { const n = q.value(); closeDialog(); act(async () => { const r = await request(`wd ${id} ${n}`); apply(id, r); setMessage(r.text, 'good'); busy = false; await refresh(true); }); }, 'al-primary')]);
 }
 /**
@@ -623,7 +623,7 @@ function bagAsk(only = null) {
 	let rows = [];
 	const build = () => {
 		rows = [...cat.values()].filter(c => (!only || only.cards.includes(c.id)) && bag(c.id))
-			.map(c => ({ c, n: only ? Math.max(0, Math.min(bag(c.id), comboNeed(only, c.id) - have(c.id))) : extrasCheck.checked ? useful(c.id) : missingOnly(c.id) })).filter(r => r.n > 0);
+			.map(c => ({ c, n: only ? comboGive(only, c.id) : extrasCheck.checked ? useful(c.id) : missingOnly(c.id) })).filter(r => r.n > 0);
 		list.replaceChildren(...rows.map(r => {
 			const label = el('label'), box = el('input');
 			box.type = 'checkbox'; box.checked = true; box.addEventListener('change', sum); r.box = box;
@@ -637,7 +637,8 @@ function bagAsk(only = null) {
 	const sum = () => { const sel = rows.filter(r => r.box.checked), n = sel.reduce((s, r) => s + r.n, 0); total.textContent = `${fmt(n)} cópias de ${fmt(sel.length)} cartas · taxa ${zeny(n * cfg.fee[0])} · você tem ${zeny(data.zeny)}`; return sel; };
 	extrasCheck.addEventListener('change', build);
 	build();
-	dialog(only ? `Depositar para ${only.name}` : 'Depositar da mochila', [el('p', '', 'Por padrão entram só as cópias que faltam. Desmarque as que quiser guardar.'), extrasBox, list, total],
+	const next = only && comboNext(only);
+	dialog(only ? `Depositar para ${only.name}${next.level && next.next ? `: nível ${next.next}` : ''}` : 'Depositar da mochila', [el('p', '', 'Por padrão entram só as cópias que faltam. Desmarque as que quiser guardar.'), extrasBox, list, total],
 		[btn('Depositar', () => { const sel = sum(); closeDialog(); if (sel.length) act(() => depositMany(sel)); }, 'al-primary')]);
 }
 
@@ -651,7 +652,9 @@ const comboProgress = k => {
 	for (const id of k.cards) { const n = comboNeed(k, id); need += n; got += Math.min(have(id), n); }
 	return need ? got / need : 0;
 };
-const comboCanDeposit = k => k.cards.some(id => bag(id) && have(id) < comboNeed(k, id));
+/** Quantas a mochila pode dar para o próximo passo do combo: completar ou, já completo, subir de nível (#1587). */
+const comboGive = (k, id, level = comboLevel(k)) => Math.max(0, Math.min(useful(id), comboTarget(k, id, level) - have(id)));
+const comboCanDeposit = k => { const level = comboLevel(k); return k.cards.some(id => bag(id) && comboGive(k, id, level) > 0); };
 // filtros da aba (#372): o número de cada um segue a busca
 const COMBO_FILTERS = [
 	['all', 'Todos', () => true],
@@ -721,25 +724,81 @@ function comboBonusTags(k) {
 	if (k.script || !k.bonus.length) box.append(el('span', '', k.script ? 'Script próprio' : 'Sem bônus'));
 	return box;
 }
+/** Nível, barra e o que falta para o próximo. A explicação inteira é o tooltip da linha (comboTip). */
 function comboProgressLine(k) {
-	const row = el('div', 'al-kline'), prog = el('div', `ui-progress${comboMissing(k) ? '' : ' ok'}`), fill = el('i');
-	fill.style.setProperty('--v', `${Math.round(comboProgress(k) * 100)}%`);
+	const { level, next, short } = comboNext(k), evolui = comboCommons(k).length > 0, row = el('div', 'al-kline'), fill = el('i');
+	const prog = el('div', `ui-progress${next ? '' : ' ok'}`), goal = k.cards.reduce((s, id) => s + comboTarget(k, id, level), 0);
+	const got = k.cards.reduce((s, id) => s + Math.min(have(id), comboTarget(k, id, level)), 0), pct = evoPct(level);
+	fill.style.setProperty('--v', `${Math.floor(got / (goal || 1) * 100)}%`);
 	prog.append(fill);
-	row.append(levelLine(k), prog, el('small', 'al-dim', `${k.cards.length - comboShort(k)} de ${k.cards.length} cartas`));
+	row.dataset.tipCombo = k.id;
+	row.append(el('small', `al-lvl l${Math.max(1, level)}`, evolui ? `Nível ${level} de 3${pct ? ` (+${pct}%)` : ''}` : 'Só MVP'), prog,
+		el('small', 'al-dim', !level || !evolui ? `${k.cards.length - comboShort(k)} de ${k.cards.length} cartas` : next ? `${short.length > 1 ? `faltam ${short.length} cartas` : 'falta 1 carta'} para o nível ${next}` : 'nível máximo'));
 	return row;
 }
+const comboTip = createTip('combo', { selector: '[data-tip-combo]', idOf: n => +n.dataset.tipCombo, follow: true });
+const TIP_ROWS = 8;
+const tipRow = (name, value, mid = '', cls = '') => {
+	const row = el('div', 'row');
+	row.append(el('span', `t${cls && ` ${cls}`}`, name));
+	if (mid) row.append(el('span', 'm', mid));
+	row.append(el('span', `r${cls && ` ${cls}`}`, value));
+	return row;
+};
+comboTip.addSection({ id: 'head', order: 0, label: 'Nome e nível', render(id) {
+	const k = comboOf(id);
+	if (!k) return null;
+	const { level, next } = comboNext(k), h = el('div', 'h'), n = el('div', 'n'), pct = evoPct(level);
+	n.append(el('b', '', k.name), el('div', 'l1', !comboCommons(k).length ? 'Só cartas de MVP: não sobe de nível' : `Nível ${level} de 3${pct ? ` · bônus +${pct}%` : ''}${level && !next ? ' · máximo' : ''}`));
+	h.append(n);
+	return h;
+} });
+comboTip.addSection({ id: 'short', order: 10, label: 'O que falta', render(id, ctx) {
+	const k = comboOf(id), { level, next, short } = k ? comboNext(k) : {};
+	if (!next) return null;
+	const s = section(level ? `Falta para o nível ${next}` : 'Falta para completar', `${short.length} ${short.length > 1 ? 'cartas' : 'carta'}`), list = ctx.full ? short : short.slice(0, TIP_ROWS);
+	for (const c of list) s.append(tipRow(cat.get(c)?.name.replace(/ Card$/, '') || `#${c}`, `${have(c)}/${comboTarget(k, c, level)}`, bag(c) ? `na mochila: ${fmt(bag(c))}` : ''));
+	if (short.length > list.length) s.append(el('div', 'more', `e mais ${short.length - list.length}`));
+	if (next === 3 && !cfg.extras) s.append(el('div', 'note', 'O álbum está configurado para não guardar cópias além da meta: por enquanto não dá para chegar ao nível 3.'));
+	return s;
+} });
+comboTip.addSection({ id: 'bonus', order: 20, label: 'Bônus', render(id) {
+	const k = comboOf(id), { level, next } = k ? comboNext(k) : {}, grow = k?.bonus.filter(([n]) => CRESCE.has(n)) || [];
+	if (!k || !comboCommons(k).length) return null;
+	const s = section('Bônus', level && next ? `nível ${level} → ${next}` : ''), now = comboBonus(k, level), then = comboBonus(k, next || level);
+	k.bonus.forEach(([n], i) => {
+		if (!CRESCE.has(n)) return;
+		const text = v => `${v < 0 ? '-' : '+'}${fmt(Math.abs(v))}${/%$/.test(n) ? '%' : ''}`;
+		s.append(tipRow(n.replace(/ %$/, ''), level && next ? `${text(now[i][1])} → ${text(then[i][1])}` : text(then[i][1])));
+	});
+	if (grow.length < k.bonus.length || k.script) s.append(el('div', 'more', grow.length ? 'Os outros efeitos ficam iguais em todo nível.' : 'O efeito deste combo é igual em todo nível.'));
+	return s;
+} });
+comboTip.addSection({ id: 'levels', order: 30, label: 'Cópias de cada nível', render(id) {
+	const k = comboOf(id), commons = k ? comboCommons(k) : [];
+	if (!commons.length) return null;
+	const s = section('Cópias de cada carta'), level = comboLevel(k), tiers = [[1, 'comum'], [2, 'chefe']].map(([t, name]) => [commons.find(c => cat.get(c)?.tier === t), name]).filter(([c]) => c);
+	for (const lv of [1, 2, 3]) s.append(tipRow(`${level >= lv ? '✓ ' : ''}Nível ${lv}${evoPct(lv) ? ` (+${evoPct(lv)}%)` : ''}`, tiers.map(([c, name]) => [name, lv === 1 ? comboNeed(k, c) : need(c) * (lv - 1)]).map(([name, n], _i, all) => (all.length > 1 ? `${name} ${n}` : `${n} de cada`)).join(', '), '', level >= lv ? 'ok' : ''));
+	if (commons.length < k.cards.length) s.append(el('div', 'more', 'Da carta de MVP basta 1 em todos os níveis.'));
+	return s;
+} });
+comboTip.addSection({ id: 'foot', order: 99, label: 'Atalhos', render(id, ctx) {
+	const k = comboOf(id);
+	return k && !ctx.pinned && comboNext(k).short.length > TIP_ROWS ? footer('combo') : null;
+} });
 function comboMini(k, id, big = false) {
-	const n = comboNeed(k, id), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}${cat.get(id)?.tier === 3 ? ' mvp' : ''}`);
+	const level = comboLevel(k), n = comboNeed(k, id), goal = comboTarget(k, id, level), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}${cat.get(id)?.tier === 3 ? ' mvp' : ''}`);
 	mini.append(hover(art(id, 'al-art', true), id));
 	if (big) mini.append(el('b', '', cat.get(id)?.name.replace(/ Card$/, '') || `#${id}`));
-	mini.append(el('div', have(id) >= n ? 'al-good' : '', `${Math.min(have(id), n)}/${n}`));
+	mini.append(el('div', have(id) >= goal ? 'al-good' : level ? 'al-next' : '', `${Math.min(have(id), goal)}/${goal}`));   // vai até a meta do próximo nível (#1587)
 	mini.addEventListener('click', () => { comboClose(false); prefs.tab = 'cards'; draw(); pick(id); });
 	return mini;
 }
 /** Botões do combo. O lugar do "Depositar" é o mesmo do texto das cópias: nada anda quando a mochila muda. */
 function comboActions(k) {
-	const row = el('div', 'al-kacts'), on = data.active.includes(k.id), waiting = comboTroca === k.id;
-	const left = comboCanDeposit(k) ? Object.assign(btn('Depositar', () => bagAsk(k)), { title: 'Depositar as cartas da mochila que faltam neste combo' }) : el('small', 'al-dim', `${k.need} ${k.need > 1 ? 'cópias' : 'cópia'} de cada`);
+	const row = el('div', 'al-kacts'), on = data.active.includes(k.id), waiting = comboTroca === k.id, level = comboLevel(k), list = comboCommons(k);
+	const goals = level && list.length ? [...new Set(list.map(id => comboTarget(k, id, level)))].sort((a, b) => b - a) : [k.need];
+	const left = comboCanDeposit(k) ? Object.assign(btn('Depositar', () => bagAsk(k)), { title: level ? 'Depositar as cartas da mochila que faltam para o próximo nível' : 'Depositar as cartas da mochila que faltam neste combo' }) : el('small', 'al-dim', `${goals.join(' ou ')} ${goals[0] > 1 ? 'cópias' : 'cópia'} de cada`);
 	row.append(left, el('p'));
 	if (cfg.gm) row.append(btn('Editar', () => comboEditor(k)));
 	const locked = !on && comboMissing(k) > 0;   // cinza, e não a cor do tema apagada: de longe tem de dar para ver o que dá para ligar
@@ -748,7 +807,7 @@ function comboActions(k) {
 }
 function comboCard(k) {
 	const [state, tone] = comboState(k);
-	const sig = JSON.stringify([k.name, k.need, k.cards.map(id => Math.min(have(id), comboNeed(k, id))), bonusText(comboBonus(k)), comboLevel(k), state, comboCanDeposit(k), comboTroca === k.id, isFav(k), cfg.gm, cfg.extra]);
+	const level = comboLevel(k), sig = JSON.stringify([k.name, k.need, k.cards.map(id => { const n = comboTarget(k, id, level); return [Math.min(have(id), n), n]; }), bonusText(comboBonus(k, level)), level, state, comboCanDeposit(k), comboTroca === k.id, isFav(k), cfg.gm, cfg.extra]);
 	const old = comboNodes.get(k.id);
 	if (old?.sig === sig) return old.node;
 	const node = el('div', `al-kcard ${tone === 'on' ? 'active' : comboMissing(k) ? 'miss' : 'done'}${comboWide(k) ? ' wide' : ''}`), head = el('div', 'al-khead'), name = el('b', '', k.name), row = el('div', 'al-row');
@@ -852,6 +911,7 @@ function updateCombos(top = false) {
 	if (top) scroll.scrollTop = 0;
 	else if (anchor) scroll.scrollTop += comboNodes.get(anchor.id).node.getBoundingClientRect().top - anchor.y;
 	drawSlots();
+	comboTip.redraw();
 	if (comboUm) { const k = comboOf(comboUm); if (k) drawOne(k); else comboClose(); }
 }
 /** Vagas dos combos ativos: sempre todas no lugar, cheias ou não. */
@@ -1146,6 +1206,7 @@ win.init = function () {
 	// tooltips de monstro e de mapa (#371, #375)
 	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
 	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
+	comboTip.delegate(this.getRoot(), '[data-tip-combo]', n => +n.dataset.tipCombo);   // nível do combo (#1587)
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.al-title');
 	splitter();

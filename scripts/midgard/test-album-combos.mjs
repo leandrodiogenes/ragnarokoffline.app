@@ -49,12 +49,15 @@ const evolui = (have, extra = [25, 50, 6, 18, -3, 5, 10, 20, 40]) => new Functio
 	${cut(/const KINDS = \[[\s\S]*?\];/)}
 	${cut(/const CRESCE = [^\n]*\n/)}${cut(/const pct1 = [^\n]*\n/)}${cut(/const FRASE = \{[\s\S]*?\n\};/)}
 	${cut(/const bonusText = [^\n]*\n/)}${cut(/const repetidas = [^\n]*\n/)}${cut(/const comboCommons = [\s\S]*?\n(?=const comboSlot)/)}
-	return { KINDS, CRESCE, bonusText, comboLevel, comboBonus, levelLine };`)(new Map([[1, { tier: 1 }], [2, { tier: 2 }], [9, { tier: 3 }]]), { have }, { need: [0, 10, 3, 1], extra }, n => n.toLocaleString('pt-BR'));
+	return { KINDS, CRESCE, bonusText, comboLevel, comboBonus, comboTarget, comboNext };`)(new Map([[1, { tier: 1 }], [2, { tier: 2 }], [9, { tier: 3 }]]), { have }, { need: [0, 10, 3, 1], extra }, n => n.toLocaleString('pt-BR'));
 const kb = { cards: [1, 2, 9], need: 3, bonus: [['ATK', 10], ['Chance de drop %', 10], ['Segunda chance (min)', 10]] };
 const cresce = new Function('k', `return ${/constexpr bool grows\(int32 k\) \{\n\treturn ([^;]+);/.exec(cpp)[1]};`);
 ck('os mesmos bônus crescem no servidor e na janela', evolui({}).KINDS.every((n, i) => evolui({}).CRESCE.has(n) === !!cresce(i)));
 ck('nível do combo pelas cartas', [{}, { 1: 3, 2: 3 }, { 1: 3, 2: 3, 9: 1 }, { 1: 10, 2: 3, 9: 1 }, { 1: 20, 2: 5, 9: 1 }, { 1: 20, 2: 6, 9: 1 }].map(h => evolui(h).comboLevel(kb)).join() === '0,0,1,2,2,3');
 ck('combo só de MVP não evolui', evolui({ 9: 5 }).comboLevel({ cards: [9], need: 1, bonus: [] }) === 1);
+const n2 = evolui({ 1: 20, 2: 5, 9: 1 }), n0 = evolui({ 1: 2, 2: 3 });
+ck('meta do próximo nível: dobro no 2, a do combo no incompleto, MVP sempre 1 (#1587)', [1, 2, 9].map(id => n2.comboTarget(kb, id)).join() === '20,6,1' && [1, 2, 9].map(id => n0.comboTarget(kb, id)).join() === '3,3,1');
+ck('o que falta para o próximo nível', JSON.stringify([n2.comboNext(kb), n0.comboNext(kb), evolui({ 1: 20, 2: 6, 9: 1 }).comboNext(kb)]) === '[{"level":2,"next":3,"short":[2]},{"level":0,"next":1,"short":[1,9]},{"level":3,"next":0,"short":[]}]', [n2.comboNext(kb), n0.comboNext(kb)]);
 const n3 = evolui({ 1: 20, 2: 6, 9: 1 });
 ck('nível 3: atributo cresce, drop e efeito não', n3.bonusText(n3.comboBonus(kb)) === 'ATK +15, Chance de drop +10%, Golpe fatal deixa com 30% do HP, a cada 10 min', n3.bonusText(n3.comboBonus(kb)));
 ck('peso conta as cópias além da primeira', n3.bonusText([['Peso por carta repetida', 20]]) === 'Peso +20 por carta repetida no álbum (agora +480)', n3.bonusText([['Peso por carta repetida', 20]]));

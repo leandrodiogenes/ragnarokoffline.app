@@ -340,10 +340,12 @@ export function section(title, right = '') {
 
 /**
  * Tooltip novo. selector/idOf: como achar o id dentro da fixada (ex.: '[data-tip-mob]', n => +n.dataset.tipMob).
+ * follow: segue o cursor (use em linha ou bloco largo); sem ele, abre ao lado do elemento (ícone). Tipo com opção no Esc → Tooltips: vale a opção.
  * Seções: addSection({ id, order, label, provider, render(id, ctx) -> Node|null }); ctx = { full, pinned, opts, kind }.
  * Etiquetas: addChip({ id, order, label, provider, render(id, ctx) -> [[texto, classe, cor?]]|null }) na seção id 'chips'.
  */
-export function createTip(kind, { selector, idOf }) {
+export function createTip(kind, { selector, idOf, follow = false }) {
+	const follows = () => TooltipPrefs.prefs[kind]?.follow ?? follow;
 	const sections = [], chips = [];
 	const tip = {
 		kind, sections, chips,
@@ -377,7 +379,7 @@ export function createTip(kind, { selector, idOf }) {
 		},
 		/** Mostra na posição do mouse. how: { el, rect, root } (el: some quando o mouse sai dele). */
 		show(id, x, y, opts = {}, how = {}) {
-			const rect = how.rect || (!TooltipPrefs.prefs[kind]?.follow && how.el ? how.el.getBoundingClientRect() : null);
+			const rect = how.rect || (!follows() && how.el ? how.el.getBoundingClientRect() : null);
 			showLive(tip, id, x, y, { opts, el: how.el || null, root: how.root || null, rect });
 		},
 		move: moveLive,
@@ -427,7 +429,7 @@ export function createTip(kind, { selector, idOf }) {
 						const id = idOf2(t);
 						if (id == null) return;
 						e.preventDefault(); e.stopPropagation();
-						pin({ tip, id, opts: optsOf(t), el: t, rect: TooltipPrefs.prefs[kind]?.follow ? null : t.getBoundingClientRect(), x: e.clientX, y: e.clientY });
+						pin({ tip, id, opts: optsOf(t), el: t, rect: follows() ? null : t.getBoundingClientRect(), x: e.clientX, y: e.clientY });
 					} else if (e.button === 0 && owner === tip && cur?.el === t) hideLive();
 					return;
 				}

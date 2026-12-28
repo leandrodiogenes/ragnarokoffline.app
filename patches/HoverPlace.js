@@ -9,6 +9,8 @@
  * Quem chama guarda a classe original em `dataset.base` (cada chamada recomeça dela).
  */
 
+const SLOT_MAX = 80;   // maior slot que ainda conta como vizinho a deixar à vista
+
 /**
  * #313: posiciona cada caixa (item + "Equipado") sem nunca cobrir o cursor/slot na horizontal.
  * Ordem: tudo à direita; tudo à esquerda (o item mais perto do cursor); dividir (item do lado com
@@ -22,7 +24,9 @@ export function placeBoxes(tips, x, y, offsetY = 18, rect = null) {
 	// #314: no slot, primeiro com folga de ~1 slot de cada lado (os vizinhos continuam à vista);
 	// se nada couber assim, cada passo tenta de novo com a folga antiga (6 px)
 	const near = rect ? { left: rect.left - 6, right: rect.right + 6 } : { left: x - 10, right: x + 14 };
-	const anchors = rect ? [{ left: rect.left - rect.width - 12, right: rect.right + rect.width + 12 }, near] : [near];
+	// a folga é de um slot, não da largura do elemento: numa linha larga a caixa ia parar longe (#1587)
+	const room = rect ? Math.min(rect.width, SLOT_MAX) + 12 : 0;
+	const anchors = rect ? [{ left: rect.left - room, right: rect.right + room }, near] : [near];
 	let a = near, R = 0, L = 0;
 	const use = an => { a = an; R = vw - M - a.right; L = a.left - M; };
 	use(near);

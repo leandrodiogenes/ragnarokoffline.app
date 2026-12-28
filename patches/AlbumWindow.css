@@ -126,6 +126,7 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-kbonus span.fx{font-weight:600;color:var(--ui-gold)}
 .al-kline{display:flex;align-items:center;gap:8px;white-space:nowrap}.al-kline .ui-progress{flex:1;min-width:20px;height:6px}.al-kline small{font-size:calc(var(--ui-fs) - 2px)}
 .al-lvl{color:var(--ui-tx-3)}.al-lvl.l2{color:var(--ui-ok)}.al-lvl.l3{color:var(--ui-gold)}
+.al-kline{cursor:help}.al-mini .al-next{color:var(--ui-warn);font-weight:bold}
 .al-kcard .al-row,.al-um .al-row{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
 .al-mini.mvp .al-art{box-shadow:0 0 0 1.5px var(--ui-gold),0 2px 6px #000a}
 .al-kacts{display:flex;align-items:center;gap:6px;min-height:28px}.al-kacts p{flex:1;margin:0}.al-kacts button{padding:4px 10px}.al-kacts .main{min-width:88px}
@@ -138,4 +139,4 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-um .al-kbonus span{padding:5px 12px;font-size:calc(var(--ui-fs) + 1px)}
 .al-um .al-row{gap:14px}.al-um .al-mini{width:132px;font-size:calc(var(--ui-fs) - 1px)}.al-um .al-mini .al-art{width:132px;height:185px}
 .al-um .al-mini b{display:block;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.al-um .al-kacts p{flex:none;width:10px}
+.al-um .al-kacts p{flex:none;width:10px}.al-um .al-kacts>:first-child{min-width:150px}

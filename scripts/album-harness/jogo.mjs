@@ -8,7 +8,7 @@ export const fmt = n => Number(n).toLocaleString('pt-BR');
 export const itemName = item => (D.cards[item?.ITID] ? `${D.cards[item.ITID][0]} Card` : `#${item?.ITID}`);
 export const mapName = m => m, mobName = m => `Monstro ${m}`, screenToast = () => {};
 export const cardArt = async id => D.cards[id]?.[2] || '';
-export const mountHotkeyControl = () => ({ cancel() {} });
+export const mountHotkeyControl = () => ({ cancel() {} }), hotkeyLabel = () => '', normalizeHotkey = k => k || null;
 class GUIComponent {
 	static MouseMode = { CROSS: 0, STOP: 1 };
 	constructor(name, css) { this.name = name; this.css = css; this.__active = false; }
@@ -34,5 +34,6 @@ export const modulos = {
 	GUIComponent, Preferences: prefs, UIManager: { addComponent: c => c, getComponent: () => null, components: {} },
 	ItemTooltip: { attach() {}, hide() {}, redraw() {}, setAlbum() {} }, ItemSlot: { img: icone, iconUrl: async () => '', showInfo() {} }, PopupMenu: { open: () => true },
 	HotkeyHub: { register: () => ({ key: null, set() {} }) }, Inventory: { getUI: () => null }, MobTooltip: { delegate() {} }, MapTooltip: { delegate() {} },
+	TooltipPrefs: { prefs: { pinKey: null, pinMiddle: true, closeOutside: true, hint: true, mob: {}, map: {} }, isOff: () => false, full: () => false, onChange() {}, set() {} },
 };
 export const estilo = TOKENS;
