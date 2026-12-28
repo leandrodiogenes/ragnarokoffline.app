@@ -1671,7 +1671,7 @@ void hub_seed() {
 	for (const hub::s_lugar& p : hub::BUFFERS)
 		towns.push_back({ p.map, p.x, p.y, p.dir });
 
-	const int32 buffer = put(script(hub::BUFFER), "Master Buffer", { "arpg_hub", 153, 120, 4 }, 936, towns);
+	const int32 buffer = put(script((std::string(hub::BUFFER_COMECO) + hub::BUFFER).c_str()), "Master Buffer", { "arpg_hub", 153, 120, 4 }, 936, towns);
 	put(tools, "Tool Dealer", { "arpg_hub", 153, 116, 4 }, 497, { { "prontera", 143, 178, 4 } });
 	put(script(hub::RESET), "Reset Girl", { "arpg_hub", 153, 112, 4 }, 124, { { "prontera", 154, 195, 5 } });
 	put(script(hub::PLAGIO), "Plagiarism Master", { "arpg_hub", 153, 104, 4 }, 747, { { "prontera", 171, 182, 4 } });
@@ -1683,6 +1683,24 @@ void hub_seed() {
 	if (ok)
 		set_config_int("npcedit", "seed_hub", 1, "npcedit");
 	ShowStatus("Midgard: %d NPC(s) do arpg_hub no Editor de NPCs.\n", n);
+}
+/// Uma vez só: o Master Buffer que já existe passa a atender só o grupo de quem clicou (#1602). O resto do script fica como está; se o
+/// começo já foi mudado à mão, nada muda.
+void buffer_grupo() {
+	const auto it = g_saved.find(static_cast<int32>(config_int("npcedit", "buffer", 0)));
+	if (it == g_saved.end() || config_int("npcedit", "buffer_grupo", 0) != 0)
+		return;
+	s_npc o = it->second.npc;
+	const std::string antes = hub::BUFFER_ANTES;
+	if (const size_t at = o.script.find(antes); at != std::string::npos) {
+		o.script.replace(at, antes.size(), hub::BUFFER_COMECO);
+		const std::string text = normal(o);
+		if (store(it->first, text, "npcedit") == 0)
+			return;   // tenta de novo na próxima subida
+		it->second = { text, "npcedit", o };
+		ShowStatus("Midgard: o Master Buffer agora atende so o grupo de quem clicou.\n");
+	}
+	set_config_int("npcedit", "buffer_grupo", 1, "npcedit");
 }
 }  // namespace
 
@@ -1737,6 +1755,7 @@ void npcedit_init() {
 		g_saved[num(r[0])] = { r[1], r[2], npc };
 	}
 	hub_seed();
+	buffer_grupo();
 	if (!g_saved.empty())
 		ShowStatus("Midgard: %u NPC(s) do editor.\n", static_cast<uint32>(g_saved.size()));
 	if (!g_timer) {

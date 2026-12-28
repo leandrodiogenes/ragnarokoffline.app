@@ -28,6 +28,7 @@ const plugin = {
 // nomes dos monstros, do mob_db
 const nomes = {};
 for (const x of fs.readFileSync(path.join(app, 'vendor/rathena/db/re/mob_db.yml'), 'utf8').split(/^ {2}- Id: /m).slice(1)) nomes[parseInt(x)] = /^ {4}Name: (.+)$/m.exec(x)?.[1].trim();
+for (const id of [20260, 20520]) delete nomes[id];   // a tabela do client não tem estes dois: o nome vem do servidor
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'nomes.js'), `globalThis.NOMES=${JSON.stringify(nomes)};`);
 const bundle = await rolldown({ input: path.join(here, 'pagina.mjs'), plugins: [plugin], platform: 'browser' });

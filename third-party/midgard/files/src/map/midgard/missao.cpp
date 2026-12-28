@@ -25,6 +25,7 @@
 #include "../mob.hpp"
 #include "../pc.hpp"
 #include "../status.hpp"
+#include "abates.hpp"
 #include "grupo.hpp"
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
@@ -73,6 +74,7 @@ struct s_missao {
 	// só na memória
 	std::unordered_map<uint32, t_tick> morto;         // cid -> desde quando
 	t_tick volta = 0, salvo = 0, parado = 0;
+	int16 onde = -1;                                  // último mapa de alvo que foi para o relatório
 	bool suja = false;
 };
 std::map<int32, s_missao> g_missoes;                 // ativas e as últimas terminadas
@@ -431,6 +433,10 @@ void dirige(map_session_data& dono, s_missao& m, map_session_data& cap) {
 	}
 	if (fase == 1 || autocaca_em_movimento(cid)) {
 		m.parado = 0;
+		if (fase == 1 && cap.m != m.onde && cap.m != lounge_mapa(dono)) {
+			m.onde = cap.m;
+			diz(m, std::string("Caçando em ") + map_getmapdata(cap.m)->name);
+		}
 		return;
 	}
 	if (m.parado == 0)
@@ -558,6 +564,11 @@ void uma(map_session_data& dono, s_missao& m) {
 	}
 }
 
+/// Nome do monstro para o client que não tem todos na tabela dele (o Chaos Baphomet aparecia como "Monstro #20520").
+std::string nome_mob(int32 id) {
+	const std::shared_ptr<s_mob_db> db = id > 0 ? mob_db.find(id) : nullptr;
+	return db != nullptr ? grupo_jesc(db->jname.c_str()) : "";
+}
 std::string missao_json(const s_missao& m, bool tudo) {
 	const s_spec& s = m.spec;
 	int32 n_itens = 0;
@@ -575,13 +586,13 @@ std::string missao_json(const s_missao& m, bool tudo) {
 	std::string o = "{\"id\":" + std::to_string(m.id) + ",\"eq\":[" + eq + "],\"nm\":\"" + grupo_jesc(m.nomes.c_str()) + "\",\"q\":\"" + m.cids + "\",\"sp\":\"" + spec_txt(s) + "\",\"in\":"
 		+ std::to_string(m.inicio) + ",\"fim\":" + std::to_string(m.fim) + ",\"mo\":\"" + grupo_jesc(m.motivo.c_str()) + "\",\"s\":" + std::to_string(m.seg) + ",\"qd\":" + std::to_string(m.quedas)
 		+ ",\"z\":" + std::to_string(m.zeny) + ",\"b\":" + std::to_string(m.base) + ",\"j\":" + std::to_string(m.job) + ",\"ab\":" + std::to_string(m.abates) + ",\"ni\":" + std::to_string(n_itens)
-		+ ",\"nc\":" + std::to_string(m.caidos.size()) + ",\"mob\":" + std::to_string(mob) + ",\"mp\":\"" + onde + "\"";
+		+ ",\"nc\":" + std::to_string(m.caidos.size()) + ",\"mob\":" + std::to_string(mob) + ",\"mn\":\"" + nome_mob(mob) + "\",\"mp\":\"" + onde + "\"";
 	if (tudo) {
 		std::string it, ca, lg;
 		for (const auto& [id, n] : m.itens)
 			it += (it.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
 		for (const s_caido& c : m.caidos)
-			ca += (ca.empty() ? "[" : ",[") + std::to_string(c.mob) + "," + std::to_string(c.tipo) + "," + std::to_string(c.seg) + "]";
+			ca += (ca.empty() ? "[" : ",[") + std::to_string(c.mob) + "," + std::to_string(c.tipo) + "," + std::to_string(c.seg) + ",\"" + nome_mob(c.mob) + "\"]";
 		for (const auto& [seg, t] : m.log)
 			lg += (lg.empty() ? "[" : ",[") + std::to_string(seg) + ",\"" + grupo_jesc(t.c_str()) + "\"]";
 		o += ",\"it\":[" + it + "],\"ca\":[" + ca + "],\"lg\":[" + lg + "]";
@@ -863,7 +874,9 @@ void missao_abate(const map_session_data& s, const mob_data& md) {
 	if (m == nullptr)
 		return;
 	++m->abates;
-	const int32 tipo = md.get_bosstype() == BOSSTYPE_MVP ? 2 : md.get_bosstype() == BOSSTYPE_MINIBOSS ? 1 : 0;
+	int32 tipo = md.get_bosstype() == BOSSTYPE_MVP ? 2 : md.get_bosstype() == BOSSTYPE_MINIBOSS ? 1 : 0;
+	if (m->spec.tipo == 3)   // por abates só interessa o chefe do mapa: no Tomb of the Fallen todo monstro comum é da classe Boss
+		tipo = md.m >= 0 && abates_chefe(map_getmapdata(md.m)->name, md.mob_id) ? 2 : 0;
 	if (tipo == 0 || (m->spec.tipo == 0 && tipo == 1) || m->caidos.size() >= 200)
 		return;   // num mapa comum só interessam os MVPs
 	m->caidos.push_back({ md.mob_id, tipo, m->seg });

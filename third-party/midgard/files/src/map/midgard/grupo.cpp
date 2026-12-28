@@ -43,6 +43,7 @@
 #include "lounge.hpp"
 #include "midgard.hpp"
 #include "missao.hpp"
+#include "morador.hpp"
 #include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
 
@@ -65,6 +66,7 @@ std::unordered_map<uint32, uint32> g_dono;
 struct s_carga {
 	uint32 quem = 0, conta = 0;
 	t_tick quando = 0;
+	bool morador = false;   // vai morar no lounge, sem entrar no grupo (#1598)
 };
 std::unordered_map<uint32, s_carga> g_carregando;
 
@@ -344,7 +346,10 @@ TIMER_FUNC(grupo_quit_timer) {
 	sair_do_grupo(s->status.char_id);
 	if (dono != nullptr && dono != s) {
 		salvar_grupo(*dono, s->status.char_id);
+		const bool fica = morador_fica(*dono, *s);   // #1598: mora no lounge, então não sai do jogo
 		avisar_widget(dono);
+		if (fica)
+			return 0;
 	}
 	s->state.autotrade = 0;
 	ShowInfo("Midgard grupo: %s (char %u) sai do jogo.\n", s->status.name, s->status.char_id);
@@ -505,7 +510,10 @@ TIMER_FUNC(grupo_troca_timer) {
 /// #864: limite de diferença de nível no grupo (config `grupo.nivel_dif`, 0 = sem limite). Só vale para chamar alguém novo:
 /// `limite` = false na volta do grupo ao entrar no jogo (quem já era do grupo continua, mesmo que passe do limite).
 /// `depois` (#1547) = o motivo é passageiro: dá para tentar de novo daqui a pouco.
-std::string carregar(map_session_data& sd, const std::string& alvo, bool limite = true, bool* depois = nullptr) {
+/// `morador` (#1598): vai para o lounge sem entrar no grupo; não confere o nível nem as vagas.
+void chegou(map_session_data& s, map_session_data& lider);
+void ordenar_grupo(map_session_data& lider);
+std::string carregar(map_session_data& sd, const std::string& alvo, bool limite = true, bool* depois = nullptr, bool morador = false) {
 	auto passa = [depois](const std::string& motivo) {
 		if (depois != nullptr)
 			*depois = true;
@@ -515,7 +523,7 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 	if (carregando_quantos() > 4)
 		return passa("espere os que estão carregando.");
 	const uint32 chave = chave_de(sd);
-	if (chave != 0 && g_grupos[chave].size() >= MAX_MEMBROS)
+	if (!morador && chave != 0 && g_grupos[chave].size() >= MAX_MEMBROS)
 		return "o grupo já tem " + std::to_string(MAX_MEMBROS) + " personagens.";
 	const bool numero = !alvo.empty() && alvo.find_first_not_of("0123456789") == std::string::npos;
 	char esc[NAME_LENGTH * 2 + 1];
@@ -553,20 +561,12 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 	if (aid == sd.status.account_id)
 		return nome + " é da mesma conta de login que você. O rAthena deixa um personagem por conta no mapa: use \"Ligar à conta\" "
 			"na ficha dele, na janela do Grupo, e escolha o personagem de novo depois da seleção.";
-	if (map_session_data* solto = map_charid2sd(cid); solto != nullptr && solto->fd == 0 && chave_de(*solto) == 0 && !carregando(cid)
-			&& conta_principal(solto->status.account_id) == conta_de(sd)) {
-		// Ficou no mundo sem grupo (o dono saiu durante a espera de logout, antes desta correção): volta para o grupo na hora.
-		entrar_no_grupo(sd, cid);
-		salvar_grupo(sd);
-		autocaca_grupo_parar(solto);
-		colocar(*solto, sd);
-		avisar_widget(&sd, "ok " + nome + " voltou para o grupo.");
-		ShowInfo("Midgard grupo: %s adotou %s (char %u), que estava no mundo sem grupo.\n", sd.status.name, nome.c_str(), cid);
-		return "carregando " + nome + "...";
-	}
-	if (map_charid2sd(cid) != nullptr || carregando(cid))
+	map_session_data* solto = map_charid2sd(cid);
+	if (solto != nullptr && (solto->fd != 0 || chave_de(*solto) != 0 || carregando(cid) || conta_principal(solto->status.account_id) != conta_de(sd)))
+		solto = nullptr;
+	if (solto == nullptr && (map_charid2sd(cid) != nullptr || carregando(cid)))
 		return passa(nome + " já está no jogo.");
-	if (const int64 lim = config_int("grupo", "nivel_dif", 0); limite && lim > 0 && nivel > 0) {
+	if (const int64 lim = config_int("grupo", "nivel_dif", 0); limite && !morador && lim > 0 && nivel > 0) {
 		// faixa do grupo de agora: quem você controla e quem está com você
 		int32 menor = sd.status.base_level, maior = sd.status.base_level;
 		if (auto it = g_grupos.find(chave); it != g_grupos.end())
@@ -581,6 +581,21 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 				+ " níveis de diferença no grupo" + (de <= ate ? ", e hoje entra quem tem do Nv " + std::to_string(de) + " ao "
 				+ std::to_string(ate) + "." : ", e o grupo de agora já passa disso.");
 		}
+	}
+	if (solto != nullptr) {
+		if (morador)
+			return passa(nome + " já está no jogo.");
+		// Já no mundo, fora do grupo: morador do lounge (#1598), ou ficou solto quando o dono saiu durante a espera de logout.
+		morador_solta(cid);
+		entrar_no_grupo(sd, cid);
+		ordenar_grupo(sd);
+		salvar_grupo(sd);
+		autocaca_grupo_parar(solto);
+		if (limite)
+			grupo_lugar_poe(*solto, LUGAR_JUNTO);   // chamado agora; no Desfazer e na composição vale o lugar de antes
+		chegou(*solto, sd);
+		ShowInfo("Midgard grupo: %s trouxe para o grupo %s (char %u), que já estava no mundo.\n", sd.status.name, nome.c_str(), cid);
+		return "carregando " + nome + "...";
 	}
 	if (map_id2sd(aid) != nullptr || chrif_search(aid) != nullptr)
 		return passa("a conta de " + nome + " já tem um personagem no jogo.");
@@ -603,7 +618,7 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 		if (s->storage.dirty && !s->storage.status)
 			storage_storagesave(s);
 	}
-	g_carregando[cid] = { sd.status.char_id, aid, gettick() };
+	g_carregando[cid] = { sd.status.char_id, aid, gettick(), morador };
 	chrif_authreq(nsd, true);
 	ShowInfo("Midgard grupo: %s (char %u) pediu %s (char %u, conta %u) sem client.\n", sd.status.name, sd.status.char_id, nome.c_str(), cid, aid);
 	return "carregando " + nome + "...";
@@ -736,7 +751,7 @@ std::string acao_desligar(map_session_data& sd, const std::string& alvo, std::st
 	if (cid == 0)
 		return "Não achei esse personagem nas contas ligadas da sua conta principal.";
 	if (online || map_charid2sd(static_cast<int32>(cid)) != nullptr)
-		return nome + " está no jogo: tire do grupo primeiro (ele sai do mundo) e tente de novo.";
+		return nome + (morador_e(cid) ? " está no lounge: tire de lá primeiro e tente de novo." : " está no jogo: tire do grupo primeiro (ele sai do mundo) e tente de novo.");
 	const std::string c = std::to_string(cid);
 	const char* atual = pc_readaccountregstr(&sd, add_str("#MG_GRUPO_DESLIGAR$"));
 	std::string lista = atual != nullptr ? atual : "";
@@ -989,6 +1004,9 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	else
 		membros.push_back(sd.status.char_id);
 	std::unordered_set<uint32> contas_no_mapa;
+	std::unordered_map<uint32, uint32> contas_do_lounge;   // #1598: conta de login -> morador que está no mundo
+	for (const map_session_data* s : morador_todos(sd))
+		contas_do_lounge[s->status.account_id] = s->status.char_id;
 	for (uint32 cid : membros) {
 		map_session_data* s = map_charid2sd(cid);
 		if (s == nullptr)
@@ -1021,8 +1039,10 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			for (int32 i = 7; i <= 17; ++i)
 				look += std::string(i > 7 ? "," : "") + (d[i] != nullptr ? d[i] : "0");
 			look += ",\"" + armario_pilha_de(cid) + "\"]";   // camadas do Armário (#1297)
+			const auto mora = contas_do_lounge.find(aid);
 			c += std::string(c.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(d[2]) + "\"," + d[3] + "," + d[4] + "," + (d[5][0] != '0' ? "1" : "0")
-				+ "," + (contas_no_mapa.count(aid) ? "0" : "1") + "," + d[6] + "," + look + ",\"" + jesc(d[18]) + "\"]";
+				+ "," + (contas_no_mapa.count(aid) || (mora != contas_do_lounge.end() && mora->second != cid) ? "0" : "1") + "," + d[6] + "," + look + ",\"" + jesc(d[18]) + "\","
+				+ (mora != contas_do_lounge.end() && mora->second == cid ? "1" : "0") + "]";
 		}
 		Sql_FreeResult(mmysql_handle);
 	} else {
@@ -1047,7 +1067,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		+ ",\"loot\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMLOOT")) ? 0 : 1)   // #1548
 		+ ",\"lootc\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_LOOTCHEFE")) ? 1 : 0)   // #1551 em diante: segurar, avisos desligados e as opções das missões
 		+ ",\"segura\":" + std::to_string(g_segura.count(chave_de(sd)) ? 1 : 0) + ",\"avisos\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_AVISOS")))
-		+ missao_opcoes_json() + "},\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
+		+ missao_opcoes_json() + "},\"mr\":" + morador_json(sd) + ",\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -1070,23 +1090,35 @@ TIMER_FUNC(grupo_colocar_timer) {
 		return 0;
 	}
 	g_espera.erase(s->status.char_id);
-	if (const auto ch = g_chega.find(s->status.char_id); ch != g_chega.end()) {   // #1554: a composição disse onde ele fica
-		grupo_lugar_poe(*s, ch->second);
+	chegou(*s, *lider);
+	return 0;
+}
+/// Já é do grupo e está pronto: vai para o lugar dele (ao lado de quem chamou, no lounge ou de volta à missão).
+void chegou(map_session_data& s, map_session_data& lider) {
+	if (const auto ch = g_chega.find(s.status.char_id); ch != g_chega.end()) {   // #1554: a composição disse onde ele fica
+		grupo_lugar_poe(s, ch->second);
 		g_chega.erase(ch);
 	}
-	int32 lugar = grupo_lugar(*s);
-	if (lugar == LUGAR_ESPERA || (lugar == LUGAR_MISSAO && missao_id(*s) == 0))
-		grupo_lugar_poe(*s, lugar = lugar == LUGAR_ESPERA ? LUGAR_JUNTO : LUGAR_DESCANSO);
+	int32 lugar = grupo_lugar(s);
+	if (lugar == LUGAR_ESPERA || (lugar == LUGAR_MISSAO && missao_id(s) == 0))
+		grupo_lugar_poe(s, lugar = lugar == LUGAR_ESPERA ? LUGAR_JUNTO : LUGAR_DESCANSO);
 	if (lugar == LUGAR_DESCANSO || lugar == LUGAR_MISSAO) {   // #1551: o lugar é lembrado; a missão leva daqui
-		if (!lounge_por(*lider, *s))
-			colocar(*s, *lider);
-		avisar_widget(lider, std::string("ok ") + s->status.name + (lugar == LUGAR_MISSAO ? " voltou para a missão." : " entrou e foi descansar."));
-		return 0;
+		if (!lounge_por(lider, s))
+			colocar(s, lider);
+		avisar_widget(&lider, std::string("ok ") + s.status.name + (lugar == LUGAR_MISSAO ? " voltou para a missão." : " entrou e foi descansar."));
+		return;
 	}
-	const bool perto = colocar(*s, *lider);
-	avisar_widget(lider, std::string(perto ? "ok " : "erro ") + s->status.name
+	const bool perto = colocar(s, lider);
+	avisar_widget(&lider, std::string(perto ? "ok " : "erro ") + s.status.name
 		+ (perto ? " entrou ao seu lado." : " entrou, mas não consegui pôr ao seu lado: use ⤓ para chamar."));
-	return 0;
+}
+/// #1547: a ordem da barra é a da lista guardada, não a de quem carregou primeiro.
+void ordenar_grupo(map_session_data& lider) {
+	const std::vector<uint32> salva = lista_salva(lider);
+	auto& membros = g_grupos[chave_de(lider)];
+	std::stable_sort(membros.begin(), membros.end(), [&salva](uint32 a, uint32 b) {
+		return std::find(salva.begin(), salva.end(), a) < std::find(salva.begin(), salva.end(), b);
+	});
 }
 
 /// Vai para perto de quem você controla (2 células), a pé.
@@ -1602,6 +1634,23 @@ bool grupo_trazer(map_session_data& dono, map_session_data& s) {
 	return colocar(s, dono);
 }
 
+bool grupo_tem(const map_session_data& s) { return chave_de(s) != 0; }
+std::vector<map_session_data*> grupo_online(uint32 principal) { return online_da_principal(principal, nullptr); }
+bool grupo_voltando(map_session_data& dono) {
+	if (carregando_quantos() > 0)
+		return true;
+	const auto it = g_falta.find(conta_de(dono));
+	return it != g_falta.end() && std::any_of(it->second.begin(), it->second.end(), [](const s_falta& f) { return !f.desistiu; });
+}
+std::vector<uint32> grupo_salvos(map_session_data& dono) {
+	return pc_readaccountreg(&dono, add_str("#MG_GRUPO_SEMVOLTA")) ? std::vector<uint32>{} : lista_salva(dono);
+}
+std::string grupo_carregar_morador(map_session_data& dono, uint32 cid, bool& passa) {
+	const std::string r = carregar(dono, std::to_string(cid), false, &passa, true);
+	return r.rfind("carregando", 0) == 0 ? "" : r;
+}
+void grupo_tirar_do_jogo(uint32 cid) { tirar_do_jogo(cid); }
+
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
 	return ca != 0 && ca == chave_de(b);
@@ -1892,6 +1941,8 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		map_session_data* s = achar_membro(*sd, alvo);
 		if (s == nullptr && (alvo == std::to_string(sd->status.char_id) || !strcmpi(alvo.c_str(), sd->status.name)))
 			s = sd;
+		if (s == nullptr)
+			s = morador_achar(*sd, std::strtoul(alvo.c_str(), nullptr, 10));   // #1598
 		if (s != nullptr && s->prev != nullptr) {
 			out = "ok|" + ficha_json(*s);
 		} else {
@@ -1926,7 +1977,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 			if (s != sd && s->fd == 0 && grupo_lugar(*s) == LUGAR_JUNTO)
 				autocaca_grupo_parar(s);   // o tique religa do jeito novo
 		out = liga ? "ok|Segurando a posição: ficam onde estão e só se defendem." : "ok|Livres: cada um volta ao seu modo.";
-	} else if (missao_verbo(*sd, verbo, alvo, out) || lounge_verbo(*sd, verbo, alvo, out) || extra_verbo(*sd, verbo, alvo, out)) {
+	} else if (missao_verbo(*sd, verbo, alvo, out) || lounge_verbo(*sd, verbo, alvo, out) || morador_verbo(*sd, verbo, alvo, out) || extra_verbo(*sd, verbo, alvo, out)) {
 		// missões, tempo e composições (missao.cpp), lounge (lounge.cpp), itens, levantar, ordens e visão geral (grupo_extra.cpp)
 	} else if (verbo == "desligar" && !alvo.empty()) {
 		std::string nome;
@@ -2024,7 +2075,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		}
 	} else if (verbo == "soltar" && !alvo.empty()) {
 		const size_t n = acao_soltar(*sd, alvo);
-		out = n == 0 ? "err|Ninguém para soltar (só sai quem está sem client)." : "ok|" + std::to_string(n) + " saindo do jogo.";
+		out = n == 0 ? "err|Ninguém para soltar (só sai quem está sem client)." : "ok|" + std::to_string(n) + " saindo do grupo.";
 	} else {
 		out = "err|Pedido inválido.";
 	}
@@ -2037,8 +2088,13 @@ bool grupo_loaded(map_session_data& sd) {
 	if (it == g_carregando.end())
 		return false;
 	const uint32 quem = it->second.quem;
+	const bool morador = it->second.morador;
 	g_carregando.erase(it);
 	map_session_data* lider = map_charid2sd(quem);
+	if (morador)   // #1598: vale quem tiver a conexão agora, com grupo ou sem
+		for (map_session_data* s : online_da_principal(conta_de(sd), &sd))
+			if (s->fd > 0)
+				lider = s;
 	if (lider != nullptr && lider->fd <= 0 && chave_de(*lider) != 0)
 		lider = com_conexao(chave_de(*lider));   // #1547: você trocou de personagem enquanto ele carregava
 	const bool cancelado = g_cancelado.erase(sd.status.char_id) > 0;
@@ -2047,13 +2103,12 @@ bool grupo_loaded(map_session_data& sd) {
 		tirar_do_jogo(sd.status.char_id);
 		return true;
 	}
+	if (morador) {
+		morador_chegou(sd);
+		return true;
+	}
 	entrar_no_grupo(*lider, sd.status.char_id);
-	// #1547: a ordem da barra é a da lista guardada, não a de quem carregou primeiro
-	const std::vector<uint32> salva = lista_salva(*lider);
-	auto& membros = g_grupos[chave_de(*lider)];
-	std::stable_sort(membros.begin(), membros.end(), [&salva](uint32 a, uint32 b) {
-		return std::find(salva.begin(), salva.end(), a) < std::find(salva.begin(), salva.end(), b);
-	});
+	ordenar_grupo(*lider);
 	salvar_grupo(*lider);   // #788: volta no próximo login
 	// Põe ao lado só depois de carregar tudo: o TABLE_CART pode chegar antes da mochila, e é com ela que o rAthena monta o
 	// visual (status_set_viewdata). Quem nasceu antes aparecia como Novice para os outros até trocar (#799).
@@ -2066,8 +2121,10 @@ void grupo_map_loaded(map_session_data& sd) {
 	if (sd.fd > 0 && g_papel_login.insert(sd.status.char_id).second)
 		autocaca_papel(&sd, "jogo");
 	// #788: no 1º mapa depois do login, o grupo guardado volta (3 s depois: o mapa e as janelas primeiro). Só GM enquanto é teste.
-	if (sd.fd > 0 && chave_de(sd) == 0 && pc_get_group_level(&sd) >= GM_LEVEL && g_voltou.insert(sd.status.char_id).second)
+	if (sd.fd > 0 && chave_de(sd) == 0 && pc_get_group_level(&sd) >= GM_LEVEL && g_voltou.insert(sd.status.char_id).second) {
 		add_timer(gettick() + 3000, grupo_volta_timer, static_cast<int32>(sd.status.char_id), 0);
+		morador_login(sd);   // #1598
+	}
 	if (sd.fd <= 0 || g_trocou.erase(sd.status.char_id) == 0)
 		return;
 	// No login normal estes valores vão quando o personagem é calculado, com o client já conectado. Quem entrou sem client
@@ -2113,6 +2170,7 @@ void grupo_on_quit(map_session_data& sd) {
 	g_papel_login.erase(cid);
 	g_kafra_pedida.erase(cid);
 	g_kafra_pronta.erase(cid);
+	morador_on_quit(sd);   // #1598
 	const uint32 chave = chave_de(sd);
 	if (chave == 0)
 		return;

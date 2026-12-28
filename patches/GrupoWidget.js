@@ -19,7 +19,7 @@ import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
-import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { mobName, nomeDoServidor } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
@@ -106,10 +106,13 @@ function draw() {
 const outros = () => (state?.g || []).filter(m => m[0] !== state.me);
 export const podeSozinho = () => outros().some(m => lugarDe(m) === 0 || lugarDe(m) === 3);
 export const podeChamar = () => outros().some(m => lugarDe(m) !== 2);
+/** Moradores do lounge (#1598): [cid, id no mapa (0 = não está lá), pose, nome, classe, base, motivo], um por personagem da lista da conta. */
+export const moradores = () => state?.mr || [];
 export const missaoDe = id => (state?.ms || []).find(x => x.id === id);
 const nomeMapa = map => { const t = WorldData.title(map); try { return t || DB.getMapName?.(`${map}.rsw`, '') || map; } catch { return t || map; } };
 export { nomeMapa };
 /** Nome curto do monstro (o mesmo das Caçadas). */
+export { nomeDoServidor };
 export const nomeMob = id => { const n = mobName(id); return n.startsWith('Monstro #') ? WorldData.mobInfo(id)?.name || n : n; };
 /** Onde a missão está e há quanto tempo: o cartão e a lista de missões usam. */
 export function ondeMissao(x) {
@@ -247,6 +250,7 @@ export async function pedir(completo = false) {
 	try { novo = JSON.parse(body); } catch { return null; }
 	if (!completo && state?.c) novo.c = state.c;   // a lista da conta só vem no pedido completo (janela)
 	if (!completo && state?.cp) novo.cp = state.cp;   // as composições também
+	for (const x of novo.ms || []) nomeDoServidor(x.mob, x.mn);
 	const mudou = body !== last || completo;
 	last = body;
 	state = novo;
@@ -442,7 +446,7 @@ let emVoo = false;   // com 0,5 s, o pedido seguinte não sai antes do anterior 
 function syncTimer() {
 	clearInterval(timer);
 	timer = null;
-	if (widget.__active && visivel()) timer = setInterval(() => {
+	if (widget.__active && (visivel() || moradores().length)) timer = setInterval(() => {
 		if (emVoo) return;
 		emVoo = true;
 		pedir().finally(() => { emVoo = false; });

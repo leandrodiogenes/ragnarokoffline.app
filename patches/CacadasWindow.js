@@ -37,7 +37,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import CacadasArena from './CacadasArena.js';
-import CacadasAbates, { AB, AB_MOBS, abData, loadAbates, abAoMudar, abEvento, abState, abTotal, abPct, abTipo, abOrdem, abChefe, durFaixa } from './CacadasAbates.js';   // épico 96
+import CacadasAbates, { AB, AB_MOBS, abData, loadAbates, abAoMudar, abEvento, abState, abTotal, abPct, abTipo, abOrdem, abChefe, durFaixa, abCartas } from './CacadasAbates.js';   // épico 96
 import Notify from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import { createCartaTile, cartaTileCss, lazyArt } from 'UI/Components/CartaTile/CartaTile.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
@@ -1948,7 +1948,7 @@ CacadasWindow.alvosDoBot = async () => {
 	bossPrefs.view = 'all';
 	try { for (const e of bossEntries()) if (canBot(e)) fora[e.kind].push(e); } finally { bossPrefs.view = antes; }
 	const est = e => { if (e.kind === 'chefe') { const b = chefeBadge(e.m); return [e.m.maps.some(x => chefeAlive(x) > 0), b.text]; } if (e.kind === 'abates') { const d = abData.maps.get(e.m.map); return [!!d?.b, d ? abState(d).text : '']; } const r = spawnsOf(e.m.mob); return [r.some(x => x.st === 1), respawnBadge(r)?.text || '']; };
-	const lista = v => v.map(e => { const [vivo, texto] = est(e); return { id: String(botId(e)), mob: e.m.mob, lv: e.m.lv || 0, maps: e.kind === 'abates' ? [e.m.map] : e.m.maps.filter(x => x.warp !== false).map(x => x.map), vivo, texto }; });
+	const lista = v => v.map(e => { const [vivo, texto] = est(e); return { id: String(botId(e)), mob: e.m.mob, lv: e.m.lv || 0, falta: e.kind === 'abates' && !vivo ? Math.max(0, (abData.maps.get(e.m.map)?.n || 0) - (abData.maps.get(e.m.map)?.f || 0)) : 0, maps: e.kind === 'abates' ? [e.m.map] : e.m.maps.filter(x => x.warp !== false).map(x => x.map), vivo, texto }; });
 	return { 1: lista(fora.mvp), 2: lista(fora.chefe), 3: lista(fora.abates), marcados: { 1: mvph.mvp.ids.map(String), 2: mvph.chefe.ids.map(String), 3: [...mvph.abates.ids] } };
 };
 function botToggle(e) {
@@ -2080,6 +2080,9 @@ async function mvphMarkMany(kind) {
 // do spawn nativo; os MVPs, do relógio das Caçadas (mvpstate). A seleção da aba é uma chave: "m<mob>" (MVP) ou "c<mob>" (chefe).
 // ---------------------------------------------------------------------------
 const bossPrefs = Preferences.get('CacadasChefoes', { view: 'all', alive: false, fav: false, card: false, withCard: false, sort: 'lv', inst: false, bando: false, fora: false }, 1.0);
+// Os filtros começam desligados a cada vez que o jogo abre: um "Só com carta" esquecido escondia mapas sem o jogador saber (#1600).
+const BOSS_FILTERS = [['alive', 'Só vivos'], ['fav', 'Favoritos'], ['withCard', 'Só com carta'], ['card', 'Carta faltando']];
+for (const [k] of BOSS_FILTERS) bossPrefs[k] = false;
 let chefeData = { loaded: false, at: 0, list: [], byMob: new Map(), miss: new Set(), add: new Set(), del: new Set() };
 let chefeLoading = null;
 function loadChefes(force = false) {
@@ -2127,8 +2130,8 @@ function abEntry(map) {
 	const ab = abData.maps.get(map);
 	if (!ab || !AB[map]) return null;
 	const mob = abChefe(ab), rosto = mob || ab.bs[0];
-	const cards = AB[map].mobs.length === 1 || mob ? mvpData.byMob.get(rosto)?.card || 0 : 0;
-	return { kind: 'abates', key: `a${map}`, sec: 'abates', m: { mob: rosto, map, lv: AB[map].lv, card: cards, varios: !mob, maps: [{ map, qty: 1 }], ab } };
+	const cartas = (mob ? [mob] : ab.bs).map(id => abCartas.get(id) || mvpData.byMob.get(id)?.card || 0).filter(Boolean);   // sorteado entre vários: as de todos
+	return { kind: 'abates', key: `a${map}`, sec: 'abates', m: { mob: rosto, map, lv: AB[map].lv, card: mob ? cartas[0] || 0 : 0, cartas, varios: !mob, maps: [{ map, qty: 1 }], ab } };
 }
 /** Favorito do cartão: no sorteio entre vários não há um monstro só para favoritar. */
 const canFav = e => e.kind !== 'abates' || AB[e.m.map].mobs.length === 1;
@@ -2151,7 +2154,8 @@ function bossWait(e) {
 	const w = e.kind === 'chefe' ? e.m.maps.map(chefeLeft).filter(s => s > 0) : spawnsOf(e.m.mob).filter(r => r.st === 0).map(r => r.next - serverNow());
 	return w.length ? Math.min(...w) : Infinity;
 }
-function bossMissing(e) { return !!e.m.card && chefeData.miss.has(e.m.card); }
+const bossCards = e => e.m.cartas || (e.m.card ? [e.m.card] : []);
+function bossMissing(e) { return bossCards(e).some(c => chefeData.miss.has(c)); }
 function bossMatches(e, q) {
 	if (!q) return true;
 	if (e.kind === 'mvp') return mvpMatches(e.m, q);
@@ -2397,7 +2401,7 @@ function drawChefeManage(list) {
 /** Cartões visíveis da aba (filtros e ordem), na ordem em que aparecem. */
 function bossVisibleEntries() {
 	const entries = bossEntries().filter(e => (!bossPrefs.alive || bossAlive(e)) && (!bossPrefs.fav || entryFav(e))
-		&& (!bossPrefs.card || bossMissing(e)) && (!bossPrefs.withCard || !!e.m.card));
+		&& (!bossPrefs.card || bossMissing(e)) && (!bossPrefs.withCard || bossCards(e).length > 0));
 	const cmp = {
 		lv: (a, b) => a.m.lv - b.m.lv || mobName(a.m.mob).localeCompare(mobName(b.m.mob)),
 		due: (a, b) => bossWait(a) - bossWait(b) || a.m.lv - b.m.lv,
@@ -2411,7 +2415,7 @@ function bossSignature() {
 	return JSON.stringify([bossPrefs.view, bossPrefs.alive, bossPrefs.fav, bossPrefs.card, bossPrefs.withCard, bossPrefs.sort, bossPrefs.inst, bossPrefs.bando, bossPrefs.fora,
 		chefeManageOpen, !!mvpQuery.trim(), mvpData.loaded, chefeData.loaded, abData.at > 0, abData.erro, mvph, CacadasAbates.isOff(),
 		mvpPrefs.fav.join(','), mvpPrefs.notify, mvpPrefs.trackHidden, [...chefeData.add].join(','), [...chefeData.del].join(','), week.need,
-		bossVisibleEntries().map(e => `${e.key}${entryFav(e) ? '*' : ''}${e.sec}${e.kind === 'abates' ? `${e.m.mob}${e.m.varios}${!!e.m.ab.a}` : ''}${e.m.card && chefeData.miss.has(e.m.card) ? '!' : ''}${e.kind === 'mvp' ? fragsOf(e.m.mob) : ''}`).join(',')]);
+		bossVisibleEntries().map(e => `${e.key}${entryFav(e) ? '*' : ''}${e.sec}${e.kind === 'abates' ? `${e.m.mob}${e.m.varios}${!!e.m.ab.a}` : ''}${bossCards(e).length ? 'c' : ''}${bossMissing(e) ? '!' : ''}${e.kind === 'mvp' ? fragsOf(e.m.mob) : ''}`).join(',')]);
 }
 function segCount(v, { nM, nC, nA }) {
 	const n = v === 'all' ? nM + nC + nA : v === 'mvp' ? nM : v === 'chefe' ? nC : nA;
@@ -2493,7 +2497,8 @@ function drawMvpList(list) {
 	search.value = mvpQuery;
 	const chip = (key, label, title) => {
 		const c = el('button', `cw-fchip ${key}${bossPrefs[key] ? ' on' : ''}`, label);
-		c.title = title;
+		c.prepend(el('i', '', bossPrefs[key] ? '✓' : ''));   // lugar fixo: ligar não muda a largura
+		c.title = `${title}${bossPrefs[key] ? '. Ligado: clique para desligar' : ''}`;
 		c.addEventListener('click', () => { bossPrefs[key] = !bossPrefs[key]; bossPrefs.save?.(); drawList(); });
 		return c;
 	};
@@ -2505,7 +2510,7 @@ function drawMvpList(list) {
 	const manage = el('button', `cw-fchip manage${chefeManageOpen ? ' on' : ''}`, '✎ Indicar chefes');
 	manage.title = 'Indicar monstros como chefe (ou tirar): vale para a aba, o Álbum, o Atlas e o Auto Caça';
 	manage.addEventListener('click', () => { chefeManageOpen = !chefeManageOpen; drawList(); });
-	bar.append(UiTheme.search(search), chip('alive', '● Só vivos', 'Mostra só quem está vivo agora (com o mapa vazio, o chefe nasce assim que alguém entra)'),
+	bar.append(UiTheme.search(search), el('span', 'cw-flab', 'Filtros'), chip('alive', '● Só vivos', 'Mostra só quem está vivo agora (com o mapa vazio, o chefe nasce assim que alguém entra)'),
 		chip('fav', '★ Favoritos', 'Só os favoritos (estrela no cartão)'), chip('withCard', 'Só com carta', 'Esconde quem não tem carta'),
 		chip('card', 'Carta faltando', 'Só quem tem carta que ainda falta completar no Álbum'), sort);
 	if (view === 'all' || view === 'chefe') bar.append(manage);
@@ -2532,6 +2537,14 @@ function drawMvpList(list) {
 
 	// cartões
 	const entries = bossVisibleEntries();
+	// quantos os filtros esconderam: linha sempre no lugar, senão falta gente na lista e ninguém sabe por quê
+	const total = bossEntries().length, somem = total - entries.length, ligados = BOSS_FILTERS.filter(([k]) => bossPrefs[k]);
+	const cont = el('div', 'cw-boss-cont');
+	const limpa = el('button', 'cw-btn small', 'Limpar filtros');
+	limpa.disabled = !ligados.length;
+	limpa.addEventListener('click', () => { for (const [k] of ligados) bossPrefs[k] = false; bossPrefs.save?.(); drawList(); });
+	cont.append(el('span', somem ? 'on' : '', somem ? `Mostrando ${entries.length} de ${total}: ${ligados.length > 1 ? 'os filtros' : 'o filtro'} ${ligados.map(x => `“${x[1]}”`).join(', ')} ${ligados.length > 1 ? 'esconderam' : 'escondeu'} ${somem}.` : `Mostrando todos: ${total}.`), limpa);
+	list.append(cont);
 	const mainTitle = view === 'chefe' ? 'Chefes' : view === 'mvp' ? 'Nascem em mapas' : 'MVPs e chefes';
 	if (view === 'abates' && !abData.at) list.append(el('div', 'cw-empty', abData.erro || 'Lendo as contagens...'));
 	const ordText = BOSS_SORTS.find(s => s[0] === bossPrefs.sort)?.[1].replace('Ordem: ', 'ordem: ') || '';

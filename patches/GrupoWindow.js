@@ -20,7 +20,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
-import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura, moradores } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import * as Telas from './GrupoTelas.js';   // Visão geral, Missões e Composições (épico 95)
 import { editor as editorLounge } from 'UI/Components/GrupoLounge/GrupoLounge.js';   // #1565
 import css from './GrupoWindow.css?raw';
@@ -87,6 +87,9 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 					<div class="ui-row"><div class="lab">Em missão ao mesmo tempo<small>Personagens, somando todas as equipes</small></div><span class="ui-num"><button data-cfg-d="-1" data-k="missao_max">−</button><input type="text" inputmode="numeric" data-cfg="missao_max"><button data-cfg-d="1" data-k="missao_max">+</button></span></div></div>
 				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Avisos no topo da tela</h3><div class="ui-card-body gwn-avisos">${AVISOS.map(([t, d], i) => `<label class="ui-switch" title="${d}"><input type="checkbox" data-avisar="${i}"><i></i>${t}</label>`).join('')}</div></div>
 				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Lounge: onde descansam</h3><div class="ui-card-body gwn-lounge"></div></div>
+				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Lounge: quem mora lá</h3><div class="ui-card-body"><div class="gwn-note">Moradores ficam no lounge sem entrar no grupo: não caçam, não ganham EXP e não contam no limite de nível. Quem é do grupo vai para lá ao sair dele.</div>
+					<div class="gwn-mora"><div class="ui-sk"></div><div class="ui-sk"></div><div class="ui-sk"></div></div>
+					<div class="lg-b"><button class="ui-btn sm pri" data-a="mora-todos">Marcar todos</button><button class="ui-btn sm" data-a="mora-ninguem" disabled>Tirar todos</button></div></div></div>
 				<div class="gwn-foot">
 					<button class="ui-btn sm" data-a="soltar" title="Todos os outros saem do grupo e do jogo. Dá para desfazer por 2 minutos.">Soltar todos</button>
 				</div>
@@ -101,6 +104,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<p>Os personagens do grupo ficam no mundo ao mesmo tempo. Você controla um; os outros jogam pelo Auto Caça no modo de cada um:</p>
 		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quem está com você vai junto quando você troca de mapa.</p>
 		<p><b>Lugares</b>: além de estar com você, ele pode <b>descansar</b> no lounge ou ir em <b>missão</b> sem você. Ir sozinho manda todos descansar; Chamar todos traz de volta, no modo em que estavam. Trocou para alguém que está longe? Os outros ficam <b>esperando</b> ali e se defendem.</p>
+		<p><b>Moradores do lounge</b>: em Opções do grupo, marque quem fica no lounge mesmo fora do grupo. Clique em um deles no mapa para conversar ou chamar para o grupo; aí o limite de nível vale.</p>
 		<p><b>Missões</b>: um personagem ou uma equipe caça num mapa, ou atrás de MVPs e chefes. O primeiro é o capitão. Cada um tem o seu tempo de missão, que cresce todo dia e não gasta enquanto você joga com ele.</p>
 		<p><b>Composições</b>: guardam a arrumação do grupo e trocam tudo com um clique ou uma tecla.</p>
 		<p><b>Adicionar e tirar</b>: o + e o − no canto do card. Para vários de uma vez, marque a caixinha e use Adicionar marcados. <b>Desfazer</b> volta a última mudança, seja tirar ou adicionar, por 2 minutos (também com <b>Ctrl+Z</b> nesta janela).</p>
@@ -176,7 +180,7 @@ function resolverPendentes(g, c) {
 	for (const [cid, x] of pendentes) {
 		const noGrupo = g.some(m => m[0] === cid);
 		const fora = c.find(v => v[0] === cid);
-		const pronto = x.tipo === 'saindo' ? !noGrupo && fora && !fora[4] : noGrupo || (st()?.f || []).some(y => y[0] === cid);   // #1547: já está na fila do servidor
+		const pronto = x.tipo === 'saindo' ? !noGrupo && fora && (!fora[4] || fora[9]) : noGrupo || (st()?.f || []).some(y => y[0] === cid);   // #1547: já está na fila do servidor
 		if (pronto || agora > x.ate) pendentes.delete(cid);
 	}
 }
@@ -204,8 +208,9 @@ function todos() {
 			dentro.push({ cid, nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', modo: 0, look: lookDe(v[2], v[7]), grupo: true,
 				ordem: dentro.length + 1, pend: 'entrando…' });
 		}
+	const mora = new Map(moradores().map(x => [x[0], x]));   // #1598
 	const ids = new Set(dentro.map(p => p.cid));   // a lista da conta pode estar velha (pedida antes de uma troca)
-	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: ligacao.has(v[0]) ? ligacao.get(v[0]).pode : !!v[5],
+	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4] && !mora.has(v[0]), mora: mora.get(v[0]) || null, noLounge: !!v[9], pode: ligacao.has(v[0]) ? ligacao.get(v[0]).pode : !!v[5],
 		look: lookDe(v[2], v[7]), grupo: false, pend: pend(v[0]) === 'saindo' ? 'saindo…' : '' }));
 	for (const [cid, x] of pendentes)
 		if (x.tipo === 'saindo' && !fora.some(p => p.cid === cid)) {
@@ -255,7 +260,7 @@ function card(p) {
 	el.draggable = !p.pend && !!p.grupo && !p.falta;
 	el.title = p.falta ? `${p.nome}: ${p.falta.motivo || faltaTexto(p.falta)}` : p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
-	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.linha ? Telas.seloLugar(p.linha) : '';
+	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.linha ? Telas.seloLugar(p.linha) : p.noLounge ? '<span class="ui-tag">☾ lounge</span>' : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
 	el.querySelector('.gwn-classe').textContent = jobName(p.job);
 	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
@@ -355,7 +360,8 @@ function drawWho() {
 		: !p.online && !p.pode
 			? `<button class="ui-btn sm pri" data-ligar="${p.cid}" title="Cria uma conta interna para ${esc(p.nome)} (a Kafra, o cash e as variáveis continuam na conta principal). Você volta à seleção e entra de novo em alguns segundos.">Ligar à conta</button><span class="gwn-note">Para entrar no grupo, ${esc(p.nome)} precisa de uma conta ligada.</span>`
 			: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`
-				+ (!p.online && p.pode && !p.pend ? `<button class="ui-btn sm" data-desligar="${p.cid}" title="Devolve ${esc(p.nome)} à conta principal, para jogar com ele do jeito normal pela seleção de personagem. Você volta à seleção e entra de novo em alguns segundos.">Desligar da conta</button>` : '');
+				+ `<button class="ui-btn sm" data-mora="${p.cid}" data-v="${p.mora ? 0 : 1}" title="${p.mora ? 'Ele sai do lounge e do jogo.' : 'Fica no mundo, no lounge, sem entrar no grupo. Não caça nem ganha EXP, e o limite de nível não vale para ele.'}">${p.mora ? 'Tirar do lounge' : '☾ Morar no lounge'}</button>`
+				+ (!p.online && p.pode && !p.pend && !p.noLounge ? `<button class="ui-btn sm" data-desligar="${p.cid}" title="Devolve ${esc(p.nome)} à conta principal, para jogar com ele do jeito normal pela seleção de personagem. Você volta à seleção e entra de novo em alguns segundos.">Desligar da conta</button>` : '');
 	let canvas = who.querySelector('canvas');
 	if (!canvas) {
 		who.innerHTML = '<div class="gwn-sprite"><canvas width="110" height="120"></canvas></div><div class="gwn-who-tx"></div>';
@@ -372,7 +378,7 @@ function drawLugar(who, p, m, mine) {
 	let l = who.querySelector('.gwn-lugar');
 	if (!l) { l = document.createElement('div'); l.className = 'gwn-lugar'; who.append(l); }
 	const lug = m && !mine ? lugarDe(m) : -1, mi = lug === 2 ? missaoDe(m[23]) : null;
-	const nota = !m ? 'Adicione ao grupo para escolher o lugar.' : mine ? 'Você está com este personagem.' : lug === 1 ? 'Não vem junto; volta no modo em que estava.' : lug === 3 ? 'Ficou ali até você voltar ou chamar.' : mi ? `${ondeMissao(mi)}, há ${dura(mi.s)}.` : 'Vem junto quando você troca de mapa.';
+	const nota = !m && p.noLounge ? 'Mora no lounge, fora do grupo.' : !m ? 'Adicione ao grupo para escolher o lugar.' : mine ? 'Você está com este personagem.' : lug === 1 ? 'Não vem junto; volta no modo em que estava.' : lug === 3 ? 'Ficou ali até você voltar ou chamar.' : mi ? `${ondeMissao(mi)}, há ${dura(mi.s)}.` : 'Vem junto quando você troca de mapa.';
 	l.innerHTML = `<span>Lugar</span><span class="ui-seg">${[[0, 'Com você'], [1, '☾ Descansando'], [2, '⚔ Em missão…']].map(([k, t]) => `<button data-lugar="${k}" class="${lug === k || (k === 0 && lug === 3) ? 'on' : ''}" ${lug < 0 ? 'disabled' : ''}>${t}</button>`).join('')}</span><span class="gwn-note" title="${esc(nota)}">${esc(nota)}</span>`;
 }
 /** A faixa de cima (composições, Ir sozinho, Chamar todos) e as abas: sempre no lugar, só ligam e desligam. */
@@ -386,11 +392,34 @@ function drawFaixa() {
 	$('.gwn-top .c').textContent = String((st()?.ms || []).filter(x => !x.fim).length);
 	root().querySelectorAll('[data-tela-de]').forEach(x => { x.hidden = x.dataset.telaDe !== tela; });
 }
+/** #1598: quem mora no lounge. Uma linha por personagem da conta, sempre na mesma ordem e do mesmo tamanho. */
+let moraHtml = '';
+function drawMora() {
+	const box = $('.gwn-mora');
+	if (aba !== 'o' || tela !== 'p' || !st()?.c) return;
+	const { dentro, fora } = todos(), lista = new Map(moradores().map(x => [x[0], x]));
+	const v = [...dentro, ...fora].sort((a, b) => b.base - a.base || a.cid - b.cid);
+	const html = v.map(p => {
+		const x = lista.get(p.cid), preso = !x && !p.grupo && !p.pode;
+		const [t, cls, dica] = p.eu ? ['você está com ele', ''] : p.grupo ? ['no grupo', '', x ? 'Ao sair do grupo, vai para o lounge' : ''] : p.noLounge ? ['no lounge', 'ui-ok-tx'] : x ? (x[6] ? [x[6], 'ui-bad-tx', x[6]] : ['a caminho…', ''])
+			: preso ? ['precisa de conta própria', '', 'Está na mesma conta de login de quem já está no mundo. Use "Ligar à conta" na ficha dele.'] : ['fora do jogo', ''];
+		return `<label class="ui-switch gwn-mr" title="${esc(dica || p.nome)}"><input type="checkbox" data-morar="${p.cid}" ${x ? 'checked' : ''} ${preso ? 'disabled' : ''}><i></i><b>${esc(p.nome)}</b><span class="ui-muted">${esc(jobName(p.job))} · Nv ${p.base}</span><span class="${cls || 'ui-muted'} s">${esc(t)}</span></label>`;
+	}).join('');
+	if (html !== moraHtml || !box.firstElementChild?.matches('label')) { moraHtml = html; box.innerHTML = html; }
+	$('[data-a="mora-ninguem"]').disabled = !lista.size;
+}
+async function morar(linha) {
+	const x = await acao(`mora ${linha}`);
+	toast(x.texto, x.ok ? 'ok' : 'bad');
+	moraHtml = '';   // recusado: o interruptor volta ao que o servidor tem
+	deNovo();
+}
 let loungeDe = '';
 function drawOpcoesNovas() {
 	const o = st()?.o || {}, r = root(), v = { missao_niveis: o.niveis ?? 80, missao_horas: o.horas ?? 12, missao_max: o.max ?? 4, missao_hora: `${String(Math.floor((o.hora ?? 240) / 60)).padStart(2, '0')}:${String((o.hora ?? 240) % 60).padStart(2, '0')}` };
 	for (const i of r.querySelectorAll('[data-cfg]')) if (r.activeElement !== i) i.value = String(v[i.dataset.cfg]);
 	for (const i of r.querySelectorAll('[data-avisar]')) i.checked = !(o.avisos >> +i.dataset.avisar & 1);
+	drawMora();
 	if (aba === 'o' && tela === 'p' && loungeDe !== 'aberto') { loungeDe = 'aberto'; editorLounge($('.gwn-lounge'), toast); }
 	if (aba !== 'o' || tela !== 'p') loungeDe = '';
 }
@@ -629,6 +658,10 @@ win.init = function () {
 		if (a === 'help') { $('.gwn-help').hidden = false; return; }
 		if (a === 'help-ok') { $('.gwn-help').hidden = true; return; }
 		if (a === 'call' || a === 'solo') { const x = a === 'call' ? await acao('chamar') : await irSozinho(); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'mora-todos') return morar('todos');   // #1598
+		if (a === 'mora-ninguem') return morar('ninguem');
+		const mo = t.closest('[data-mora]');
+		if (mo) return morar(`${mo.dataset.mora} ${mo.dataset.v}`);
 		if (a === 'comp-salvar') return win.salvarComp();
 		if (a === 'salva-nao') { $('.gwn-salva').hidden = true; return; }
 		if (a === 'salva-ok') { const nome = $('.gwn-salva input').value.trim(); if (!nome) return toast('Dê um nome à composição.', 'warn'); $('.gwn-salva').hidden = true; return Telas.salvarAgora(nome).then(draw); }
@@ -742,6 +775,7 @@ win.init = function () {
 			pedir(true).then(() => drawList());
 			return;
 		}
+		if (e.target?.dataset?.morar) { const on = e.target.checked; e.target.blur(); return morar(`${e.target.dataset.morar} ${on ? 1 : 0}`); }
 		const sg = e.target?.dataset?.segue;
 		const cf = e.target?.dataset?.cfg;   // #1595
 		if (cf) { const [h, mi] = e.target.value.split(':').map(Number); return gravaCfg(cf, cf === 'missao_hora' ? (h || 0) * 60 + (mi || 0) : parseInt(e.target.value.replace(/\D/g, ''), 10) || 1); }
@@ -823,6 +857,7 @@ win.abrirTela = function (qual) {
 	if (!this.__active) this.toggle(); else { this.focus?.(); draw(); }
 };
 /** Pedido de missão já com alguém, um mapa (#1596) ou uma lista de alvos: { quem: [cid], mapa, tipo, alvos }. */
+win.limite = foraDoLimite;   // conversa com um morador (GrupoLounge.js)
 win.mandarCacar = function (o = {}) { Telas.novaMissao(o); this.abrirTela('m'); if (!o.quem?.length) setTimeout(() => toast('Escolha quem vai.', ''), 60); };
 win.verMissao = function (id) { Telas.verMissao(id); this.abrirTela('m'); };
 win.salvarComp = function () {

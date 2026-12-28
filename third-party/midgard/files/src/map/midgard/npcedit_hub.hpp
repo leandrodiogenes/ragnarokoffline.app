@@ -11,12 +11,21 @@ namespace midgard::hub {
 struct s_lugar { const char* map; int32 x, y, dir; };
 
 /// Cura e bênçãos de 30 minutos, sem conversa. O Campo de Treino e o preparo do Auto Caça também usam este script.
-constexpr const char* BUFFER = R"NPC(// No arpg_hub ele atende todos os personagens do mapa, inclusive os membros do grupo. Fora dali, só quem clicou.
-if (strcharinfo(3) == "arpg_hub") {
-  dispbottom "Master Buffer: cura e buffs para os " + getmapusers("arpg_hub") + " personagens do mapa.";
-  addrid(1, 1);
-}
-.@ms = 1800000; // duração: 30 minutos
+/// O começo do script do Master Buffer até 2026-12-28: atendia o mapa inteiro, e com os moradores do lounge (#1598) isso pegava todo mundo.
+/// O `buffer_grupo` do npcedit.cpp troca este trecho pelo novo no NPC que já existe, sem mexer no resto do script.
+constexpr const char* BUFFER_ANTES = "// No arpg_hub ele atende todos os personagens do mapa, inclusive os membros do grupo. Fora dali, só quem clicou.\n"
+	"if (strcharinfo(3) == \"arpg_hub\") {\n"
+	"  dispbottom \"Master Buffer: cura e buffs para os \" + getmapusers(\"arpg_hub\") + \" personagens do mapa.\";\n"
+	"  addrid(1, 1);\n"
+	"}\n";
+constexpr const char* BUFFER_COMECO = "// No arpg_hub ele atende você e os membros do seu grupo que estão no mapa. Fora dali, só quem clicou.\n"
+	"if (strcharinfo(3) == \"arpg_hub\") {\n"
+	"  dispbottom \"Master Buffer: cura e buffs para você e o seu grupo.\";\n"
+	"  $@buffer_quem = getcharid(0);\n"
+	"  addrid(1, 1);\n"
+	"  if (!grupochar($@buffer_quem)) end; // morador do lounge, ou de outro grupo\n"
+	"}\n";
+constexpr const char* BUFFER = R"NPC(.@ms = 1800000; // duração: 30 minutos
 
 specialeffect2 EF_BLESSING; sc_start SC_BLESSING,.@ms,10;
 specialeffect2 EF_INCAGILITY; sc_start SC_INCREASEAGI,.@ms,10;

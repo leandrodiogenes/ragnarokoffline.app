@@ -16,7 +16,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import MobTooltip, { mapPic, mobSprite } from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
-import { grupoEstado, pedir, perguntar, acao, trocar, esc, pct, jobName, MODOS, LUGARES, lugarDe, dura, nomeMapa, nomeMob, missaoDe, ondeMissao, comps, usarComp, teclaComp } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, pedir, perguntar, acao, trocar, esc, pct, jobName, MODOS, LUGARES, lugarDe, dura, nomeMapa, nomeMob, nomeDoServidor, missaoDe, ondeMissao, comps, usarComp, teclaComp } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 
 import { curto } from 'UI/Components/GrupoWidget/GrupoWidgetCard.js';
 
@@ -176,7 +176,7 @@ async function lerDetalhe() {
 	if (!x || (det?.id === sel && (det.fim || Date.now() - detEm < 2500)) || detLendo === sel) return;
 	detEm = Date.now();
 	detLendo = sel;
-	try { const r = await perguntar(`missao ver ${detLendo}`); if (r.startsWith('ok|')) { det = JSON.parse(r.slice(3)); detLendo = 0; desenharM(); } } catch { /* tenta no próximo */ } finally { detLendo = 0; }
+	try { const r = await perguntar(`missao ver ${detLendo}`); if (r.startsWith('ok|')) { det = JSON.parse(r.slice(3)); for (const [id, , , nome] of det.ca || []) nomeDoServidor(id, nome); detLendo = 0; desenharM(); } } catch { /* tenta no próximo */ } finally { detLendo = 0; }
 }
 
 function cartao(x) {
@@ -283,12 +283,14 @@ function fichaDoMapa() {
 }
 
 // ---------------------------------------------------------------- escolher MVPs, chefes ou mapas por abates
+/** Contagem de maratona (Tomb of the Fallen, 5.720 abates): a missão deixa para o fim e passa horas ali. */
+const longo = a => (a.falta || 0) >= 1000;
 function chefes() {
 	const k = F.tipo, l = lista(), v = alvos?.[k];
-	const topo = `<div class="mi-linha">${k === 3 ? '<span class="ui-muted">Completa a contagem de cada mapa e mata o MVP dele.</span>' : `<span class="ui-select"><select data-g-sel="bot" title="Só o alvo, ou também os monstros marcados no mapa dele"><option value="2">Só o alvo</option><option value="1" ${F.bot === 1 ? 'selected' : ''}>O alvo e os marcados do mapa</option></select></span>`}<span class="ui-muted">Sem nenhum vivo:</span><span class="ui-select"><select data-g-sel="reserva"><option value="0">esperar no descanso</option><option value="1" ${F.reserva ? 'selected' : ''}>caçar no mapa reserva do capitão</option></select></span><span class="ui-grow"></span><button class="ui-btn sm" data-g="todos">Marcar todos</button><button class="ui-btn sm" data-g="nenhum" ${l.size ? '' : 'disabled'}>Desmarcar</button><span class="ui-muted tn mi-marc">${l.size} marcados</span></div>`;
+	const topo = `<div class="mi-linha mi-topo">${k === 3 ? '<span class="ui-muted ex" title="Completa a contagem de cada mapa e mata o MVP dele.">Completa a contagem e mata o MVP de cada mapa.</span>' : `<span class="ui-select"><select data-g-sel="bot" title="Só o alvo, ou também os monstros marcados no mapa dele"><option value="2">Só o alvo</option><option value="1" ${F.bot === 1 ? 'selected' : ''}>O alvo e os marcados do mapa</option></select></span>`}<span class="ui-muted">Sem nenhum vivo:</span><span class="ui-select"><select data-g-sel="reserva"><option value="0">esperar no descanso</option><option value="1" ${F.reserva ? 'selected' : ''}>caçar no mapa reserva do capitão</option></select></span><span class="ui-grow"></span><button class="ui-btn sm" data-g="todos">Marcar todos</button><button class="ui-btn sm" data-g="nenhum" ${l.size ? '' : 'disabled'}>Desmarcar</button><span class="ui-muted tn mi-marc">${l.size} marcados</span></div>`;
 	if (!v) return `${topo}<div class="ui-panel"><div class="ui-sk gwn-sk"></div><div class="ui-sk gwn-sk"></div><div class="ui-sk gwn-sk"></div></div>`;
 	const cace = new Set(ativas().filter(x => lerSpec(x.sp).tipo === k && x.mob).map(x => `${x.mob}`));
-	return `${topo}<div class="ui-panel"><div class="ui-list">${v.map(a => `<div class="ui-li" data-g-alvo="${esc(a.id)}"><span class="ui-check"><input type="checkbox" ${l.has(a.id) ? 'checked' : ''}><i></i></span>${mob(a.mob, 34)}<span class="nm" data-tip-mob="${a.mob}">${esc(nomeMob(a.mob))} <small>${a.lv ? `Nv ${a.lv} · ` : ''}${esc(a.maps.map(nomeMapa).slice(0, 2).join(', '))}${a.maps.length > 2 ? ` e mais ${a.maps.length - 2}` : ''}</small></span><span class="q">${cace.has(String(a.mob)) ? '<span class="falta" title="A equipe pula este alvo e vai ao próximo">outra equipe</span>' : a.vivo ? '<span class="ui-ok-tx">vivo</span>' : esc(a.texto || '')}</span></div>`).join('') || '<div class="ui-empty">Nada por aqui.</div>'}</div></div>`;
+	return `${topo}<div class="ui-panel"><div class="ui-list">${v.map(a => `<div class="ui-li" data-g-alvo="${esc(a.id)}"><span class="ui-check"><input type="checkbox" ${l.has(a.id) ? 'checked' : ''}><i></i></span>${mob(a.mob, 34)}<span class="nm" data-tip-mob="${a.mob}">${esc(nomeMob(a.mob))} <small>${a.lv ? `Nv ${a.lv} · ` : ''}${esc(a.maps.map(nomeMapa).slice(0, 2).join(', '))}${a.maps.length > 2 ? ` e mais ${a.maps.length - 2}` : ''}</small></span><span class="q">${cace.has(String(a.mob)) ? '<span class="falta" title="A equipe pula este alvo e vai ao próximo">outra equipe</span>' : a.vivo ? '<span class="ui-ok-tx">vivo</span>' : longo(a) ? `<span class="ui-warn-tx" title="A missão deixa este mapa para o fim e pode passar horas nele, até o tempo de missão acabar">leva horas · ${esc(a.texto || '')}</span>` : esc(a.texto || '')}</span></div>`).join('') || '<div class="ui-empty">Nada por aqui.</div>'}</div></div>`;
 }
 
 // ---------------------------------------------------------------- escolher o item que encerra
@@ -398,7 +400,12 @@ async function clique(e) {
 		if (d === 'item') return menuItem(e);
 		if (d === 'atlas') return WorldData.actions?.open?.(F.mapa);
 		if (d === 'bot') { const m = lider(); return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]); }
-		if (d === 'todos') { F.listas[F.tipo] = new Set((alvos?.[F.tipo] || []).map(y => y.id)); return desenharM(); }
+		if (d === 'todos') {
+			const v = alvos?.[F.tipo] || [], longos = v.filter(longo);
+			F.listas[F.tipo] = new Set(v.filter(y => !longo(y)).map(y => y.id));
+			if (longos.length) cx.toast(`${longos.map(y => nomeMapa(y.maps[0])).join(', ')} ficou de fora: faltam ${n(longos[0].falta)} abates. Marque à mão se quiser.`, 'warn');
+			return desenharM();
+		}
 		if (d === 'nenhum') { F.listas[F.tipo] = new Set(); return desenharM(); }
 		if (d === 'mandar') {
 			const s = specDaForma(), b = t.closest('button');

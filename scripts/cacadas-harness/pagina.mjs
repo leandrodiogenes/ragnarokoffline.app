@@ -26,7 +26,7 @@ async function servidor(cmd, line) {
 	const [op, a, b, c] = line.split(' ');
 	if (cmd === 'abatesui') {
 		if (op === 'quest') { sim.quest = +a; sim.maps[2].a = +a ? 'quest do Mirko, em anthell02 177,190' : ''; }
-		if (op === 'lista' || op === 'quest') return `ok|${JSON.stringify({ now: agora(), gm: 1, q: sim.quest || 0, l: sim.maps })}`;
+		if (op === 'lista' || op === 'quest') return `ok|${JSON.stringify({ now: agora(), gm: 1, q: sim.quest || 0, nm: [[20260, 'Shining Teddy Bear', 27312], [20520, 'Chaos Baphomet', 300011], ...[3758, 3804, 21395, 20811, 20843, 20273, 3220, 3221, 3222].map(id => [id, '', 4000 + id % 100])], l: sim.maps })}`;
 		const d = sim.maps.find(x => x.m === a);
 		if (op === 'cfg') { d.meta = +b < 0 ? d.pm : +b; d.em = +c < 0 ? d.pe : +c; if (!d.c) d.n = d.meta; }
 		return `ok|${JSON.stringify(d)}`;

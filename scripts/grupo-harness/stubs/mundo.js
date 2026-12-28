@@ -3,7 +3,7 @@ import { MOBS, ITENS, MAPA, GRUPOS } from '../../../../docs/grupo-personagens/lu
 export const RACES = ['Amorfo', 'Morto-vivo', 'Bruto', 'Planta', 'Inseto', 'Peixe', 'Demônio', 'Humanoide', 'Anjo', 'Dragão'];
 export const ELEMENTS = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'], SIZES = ['Pequeno', 'Médio', 'Grande'];
 export const elementWeak = () => [{ name: 'Sagrado', pct: 150 }, { name: 'Fogo', pct: 125 }];
-export const itemName = id => ITENS[id]?.[0] || '', mobName = id => MOBS[id]?.[0] || `Monstro #${id}`, albumOf = () => null, rankColors = () => ['#555', '#fff'];
+export const itemName = id => ITENS[id]?.[0] || '', NOMES = new Map(), nomeDoServidor = (id, nome) => { if (nome) NOMES.set(+id, nome); }, mobName = id => MOBS[id]?.[0] || NOMES.get(+id) || `Monstro #${id}`, albumOf = () => null, rankColors = () => ['#555', '#fff'];
 export const mapImage = async m => MAPA[m]?.img || null;
 const img = src => { const i = new Image(); i.src = src || ''; return i; };
 export const itemIconImg = (id, cls = '') => { const i = img(ITENS[id]?.[1]); i.className = cls; return i; };
@@ -22,6 +22,7 @@ export const WorldData = { cat: () => (window.SEMCAT ? null : cat), acct: () => 
 	mapDetail(id) { if (lidos.has(id)) return lidos.get(id); setTimeout(() => { lidos.set(id, det(id)); this.emit('map', id); }, 300); return null; }, onChange(f) { fns.add(f); }, emit(w, k) { for (const f of fns) f(w, k); }, setTransport() {}, actions: { open: m => { window.ATLAS = m; } } };
 export const alvos = { 1: [20381, 3074, 3741, 2483, 1917], 2: [1645, 1644, 2228, 2230], 3: [1163] };
 export const ALVOS = Object.fromEntries(Object.entries(alvos).map(([k, v]) => [k, v.map((mob, i) => ({ id: +k === 3 ? 'gl_knt01' : String(mob), mob, lv: MOBS[mob]?.[1] || 0, maps: ['gl_knt01', 'sp_rudus3'], vivo: i % 2 === 0, texto: i % 2 ? 'nasce em 42 min' : '' }))]));
+ALVOS[3].push({ id: 'lhz_dun_n', mob: 2483, lv: 189, maps: ['lhz_dun_n'], vivo: false, falta: 5406, texto: '314/5.720' });   // maratona (#1603)
 ALVOS.marcados = { 1: ['20381', '3074'], 2: [], 3: [] };
 /* mesma regra de quantidade do ItemSlot de verdade: `count` é o número, e só aparece acima de 1 */
 const fill = (box, it, o = {}) => { box.className = 'islot'; box.style.cssText = 'display:inline-grid;place-items:center;box-sizing:border-box;width:36px;height:36px;border:1px solid var(--ui-slot-line);background:var(--ui-slot-bg);border-radius:4px;position:relative;flex:none'; box.replaceChildren(itemIconImg(it.ITID)); const q = o.count === undefined ? it.count || 0 : Number(o.count) || 0; if (q > 1) { const s = document.createElement('b'); s.className = 'is-count'; s.textContent = q.toLocaleString('pt-BR'); s.style.cssText = 'position:absolute;left:2px;bottom:0;font:bold 10px/12px Arial;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000'; box.append(s); } return box; };

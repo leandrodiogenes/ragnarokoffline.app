@@ -21,6 +21,7 @@
 //   $@ab_volta (1 = voltou depois de sumir ou de reiniciar) e $@ab_quem$ (quem matou).
 //   acesso (de quem está no script: 1 = pode entrar) | x, y (onde o chefe está agora)
 // Janela: @abatesui <req> lista -> ok|{"now":unix,"gm":0|1,"q":0|1,"l":[<mapa>,...]}   @abatesui <req> mapa <mapa> -> ok|<mapa>
+//   A lista leva também "nm":[[chefe,"nome",carta (0 = sem)],...] de todos os que podem nascer.
 //   @abatesui <req> quest <0|1> -> como a lista   só GM; 1 = o bot e o Ir caçar também pedem a quest do mapa (padrão 0: só o nível)
 //   @abatesui <req> cfg <mapa> <meta> <espera em min> -> ok|<mapa>   só GM; -1 volta ao padrão
 //   <mapa> = {"m":nome,"c":1 se a meta é por tipo,"meta":n,"rod":rodadas,"ch":% por abate com a meta completa,"t":[[tipo,abates,rodadas
@@ -68,6 +69,8 @@ struct s_abates_bot {
 };
 bool abates_bot(const map_session_data& sd, const std::string& mapa, s_abates_bot& o);
 std::vector<std::string> abates_mapas();
+/// `mob` é um dos chefes por abates de `mapa`?
+bool abates_chefe(const std::string& mapa, int32 mob);
 int32 abates_cmd(int32 fd, map_session_data* sd, const char* message);
 
 // ---- só para o selftest

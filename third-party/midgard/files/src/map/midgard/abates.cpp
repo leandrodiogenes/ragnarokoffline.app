@@ -18,6 +18,7 @@
 
 #include "../battle.hpp"
 #include "../clif.hpp"
+#include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
 #include "../mob.hpp"
@@ -25,6 +26,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "grupo_interno.hpp"  // grupo_jesc
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -711,6 +713,15 @@ bool abates_bot(const map_session_data& sd, const std::string& mapa, s_abates_bo
 	return true;
 }
 
+bool abates_chefe(const std::string& mapa, int32 mob) {
+	for (const s_regra& r : REGRAS)
+		if (mapa == r.mapa)
+			for (const std::vector<int32>& v : r.chefes)
+				if (std::find(v.begin(), v.end(), mob) != v.end())
+					return true;
+	return false;
+}
+
 int32 abates_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;
@@ -731,7 +742,20 @@ int32 abates_ui(int32 fd, map_session_data* sd, const char* message) {
 		for (const s_regra& r : REGRAS)
 			if (const s_estado& e = g_mapas[r.mapa]; e.m >= 0)
 				out += (out.empty() ? "" : ",") + json(r.mapa, e, sd);
-		out = "ok|{\"now\":" + std::to_string(static_cast<int64>(time(nullptr))) + ",\"gm\":" + (pc_get_group_level(sd) >= GM_LEVEL ? "1" : "0") + ",\"q\":" + (config_int(MODULO, "quest", 0) != 0 ? "1" : "0") + ",\"l\":[" + out + "]}";
+		// nome e carta de cada chefe: a tabela de nomes do client e a lista de MVPs das Caçadas não têm todos
+		std::string nomes;
+		const auto carta = [](const s_mob_db& db) {
+			for (const std::shared_ptr<s_mob_drop>& d : db.dropitem)
+				if (const std::shared_ptr<item_data> it = d != nullptr ? item_db.find(d->nameid) : nullptr; it != nullptr && it->type == IT_CARD)
+					return static_cast<int64>(it->nameid);
+			return static_cast<int64>(0);
+		};
+		for (const s_regra& r : REGRAS)
+			for (const std::vector<int32>& v : r.chefes)
+				for (const int32 id : v)
+					if (const std::shared_ptr<s_mob_db> db = mob_db.find(id); db != nullptr)
+						nomes += (nomes.empty() ? "[" : ",[") + std::to_string(id) + ",\"" + grupo_jesc(db->jname.c_str()) + "\"," + std::to_string(carta(*db)) + "]";
+		out = "ok|{\"now\":" + std::to_string(static_cast<int64>(time(nullptr))) + ",\"gm\":" + (pc_get_group_level(sd) >= GM_LEVEL ? "1" : "0") + ",\"q\":" + (config_int(MODULO, "quest", 0) != 0 ? "1" : "0") + ",\"nm\":[" + nomes + "],\"l\":[" + out + "]}";
 	} else if (!acha)
 		out = "err|Mapa desconhecido.";
 	else if (op == "mapa")

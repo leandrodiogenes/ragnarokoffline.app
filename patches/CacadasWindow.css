@@ -319,6 +319,11 @@
 #CacadasWindow .cw-section.fav span { color: var(--ui-gold); }
 #CacadasWindow .cw-mvp-opts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
 #CacadasWindow .cw-mvp-check { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); cursor: pointer; }
+/* quantos os filtros esconderam: uma linha só, sempre no lugar */
+#CacadasWindow .cw-boss-cont { display: flex; flex: none; align-items: center; gap: 8px; height: 26px; padding: 0 2px; color: var(--ui-tx-3); }
+#CacadasWindow .cw-boss-cont span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-boss-cont .on { color: var(--ui-warn); }
+#CacadasWindow .cw-boss-cont .cw-btn.small { margin: 0; }
 #CacadasWindow .cw-mvp-opts .cw-btn.small { margin: 0; }
 #CacadasWindow .cw-mvp-opts .cw-btn.on { border-color: var(--ui-ac); color: var(--ui-tx); }
 
@@ -412,11 +417,12 @@
 }
 #CacadasWindow .cw-boss-filters .ui-search { flex: 1 1 200px; min-width: 160px; }
 #CacadasWindow .cw-fchip { flex: none; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
+#CacadasWindow .cw-flab { flex: none; color: var(--ui-tx-3); }
+/* ✓ num lugar que existe sempre: ligar o filtro não muda a largura dele */
+#CacadasWindow .cw-fchip i { display: inline-block; width: 13px; font-style: normal; font-weight: 700; }
 #CacadasWindow .cw-fchip:hover { background: var(--ui-field); }
-#CacadasWindow .cw-fchip.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-tx); }
+#CacadasWindow .cw-fchip.on { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
 #CacadasWindow .cw-fchip.on:hover { filter: var(--ui-hov-f); }
-#CacadasWindow .cw-fchip.fav.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-ac); }
-#CacadasWindow .cw-fchip.card.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-ac); }
 #CacadasWindow .cw-boss-sort { flex: none; }
 #CacadasWindow .cw-boss-rows { display: flex; flex-direction: column; gap: 6px; flex: none; }
 #CacadasWindow .cw-section.fold { cursor: pointer; }
@@ -477,7 +483,6 @@
 #CacadasWindow .cw-detail-actions.boss { flex-wrap: wrap; justify-content: stretch; gap: 6px; }
 #CacadasWindow .cw-detail-actions.boss .cw-btn { flex: 1 1 auto; white-space: nowrap; margin: 0; }
 #CacadasWindow .cw-detail-actions.boss .cw-btn.go { flex-basis: 100%; }
-#CacadasWindow .cw-fchip.withCard.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-ac); }
 /* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
 #CacadasWindow .cw-track:hover { border-color: var(--ui-ac-line); filter: var(--ui-hov-f); }
 

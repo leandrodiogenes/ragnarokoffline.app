@@ -26,6 +26,7 @@
 #include "grupo_interno.hpp"
 #include "midgard.hpp"
 #include "missao.hpp"
+#include "morador.hpp"
 
 namespace midgard {
 
@@ -148,6 +149,13 @@ void faz_pose(map_session_data& s, s_vida& v, int32 poses, int32 dir) {
 		v.pose = 2;
 	}
 }
+/// Quem pode estar no lounge desta conta: o grupo e os moradores (#1598).
+std::vector<map_session_data*> gente(const map_session_data& dono) {
+	std::vector<map_session_data*> v = grupo_todos(dono);
+	for (map_session_data* s : morador_todos(dono))
+		v.push_back(s);
+	return v;
+}
 void anda(map_session_data& s, s_vida& v, int16 x, int16 y) {
 	levanta(s, v);
 	unit_walktoxy(&s, x, y, 0);
@@ -233,7 +241,19 @@ void lounge_cuidar(map_session_data& dono, map_session_data& s) {
 	if (m < 0)
 		return;
 	if (pc_isdead(&s) || s.m != m || !g_vida.count(cid)) {
-		lounge_descansar(dono, s);
+		if (!morador_e(cid)) {
+			lounge_descansar(dono, s);
+			return;
+		}
+		autocaca_grupo_parar(&s);   // morador (#1598): sem missão nem lugar do grupo para mudar
+		if (pc_isdead(&s))
+			status_revive(&s, 100, 100, 0);
+		lounge_por(dono, s);
+		return;
+	}
+	if (s.prev == nullptr) {   // teleportado e sem client para dizer que chegou
+		if (s.state.pc_loaded)
+			clif_parse_LoadEndAck(0, &s);
 		return;
 	}
 	if (autocaca_is_hunting(cid))
@@ -303,7 +323,7 @@ void lounge_cuidar(map_session_data& dono, map_session_data& s) {
 		if (v.pose != 2)
 			balao(s, fala_de(s));
 	} else if (acao == 4) {   // conversa com outro que descansa por perto
-		for (map_session_data* o : grupo_todos(dono)) {
+		for (map_session_data* o : gente(dono)) {
 			const auto ov = g_vida.find(o->status.char_id);
 			if (o == &s || o->fd != 0 || o->m != s.m || ov == g_vida.end() || ov->second.com != 0 || ov->second.npc != 0 || distance_bl(&s, o) > 6)
 				continue;
@@ -338,7 +358,10 @@ void lounge_cuidar(map_session_data& dono, map_session_data& s) {
 
 bool lounge_verbo(map_session_data& sd, const std::string& verbo, const std::string& alvo, std::string& out) {
 	if (verbo == "fala") {
-		map_session_data* s = grupo_achar(sd, std::strtoul(alvo.c_str(), nullptr, 10));
+		const uint32 cid = std::strtoul(alvo.c_str(), nullptr, 10);
+		map_session_data* s = grupo_achar(sd, cid);
+		if (s == nullptr)
+			s = morador_achar(sd, cid);
 		if (s == nullptr || s == &sd) {
 			out = "err|Ele não está no jogo agora.";
 			return true;
@@ -360,8 +383,8 @@ bool lounge_verbo(map_session_data& sd, const std::string& verbo, const std::str
 	std::string acao;
 	in >> acao;
 	auto recoloca = [&]() {
-		for (map_session_data* s : grupo_todos(sd))
-			if (s->fd == 0 && grupo_lugar(*s) == LUGAR_DESCANSO)
+		for (map_session_data* s : gente(sd))
+			if (s->fd == 0 && (morador_e(s->status.char_id) || grupo_lugar(*s) == LUGAR_DESCANSO))
 				lounge_por(sd, *s);
 	};
 	if (acao.empty()) {

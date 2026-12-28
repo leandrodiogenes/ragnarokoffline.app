@@ -25,6 +25,8 @@ export function el(tag, className, text) {
 
 // Nomes que o servidor manda (MVPs novos que a tabela do client não tem).
 export const serverMobNames = new Map();
+/** O servidor disse o nome: vale para quem a tabela do client não tem. */
+export function nomeDoServidor(id, nome) { if (nome) serverMobNames.set(+id, nome); }
 export function mobName(id) { return MonsterNameTable[id] || serverMobNames.get(+id) || `Monstro #${id}`; }
 
 /**

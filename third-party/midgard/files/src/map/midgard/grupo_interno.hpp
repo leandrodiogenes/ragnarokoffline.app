@@ -50,6 +50,20 @@ size_t grupo_entrar(map_session_data& sd, const std::vector<uint32>& cids, int32
 /// Traz um membro para o seu lado, tirando do descanso, da espera ou da missão.
 bool grupo_trazer(map_session_data& dono, map_session_data& s);
 
+// ---- moradores do lounge (morador.cpp, #1598)
+/// É de algum grupo?
+bool grupo_tem(const map_session_data& s);
+/// Personagens online da conta principal, com e sem client.
+std::vector<map_session_data*> grupo_online(uint32 principal);
+/// Alguém do grupo ainda está entrando no jogo, ou qualquer personagem carregando sem client.
+bool grupo_voltando(map_session_data& dono);
+/// Quem a volta do grupo no login traz (vazio com a volta desligada).
+std::vector<uint32> grupo_salvos(map_session_data& dono);
+/// Pede ao char-server um personagem que vai morar no lounge. "" = pedido; senão o motivo (`passa` = dá para tentar daqui a pouco).
+std::string grupo_carregar_morador(map_session_data& dono, uint32 cid, bool& passa);
+/// Salva e tira do jogo um personagem sem client.
+void grupo_tirar_do_jogo(uint32 cid);
+
 }  // namespace midgard
 
 #endif  // MIDGARD_GRUPO_INTERNO_HPP

@@ -75,6 +75,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "grupo_extra.hpp"
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
+#include "morador.hpp"
 #include "missao.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
@@ -6344,6 +6345,135 @@ void midgard_selftest() {
 			check("grupo: desfazer volta ao mesmo lugar, a fila aparece no estado e so aceita a propria conta", volta && falta && uma && esquece && dois && novo);
 			map_addiddb(m2);
 			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+			{   // Moradores do lounge (#1598): no mundo, fora do grupo, sem passar pelo limite de nível
+				using namespace midgard;
+				const int16 m_sd = sd->m, x_sd = sd->x, y_sd = sd->y;
+				block_list* const p_sd = sd->prev;
+				block_list* const p_m2 = m2->prev;
+				for (map_session_data* q : { sd, m2 }) {
+					q->prev = q->next = nullptr;
+					q->m = campo;
+					q->mapindex = map_id2index(campo);
+					q->x = q->y = 150;
+					unit_dataset(q);
+					q->battle_status.hp = q->battle_status.max_hp = 1000;
+					map_addblock(q);
+				}
+				auto mora = [&]() { const char* t = pc_readaccountregstr(sd, add_str("#MG_GRUPO_MORA$")); return std::string(t != nullptr ? t : ""); };
+				const auto lv_sd = sd->status.base_level;
+				const uint32 pt_sd = sd->status.party_id, pt_m2 = m2->status.party_id;
+				sd->status.party_id = m2->status.party_id = 0;
+				gu("300 mora 150996 1");
+				const bool alheio = has("err|") && mora().empty();
+				gu("301 mora 150998 1");
+				const bool poe = has("ok|Membro") && mora() == "150998";
+				gu("302 mora 150998 1");
+				check("morador: so da propria conta, sem repetir", alheio && poe && mora() == "150998");
+				morador_tique(true);   // já estava no mundo sem grupo: vira morador
+				morador_tique(true);   // e vai para o lounge
+				gu("303 estado");
+				ShowInfo("MGT morador: em %s, estado %s\n", map_getmapdata(m2->m)->name, ui_last_reply.substr(0, 900).c_str());
+				check("morador: vive no lounge fora do grupo", morador_e(150998) && !grupo_mesmo(*sd, *m2) && m2->m == lounge_mapa(*sd) && m2->prev != nullptr && grupo_membros(*sd).size() == 1
+					&& has("\"mr\":[[150998," + std::to_string(m2->id) + ",") && grupo_lugar(*m2) != LUGAR_DESCANSO);
+				map_getmapdata(m2->m)->users++;
+				for (int32 k = 0; k < 400; ++k)
+					lounge_cuidar(*sd, *m2);
+				map_getmapdata(m2->m)->users--;
+				gu("304 fala 150998");
+				const bool fala = has("ok|");
+				gu("305 ficha 150998");
+				check("morador: fala, mostra a ficha e continua la", fala && has("ok|{\"cid\":150998") && m2->m == lounge_mapa(*sd));
+				m2->battle_status.hp = 0;
+				m2->state.dead_sit = m2->vd.dead_sit = 1;
+				morador_tique(true);
+				check("morador: caido, levanta no lounge", !pc_isdead(m2) && m2->m == lounge_mapa(*sd));
+				gu("306 missao nova 150998 0;prt_fild08;2;0;0;-1;0;0");
+				check("morador: nao vai em missao", has("err|") && missao_id(*m2) == 0);
+				// Master Buffer (#1602): no arpg_hub atende o grupo, não os moradores
+				auto buffa = [&]() {
+					npc_data* buf = npcedit_acha(NPC_BUFFER);
+					const int16 hub = map_mapname2mapid("arpg_hub");
+					if (buf == nullptr || m2->m != hub)
+						return -1;
+					status_change_end(sd, SC_BLESSING);
+					status_change_end(m2, SC_BLESSING);
+					const int16 m0 = sd->m;
+					map_delblock(sd);
+					sd->m = hub;
+					sd->mapindex = map_id2index(hub);
+					map_addblock(sd);
+					run_script(buf->u.scr.script, 0, sd->id, buf->id);
+					if (sd->st != nullptr)
+						script_free_state(sd->st);
+					map_delblock(sd);
+					sd->m = m0;
+					sd->mapindex = map_id2index(m0);
+					map_addblock(sd);
+					return (sd->sc.getSCE(SC_BLESSING) != nullptr ? 1 : 0) + (m2->sc.getSCE(SC_BLESSING) != nullptr ? 2 : 0);
+				};
+				const int32 b_fora = buffa();
+				// o limite de nível continua para entrar no grupo
+				sd->status.base_level = 100;
+				gu("307 nivel 30");
+				gu("308 carregar 150998");
+				const bool barrou = has("err|Membro (Nv 200)") && morador_e(150998) && !grupo_mesmo(*sd, *m2) && m2->m == lounge_mapa(*sd);
+				sd->status.base_level = 190;
+				gu("309 carregar 150998");
+				const bool entrou = has("ok|") && !morador_e(150998) && grupo_mesmo(*sd, *m2) && m2->m == campo && grupo_lugar(*m2) == LUGAR_JUNTO;
+				ShowInfo("MGT morador: barrou %d entrou %d em %s\n", barrou, entrou, map_getmapdata(m2->m)->name);
+				check("morador: o limite de nivel vale para entrar no grupo, e dentro dele vem para o lado", barrou && entrou);
+				gu("310 nivel 0");
+				morador_tique(true);
+				gu("310 sozinho");   // agora do grupo, descansando no arpg_hub
+				const int32 b_dentro = buffa();
+				gu("310 chamar 150998");
+				ShowInfo("MGT buffer: morador %d, do grupo %d\n", b_fora, b_dentro);
+				check("master buffer: no hub atende o grupo, e nao os moradores", b_fora == 1 && b_dentro == 3);
+				check("morador: no grupo, o lounge nao manda nele", !morador_e(150998) && m2->m == campo && mora() == "150998");
+				// saiu do grupo: volta para o lounge em vez de sair do jogo (grupo_quit_timer faz os dois passos)
+				pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+				grupo_on_quit(*m2);
+				const bool fica = morador_fica(*sd, *m2);
+				check("morador: saiu do grupo e voltou para o lounge", fica && morador_e(150998) && !grupo_mesmo(*sd, *m2) && m2->m == lounge_mapa(*sd));
+				gu("311 mora todos");
+				const std::string todos_m = mora();
+				gu("312 mora 150998 0");
+				morador_tique(true);
+				ShowInfo("MGT morador: todos [%s]\n", todos_m.c_str());
+				// o 150997 é da conta de login de quem você controla (150999, que não tem linha no banco do teste): não pode morar lá
+				check("morador: todos escolhe um por conta de login; tirado da lista, sai do lounge", todos_m == "150998" && !morador_e(150998) && mora().empty());
+				Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150995, 2000001, 6, 'Outro', 0, 1)");
+				gu("313 mora 150997 1");
+				gu("313 mora 150995 1");
+				check("morador: dois da mesma conta de login nao", has("err|") && has("mesma conta de login") && mora() == "150997");
+				gu("313 mora 150997 0");
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `char` WHERE `char_id` = 150995");
+				// quem tem a conexão sai: os moradores saem junto
+				gu("314 mora 150998 1");
+				morador_tique(true);
+				const bool la = morador_e(150998);
+				morador_on_quit(*sd);
+				check("morador: quem controla saiu, eles saem junto", la && !morador_e(150998) && mora().find("150998") != std::string::npos);
+				gu("315 mora ninguem");
+				check("morador: ninguem", has("ok|") && mora().empty());
+				morador_on_quit(*sd);
+				lounge_solta(150998);
+				grupo_lugar_poe(*m2, LUGAR_JUNTO);
+				for (map_session_data* q : { sd, m2 }) {
+					unit_stop_walking(q, USW_FIXPOS);
+					if (q->prev != nullptr)
+						map_delblock(q);
+				}
+				sd->status.party_id = pt_sd;
+				m2->status.party_id = pt_m2;
+				sd->status.base_level = lv_sd;
+				sd->m = m_sd;
+				sd->x = x_sd;
+				sd->y = y_sd;
+				m2->m = campo;
+				sd->prev = p_sd;
+				m2->prev = p_m2;
+			}
 			sd->fd = g_sdfd;
 			sd->group = g_grp;
 			sd->status.base_level = g_lv;
@@ -7438,6 +7568,9 @@ void midgard_selftest() {
 			ShowInfo("MGT abates lista: %s\n", midgard::ui_last_reply.c_str());
 			int32 mapas = 0;
 			for (size_t at = 0; (at = midgard::ui_last_reply.find("{\"m\":\"", at)) != std::string::npos; ++at) ++mapas;
+			const auto carta = [](const char* n) { const std::shared_ptr<item_data> it = item_db.search_aegisname(n); return std::to_string(it != nullptr ? it->nameid : 0); };
+			check("abates: nome e carta de quem o client nao tem", carta("Chaos_Baphomet_Card") != "0" && diz(("[20520,\"Chaos Baphomet\"," + carta("Chaos_Baphomet_Card") + "]").c_str())
+				&& diz(("[20260,\"Shining Teddy Bear\"," + carta("Shining_T_Bear_Card") + "]").c_str()) && diz(("[3220,\"Guillotine Cross Eremes\"," + carta("GuillotineCross_Card") + "]").c_str()));
 			check("abates: a janela recebe os 9 mapas", mapas == 9 && diz("\"m\":\"lhz_dun_n\",\"c\":1,\"meta\":110,\"rod\":4"));
 			map_addiddb(sd);   // online: a caça do bot procura o personagem pelo número dele
 			const int32 lv = sd->status.base_level;

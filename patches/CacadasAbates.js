@@ -17,7 +17,7 @@ import MapRenderer from 'Renderer/MapRenderer.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
-import { el, fmt, mobName, mapName } from './CacadasShared.js';
+import { el, fmt, mobName, mapName, nomeDoServidor } from './CacadasShared.js';
 
 /** Os mapas, na ordem de nível, e quem pode nascer em cada um (o mesmo da tabela REGRAS do abates.cpp). */
 export const AB = {
@@ -35,6 +35,7 @@ export const AB_MOBS = new Map(Object.entries(AB).flatMap(([map, d]) => d.mobs.m
 
 let ask = null;
 export const abData = { at: 0, offset: 0, gm: false, quest: false, erro: '', maps: new Map() };   // mapa -> o objeto do servidor
+export const abCartas = new Map();   // chefe por abates -> carta dele (0 = sem)
 const ouvintes = new Set();
 /** Chama `fn(mapa ou '' para todos)` quando os dados mudam. */
 export function abAoMudar(fn) { ouvintes.add(fn); }
@@ -57,6 +58,7 @@ function guardaLista(r) {
 	abData.gm = !!r.gm;
 	abData.quest = !!r.q;
 	abData.erro = '';
+	for (const [id, nome, carta] of r.nm || []) { nomeDoServidor(id, nome); abCartas.set(id, carta || 0); }
 	r.l.forEach(guarda);
 	avisa('');
 }
