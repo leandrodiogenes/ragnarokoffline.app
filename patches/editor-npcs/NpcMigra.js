@@ -4,7 +4,7 @@
  *   - loja, se é uma loja;
  *   - Script livre, com tudo o que ele faz, se ele usa rótulos, eventos ou temporizador.
  *   Dentro da conversa, o que o catálogo não tem vira a ação "Código", e a fala que muda conforme o jogador vira um desvio.
- *   convert(corpo) -> { pages } | { why }        // sem nada do jogo: dá para testar com qualquer arquivo de script (tools/npcs/migrar.mjs)
+ *   convert(corpo, empilha(id), nome dele) -> { pages } | { why }        // sem nada do jogo: dá para testar com qualquer arquivo de script (tools/npcs/migrar.mjs)
  *   bring(resposta, todos) -> npc                // o NPC pronto para virar rascunho, com `swaps` = quem ele substitui
  * O original não é apagado: some enquanto o nosso está no mapa, e volta se o nosso for apagado.
  */
@@ -16,7 +16,11 @@ const SC = { SC_BLESSING: 'bless', SC_INCREASEAGI: 'agi', SC_KYRIE: 'kyrie', SC_
 const TALK = new Set(['mes', 'next', 'close', 'close2', 'close3', 'end', 'clear', 'select', 'menu', 'prompt']);
 /** Dependem de rótulos ou de eventos do próprio script: numa conversa nossa não haveria aonde ir. */
 const STAYS = new Set(['goto', 'callsub', 'return', 'function', 'initnpctimer', 'startnpctimer', 'stopnpctimer', 'attachnpctimer', 'waitingroom', 'menu']);
-const PAGES = 40, CODES = 24;
+const PAGES = 40, CODES = 24, RAW = 3000;   // RAW: falas durante a montagem, antes de juntar as iguais
+/** Código que o jogador percebe na hora: não pode passar para antes da fala que vem antes dele. */
+const SEEN = /\b(input|progressbar|sleep2?|callfunc|cutin|warp|close2?|callshop|openstorage|specialeffect2?|misceffect|soundeffect|emotion|unittalk|npctalk|donpcevent|dispbottom|announce|mapannounce)\b/i;
+/** Só guarda uma conta numa variável da conversa. */
+const QUIET = /^(set\s+)?\.?@\w+\$?(\s*\[[^\]]*\])?\s*(,|[-+*\/]?=)/;
 class No extends Error {}
 
 // ---------------------------------------------------------------- pedaços do script
@@ -95,7 +99,7 @@ const clean = s => s.replace(/\^[0-9a-fA-F]{6}/g, '');
 const KNOWN = { Zeny: 'zeny', BaseLevel: 'nivel', JobLevel: 'joblv' };
 
 /** `piles(id)`: o item empilha? O que não empilha o catálogo não cobra (levaria um equipamento com carta): vira código. */
-export function convert(body, piles = () => true) {
+export function convert(body, piles = () => true, who = '') {
 	const raw = (a, b) => body.slice(a, b).replace(/\t/g, '  '), rawOf = t => raw(t[0].from, t.at(-1).to);
 	/** O que o jogador lê. Conta vira {=conta}; o nome dele, {nome}. */
 	function said(t) {
@@ -127,16 +131,23 @@ export function convert(body, piles = () => true) {
 	try {
 		const tree = parse(lex(body)), pages = [];
 		if (tree.some(s => any(s, x => x.label))) throw new No('tem rótulos ou eventos (On…)');
-		const page = (from = null) => { if (pages.length >= PAGES) throw new No(`mais de ${PAGES} falas`); const p = { ...blankPage(pages.length + 1), lines: [], art: from?.art || null }; pages.push(p); return p; };
-		let turn = 0;
+		const page = (from = null) => { if (pages.length >= RAW) throw new No(`mais de ${PAGES} falas`); const p = { ...blankPage(pages.length + 1), lines: [], art: (from?.later !== undefined ? from.later : from?.art) || null }; pages.push(p); return p; };
+		const turns = new Map();
 		const jump = p => { const q = page(p); p.go = blankGo('p', { page: q.u }); return q; };
+		const fixed = p => !p.lines.some(l => /\{(=|zeny|nivel|classe)/.test(l));   // a fala não mostra nada que o código possa mudar
+		/** Página nova que continua a mesma tela: o que já foi dito vai com ela. */
+		const slide = p => { const q = jump(p); if (!p.ended && fixed(p)) { q.lines = p.lines; q.done = p.done; p.lines = []; } return q; };
 		const over = list => list.every(s => (s.block ? over(s.block) : ['end', 'close', 'close2', 'close3', 'cutin'].includes(s.c)));
 		/** Escreve `list` a partir da página `p`. O que vem depois de um close ou de uma escolha segue em cada ramo. */
 		function walk(list, p) {
 			for (let i = 0; i < list.length; i++) {
 				const s = list[i], rest = list.slice(i + 1);
 				if (s.block) { walk([...s.block, ...rest], p); return; }
-				const act = (k, ...v) => { if (p.done || p.ended) p = jump(p); const last = p.acts.at(-1); if (k === 'codigo' && last?.k === 'codigo') last.v[0] += `\n${v[0]}`; else p.acts.push({ k, v: v.map(String) }); };
+				const act = (k, ...v) => {
+					const quiet = k === 'codigo' && QUIET.test(v[0]) && !SEEN.test(v[0]) && fixed(p), late = ['espera', 'mapa'].includes(k) || (k === 'codigo' && SEEN.test(v[0]));
+					if (p.ended ? !quiet : p.done && (late || !fixed(p))) p = jump(p);
+					const last = p.acts.at(-1); if (k === 'codigo' && last?.k === 'codigo') last.v[0] += `\n${v[0]}`; else p.acts.push({ k, v: v.map(String) });
+				};
 				if (any(s, x => STAYS.has(x.c) || heads(x).some(w => w.t === 'w' && w.v.toLowerCase() === 'callsub'))) throw new No('usa rótulos ou temporizador');
 				if (!talks(s)) {
 					const a = s.all && s.all[0].t === 'w' ? args(s.all.slice(1)) : null;
@@ -154,7 +165,8 @@ export function convert(body, piles = () => true) {
 					case 'mes': {
 						if (p.ended) p = jump(p);
 						const line = a.map(said).join('\n');
-						if (!(/^\[.+\]$/.test(line) && !p.lines.length)) p.lines.push(line);
+						if (/^\[.+\]$/.test(line) && !p.lines.length && !line.includes('{') && (!who || line.slice(1, -1).trim() === who)) break;   // o nome dele já aparece em toda fala; o de outra pessoa fica
+						p.lines.push(line);
 						p.done = true;
 						break;
 					}
@@ -203,7 +215,15 @@ export function convert(body, piles = () => true) {
 			} catch (error) { if (error instanceof No) return false; throw error; }
 		}
 		/** Antes de mudar conforme o jogador, a página precisa estar no começo: o que já foi dito vai junto para os dois lados. */
-		function ready(p) { return p.ended || p.acts.length || p.detours.length > 10 ? jump(p) : p; }
+		function ready(p) {
+			if (p.ended) return jump(p);
+			if (p.detours.length <= 10 && p.acts.every(a => a.k === 'prepara')) return p;
+			if (p.detours.length > 10 || (p.detours.length && p.acts.length) || p.acts.some(a => a.k !== 'codigo' && a.k !== 'prepara')) return slide(p);
+			prepare(p);
+			return p;
+		}
+		/** O código da página passa a rodar antes dos desvios dela. */
+		function prepare(p) { if (p.acts.length) p.acts = [{ k: 'prepara', v: [p.acts.map(a => a.v[0]).join('\n')] }]; }
 		function side(p, test, list) {
 			const q = page(p);
 			q.lines = [...p.lines];
@@ -259,10 +279,15 @@ export function convert(body, piles = () => true) {
 		function choose(s, rest, p) {
 			if (s.switch[0]?.v.toLowerCase?.() === 'select') { options(p, s.switch.slice(1), i => cased(s, i + 1, rest)); return; }
 			if (s.switch.some(x => x.t === 'w' && TALK.has(x.v.toLowerCase()))) throw new No('pergunta dentro de uma conta');
-			const name = `.@troca${++turn}`;   // a conta roda uma vez só, mesmo com sorteio
-			if (p.done || p.ended) p = jump(p);
-			p.acts.push({ k: 'codigo', v: [`${name} = (${exprOf(s.switch)});`] });
-			p = jump(p);
+			p = ready(p);
+			let name = exprOf(s.switch);
+			if (s.switch.length !== 1 || s.switch[0].t !== 'w') {   // a conta roda uma vez só, mesmo com sorteio
+				if (!turns.has(s.from)) turns.set(s.from, `.@troca${turns.size + 1}`);
+				if (p.detours.length) p = slide(p);
+				p.acts.push({ k: 'codigo', v: [`${turns.get(s.from)} = (${name});`] });
+				prepare(p);
+				name = turns.get(s.from);
+			}
 			for (const c of s.cases) if (c.v !== null) side(p, [{ k: 'codigo', v: [`${name} == ${c.v}`] }], cased(s, c.v, rest));
 			walk(cased(s, null, rest), p);
 		}
@@ -293,19 +318,26 @@ export function convert(body, piles = () => true) {
 		}
 
 		walk(tree, page());
+		for (const p of pages) p.talk = p.lines.join('\n').trim();
+		tidy(pages);
 		const lead = new Set(pages.flatMap(p => [p.go, ...p.opts.map(o => o.go)]).filter(g => g.t === 'p').map(g => g.page).concat(pages.flatMap(p => p.detours.map(d => d.page))));
 		const kept = pages.filter((p, i) => i === 0 || lead.has(p.u));
+		if (kept.length > PAGES) throw new No(`mais de ${PAGES} falas`);
+		kept.forEach((p, i) => { p.n = i + 1; });
+		const number = new Map(kept.map(p => [p.u, p.n]));
+		for (const p of kept) { for (const g of [p.go, ...p.opts.map(o => o.go)]) if (g.t === 'p') g.page = number.get(g.page); for (const d of p.detours) d.page = number.get(d.page); }
+		for (const p of kept) { p.u = p.n; delete p.n; }
 		let codes = 0;
 		for (const p of kept) {
-			p.talk = p.lines.join('\n').trim();
 			for (const k of ['lines', 'done', 'ended', 'later']) delete p[k];
 			if (!p.talk && !p.acts.length && !p.detours.length && !p.opts.length && !p.go.t) p.acts.push({ k: 'codigo', v: ['// termina aqui, sem dizer nada'] });
-			codes += p.acts.filter(a => a.k === 'codigo').length;
+			codes += p.acts.filter(a => a.k === 'codigo' || a.k === 'prepara').length;
 			if (!p.talk && p.opts.length) throw new No('opções sem fala antes');
 			if (p.acts.length > 20) throw new No('mais de 20 ações numa fala');
 			if (new TextEncoder().encode(p.talk).length > 1500) throw new No('fala longa demais');
 			if (p.acts.some(a => a.k === 'kafra') && (p.opts.length || p.go.t)) throw new No('segue depois de abrir a Kafra');
-			if (p.acts.some(a => a.k === 'codigo' && a.v[0].length > 7500)) throw new No('código grande demais');
+			if (p.acts.some(a => (a.k === 'codigo' || a.k === 'prepara') && a.v[0].length > 7500)) throw new No('código grande demais');
+			if (p.detours.length > 12) throw new No('mais de 12 desvios numa fala');
 		}
 		if (!kept.some(p => p.talk)) throw new No('ele não fala nada');
 		if (codes > CODES) throw new No('código demais para um formulário');
@@ -315,8 +347,55 @@ export function convert(body, piles = () => true) {
 		throw error;
 	}
 }
+/** Tira o que só atrapalha a leitura: falas vazias de passagem, falas partidas em duas e falas repetidas em cada ramo. */
+function tidy(pages) {
+	const refs = () => { const n = new Map(), add = u => n.set(u, (n.get(u) || 0) + 1); for (const p of pages) { for (const g of [p.go, ...p.opts.map(o => o.go)]) if (g.t === 'p') add(g.page); for (const d of p.detours) add(d.page); } return n; };
+	const point = (from, to) => { for (const p of pages) { for (const g of [p.go, ...p.opts.map(o => o.go)]) if (g.t === 'p' && g.page === from) g.page = to; for (const d of p.detours) if (d.page === from) d.page = to; } };
+	const drop = u => { const i = pages.findIndex(p => p.u === u); if (i >= 0) pages.splice(i, 1); };
+	const code = a => a.k === 'codigo' || a.k === 'prepara', join = acts => acts.reduce((out, a) => { const last = out.at(-1); if (last && code(a) && last.k === a.k) last.v = [`${last.v[0]}\n${a.v[0]}`]; else out.push({ k: a.k, v: [...a.v] }); return out; }, []);
+	const plain = acts => acts.map(a => (a.k === 'prepara' ? { k: 'codigo', v: a.v } : a));
+	// 1) as iguais, de baixo para cima
+	for (let again = true; again;) {
+		again = false;
+		const seen = new Map(), same = new Map();
+		for (const p of pages) {
+			const key = JSON.stringify([p.talk, p.art, p.acts, p.detours, p.opts, p.go]);
+			if (seen.has(key)) same.set(p.u, seen.get(key)); else seen.set(key, p.u);
+		}
+		if (!same.size) break;
+		again = true;
+		const to = u => same.get(u) ?? u;
+		for (const p of pages) { for (const g of [p.go, ...p.opts.map(o => o.go)]) if (g.t === 'p') g.page = to(g.page); for (const d of p.detours) d.page = to(d.page); }
+		for (let i = pages.length - 1; i > 0; i--) if (same.has(pages[i].u)) pages.splice(i, 1);
+	}
+	// 2) as que só passam adiante, e as que eram uma tela só
+	for (let again = true; again;) {
+		again = false;
+		const count = refs(), by = new Map(pages.map(p => [p.u, p]));
+		for (const p of pages) {
+			if (p.talk || p.opts.length || p.go.t !== 'p') continue;
+			const q = by.get(p.go.page);
+			if (!q || q === p) continue;
+			const alone = count.get(q.u) === 1;
+			if (!p.acts.length && !p.detours.length) {
+				point(p.u, q.u);
+				if (p === pages[0]) { drop(q.u); pages[0] = q; } else drop(p.u);
+			} else if (alone && q !== pages[0] && !q.detours.length) {
+				Object.assign(p, { talk: q.talk, art: q.art, opts: q.opts, go: q.go, acts: join([...p.acts, ...plain(q.acts)]) });
+				drop(q.u);
+			} else if (alone && q !== pages[0] && !p.detours.length && p.acts.every(code)) {
+				Object.assign(p, { talk: q.talk, art: q.art, opts: q.opts, go: q.go, detours: q.detours, acts: join([...p.acts.map(a => ({ k: 'prepara', v: a.v })), ...q.acts]) });
+				drop(q.u);
+			} else continue;
+			again = true;
+			break;
+		}
+	}
+	for (const p of pages) if (!p.detours.length) p.acts = join(plain(p.acts));
+}
 const JOB = { novice: 0, swordman: 1, mage: 2, archer: 3, acolyte: 4, merchant: 5, thief: 6 };
 
+export { lex, parse };   // para a tools/npcs/conferir.mjs
 /** Só o campo das falas, para a ferramenta de conferência. */
 export const pagesText = pages => /;b=([^;]*)/.exec(write({ name: 'x', map: 'x', x: 1, y: 1, dir: 4, size: 0, sprite: 1, look: null, kind: 'conversa', talk: '', art: null, ...blankMore(), pages }))[1];
 export function bring(r, all) {
@@ -324,7 +403,7 @@ export function bring(r, all) {
 	base.places = twins.map(([, map, x, y, dir]) => ({ map, x, y, dir: dir % 8 }));
 	base.swaps = [decode(r.ex), ...twins.map(t => decode(t[0]))];
 	if (r.k === 'loja') return { npc: { ...base, kind: 'loja', shop: { only: false, items: r.l.slice(0, 100).map(([id, price]) => ({ id, price: Math.max(1, price) })) } }, how: 'loja' };
-	const code = decode(r.t), done = convert(code, id => stackable({ ITID: id, IsIdentified: 1 }));
+	const code = decode(r.t), done = convert(code, id => stackable({ ITID: id, IsIdentified: 1 }), decode(r.n).split('#')[0].trim());
 	if (done.pages) return { npc: { ...base, kind: 'conversa', pages: done.pages }, how: 'conversa', codes: done.codes };
 	return { npc: { ...base, kind: 'script', script: code.replace(/^\n+/, '').replace(/\t/g, '  ').trimEnd() }, how: 'script', why: done.why };
 }

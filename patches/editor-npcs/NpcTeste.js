@@ -42,6 +42,7 @@ export function open(ctx) {
 		for (const el of q('.nx-f').querySelectorAll('input[data-f]')) UiTheme.numMask(el, { min: 0, max: 2000000000 });
 	}
 	function enter(p, hops = 0) {
+		for (const a of p.acts) if (a.k === 'prepara') log.push(`Aqui ele ${sentence(ACT, a)}.`);
 		const turn = hops < 20 ? p.detours.find(d => !why(d.conds).length && by.has(d.page)) : null;
 		if (turn) { log.push(`Desvio: ele ${turn.conds.map(c => sentence(COND, c)).join(' e ')}.`); enter(by.get(turn.page), hops + 1); return; }
 		page = p;
@@ -49,7 +50,7 @@ export function open(ctx) {
 		stop = p.limit && me.used.has(p.u) ? `Ele recusa: isto é ${LIMIT[p.limit]}.` : lack.length ? `Ele recusa: falta ${lack.join(' e ')}.` : '';
 		if (stop) log.push(stop);
 		else {
-			for (const a of p.acts) { ACT[a.k]?.run?.(a.v, me); log.push(`Aqui ele ${sentence(ACT, a)}.`); }
+			for (const a of p.acts) if (a.k !== 'prepara') { ACT[a.k]?.run?.(a.v, me); log.push(`Aqui ele ${sentence(ACT, a)}.`); }
 			if (p.limit) me.used.add(p.u);
 		}
 		hidden = p.opts.map(o => why(o.conds));

@@ -8,10 +8,16 @@
 
 #include <common/cbasetypes.hpp>
 
+struct npc_data;
+
 namespace midgard {
 
 std::string npcmigra_origem(int32 gid);
 /// O corpo do NPC `exname` dentro do texto de um arquivo de script, sem as chaves. false = não está ali. (à parte para o autoteste)
-bool npcmigra_corpo(const std::string& text, const std::string& exname, std::string& out);
+/// `at` ("mapa,x,y"): onde procurar se o nome não estiver no arquivo. O rAthena renomeia o segundo NPC com o mesmo nome interno (dois "Job Master", #1580).
+bool npcmigra_corpo(const std::string& text, const std::string& exname, std::string& out, const std::string& at = "");
+/// Nome que continua valendo na próxima abertura: o interno ou, se foi o rAthena que o inventou (ele leva o número do mapa), "=mapa,x,y".
+std::string npcmigra_nome(const npc_data& nd);
+npc_data* npcmigra_acha(const std::string& name);
 
 }  // namespace midgard

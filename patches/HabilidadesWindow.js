@@ -15,6 +15,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import DragPan from 'UI/Components/UiTheme/DragPan.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Session from 'Engine/SessionStorage.js';
@@ -686,20 +687,8 @@ let resizer = null;
 function initResize() {
 	resizer = WinResize.attach(win, { box: () => $('#HabilidadesWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
 }
-/** Segurar e arrastar o fundo do quadro move a rolagem (mouse, dedo ou caneta). */
-function initPan() {
-	const fl = $('.hb-flow');
-	fl.addEventListener('pointerdown', e => {
-		if ((e.button !== 0 && e.button !== 1) || e.target.closest('.card, button, input')) return;
-		e.preventDefault();
-		const sx = e.clientX, sy = e.clientY, sl = fl.scrollLeft, st = fl.scrollTop;
-		try { fl.setPointerCapture(e.pointerId); } catch (_e) { /* sintético */ }
-		fl.classList.add('panning');
-		const move = ev => { fl.scrollLeft = sl - (ev.clientX - sx); fl.scrollTop = st - (ev.clientY - sy); };
-		const up = () => { fl.classList.remove('panning'); fl.removeEventListener('pointermove', move); fl.removeEventListener('pointerup', up); fl.removeEventListener('pointercancel', up); };
-		fl.addEventListener('pointermove', move); fl.addEventListener('pointerup', up); fl.addEventListener('pointercancel', up);
-	});
-}
+/** Segurar e arrastar o fundo do quadro move a rolagem (DragPan do kit, #1578). */
+function initPan() { DragPan.attach($('.hb-flow'), { skip: '.card, button, input' }); }
 
 // ---------------------------------------------------------------- eventos
 function hoverChain(card) {

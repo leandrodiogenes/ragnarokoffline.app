@@ -37,6 +37,7 @@ export const CSS = `
 .nc-look{outline:2px solid var(--ui-warn);outline-offset:2px;border-radius:var(--ui-r-sm)}
 .nc-cat{flex:1;min-height:0;display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px}.nc-cat .c{padding:7px 10px;cursor:pointer;border-radius:var(--ui-r-sm)}.nc-cat .c:hover{background:var(--ui-tile-h)}.nc-cat .c.on{background:var(--ui-sel);color:var(--ui-ac)}
 .nc-its{overflow:hidden auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;align-content:start;position:relative}.nc-it{border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-card);padding:7px 10px;cursor:pointer;height:62px;box-sizing:border-box;overflow:hidden}.nc-it:hover{border-color:var(--ui-ac)}.nc-it b{display:block;font-weight:600}
+.box.code .nd,.box.code .nd-ln,.box.code .nf{flex:1;align-items:stretch}.box.code .nf .code{height:auto}.nd-ln>.nf{flex:1}
 .nd{display:flex;flex-direction:column;gap:6px;overflow:hidden auto;min-height:0}
 .nd-ln{display:flex;gap:8px;align-items:center;min-height:36px;flex:none}.nd-ln>.k{width:92px;flex:none;color:var(--ui-tx-2)}.nd-ln .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nd-ln .ui-select{flex:none}.nd-ln .ui-select.grow{flex:1}.nd-ln .ui-select.grow select{width:100%}.nd-ln .n{width:112px;text-align:right}.nd-ln .n.s{width:70px}
@@ -74,10 +75,17 @@ export function catalog(ctx, act, done, back = () => {}) {
 	q.focus({ preventScroll: true });
 }
 /** Mudar ou tirar uma condição. `key` como no NpcCampos. */
+const coded = (T, p) => T[p.k]?.f[0]?.[0] === 'code';
+/** O código de uma ação num diálogo grande; o painel ao lado só se refaz ao fechar. */
+function editCode(ctx, campos, key) {
+	const p = Campos.listOf(ctx.npc(), key)[Number(key.split('.').at(-1))], dlg = ctx.dialog(`<h3>${esc(titleOf(ACT, p))}</h3><p>${esc(ACT[p.k].hint)}. Ctrl+Espaço mostra os comandos.</p><div class="nd"><div class="nd-ln">${campos.html(ACT, p, key)}</div></div><div class="acts"><span class="grow"></span><button class="ui-btn pri" data-x>Pronto</button></div>`, 'code');
+	campos.dress(dlg);
+	dlg.addEventListener('click', e => { if (e.target.closest('[data-x]')) ctx.close(); });
+}
 export function editCond(ctx, campos, key, after = () => {}) {
 	const i = Number(key.split('.').at(-1)), now = () => Campos.listOf(ctx.npc(), key)[i], again = () => editCond(ctx, campos, key, after), p = now();
 	if (!p) return;
-	const dlg = ctx.dialog(`<h3>${esc(titleOf(COND, p))}</h3><p>${esc(COND[p.k].hint)}.</p><div class="nd"><div class="nd-ln">${campos.html(COND, p, key)}</div></div><div class="acts"><button class="ui-btn danger" data-cut>Tirar a condição</button><span class="grow"></span><button class="ui-btn pri" data-x>Pronto</button></div>`), body = dlg.querySelector('.nd');
+	const dlg = ctx.dialog(`<h3>${esc(titleOf(COND, p))}</h3><p>${esc(COND[p.k].hint)}.</p><div class="nd"><div class="nd-ln">${campos.html(COND, p, key)}</div></div><div class="acts"><button class="ui-btn danger" data-cut>Tirar a condição</button><span class="grow"></span><button class="ui-btn pri" data-x>Pronto</button></div>`, coded(COND, p) ? 'code' : ''), body = dlg.querySelector('.nd');
 	campos.dress(body);
 	campos.bind(body, again);
 	dlg.addEventListener('click', e => { if (e.target.closest('[data-x]')) { ctx.close(); after(); } else if (e.target.closest('[data-cut]')) { ctx.change(n => { Campos.listOf(n, key).splice(i, 1); }); ctx.close(); after(); } });
@@ -139,7 +147,7 @@ export function create(ctx) {
 		return `${select(`data-go="${key}"`, list, g.t === 'p' ? `p:${g.page}` : g.t)}${g.t === 'w' ? select(`data-gw="${key}"`, [['', 'Qual janela?'], ...ctx.windows().map(w => [w.id, w.label])], g.window) : g.t === 'm' ? `<button class="ui-btn sm" data-gm="${key}">${g.map ? esc(`${g.map} ${g.x}, ${g.y}`) : 'Escolher destino…'}</button>` : ''}`;
 	}
 	function paintSide(p) {
-		const acts = p.acts.map((a, i) => { const key = `a.${p.u}.${i}`; return `<div class="nc-p" data-act="${i}"><div class="h"><b title="${esc(ACT[a.k]?.hint || '')}">${esc(titleOf(ACT, a))}</b>${a.k === 'codigo' ? `<button class="ui-btn sm" data-keep="${key}" title="Vira uma ação sua, para usar em outros NPCs">Guardar no catálogo…</button>` : a.k === 'meu' ? `<button class="ui-btn sm" data-own="${a.v[0]}" title="Muda em todos os NPCs que a usam">Mudar o código…</button>` : ''}<button class="ui-iconbtn" data-aup="${i}" title="Fazer antes"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-acut="${i}" title="Tirar">×</button></div>${a.v.length && a.k !== 'meu' ? campos.html(ACT, a, key) : ''}</div>`; }).join('');
+		const acts = p.acts.map((a, i) => { const key = `a.${p.u}.${i}`; return `<div class="nc-p" data-act="${i}"><div class="h"><b title="${esc(ACT[a.k]?.hint || '')}">${esc(titleOf(ACT, a))}</b>${a.k === 'codigo' ? `<button class="ui-btn sm" data-keep="${key}" title="Guardar no catálogo: vira uma ação sua, para usar em outros NPCs">Guardar…</button>` : a.k === 'meu' ? `<button class="ui-btn sm" data-own="${a.v[0]}" title="Muda em todos os NPCs que a usam">Mudar o código…</button>` : ''}${coded(ACT, a) ? `<button class="ui-btn sm" data-wide="${key}" title="Abre o código num campo grande">Ampliar…</button>` : ''}<button class="ui-iconbtn" data-aup="${i}" title="Fazer antes"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-acut="${i}" title="Tirar">×</button></div>${a.v.length && a.k !== 'meu' ? campos.html(ACT, a, key) : ''}</div>`; }).join('');
 		const others = ctx.npc().pages.filter(q => q !== p).map(q => [q.u, `Vai para “${Mapa.words(q, 26)}”`]);
 		const detours = p.detours.map((d, i) => `<div class="nc-o"><div class="nc-c">${condChips(d.conds, `d.${p.u}.${i}`, 'escolha quando')}</div><div class="l"><span class="k">Então</span>${select(`data-dgo="${i}"`, [['', 'Escolha a fala'], ...others, ['new', '+ Uma fala nova']], d.page || '')}<button class="ui-iconbtn" data-dup="${i}" title="Conferir antes"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-dcut="${i}" title="Tirar">×</button></div></div>`).join('') || '<span class="hint">Nada: todos ouvem a mesma fala.</span>';
 		const rows = p.opts.map((o, i) => { const key = `${p.u}.${i}`; return `<div class="nc-o" data-at="${key}"><div class="l"><input class="ui-input" data-ot="${key}" maxlength="60" placeholder="O que o jogador diz" value="${esc(o.text)}"><button class="ui-iconbtn" data-ou="${i}" title="Subir"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-ox="${i}" title="Tirar">×</button></div><div class="l"><span class="k">Depois</span>${target(o.go, key)}</div><div class="nc-c">${condChips(o.conds, `c.${key}`, '(todos veem)')}</div></div>`; }).join('');
@@ -159,9 +167,9 @@ export function create(ctx) {
 		box.querySelector('.nc-r').innerHTML = summary(n).map(t => `<div>${t}</div>`).join('');
 		const bad = problems(n), warn = box.querySelector('.nc-w');
 		warn.classList.toggle('bad', bad.length > 0);
-		warn.innerHTML = bad.length ? `<span title="${esc(bad.map(b => b.text).join('\n'))}">⚠ ${esc(bad[0].text)}${bad.length > 1 ? ` (e mais ${bad.length - 1})` : ''}</span><button class="ui-btn sm" data-see="${bad[0].u}">Ver</button>` : '<span>✓ Nenhum problema nesta conversa.</span>';
+		warn.innerHTML = bad.length ? `<span title="${esc(bad.map(b => b.text).join('\n'))}">⚠ ${esc(bad[0].text)}${bad.length > 1 ? ` (e mais ${bad.length - 1})` : ''}</span><button class="ui-btn sm" data-see="${bad[0].u}">Ver</button>` : `<span>✓ Nenhum problema nesta conversa. ${n.pages.length === 1 ? 'Uma fala só.' : `${n.pages.length} falas; arraste o quadro para ver todas.`}</span>`;
 		map.paint(n, sel);
-		if (typing && side.contains(typing)) return;
+		if (typing && (side.contains(typing) || typing.closest?.('.box.code'))) return;
 		const top = side.scrollTop;
 		paintSide(at(n, sel));
 		side.scrollTop = top;
@@ -204,6 +212,7 @@ export function create(ctx) {
 		else if (d.dup) change(n => { const l = here(n).detours, i = Number(d.dup); [l[i], l[i - 1]] = [l[i - 1], l[i]]; });
 		else if (d.acut) change(n => { here(n).acts.splice(d.acut, 1); });
 		else if (d.aup) change(n => { const l = here(n).acts, i = Number(d.aup); [l[i], l[i - 1]] = [l[i - 1], l[i]]; });
+		else if (d.wide) editCode(ctx, campos, d.wide);
 		else if (d.keep) ctx.saveOwn({ code: here(ctx.npc()).acts[d.keep.split('.')[2]].v[0] }, id => change(n => { here(n).acts[d.keep.split('.')[2]] = { k: 'meu', v: [String(id)] }; }));
 		else if (d.own) ctx.saveOwn(Known.own.get(Number(d.own)), () => paint());
 		else if ('addopt' in d) { change(n => { const p = here(n); p.opts.push(blankOption('', p.opts.length ? blankGo() : { ...p.go })); if (p.opts.length === 1) p.go = blankGo(); }); reveal(sel, here(ctx.npc()).opts.length - 1); }

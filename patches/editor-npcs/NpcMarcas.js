@@ -67,7 +67,7 @@ export function create(ctx) {
 	function ownForm(o, done, back) {
 		let code = o?.code || '';
 		const dlg = form(o?.id ? 'Mudar a ação' : 'Guardar no catálogo', `<div class="nd-ln"><span class="k">Nome</span><input class="ui-input grow" data-n maxlength="60" placeholder="Ex.: Dar o prêmio da sorte" value="${esc(o?.name || '')}"></div><span class="hint">Comandos do rAthena. Salvar confere antes e aponta a linha do erro. Aparece em “Minhas ações”.</span><div class="nz-c"></div>`,
-			async dlg_ => { try { return await send(`peca ${o?.id || 0} ${encode(dlg_.querySelector('[data-n]').value.trim() || ' ')} ${encode(code)}`, 'setOwn'); } catch (error) { const line = Number(/^Linha (\d+)/.exec(error.message)?.[1]); if (line) area.markError(line); throw error; } }, done, back, 'wide');
+			async dlg_ => { try { return await send(`peca ${o?.id || 0} ${encode(dlg_.querySelector('[data-n]').value.trim() || ' ')} ${encode(code)}`, 'setOwn'); } catch (error) { const line = Number(/^Linha (\d+)/.exec(error.message)?.[1]); if (line) area.markError(line); throw error; } }, done, back, 'wide code');
 		const area = CodeArea.attach(dlg.querySelector('.nz-c'), { value: code, lang: 'rathena', placeholder: 'getitem 501,1;', completions: () => COMMANDS, onChange: text => { code = text; area.markError(0); } });
 		dlg.querySelector('[data-n]').focus({ preventScroll: true });
 	}

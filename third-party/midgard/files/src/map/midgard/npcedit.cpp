@@ -52,7 +52,7 @@ constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
 constexpr int32 MAP_ROOM = 8;             // vagas de NPC que o mapa guarda para o próprio jogo
 constexpr size_t LOOKS = 12;
 constexpr int32 OWN_MIN = 19123, OWN_MAX = 19998;   // desenhos próprios: o client trata até 19998 como NPC, e o jogo não usa nada dali
-constexpr size_t PAGES = 40, OPTIONS = 8, OPTION_BYTES = 60, LINES_MAX = 10, TEXT_MAX = 28000, SWAPS = 61;
+constexpr size_t PAGES = 40, OPTIONS = 8, OPTION_BYTES = 60, LINES_MAX = 10, TEXT_MAX = 130000, ALL_MAX = 420000, SWAPS = 61;
 constexpr int32 ZENY_MAX = 2000000000, AMOUNT_MAX = 30000;
 enum e_state { HIDDEN = 0, SHOWN = 1, NO_MAP = 2, NO_SPRITE = 3, FULL = 4 };
 
@@ -713,7 +713,7 @@ std::string page_body(int32 id, const s_npc& o, const s_page& p) {
 	const auto refuse = [&](const std::string& when, const std::string& talk) { return "\tif (" + when + ") {\n" + says(o, talk, art) + "\tgoto L_X;\n\t}\n"; };
 	const s_act_code acts = acts_code(p.acts, o.name);
 	const bool silent = blank(p.talk);
-	std::string s = label + ":\n";
+	std::string s = label + ":\n" + acts.first;
 	for (const s_detour& t : p.detours)
 		s += "\tif (" + conds_code(t.conds) + ") goto L_" + std::to_string(t.to) + ";\n";
 	if (p.limit == 1 || p.limit == 3)
@@ -1056,7 +1056,7 @@ std::string check_place(int32 id, const s_npc& o, int32 k, const std::set<const 
 	if (kept(id, p))
 		return "";
 	for (int32 i = 0; i < mapdata->npc_num; ++i)
-		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && std::find(o.swaps.begin(), o.swaps.end(), nd->exname) == o.swaps.end() && nd->x == p.x && nd->y == p.y && nd->class_ != JT_FAKENPC && !unseen(*nd))
+		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && std::find(o.swaps.begin(), o.swaps.end(), npcmigra_nome(*nd)) == o.swaps.end() && nd->x == p.x && nd->y == p.y && nd->class_ != JT_FAKENPC && !unseen(*nd))
 			return std::string("Já existe um NPC nesse lugar: ") + std::string(nd->name).substr(0, std::string(nd->name).find('#')) + ".";
 	return "";
 }
@@ -1107,8 +1107,11 @@ std::string quote_free(const std::string& s) {   // o encodeURIComponent deixa '
 }
 std::string old_rows(const std::string& sql) {
 	std::string o;
-	for (const auto& r : rows_of(sql, 4))
+	for (const auto& r : rows_of(sql, 4)) {
+		if (!o.empty() && o.size() + r[3].size() > ALL_MAX)   // cabe numa resposta só: os mais antigos ficam de fora
+			break;
 		o += (o.empty() ? "[" : ",[") + r[0] + ",\"" + r[1] + "\",\"" + r[2] + "\",\"" + r[3] + "\"]";
+	}
 	return "ok|{\"rows\":[" + o + "]}";
 }
 std::string go_there(map_session_data& sd, const s_place& o) {
@@ -1300,6 +1303,21 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (verb == "apagados")
 		return old_rows("SELECT `h`.`id`, `h`.`at`, `h`.`por`, `h`.`x0` FROM `midgard_npcedit_hist` AS `h` LEFT JOIN `midgard_npcedit` AS `n` ON `n`.`id` = `h`.`id` WHERE `h`.`x1` = '' AND `n`.`id` IS NULL ORDER BY `h`.`hid` DESC LIMIT 30");
 	std::string word, rev, text;
+	static std::map<uint32, std::string> parts;   // texto que não cabe num pedido só (#1580): chega em pedaços e depois se usa como "*"
+	const auto whole = [&]() { if (text == "*") { text = parts[sd.status.char_id]; parts.erase(sd.status.char_id); } };
+	if (verb == "parte") {
+		if (!(in >> word >> text) || !digits(word, 2))
+			return "err|Pedido inválido.";
+		std::string& all = parts[sd.status.char_id];
+		if (num(word) == 0)
+			all.clear();
+		if (all.size() + text.size() > TEXT_MAX + 20000) {
+			parts.erase(sd.status.char_id);
+			return "err|O script ficou grande demais.";
+		}
+		all += text;
+		return "ok|{}";
+	}
 	if (verb == "artes")
 		return arts_json();
 	if (verb == "arte" || verb == "trocararte" || verb == "tirararte") {
@@ -1312,6 +1330,7 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		s_npc npc;
 		if (!(in >> word >> text) || !digits(word))
 			return "err|Pedido inválido.";
+		whole();
 		if (const std::string why = parse(text, npc); !why.empty())
 			return "err|" + why;
 		npc.life = {};
@@ -1373,6 +1392,7 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (verb == "salvar") {
 		if (!(in >> text))
 			return "err|Pedido inválido.";
+		whole();
 		s_npc npc;
 		if (const std::string why = parse(text, npc); !why.empty())
 			return "err|" + why;
@@ -1385,6 +1405,11 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 			return npc.kind == "script" ? "err|O script ficou grande demais." : "err|A conversa ficou grande demais. Divida em dois NPCs.";
 		if (id != 0 && clean == it->second.text)
 			return answer(sd, id);
+		size_t total = clean.size();
+		for (const auto& [n, s] : g_saved)
+			total += n != id ? s.text.size() : 0;
+		if (total > ALL_MAX)   // a lista vai inteira para a janela numa resposta só
+			return "err|Os NPCs do editor, somados, ficaram grandes demais. Encurte os scripts mais longos.";
 		if (const std::string why = compile_why(id, npc); !why.empty())
 			return "err|" + why;
 		const int32 now = store(id, clean, by);
@@ -1462,13 +1487,13 @@ namespace {
 int32 swap_step(const std::set<std::string>& covered) {
 	int32 n = 0;
 	for (const std::string& ex : covered)
-		if (npc_data* nd = npc_name2id(ex.c_str()); nd != nullptr && (nd->sc.option & OPTION_HIDE) == 0) {
+		if (npc_data* nd = npcmigra_acha(ex); nd != nullptr && (nd->sc.option & OPTION_HIDE) == 0) {
 			npc_enable(*nd, NPCVIEW_DISABLE);
 			++n;
 		}
 	for (const std::string& ex : g_covered)
 		if (covered.count(ex) == 0)
-			if (npc_data* nd = npc_name2id(ex.c_str()); nd != nullptr) {
+			if (npc_data* nd = npcmigra_acha(ex); nd != nullptr) {
 				npc_enable(*nd, NPCVIEW_ENABLE);
 				++n;
 			}
@@ -1522,7 +1547,7 @@ int32 npcedit_step() {
 	if (!ready())
 		return 0;
 	int32 n = 0;
-	std::set<std::string> covered;        // NPCs do jogo que um nosso substitui agora
+	std::set<std::string> covered;        // NPCs do jogo que ficam escondidos agora
 	for (const auto& [id, s] : g_saved) {
 		n += take_all(id, places_of(s.npc));   // lugares que ele não tem mais
 		bool shown = false;
@@ -1547,7 +1572,7 @@ int32 npcedit_step() {
 		}
 		if (!shown && g_shops.count(id) != 0)
 			drop_shop(id);
-		if (shown)
+		if (shown || !s.npc.on)   // desligado pelo GM: nem o dele nem o do jogo. Ligado e sem poder aparecer (mapa cheio, defeito): o do jogo fica
 			for (const std::string& ex : s.npc.swaps)
 				covered.insert(ex);
 	}

@@ -54,7 +54,7 @@ constexpr s_spec SPECS[] = {
 	{ "senha", true, "t:60" }, { "pede", true, "m n:0:2000000000 n:0:2000000000" }, { "bencao", true, "x n:1:20 n:1:240" }, { "cura", true, "" }, { "zera", true, "n:1:3" }, { "muda", true, "c" },
 	{ "montaria", true, "" }, { "carrinho", true, "" }, { "falcao", true, "" }, { "salva", true, "p n:0:9999 n:0:9999" }, { "ident", true, "" }, { "mapa", true, "p n:0:9999 n:0:9999" },
 	{ "efeito", true, "n:0:3000" }, { "espera", true, "n:1:60" }, { "avisa", true, "t:200" }, { "kafra", true, "" }, { "janela", true, "w" }, { "missao", true, "q" }, { "entrega", true, "q" },
-	{ "ondas", true, "m0 n:1:60 b n:1:30 *" }, { "codigo", true, "s:8000" }, { "meu", true, "u" },
+	{ "ondas", true, "m0 n:1:60 b n:1:30 *" }, { "codigo", true, "s:8000" }, { "prepara", true, "s:8000" }, { "meu", true, "u" },
 };
 const s_spec* spec_of(const std::string& key, bool act) {
 	for (const s_spec& s : SPECS)
@@ -497,7 +497,7 @@ std::string pieces_check(const t_pieces& list, bool act) {
 			} else if (t == "p" && p.key == "mapa")
 				return "escolha o mapa.";
 		}
-		if (p.key == "codigo")
+		if (p.key == "codigo" || p.key == "prepara")
 			if (const std::string why = act ? code_why(p.v[0]) : expr_why(p.v[0]); !why.empty())
 				return "Código: " + why;
 		ends += act && (p.key == "kafra" || p.key == "janela");
@@ -638,7 +638,9 @@ s_act_code acts_code(const t_pieces& list, const std::string& name) {
 				all += (all.empty() ? "" : "~") + one;
 			refuse("!npcondas(\"\")", "\"Termine o desafio de agora primeiro.\"");
 			o.run += "\tnpcondas " + quoted(all) + ";\n";
-		} else if (k == "codigo")
+		} else if (k == "prepara")
+			o.first += "\t{\n" + v(0) + "\n\t}\n";
+		else if (k == "codigo")
 			o.run += "\t{\n" + v(0) + "\n\t}\n";
 		else if (k == "meu")
 			if (const auto it = g_own.find(p.num(0)); it != g_own.end())

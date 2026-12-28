@@ -8,17 +8,20 @@ import { words } from './NpcMapa.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LIMIT = ['', 'uma vez por personagem', 'uma vez por dia', 'uma vez por conta', 'uma vez por dia, por conta'];
-const does = p => [...p.acts.map(a => sentence(ACT, a)), ...(p.limit ? [LIMIT[p.limit]] : [])].join(', ');
+/** O que acontece da fala `p` até a próxima escolha do jogador, passando pelas falas que só seguem adiante. */
+const chain = (p, by) => { const out = []; for (let q = p; q && !out.includes(q); q = !q.opts.length && q.go.t === 'p' ? by.get(q.go.page) : null) out.push(q); return out; };
+const does = (p, by) => { const all = chain(p, by).flatMap(q => [...q.acts.filter(a => a.k !== 'prepara').map(a => sentence(ACT, a)), ...(q.limit ? [LIMIT[q.limit]] : [])]); return all.length > 6 ? `${all.slice(0, 6).join(', ')} e mais ${all.length - 6} coisas` : all.join(', '); };
 
 export function summary(n) {
 	const first = n.pages[0], by = new Map(n.pages.map(p => [p.u, p]));
 	if (!first) return [];
 	const out = [];
 	if (n.see.length) out.push(`Só aparece para quem ${esc(n.see.map(c => sentence(COND, c)).join(' e '))}.`);
-	if (first.acts.length) out.push(`Ao clicar, ele ${esc(does(first))}.`);
-	for (const d of first.detours) { const q = by.get(d.page); out.push(`Se ele ${esc(d.conds.map(c => sentence(COND, c)).join(' e '))}, ouve “${esc(q ? words(q, 40) : '…')}”${q && does(q) ? `, e ele ${esc(does(q))}` : ''}.`); }
-	for (const o of first.opts) {
-		const q = o.go.t === 'p' ? by.get(o.go.page) : null, what = q ? does(q) : '', when = o.conds.map(c => sentence(COND, c)).join(' e ');
+	const start = chain(first, by), at = start.at(-1), begin = does(first, by);   // a fala em que ele escolhe
+	if (begin) out.push(`Ao clicar, ele ${esc(begin)}.`);
+	for (const d of start.flatMap(p => p.detours)) { const q = by.get(d.page); out.push(`Se ele ${esc(d.conds.map(c => sentence(COND, c)).join(' e '))}, ouve “${esc(q ? words(q, 40) : '…')}”${q && does(q, by) ? `, e ele ${esc(does(q, by))}` : ''}.`); }
+	for (const o of at.opts) {
+		const q = o.go.t === 'p' ? by.get(o.go.page) : null, what = q ? does(q, by) : '', when = o.conds.map(c => sentence(COND, c)).join(' e ');
 		const end = o.go.t === 'm' ? `vai para ${o.go.map}` : o.go.t === 'w' ? 'abre uma janela' : what ? `ele ${what}` : '';
 		out.push(`${when ? `Se ele ${esc(when)}, pode` : 'Pode'} escolher <b>${esc(o.text || '…')}</b>${end ? `: ${esc(end)}` : ''}.`);
 	}

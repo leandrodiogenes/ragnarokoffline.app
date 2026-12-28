@@ -5508,6 +5508,8 @@ void midgard_selftest() {
 							g_act = g_act && play("b=u=1&t=&A=cobraz~50,codigo~Zeny%20%2B%3D%205%3B") && sd->status.zeny == 1005;
 							// desvio: a fala muda conforme o jogador, e o código enxerga as variáveis da conversa
 							g_act = g_act && play("b=u=1&t=Ol%C3%A1%20%7Bnome%7D%2C%20%7B%3DBaseLevel%2B1%7D&D=2:nivel~60,3:sorte~100&f=p:3|u=2&t=&A=daz~1,codigo~.%40x%20%3D%2010%3B&f=p:4|u=3&t=&A=daz~500|u=4&t=&D=5:codigo~.%40x%20%3D%3D%2010&A=daz~500|u=5&t=&A=daz~2") && has("&D=2:nivel~60,3:sorte~100&") && sd->status.zeny == 1008;
+							// prepara (#1578): o codigo roda antes dos desvios da mesma fala
+							g_act = g_act && play("b=u=1&t=&D=2:codigo~.%40y%20%3D%3D%207&A=prepara~.%40y%20%3D%207%3B,daz~500|u=2&t=&A=daz~2") && has("prepara~") && sd->status.zeny == 1010;
 							sd->status.zeny = 1005;
 							ne("595 peca 0 Pagar%20dez Zeny%20%2B%3D%2010%3B");
 							const std::string pc_id = nid();
@@ -5562,6 +5564,29 @@ void midgard_selftest() {
 							std::string body;
 							const bool g_from = midgard::npcmigra_corpo("// {\nprontera,1,1,4\tscript\tA#1::Outro\t1,{\n\tmes \"}\"; // }\n}\nprontera,2,2,4\tscript\tB\t2,{\n\tmes \"b\";\n\tif (1) { close; }\n}\n", "B", body) && body == "\n\tmes \"b\";\n\tif (1) { close; }\n"
 								&& midgard::npcmigra_corpo("prontera,1,1,4\tscript\tA#1::Outro\t1,1,1,{\n\tmes \"}\"; // }\n}\n", "Outro", body) && body == "\n\tmes \"}\"; // }\n" && !midgard::npcmigra_corpo("x", "Outro", body);
+							// o NPC do jogo some com o nosso no mapa e tambem com o nosso desligado; volta quando deixa de ser substituido (#1579)
+							// nome interno repetido: o rAthena renomeia o segundo, e o arquivo so se acha pelo lugar (os dois "Job Master", #1580)
+							const std::string twice = "yuno,150,150,4\tscript\tDois\t1,{\n\tmes \"a\";\n}\nyuno,151,150,4\tscript\tDois\t1,{\n\tmes \"b\";\n}\n";
+							bool g_twin = midgard::npcmigra_corpo(twice, "1_9_151_150", body, "yuno,151,150") && body == "\n\tmes \"b\";\n" && !midgard::npcmigra_corpo(twice, "1_9_151_150", body) && !midgard::npcmigra_corpo(twice, "1_9_151_15", body, "yuno,151,15");
+							if (npc_data* k = npc_name2id("kaf_yuno"); k != nullptr) {
+								char k_ex[NPC_NAME_LENGTH + 1];
+								safestrncpy(k_ex, k->exname, sizeof(k_ex));
+								const std::string k_at = "=yuno," + std::to_string(k->x) + "," + std::to_string(k->y);
+								g_twin = g_twin && midgard::npcmigra_nome(*k) == "kaf_yuno";
+								safestrncpy(k->exname, "1_9_152_187", sizeof(k->exname));
+								g_twin = g_twin && midgard::npcmigra_nome(*k) == k_at && midgard::npcmigra_acha(k_at) == k && midgard::npcmigra_acha("=yuno,1,1") == nullptr;
+								safestrncpy(k->exname, k_ex, sizeof(k->exname));
+							}
+							// texto grande, em pedacos
+							const std::string long_text = spots + "f=script;k=" + std::string(45000, 'a') + "%3D1%3B";
+							ne("604 lista");
+							for (size_t i = 0; i * 28000 < long_text.size(); ++i)
+								ne("605 parte " + std::to_string(i) + " " + long_text.substr(i * 28000, 28000));
+							ne("606 script 0 *");
+							g_twin = g_twin && has("ok|{\"s\":\"aaaa") && midgard::ui_last_reply.size() > 45000 && (ne("607 script 0 *"), has("err|"));
+							const auto kafra_gone = [&]() { midgard::npcedit_step(); const npc_data* k = npc_name2id("kaf_yuno"); return k != nullptr && k->is_invisible; };
+							const bool g_swap = !kafra_gone() && save(spots + "f=enfeite;X=kaf_yuno") && kafra_gone() && save("e=0" + spots.substr(3) + "f=enfeite;X=kaf_yuno") && nd_of(mid) == nullptr && kafra_gone()
+								&& save(spots + "f=enfeite") && !kafra_gone();
 							sd->status.zeny = p_zeny;
 							sd->status.base_level = p_lv;
 							sd->m = p_m;
@@ -5571,8 +5596,8 @@ void midgard_selftest() {
 								map_deliddb(sd);
 								sd->id = p_sd;
 							}
-							ShowInfo("MGT pecas: marcas %d condicoes %d acoes %d todas %d missao %d ver %d migrar %d\n", g_mark, g_cond, g_act, g_all, g_quest, g_see, g_from);
-							check("npcedit: pecas da conversa", g_mark && g_cond && g_act && g_all && g_quest && g_see && g_from);
+							ShowInfo("MGT pecas: marcas %d condicoes %d acoes %d todas %d missao %d ver %d migrar %d trocar %d\n", g_mark, g_cond, g_act, g_all, g_quest, g_see, g_from, g_swap && g_twin);
+							check("npcedit: pecas da conversa", g_mark && g_cond && g_act && g_all && g_quest && g_see && g_from && g_swap && g_twin);
 							ne("604 lista");
 							save(spots + "f=enfeite");
 						}

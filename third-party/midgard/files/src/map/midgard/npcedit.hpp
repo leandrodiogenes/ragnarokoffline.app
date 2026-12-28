@@ -12,6 +12,7 @@
 //   marcas, marca, tiramarca, pecas, peca, tirapeca, missoes, missao, tiramissao   catálogo das peças (npcpecas.hpp): "<verbo> <id> <nome> ..."
 //       missoes é de qualquer jogador; mudança avisa todos com "@@event npcmissao"
 //   levar <id> <rev> <mapa> <x> <y>   muda de lugar; com cena (q), leva todos dela, com a mesma distância entre eles
+//   parte <n> <texto>          pedaço de um texto grande (n 0 recomeça); depois, `salvar` e `script` recebem "*" no lugar do texto
 //   script <id> <texto>        {"s": o script que esse texto gera, em encodeURIComponent}, sem gravar nada
 //   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,0 com som | 1 sem nenhum | "sons calados"]]}
 //   artes                      artes de canto enviadas (#1240): {"n","a":[[arquivo,nome,fora 0|1]]}; fora = apagada da galeria

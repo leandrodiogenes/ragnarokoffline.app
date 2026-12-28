@@ -51,6 +51,7 @@ const GRADES = [[1, 'transclasse'], [2, '3ª classe'], [3, '4ª classe']], RESET
 const EFFECTS = [[42, 'Brilho de bênção'], [7, 'Cura'], [154, 'Refino que deu certo'], [155, 'Refino que falhou'], [371, 'Subiu de nível'], [338, 'Subiu de classe'], [16, 'Luz do teleporte'], [97, 'Explosão de luz'], [30, 'Raio'], [49, 'Coluna de fogo']];
 const DAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const days = s => { const on = DAYS.filter((_, i) => s[i] === '1'); return on.length === 7 ? 'qualquer dia' : s === '1000001' ? 'fim de semana' : s === '0111110' ? 'segunda a sexta' : on.join(', '); };
+const line = s => { const all = s.trim().split('\n').filter(l => l.trim()), one = (all[0] || '').trim(); return one ? `“${one.length > 60 ? `${one.slice(0, 60)}…` : one}”${all.length > 1 ? ` e mais ${all.length - 1}` : ''}` : 'o seu código'; };
 const label = (list, v) => list.find(x => String(x[0]) === String(v))?.[1] || v;
 const has = (p, id) => p.items.get(Number(id)) || 0, count = (p, id) => p.marks.get(Number(id)) || 0, bag = (p, id, n) => p.items.set(Number(id), has(p, id) + n);
 
@@ -107,7 +108,8 @@ export const ACT = {
 	efeito: { cat: 'Cena', name: 'Efeito no jogador', hint: 'Todos por perto veem', f: [['pick', 42, '', EFFECTS]], say: v => `mostra o efeito ${label(EFFECTS, v[0]).toLowerCase?.() || v[0]}` },
 	espera: { cat: 'Cena', name: 'Barra de espera', hint: 'Ele fica parado enquanto o NPC trabalha', f: [['n', 3, 'segundos', 1, 60]], say: v => `espera ${v[0]} segundos` },
 	avisa: { cat: 'Cena', name: 'Aviso no chat', hint: 'Só ele lê', f: [['text', '', 'texto', 200]], say: v => `avisa no chat: ${v[0]}` },
-	codigo: { cat: 'Avançado', name: 'Código', hint: 'Comandos do rAthena, para o que o catálogo não tem', f: [['code', '', 'act']], say: () => 'roda o seu código' },
+	codigo: { cat: 'Avançado', name: 'Código', hint: 'Comandos do rAthena, para o que o catálogo não tem', f: [['code', '', 'act']], say: v => `roda ${line(v[0])}` },
+	prepara: { cat: 'Avançado', name: 'Código antes dos desvios', hint: 'Roda assim que a fala começa, para os desvios usarem o resultado', f: [['code', '.@nivel = getskilllv("SM_BASH");', 'act']], say: v => `antes dos desvios, roda ${line(v[0])}` },
 	meu: { cat: 'Minhas ações', name: 'Ação guardada', hint: '', f: [['own', 0]], hide: 1, say: v => (Known.own.get(Number(v[0]))?.name || 'ação apagada').toLowerCase() },
 };
 /** Como o catálogo mostra a peça, com os nomes de agora. */

@@ -14,7 +14,7 @@
 //   salva~<mapa ou ->~x~y (- = onde o jogador está)   ident   mapa~<mapa>~x~y   efeito~n   espera~<segundos>   avisa~<texto>
 //   kafra   janela~<nome>            acabam a conversa: só numa fala sem opções
 //   missao~<missão>   entrega~<missão>   ondas~<marca de quem vencer ou 0>~<minutos>~<monstro>~n~... (uma onda por par)
-//   codigo~<script>   meu~<ação guardada no catálogo>
+//   codigo~<script>   prepara~<script: roda antes dos desvios da fala>   meu~<ação guardada no catálogo>
 // O que a fala pede (item, zeny, espaço, senha, missão) é conferido antes de qualquer troca: ou tudo acontece, ou nada.
 //
 // Marca: midgard_npcedit_marca (schema 60). Valor em NM<id> (personagem) ou #NM<id> (conta); com prazo, NM<id>d guarda o dia ou a semana em que foi posta.
@@ -54,7 +54,8 @@ std::string conds_code(const t_pieces& list);
 
 /// O pedaço de script de cada ação. `refuse(quando, fala)` devolve o script que recusa e sai.
 struct s_act_code {
-	std::string ask, need, list, weight, late, run, last;
+	std::string first, ask, need, list, weight, late, run, last;
+	// first: código que roda antes dos desvios (prepara)
 	// ask: pergunta antes de tudo; need/list: "falta x || falta y" e a lista em português; weight: o que tem de caber; late: outras recusas, prontas;
 	// run: as trocas, na ordem; last: depois da última fala (kafra, janela)
 };

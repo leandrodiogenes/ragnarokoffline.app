@@ -144,7 +144,7 @@ const CSS = `
 .ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
 .ui-dialog{z-index:110}.ui-dialog[hidden]{display:none}
 .ui-dialog .box{width:min(640px,96%);max-height:92%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.ui-dialog .box.wide{height:92%}.ui-dialog .box.wide>.acts{margin-top:auto}.ui-dialog .box textarea{box-sizing:border-box;max-width:100%}
+.ui-dialog .box.wide{height:92%}.ui-dialog .box.code{width:min(980px,96%);height:min(640px,92%)}.ui-dialog .box.wide>.acts{margin-top:auto}.ui-dialog .box textarea{box-sizing:border-box;max-width:100%}
 .ui-dialog .box>:not(h3):not(p):not(.acts){margin:0 14px}
 .ui-dialog .acts .grow{flex:1}
 .ne-old{height:340px;overflow:hidden auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);position:relative}
@@ -239,6 +239,11 @@ const setText = (el, text) => { if (el && el.textContent !== text) el.textConten
 let ask = null;
 async function call(line, timeout = 15000) {
 	if (!ask) throw new Error('Servidor indisponível.');
+	if (line.length > 30000) {   // não cabe num pedido só: o texto, que é o último, vai em pedaços
+		const cut = line.lastIndexOf(' '), all = line.slice(cut + 1);
+		for (let i = 0; i * 28000 < all.length; i++) await call(`parte ${i} ${all.slice(i * 28000, (i + 1) * 28000)}`, timeout);
+		line = `${line.slice(0, cut)} *`;
+	}
 	const text = String(await ask('npcedui', line, timeout)), bar = text.indexOf('|'), body = bar < 0 ? '' : text.slice(bar + 1);
 	if (text.slice(0, bar) !== 'ok') throw new Error(body || 'Resposta inesperada do servidor.');
 	return JSON.parse(body || '{}');
@@ -627,7 +632,7 @@ function paintPlace(typing = null) {
 	setText($('.ne-carry'), carrying ? 'Cancelar' : 'Mudar a cena de lugar…');
 	setText($('.ne-sh'), carrying ? 'Clique no chão: é onde este NPC fica, e os outros vão junto. Esc cancela.' : !n?.scene.trim() ? 'NPCs com o mesmo nome de cena mudam de lugar juntos.' : loose || isDirty(sel) ? 'Salve os NPCs da cena para poder mudá-la de lugar.' : `Nesta cena: ${all.map(s => s.npc.name).join(', ')}.`);
 	$('.ne-mine').disabled = !n || !here || busy;
-	setText($('.ne-swaps'), !n?.swaps.length ? 'Não substitui nenhum NPC do jogo.' : `Fica no lugar de ${n.swaps.length === 1 ? 'um NPC' : `${n.swaps.length} NPCs`} do jogo, enquanto estiver no mapa.`);
+	setText($('.ne-swaps'), !n?.swaps.length ? 'Não substitui nenhum NPC do jogo.' : `Fica no lugar de ${n.swaps.length === 1 ? 'um NPC' : `${n.swaps.length} NPCs`} do jogo${n.on ? '' : ', que também está escondido'}. Desligar “No mapa” tira os dois.`);
 	$('.ne-back').disabled = !n?.swaps.length || isNew(sel) || busy;
 	$('.ne-go').disabled = !n || isNew(sel) || busy;
 	setText($('.ne-ph'), picking() && !carrying ? 'Clique no chão, no lugar dele. Esc cancela.' : n?.places.length && n.life.walk ? 'Só o do primeiro lugar anda. Nos outros, ele fica parado.' : away ? 'Este lugar é em outro mapa. Marcar no chão o traz para o mapa em que você está.' : '\u00a0');
@@ -771,7 +776,7 @@ function paintTop(typing) {
 	for (const b of $$('[data-seg=size] button')) { b.classList.toggle('on', !!n && Number(b.dataset.v) === n.size); b.disabled = !n || busy; }
 	$('.ne-on').checked = !!n?.on;
 	$('.ne-on').disabled = !n || busy;
-	setText($('.ne-state'), !n ? '\u00a0' : isNew(sel) ? 'Aparece no jogo quando você salvar' : isDirty(sel) ? 'O jogo ainda mostra a versão salva' : STATE[state]);
+	setText($('.ne-state'), !n ? '\u00a0' : isNew(sel) ? 'Aparece no jogo quando você salvar' : isDirty(sel) ? (!n.on && saved.get(sel)?.npc.on ? `Sai do jogo quando você salvar${n.swaps.length ? ', e o original continua escondido' : ''}` : 'O jogo ainda mostra a versão salva') : !n.on && n.swaps.length ? 'Fora do jogo, ele e o original' : STATE[state]);
 	setText($('.ne-where'), n?.map ? placesText(n, at(n)) : '\u00a0');
 	setText($('.ne-does'), n ? [doesText(n), ...OFICIOS.filter(o => craftsOf(n).includes(o.key)).map(o => o.nome)].join(' · ') : '\u00a0');
 	setText($('.ne-stage span'), n ? DIR.get(at(n).dir)[2] : '');
@@ -922,7 +927,9 @@ function closeDialog() {
 	if (!dlg || dlg.hidden) return false;
 	dlg.hidden = true;
 	artPaste = null;
-	dlg.querySelector('.box').replaceChildren();
+	const box = dlg.querySelector('.box'), coded = box.classList.contains('code');
+	box.replaceChildren();
+	if (coded) paintAll();   // enquanto se escreve no campo grande, o painel de trás espera
 	return true;
 }
 /** Botões do diálogo: `run` devolve false para não fechar. */
@@ -1080,7 +1087,7 @@ const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
 	<p><b>Arte de canto:</b> a ilustração ao lado da fala. Use uma do jogo ou envie a sua; o PNG com fundo transparente fica melhor.</p>
 	<p><b>No mapa</b> desligado guarda o NPC sem mostrá-lo. Tudo o que você salva fica no Histórico, e o que você apaga, em Apagados.</p>
 	<p><b>Marcas e missões:</b> a marca é a memória do NPC (“já ajudou o ferreiro”); um põe, qualquer outro pergunta. A missão entra no diário do jogador, e o jogo conta os abates.</p>
-	<p><b>Botão direito</b> num NPC seu abre um menu para editar, mudar de lugar ou apagar. Num NPC do jogo, <b>Trazer para o Editor</b> copia o que ele faz; o original some enquanto o seu estiver no mapa e volta se você apagar o seu.</p>
+	<p><b>Botão direito</b> num NPC seu abre um menu para editar, mudar de lugar ou apagar. Num NPC do jogo, <b>Trazer para o Editor</b> copia o que ele faz; o original some. Desligar <b>No mapa</b> tira os dois do jogo; o original só volta se você apagar o seu (<b>Voltar ao original</b>, na aba Lugar).</p>
 	<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`), () => {});
 
 // ---------------------------------------------------------------- abrir, fechar, Esc

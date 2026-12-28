@@ -38,7 +38,7 @@ export const CSS = `
 export function create(ctx) {
 	const find = (n, key) => listOf(n, key)[index(key)];
 	function field({ f, at }, p, key) {
-		const v = p.v[at], id = `${key}|${at}`, lb = f[2] ? `<span class="lb">${esc(f[2])}</span>` : '', sel = list => `${lb}<span class="ui-select"><select data-pf="${id}">${opts(list, v)}</select></span>`;
+		const v = p.v[at], id = `${key}|${at}`, lb = f[2] && f[0] !== 'code' ? `<span class="lb">${esc(f[2])}</span>` : '', sel = list => `${lb}<span class="ui-select"><select data-pf="${id}">${opts(list, v)}</select></span>`;
 		switch (f[0]) {
 			case 'n': return `${lb}<input class="ui-input n" data-pf="${id}" data-num="${f[3]}.${f[4]}" value="${esc(v)}">`;
 			case 'z': return `<input class="ui-input z" data-pf="${id}" data-num="0.${BIG}" value="${esc(v)}">${f[2] ? lb : p.k === 'exp' ? '' : '<span class="lb">zeny</span>'}`;
@@ -54,7 +54,7 @@ export function create(ctx) {
 			case 'text': return `${lb}<input class="ui-input w" data-pf="${id}" maxlength="${f[3]}" value="${esc(v)}">`;
 			case 'days': return `<span class="dy">${DAYS.map((d, i) => `<button class="ui-chip${v[i] === '1' ? ' on' : ''}" data-day="${id}|${i}" title="${LONG[i]}">${d}</button>`).join('')}</span>`;
 			case 'place': return `<button class="ui-btn sm" data-pick="place|${id}">${v === '-' ? 'Onde ele estiver' : v ? `${esc(mapDisplay(v) || v)} ${esc(p.v[at + 1])}, ${esc(p.v[at + 2])}` : 'Escolher o lugar…'}</button>`;
-			case 'code': return `<span class="code" data-code="${id}"></span>`;
+			case 'code': return `<span class="code" data-code="${id}" data-ph="${f[2] === 'cond' ? 'BaseLevel >= 50' : 'getitem 501,1;'}"></span>`;
 			default: return '';
 		}
 	}
@@ -73,7 +73,7 @@ export function create(ctx) {
 		for (const i of el.querySelectorAll('input[data-num]')) { const [min, max] = i.dataset.num.split('.').map(Number); UiTheme.numMask(i, { min, max }); }
 		for (const box of el.querySelectorAll('[data-code]')) {
 			const [key, at] = box.dataset.code.split('|'), p = find(ctx.npc(), key);
-			const area = CodeArea.attach(box, { value: p.v[at], lang: 'rathena', placeholder: 'getitem 501,1;', completions: () => COMMANDS, onChange: text => ctx.change(n => { find(n, key).v[at] = text.replace(/\t/g, '  '); }, box) });
+			const area = CodeArea.attach(box, { value: p.v[at], lang: 'rathena', placeholder: box.dataset.ph, completions: () => COMMANDS, onChange: text => ctx.change(n => { find(n, key).v[at] = text.replace(/\t/g, '  '); }, box) });
 			area.setDisabled(ctx.busy());
 		}
 	}

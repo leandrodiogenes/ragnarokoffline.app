@@ -16,7 +16,7 @@ import { ACT, COND, cloneList, missing, readList, titleOf, writeList } from './N
 
 /** Ordem do campo `a` do servidor, com os nomes do CharSprite. */
 export const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'accessory2', 'accessory3', 'accessory', 'robe', 'weapon', 'shield', 'sit'];
-export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, BALLOON_BYTES = 120, SHOP = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, MOMENTS = 12, POINTS = 30, PLACES = 60, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 28000;
+export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, BALLOON_BYTES = 120, SHOP = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, MOMENTS = 12, POINTS = 30, PLACES = 60, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 130000;
 export const bytes = s => new TextEncoder().encode(s).length;
 const encode = s => encodeURIComponent(s).replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const decode = s => { try { return decodeURIComponent(s || ''); } catch { return ''; } };
