@@ -43,6 +43,24 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir);
 void autocaca_papel(map_session_data* sd, const char* papel);
 /// #823: quem você assume caçando como membro continua caçando, agora como o seu bot (sem desligar). true = estava caçando.
 bool autocaca_grupo_assumir(map_session_data* sd, bool seguir);
+/// #1553/#1561: fica onde esta e so se defende. false em cidade ou mapa sem grade.
+bool autocaca_grupo_guardar(map_session_data* sd);
+/// #1561: o alvo do bot passa a ser este monstro (ordem "todos no meu alvo").
+bool autocaca_grupo_alvo(map_session_data* sd, int32 gid);
+/// Quem `sd` esta atacando (o bot ou voce), ou 0.
+int32 autocaca_alvo(const map_session_data* sd);
+/// O bot sabe andar neste mapa?
+bool autocaca_mapa_ok(int16 m);
+/// Missao do Grupo (#1586): caca de MVPs (1), chefes (2) ou por abates (3) com a lista da missao. reserva = sem alvo vivo, vai ao mapa
+/// de fallback dele; senao espera parado (quem leva ao descanso e a missao).
+bool autocaca_missao_cacar(map_session_data* sd, int32 tipo, const std::string& lista, int32 modo, bool reserva);
+/// -1 sem caca de missao, 0 escolhendo ou esperando, 1 a caminho ou cacando; e o monstro da vez.
+int32 autocaca_missao_fase(int32 char_id);
+int32 autocaca_missao_alvo(int32 char_id);
+/// Cacando, com um teleporte da caca pendente ou no preparo.
+bool autocaca_em_movimento(int32 char_id);
+/// Larga a caca da missao; sem client, para tambem o bot.
+void autocaca_missao_parar(map_session_data* sd);
 /// Para a caca do membro (sem mensagem).
 void autocaca_grupo_parar(map_session_data* sd);
 /// #842: a fila do grupo passa de quem você deixa para quem você assume na troca.

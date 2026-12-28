@@ -3,13 +3,17 @@
  * este mesmo arquivo (e o mesmo GrupoWidget.css), então a prévia nunca fica desatualizada.
  *
  * Estado do servidor (@grupoui estado g), um membro por linha:
- *   [cid, nome, job, nv, nvClasse, hp, hpMax, sp, spMax, mapa, _, caído, modo, faz, _, _, segue, zeny, slots, slotsMax, peso, pesoMax]
+ *   [cid, nome, job, nv, nvClasse, hp, hpMax, sp, spMax, mapa, _, caído, modo, faz, _, _, segue, zeny, slots, slotsMax, peso, pesoMax,
+ *    lugar, missão, tempo de missão (s), pose no lounge, id da entidade no mapa]
+ * lugar (#1551): 0 com você, 1 descansando, 2 em missão, 3 esperando (ficou onde estava quando você trocou para alguém longe).
+ * O selo do lugar ocupa o espaço do botão de modo: ir descansar ou voltar não muda o tamanho nem a posição de nenhum cartão.
  */
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
 /** Números curtos (12,9 M · 38 k). */
 export const curto = n => {
 	n = Number(n) || 0;
+	if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace('.', ',')} bi`;
 	if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',')} M`;
 	if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace('.', ',')} k`;
 	return String(n);
@@ -18,6 +22,15 @@ export const curto = n => {
 export const MODOS = [['Seguir', 'Caça perto de quem ele segue e vem junto (Auto Caça com "seguir"). Em cidade só anda atrás.'],
 	['Solo', 'Caça sozinho no mapa com a configuração de Auto Caça dele. Vem junto quando você troca de mapa.'],
 	['Parado', 'Fica onde está. Vem junto quando você troca de mapa.']];
+
+/** #1551: o selo de cada lugar: [desenho, texto, classe, dica]. */
+export const LUGARES = [['', 'Com você', '', ''],
+	['☾', 'Descansando', 'descanso', 'Descansando. Não vem junto quando você troca de mapa.\nClique: vir com você.'],
+	['⚔', 'Missão', 'missao', 'Em missão, longe de você.\nClique: ver a missão.'],
+	['⏸', 'Esperando', 'espera', 'Ficou onde estava quando você trocou para outro personagem, e se defende.\nVolta a acompanhar quando você voltar ou chamar.\nClique: vir com você.']];
+export const lugarDe = m => (m.falta ? 0 : m[22] || 0);
+export const dura = s => { const m = Math.max(0, Math.floor((Number(s) || 0) / 60)); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}` : `${m} min`; };
+const selo = (cid, l) => { const [ic, tx, , dica] = LUGARES[l]; return `<button class="gw-modo lugar" data-lugar="${cid}" data-l="${l}" title="${esc(dica)}">${ic}<span class="tx"> ${tx}</span></button>`; };
 
 /** Ordem da barra com subgrupos (#828): quem segue outro membro vem logo depois dele; a tecla continua a da ordem do grupo. */
 export function ordemComSub(g) {
@@ -79,12 +92,13 @@ export function card(m, i, nivel, ctx) {
 	const k = ctx.tecla(i);
 	const low = hpMax > 0 && hp / hpMax < 0.3;
 	const pp = pct(peso, pesoMax), pc = pp >= 90 ? 'bad' : pp >= 50 ? 'warn' : '';
-	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${nivel ? ' sub' : ''}`;
-	const act = dead ? 'caído' : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
+	const lug = lugarDe(m), longe = !mine && lug > 0, mi = lug === 2 ? ctx.missao?.(m[23]) : null;
+	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${nivel ? ' sub' : ''}${longe ? ` ${LUGARES[lug][2]}` : ''}`;
+	const act = dead ? `caído${longe ? ` · ${esc(map)}` : ''}` : mi ? `${mine ? 'na missão' : esc(faz || 'a caminho')} · ${esc(mi)}` : longe ? `${lug === 1 ? 'descansando' : 'esperando você'} · ${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
 	return `<div class="${cls}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
 		<div class="gw-l1"><span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
 			${mine ? '<span class="gw-joga" title="Você está com este personagem (líder da party)">Jogando</span>'
-				: `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
+				: longe ? selo(cid, lug) : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
 			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span></div>
 		<div class="gw-bars"><span class="gw-lb">HP</span><span class="gw-bar-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%"><i></i></span><span class="gw-num${low ? ' low' : ''}" title="HP ${hp} / ${hpMax}">${curto(hp)} / ${curto(hpMax)}</span>
 			<span class="gw-lb sp">SP</span><span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num sp" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
@@ -104,7 +118,7 @@ export function lista(ctx) {
 	let html = '', bloco = [], soltos = [];
 	// #843: quem não está num subgrupo fica numa moldura só de borda, com título ("Solo", "Você · Parado"...): todas as
 	// molduras têm a mesma altura e, na horizontal, não sobra espaço vazio embaixo dos cartões soltos
-	const rotulo = m => (m.falta ? faltaTexto(m.falta).replace(/^./, c => c.toUpperCase()) : m[0] === ctx.me ? 'Você' : m[12] === 1 ? 'Solo' : m[12] === 2 ? 'Parado' : 'Seguindo você');
+	const rotulo = m => (lugarDe(m) && m[0] !== ctx.me ? LUGARES[lugarDe(m)][1] : m.falta ? faltaTexto(m.falta).replace(/^./, c => c.toUpperCase()) : m[0] === ctx.me ? 'Você' : m[12] === 1 ? 'Solo' : m[12] === 2 ? 'Parado' : 'Seguindo você');
 	const fechaSoltos = () => {
 		if (!soltos.length) return;
 		const t = [...new Set(soltos.map(([m]) => rotulo(m)))].join(' · ');
@@ -115,7 +129,8 @@ export function lista(ctx) {
 		if (bloco.length > 1) {
 			fechaSoltos();
 			const nome = esc(bloco[0][0][1]), n = bloco.length - 1;   // o 1º do bloco é quem os outros seguem
-			html += `<div class="gw-sg"><div class="gw-sg-t" title="Subgrupo: no Seguir, eles seguem ${nome}">🔗 ${nome} + ${n} seguindo</div>`
+			const eq = lugarDe(bloco[0][0]) === 2 && bloco.every(([m]) => lugarDe(m) === 2);   // #1585
+			html += `<div class="gw-sg"><div class="gw-sg-t" title="${eq ? `Em missão: ${nome} é o capitão` : `Subgrupo: no Seguir, eles seguem ${nome}`}">${eq ? `⚔ Equipe de ${nome} + ${n}` : `🔗 ${nome} + ${n} seguindo`}</div>`
 				+ `<div class="gw-sg-in">${bloco.map(([m, i, nivel]) => card(m, i, nivel, ctx)).join('')}</div></div>`;
 		} else if (bloco.length) {
 			soltos.push(bloco[0]);

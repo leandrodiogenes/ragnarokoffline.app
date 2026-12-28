@@ -35,7 +35,7 @@ class GUIComponent {
 const Preferences = { get(key, def) { Object.assign(def, JSON.parse(localStorage.getItem(`h.${key}`) || '{}')); def.save = () => localStorage.setItem(`h.${key}`, JSON.stringify(def)); return def; } };
 export const mapa = { currentMap: 'prontera.gat' };
 export const modulos = {
-	GUIComponent, Preferences, UIManager: { addComponent: c => c, getComponent: () => null, components: {} },
+	GUIComponent, Preferences, UIManager: { addComponent: c => c, getComponent: n => globalThis.COMPS?.[n] || null, components: {} },
 	MapRenderer: mapa, MonsterNameTable: new Proxy({}, { get: (_t, k) => globalThis.NOMES[k] }),
 	DBManager: { getMapName: m => MAPAS[m.replace('.rsw', '')] || '', getItemInfo: id => ({ identifiedDisplayName: `Item ${id}` }), getSkillDescription: () => '' },
 	ItemTooltip: { attach() {}, hide() {}, delegate() {} }, ItemSlot: { img: () => new Image(), iconUrl: async () => '', showInfo() {} }, PopupMenu: { open: (...a) => { globalThis.MENU = a[2]; return true; } },

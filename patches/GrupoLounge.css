@@ -1,0 +1,6 @@
+/* Conversa com quem descansa no lounge (#1567). Só tokens e kit do tema. */
+:host{--ui-mod:#6f9bd1;width:320px}
+#GrupoFala .gf-title{cursor:move}
+#GrupoFala .gf-tx{min-height:2.8em;font-size:calc(var(--ui-fs) + 1px)}
+#GrupoFala .gf-sub{font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#GrupoFala .gf-b{display:grid;grid-template-columns:1fr 1fr;gap:6px}

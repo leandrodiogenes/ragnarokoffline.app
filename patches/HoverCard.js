@@ -97,6 +97,12 @@ let pinned = null;  // { tip, id, opts, history: [{ tip, id, opts }] }
 let pinAnchor = null;   // { x, y, rect }: onde a fixada nasceu; sai quando o jogador a arrasta ou entra nela
 let mouse = { x: 0, y: 0 };
 let pinMsg = null;  // { text, bad }
+/** Conteúdo de um tooltip dentro de uma janela (embed): sem a caixa flutuante. */
+const EMBED_CSS = `
+:host{container-type:inline-size;color-scheme:var(--ui-scheme)}
+.hc.painel{position:static;width:100%;height:100%;overflow-y:auto;border:0;border-radius:0;box-shadow:none;background:none;pointer-events:auto;scrollbar-width:thin;scrollbar-color:var(--ui-line-2) transparent}
+.painel .pic{width:52px;height:52px}
+@container (min-width:460px){.painel .cols{column-count:2;column-gap:16px;column-rule:1px solid var(--ui-line)}.painel .s{break-inside:avoid}.painel .h,.painel .chips{column-span:all}}`;
 const tips = new Map();   // kind -> tip
 const extraCss = [];      // CSS próprio de cada tooltip (addCss), além do comum
 
@@ -346,16 +352,16 @@ export function section(title, right = '') {
  */
 export function createTip(kind, { selector, idOf, follow = false }) {
 	const follows = () => TooltipPrefs.prefs[kind]?.follow ?? follow;
-	const sections = [], chips = [];
+	const sections = [], chips = [], embeds = [];
 	const tip = {
 		kind, sections, chips,
 		addSection(s) { if (sections.some(x => x.id === s.id)) return; sections.push({ order: 50, ...s }); sections.sort((a, b) => a.order - b.order); tip.redraw(); },
 		addChip(c) { if (chips.some(x => x.id === c.id)) return; chips.push({ order: 50, ...c }); chips.sort((a, b) => a.order - b.order); tip.redraw(); },
 		render(id, opts = {}, isPinned = false) {
-			const ctx = { full: TooltipPrefs.full(kind), pinned: isPinned, opts, kind };
+			const ctx = { full: opts.embed || TooltipPrefs.full(kind), pinned: isPinned, opts, kind };
 			const out = [];
 			for (const s of sections) {
-				if (s.id !== 'head' && TooltipPrefs.isOff(`${kind}.${s.id}`)) continue;
+				if (opts.embed ? s.id === 'foot' : s.id !== 'head' && TooltipPrefs.isOff(`${kind}.${s.id}`)) continue;
 				let node = null;
 				try {
 					if (s.id === 'chips') {
@@ -391,9 +397,40 @@ export function createTip(kind, { selector, idOf, follow = false }) {
 				place(live, at?.x || 0, at?.y || 0, cur.rect);
 			}
 			if (pinned?.tip === tip && (id === undefined || pinned.id === id)) { redrawPin(sticky); placePin(); }
+			for (const e of embeds) if (e.host.isConnected && (id === undefined || e.id === id)) e.draw();
 		},
-		/** Mostrando este id agora (viva ou fixada)? Para pedir dado ao servidor só do que ainda está na tela. */
-		showing(id) { return (owner === tip && cur?.id === id) || (pinned?.tip === tip && pinned.id === id); },
+		/**
+		 * O mesmo conteúdo dentro de uma janela (#1564), sempre no completo e sem o rodapé. Devolve { host, show(id, opts) }: ponha o `host`
+		 * num contêiner com altura; ele rola por dentro e, com 460 px ou mais de largura, usa 2 colunas. Redesenha sozinho quando o dado chega.
+		 */
+		embed() {
+			const box = el('div'), sh = box.attachShadow({ mode: 'open' }), st = el('style'), hc = el('div', 'hc on painel'), cols = el('div', 'cols');
+			box.style.cssText = 'display:block;min-height:0;height:100%';
+			st.textContent = CSS + extraCss.join('\n') + EMBED_CSS;
+			hc.append(cols);
+			sh.append(st, hc);
+			const e = { host: box, id: null, opts: {}, draw() {
+				if (e.id == null) return;
+				const y = hc.scrollTop;
+				cols.replaceChildren(...tip.render(e.id, { ...e.opts, embed: true }, false));
+				hc.scrollTop = y;
+			}, show(id, opts = {}) {
+				const novo = id !== e.id;
+				e.id = id; e.opts = opts;
+				e.draw();
+				if (novo) hc.scrollTop = 0;
+			} };
+			for (const t of tips.values()) t.tip.delegate(hc, t.selector, t.idOf);
+			hc.addEventListener('pointerover', ev => {
+				const t = ev.pointerType === 'mouse' ? ev.target.closest?.('[data-tip-item]') : null;
+				if (t) ItemTooltip.showAt(Number(t.dataset.tipItem), t);
+			});
+			hc.addEventListener('pointerout', ev => { if (ev.target.closest?.('[data-tip-item]')) ItemTooltip.hide(); });
+			embeds.push(e);
+			return e;
+		},
+		/** Mostrando este id agora (viva, fixada ou numa janela)? Para pedir dado ao servidor só do que ainda está na tela. */
+		showing(id) { return embeds.some(e => e.host.isConnected && e.id === id) || (owner === tip && cur?.id === id) || (pinned?.tip === tip && pinned.id === id); },
 		pin(id, opts = {}, el = null) { return pin({ tip, id, opts, el, rect: el?.getBoundingClientRect?.() || null }); },
 		/**
 		 * Liga o tooltip a todos os `selector` dentro de `root` (delegação: aguenta lista que se redesenha).

@@ -72,6 +72,10 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "stock.hpp"
 #include "forge.hpp"
 #include "grupo.hpp"
+#include "grupo_extra.hpp"
+#include "grupo_interno.hpp"
+#include "lounge.hpp"
+#include "missao.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
 #include "caixas.hpp"
@@ -6143,6 +6147,177 @@ void midgard_selftest() {
 					if (md != nullptr)
 						unit_free(md, CLR_OUTSIGHT);
 				sd->m = m_sd;
+			}
+			{   // Lugares, missões, tempo por dia, composições e o dia a dia (épico 95, #1551 a #1595)
+				using namespace midgard;
+				check("tempo: 1 h por 80 niveis completos, junta e respeita o limite", tempo_credito(0, 1, 274, 80, 12) == 3 * 3600 && tempo_credito(0, 1, 79, 80, 12) == 0
+					&& tempo_credito(3600, 2, 160, 80, 12) == 5 * 3600 && tempo_credito(0, 30, 274, 80, 12) == 12 * 3600 && tempo_credito(50000, 1, 274, 80, 12) == 50000);
+				const int16 m_sd = sd->m, x_sd = sd->x, y_sd = sd->y;
+				block_list* const p_sd = sd->prev;
+				block_list* const p_m2 = m2->prev;
+				sd->prev = m2->prev = nullptr;
+				sd->next = m2->next = nullptr;
+				sd->m = m2->m = campo;
+				sd->mapindex = m2->mapindex = map_id2index(campo);   // o personagem de teste nunca passou pelo pc_setpos
+				sd->x = sd->y = m2->x = m2->y = 150;
+				unit_dataset(sd);
+				unit_dataset(m2);
+				m2->battle_status.hp = m2->battle_status.max_hp = 1000;
+				sd->battle_status.hp = sd->battle_status.max_hp = 1000;
+				map_addblock(sd);
+				map_addblock(m2);
+				auto diga = [&](const char* q) { ShowInfo("MGT e95 %s: %s\n", q, ui_last_reply.substr(0, 900).c_str()); };
+				gu("200 missao nova 150998 0;prontera;2;0;0;-1;0;0");
+				const bool r1 = has("err|Cidade");
+				gu("201 missao nova 150998 0;nao_existe;2;0;0;-1;0;0");
+				const bool r2 = has("err|Este mapa");
+				gu("202 missao nova 150999 0;prt_fild08;2;0;0;-1;0;0");
+				const bool r3 = has("err|") && has("com este personagem");
+				gu("203 missao nova 150998 1;;2;0;0;-1;0;0");
+				const bool r4 = has("err|Escolha");
+				check("missao: recusa cidade, mapa que nao existe, quem voce controla e lista vazia", r1 && r2 && r3 && r4);
+				gu("204 tempo");
+				diga("tempo");
+				check("tempo: todos da conta, com o credito de hoje", has("\"150998\":[7200,7200]") && has("\"150997\":[7200,7200]"));
+				gu("205 missao nova 150998:0 0;prt_fild08;2;0;7200;1;909;5");
+				diga("nova");
+				const int32 id = missao_id(*m2);
+				check("missao: comeca e muda o lugar", has("ok|") && id > 0 && grupo_lugar(*m2) == LUGAR_MISSAO && missao_capitao(*m2) == m2);
+				missao_tique(*sd);
+				missao_tique(*sd);
+				ShowInfo("MGT e95 cacando %d em %s\n", autocaca_is_hunting(150998), map_getmapdata(m2->m)->name);
+				check("missao: o membro caca sem client no mapa dela e gasta o tempo dele", autocaca_is_hunting(150998) && !strcmp(map_getmapdata(m2->m)->name, "prt_fild08") && tempo_saldo(*m2) == 7198);
+				check("missao: dungeon e chamar do grupo so contam quem esta com voce", grupo_membros(*sd).size() == 1 && grupo_chamar(*sd) == 0 && grupo_lugar(*m2) == LUGAR_MISSAO);
+				obs_exp(*m2, nullptr, 1000, 500);
+				item it{};
+				it.nameid = 909;
+				it.amount = 3;
+				obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 3, &it);
+				gu("206 estado g");
+				diga("estado");
+				check("missao: o resumo vai no estado", has("\"ms\":[{\"id\":" + std::to_string(id)) && has("\"b\":1000,\"j\":500") && has("\"ni\":3") && has(",2," + std::to_string(id) + ",7198,0," + std::to_string(m2->id) + "]"));
+				check("missao: exp por hora dos ultimos minutos", ritmo_exp(150998) == 60000);
+				// queda: conta, espera, descansa e volta
+				m2->battle_status.hp = 0;
+				m2->state.dead_sit = m2->vd.dead_sit = 1;
+				missao_tique(*sd);
+				const bool caiu = tempo_saldo(*m2) == 7197 && pc_isdead(m2);
+				missao_test_adianta(21000);
+				missao_tique(*sd);
+				const bool desc = !pc_isdead(m2) && m2->m == lounge_mapa(*sd) && m2->prev != nullptr;
+				ShowInfo("MGT e95 queda: caiu %d descanso %d em %s %d,%d\n", caiu, desc, map_getmapdata(m2->m)->name, m2->x, m2->y);
+				missao_test_adianta(31000);
+				missao_tique(*sd);
+				missao_tique(*sd);
+				const bool volta = !strcmp(map_getmapdata(m2->m)->name, "prt_fild08") && m2->prev != nullptr;
+				check("missao: caiu, descansou no lounge e voltou para o mapa", caiu && desc && volta);
+				// item que fecha a missão
+				it.amount = 2;
+				obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 2, &it);
+				missao_tique(*sd);
+				gu("207 missao ver " + std::to_string(id));
+				diga("relatorio");
+				check("missao: juntou o item, acabou e foi descansar", has("Juntou 5 ") && has("\"it\":[[909,5]]") && missao_id(*m2) == 0 && grupo_lugar(*m2) == LUGAR_DESCANSO && m2->m == lounge_mapa(*sd));
+				// descanso: a pose vai no estado e a vida não quebra com alguém olhando
+				map_getmapdata(m2->m)->users++;
+				for (int32 k = 0; k < 400; ++k)
+					lounge_cuidar(*sd, *m2);
+				map_getmapdata(m2->m)->users--;
+				gu("208 fala 150998");
+				check("lounge: descansa, fala e continua no lugar", has("ok|") && m2->m == lounge_mapa(*sd) && m2->prev != nullptr);
+				// chamar, ir sozinho, limite de quedas e o próximo assume
+				gu("209 chamar");
+				const bool veio = has("ok|1 ") && m2->m == campo && grupo_lugar(*m2) == LUGAR_JUNTO && grupo_membros(*sd).size() == 2;
+				gu("210 sozinho");
+				const bool foi = has("ok|1 ") && grupo_lugar(*m2) == LUGAR_DESCANSO && m2->m == lounge_mapa(*sd);
+				gu("211 sozinho");
+				check("lugares: Chamar todos e Ir sozinho", veio && foi && has("err|"));
+				// composição: guarda, reconhece e usa
+				gu("212 comp salva 0 4661726d 150998:0:1:0:0,150999:1:0:0:0");
+				const int32 comp = std::atoi(ui_last_reply.substr(ui_last_reply.find("ok|") + 3).c_str());
+				gu("213 comp usa " + std::to_string(comp));
+				const bool usou = has("ok|Composição Farm") && grupo_lugar(*m2) == LUGAR_JUNTO && grupo_modo(*m2) == MODO_SOLO;
+				gu("214 comp salva " + std::to_string(comp) + " 4661726d 150998:2:0:0:0|0;prt_fild08;2;0;0;0;0;0");
+				gu("215 comp usa " + std::to_string(comp));
+				const bool mandou = missao_id(*m2) > id;
+				gu("216 estado");
+				const bool lista = has("\"cp\":[[" + std::to_string(comp) + ",\"Farm\",\"150998:2:0:0:0|0;prt_fild08;2;0;0;0;0;0\"]]");
+				check("composicao: guarda, usa e manda em missao", comp > 0 && usou && mandou && lista);
+				missao_tique(*sd);
+				m2->battle_status.hp = 0;
+				m2->state.dead_sit = m2->vd.dead_sit = 1;
+				missao_tique(*sd);
+				check("missao: passou do limite de quedas, acaba e levanta no descanso", missao_id(*m2) == 0 && !pc_isdead(m2) && grupo_lugar(*m2) == LUGAR_DESCANSO);
+				// salva e lê de novo, como no reinício
+				gu("217 missao nova 150998 0;prt_fild08;2;0;0;-1;0;0");
+				missao_final();
+				missao_init();
+				check("missao: continua depois de reiniciar o servidor", missao_id(*m2) > 0 && missao_capitao(*m2) == m2);
+				gu("218 chamar 150998");
+				gu("219 estado g");
+				check("missao: chamar o unico da equipe encerra e ele vem", missao_id(*m2) == 0 && grupo_lugar(*m2) == LUGAR_JUNTO && m2->m == campo && has("Você chamou a equipe"));
+				// caça de MVPs em missão: a lista é da missão e a do personagem não muda
+				gu("220 missao nova 150998 1;1039,1059;2;0;0;-1;0;0");
+				missao_tique(*sd);
+				const std::string caca = autocaca_test_caca(m2, gettick() + 5000);
+				ShowInfo("MGT e95 caca: %s\n", caca.c_str());
+				check("missao: caca de MVPs com a lista dela", autocaca_missao_fase(150998) >= 0 && caca.find("1039") == std::string::npos);
+				gu("221 chamar 150998");
+				check("missao: chamado, larga a caca", autocaca_missao_fase(150998) < 0 && missao_id(*m2) == 0);
+				// mandar item: carta, refino e afixo vão juntos; nada some nem duplica
+				for (map_session_data* q : { sd, m2 })
+					q->max_weight = 1000000, q->status.inventory_slots = 100;
+				item arma{};
+				arma.nameid = 1201;
+				arma.identify = 1;
+				arma.refine = 7;
+				arma.card[0] = 4001;
+				arma.option[0].id = 1;
+				arma.option[0].value = 50;
+				pc_additem(sd, &arma, 1, LOG_TYPE_SCRIPT);
+				auto acha = [](map_session_data* q, t_itemid i) { for (int32 k = 0; k < MAX_INVENTORY; ++k) if (q->inventory.u.items_inventory[k].nameid == i && q->inventory.u.items_inventory[k].refine == 7) return k; return -1; };
+				const int32 de = acha(sd, 1201);
+				const uint64 uid = de >= 0 ? sd->inventory.u.items_inventory[de].unique_id : 0;
+				gu("222 mandar 150998 " + std::to_string(de) + " 1");
+				diga("mandar");
+				const int32 para = acha(m2, 1201);
+				const item* g = para >= 0 ? &m2->inventory.u.items_inventory[para] : nullptr;
+				check("mandar item: carta, refino, afixo e identidade vao juntos", de >= 0 && has("ok|") && g != nullptr && g->card[0] == 4001 && g->option[0].value == 50 && g->unique_id == uid && acha(sd, 1201) < 0);
+				gu("223 mandar 150998 " + std::to_string(de) + " 1");
+				check("mandar item: de novo nao ha o que mandar", has("err|"));
+				if (para >= 0)
+					pc_delitem(m2, para, 1, 0, 0, LOG_TYPE_SCRIPT);
+				gu("224 geral");
+				check("visao geral: os dois", has("\"150999\":[") && has("\"150998\":["));
+				gu("225 cfg missao_max 2");
+				gu("226 estado g");
+				check("missao: opcoes do GM", has("\"max\":2,\"hora\":240,\"niveis\":80,\"horas\":12"));
+				gu("227 cfg missao_max 4");
+				gu("228 levantar 150998");
+				const bool de_pe = has("err|") && has("não está caído");
+				m2->state.dead_sit = m2->vd.dead_sit = 1;
+				m2->battle_status.hp = 0;
+				gu("229 levantar 150998");
+				check("levantar: recusa quem esta de pe e diz o que falta", de_pe && has("err|Ninguém no mapa"));
+				m2->state.dead_sit = m2->vd.dead_sit = 0;
+				m2->battle_status.hp = 1000;
+				gu("230 usar 501");
+				diga("usar");
+				gu("231 comp apaga " + std::to_string(comp));
+				autocaca_missao_parar(m2);
+				grupo_lugar_poe(*m2, LUGAR_JUNTO);
+				lounge_solta(150998);
+				for (map_session_data* q : { sd, m2 }) {
+					unit_stop_walking(q, USW_FIXPOS);
+					if (q->prev != nullptr)
+						map_delblock(q);
+				}
+				sd->m = m_sd;
+				sd->x = x_sd;
+				sd->y = y_sd;
+				m2->m = campo;
+				sd->prev = p_sd;
+				m2->prev = p_m2;
 			}
 			// tirar, desfazer, quem falta e esquecer. O temporizador da saída não corre aqui: a saída é feita à mão.
 			pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "150998,150999");

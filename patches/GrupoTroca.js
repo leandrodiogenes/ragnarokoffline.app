@@ -25,6 +25,7 @@ import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import { clearPlayerStatuses } from 'Renderer/Effects/RagEffect/StatusChange.js';
 import Camera from 'Renderer/Camera.js';
 import Renderer from 'Renderer/Renderer.js';
+import MapRenderer from 'Renderer/MapRenderer.js';
 import Preferences from 'Core/Preferences.js';
 import PartyFriends from 'UI/Components/PartyFriends/PartyFriends.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
@@ -39,6 +40,7 @@ globalThis.__grupoTrocaPrefs = trocaPrefs;
  * pela tela no sentido do voo, mais rápido quanto mais longe ele estava) e desce nele.
  *   widget: await __grupoVoo.antes() -> pede a troca -> (servidor) troca() -> mapa pronto -> onMapReady -> voa e desce
  *   erro da troca: __grupoVoo.cancela() desce no mesmo personagem.
+ *   em outro mapa (#1553): sobe igual, carrega o mapa dele e desce nele, sem a viagem entre os dois pontos.
  * A troca pelo @grupo (sem o widget) não espera a subida: as nuvens fecham na hora e o resto é igual.
  */
 const VOO_LONGE = 2.1;      // quanto a câmera se afasta (vezes o zoom de antes)
@@ -193,12 +195,15 @@ function animar(de, ate, ms, fim) {
  * `voo.alvo` (um ponto que anda do personagem antigo até o novo) em vez do personagem: assim nada pula.
  */
 const camUpdate = Camera.update, camInit = Camera.init;
+/** #1553: ele estava em outro mapa. O ponto do personagem antigo não vale lá: sem viagem, a câmera desce direto no novo. */
+function conferirMapa() { if (voo?.alvo && voo.mapa !== MapRenderer.currentMap) voo.alvo = null; }
 function zoomDoVoo(v) {
 	return v.z0 * (1 + (VOO_LONGE - 1) * v.k);
 }
 if (typeof camUpdate === 'function') {
 	Camera.update = function (...args) {
 		if (voo) {
+			conferirMapa();
 			this.zoom = this.zoomFinal = zoomDoVoo(voo);
 			if (voo.alvo) this.target = voo.alvo;
 		}
@@ -208,6 +213,7 @@ if (typeof camUpdate === 'function') {
 if (typeof camInit === 'function') {
 	Camera.init = function (...args) {
 		const r = camInit.apply(this, args);
+		conferirMapa();
 		if (voo?.alvo) {
 			this.target = voo.alvo;
 			this.position[0] = -voo.alvo.position[0];
@@ -229,7 +235,7 @@ function posicao(e) {
 /** A troca chegou: a câmera fica parada onde estava o personagem antigo até o mapa novo ficar pronto. */
 function prenderAlvo(antigo) {
 	const p = posicao(antigo);
-	if (voo && p && !voo.alvo) voo.alvo = { position: p };
+	if (voo && p && !voo.alvo) { voo.alvo = { position: p }; voo.mapa = MapRenderer.currentMap; }
 }
 
 /** Começa a subir. Resolve quando as nuvens cobriram a tela (aí o widget pede a troca). */
@@ -248,6 +254,7 @@ function vooJa() {
 function vooDesce() {
 	if (!voo || voo.descendo) return;
 	const v = voo;
+	conferirMapa();
 	v.descendo = true;
 	clearTimeout(v.seguranca);
 	cancelAnimationFrame(v.raf);

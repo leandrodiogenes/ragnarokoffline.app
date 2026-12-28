@@ -71,6 +71,7 @@
 #include "../midgard/chefes.hpp"
 #include "../midgard/dpsmeter.hpp"
 #include "../midgard/grupo.hpp"
+#include "../midgard/missao.hpp"
 #include "../midgard/lootfiltro.hpp"
 #include "../midgard/mesa.hpp"
 #include "../midgard/npcedit.hpp"  // #1506: o NPC de preparo mora no Editor de NPCs
@@ -317,6 +318,7 @@ struct Bot {
 	bool follow = false;        // seguir o lider fora da luta
 	bool grupo_seguir = false;  // #789: membro do grupo de personagens em "Seguir": segue quem voce controla (sem party)
 	bool grupo = false;         // #789: membro do grupo de personagens (Seguir ou Solo), sem client
+	bool guarda = false;        // #1553/#1561: fica onde esta e so se defende (e a quem estiver por perto, se for o caso)
 	bool following = false;
 	t_tick kite_at = 0;
 	int32 supports = 0;
@@ -3270,6 +3272,8 @@ void stop(map_session_data* sd, Bot& b, const char* why);
 /// Ultimo recurso: desliga o bot e (se pedido) vai para a cidade escolhida.
 void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool store_on) {
 	if (b.grupo) {
+		if (midgard::missao_mochila(*sd))   // #1563: em missao, vai descansar e avisa
+			return;
 		b.state = "mochila cheia";  // #789: membro do grupo fica com voce; ir para a cidade so o separava
 		return;
 	}
@@ -4341,6 +4345,10 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 				use_wing(sd, b, now);
 			return;
 		}
+		if (midgard::missao_id(*sd) != 0 && sd->fd == 0) {   // #1563: a missao conta a queda, espera alguem levantar e decide
+			stop(sd, b, nullptr);
+			return;
+		}
 		if (b.mode == Mode::Hunt && mvph_on_death(sd, b))
 			return;
 		if (b.mode == Mode::Hunt && b.prep_death == 1) {
@@ -4407,7 +4415,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.mode == Mode::Hunt && survive(sd, b, now))
 		return;
 
-	if (b.mode == Mode::Hunt && prep_check(sd, b, now))
+	if (b.mode == Mode::Hunt && !b.grupo && prep_check(sd, b, now))   // membro sem client nao faz a viagem do preparo
 		return;
 
 	if (b.mode == Mode::Hunt && mochila_step(sd, b, now))
@@ -5058,6 +5066,10 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.grp_luta = cfg_int(sd, "grp.luta", 0) == 1 ? 1 : 0;   // #872
 	b.grp_protege = cfg_int(sd, "grp.protege", 0) != 0;
 	b.follow = b.grupo_seguir || cfg_int(sd, "grp.seguir", 0) != 0;
+	if (b.guarda) {
+		b.grp_luta = 1;
+		b.grp_ajuda = b.follow = false;
+	}
 	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
 	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
 	{
@@ -6676,7 +6688,10 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 	}
 	if (refuse_town(sd))
 		return;
+	if (sd->fd == 0)
+		papel_usar(sd, "membro");   // #1586: caca de MVPs de um membro em missao
 	Bot& b = start(sd, Mode::Hunt);
+	b.grupo = sd->fd == 0;
 	load_cfg(sd, b);
 	explore_init(b, *g);
 	parse_list(b, list);
@@ -7591,6 +7606,10 @@ struct MvpHunt {
 	bool chefe_vivo = false;
 	t_tick vazio = 0;                 // desde quando nao ha nenhum alvo vivo no mapa
 	std::vector<int32> mobs;          // alvos de agora
+	// missao do Grupo (#1586): a lista, o modo e a espera sao dela, nao os do personagem
+	bool missao = false, reserva = false;
+	int32 modo = 2;
+	std::string lista;
 };
 std::unordered_map<int32, MvpHunt> g_mvph;  // char_id -> caça ligada
 
@@ -7632,6 +7651,19 @@ bool mvph_on_death(map_session_data* sd, Bot& b) {
 	return true;
 }
 
+/// #1586: outro personagem do grupo ja esta atras deste alvo (voce, ou outra equipe)? Entao ele fica reservado.
+bool reservado(map_session_data* sd, const std::string& key) {
+	for (const auto& [cid, h] : g_mvph) {
+		if (h.phase != 1 || h.cur.key != key || cid == static_cast<int32>(sd->status.char_id))
+			continue;
+		map_session_data* quem = map_charid2sd(cid);
+		// Sem missao no meio, cada um caca o que voce mandou, como antes.
+		if (quem != nullptr && midgard::grupo_mesmo(*sd, *quem) && (h.missao || midgard::missao_id(*sd) != 0))
+			return true;
+	}
+	return false;
+}
+
 /// Vai caçar `sp` (teleporte para um ponto livre do mapa). MVP e chefe: marcado na lista daquele mapa. Por abates: `mobs`, sem gravar nada.
 bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 	const int16 m = map_mapname2mapid(sp.map.c_str());
@@ -7642,7 +7674,8 @@ bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 		stop(sd, old->second, nullptr);
 	Pending p;
 	p.map = sp.map;
-	p.mode = h.tipo == HUNT_ABATES ? 3 : hunt_modo(sd, h.tipo);  // 1 automatico (o alvo + os marcados do mapa), 2 so o alvo
+	p.mode = h.tipo == HUNT_ABATES ? 3 : h.missao ? (h.modo == 1 ? 1 : 3) : hunt_modo(sd, h.tipo);   // missao: so o alvo, sem gravar na lista dele
+	  // 1 automatico (o alvo + os marcados do mapa), 2 so o alvo
 	p.mobs = h.tipo == HUNT_ABATES ? h.mobs : std::vector<int32>{ sp.mob };
 	p.until = gettick() + 30000;
 	g_pending[sd->status.char_id] = p;
@@ -7735,10 +7768,10 @@ bool abt_acabou(map_session_data* sd, MvpHunt& h, Bot& b, t_tick now, bool& fim)
 bool abt_escolhe(map_session_data* sd, MvpHunt& h, int64 unix, t_tick now, MvpSpawn& best, MvpSpawn& next, int64& next_due) {
 	bool achou = false;
 	int64 nota = 0;
-	const std::vector<std::string> want = h.so.empty() ? parse_maps(cfg_str(sd, "abt.lista")) : std::vector<std::string>{ h.so };
+	const std::vector<std::string> want = h.missao ? parse_maps(h.lista) : h.so.empty() ? parse_maps(cfg_str(sd, "abt.lista")) : std::vector<std::string>{ h.so };
 	for (const std::string& mapa : want) {
 		midgard::s_abates_bot e;
-		if (!midgard::abates_bot(*sd, mapa, e) || !e.acesso.empty() || e.alvos.empty())
+		if (!midgard::abates_bot(*sd, mapa, e) || !e.acesso.empty() || e.alvos.empty() || reservado(sd, "abt_" + mapa))
 			continue;
 		MvpSpawn sp;
 		sp.mob = e.chefe;
@@ -7792,6 +7825,11 @@ void mvph_step(t_tick now) {
 		const bool running = bi != g_bots.end() && bi->second.mode == Mode::Hunt;
 		const int64 unix = static_cast<int64>(time(nullptr));
 		if (h.phase == 1) {
+			if (!running && h.missao) {   // caiu, foi chamado ou trocou de maos: a missao escolhe de novo
+				h.phase = 0;
+				++it;
+				continue;
+			}
 			if (!running) {
 				say(sd, "[Auto Caca] %s encerrada (o bot parou).", hunt_keys(h.tipo).nome);
 				mvph_avisa(sd);
@@ -7837,12 +7875,12 @@ void mvph_step(t_tick now) {
 		if (h.tipo == HUNT_ABATES)
 			achou = abt_escolhe(sd, h, unix, now, best, next, next_due);
 		else {
-			const std::vector<int32> want = parse_ids(cfg_str(sd, hunt_keys(h.tipo).lista));
+			const std::vector<int32> want = parse_ids(h.missao ? h.lista : cfg_str(sd, hunt_keys(h.tipo).lista));
 			for (const MvpSpawn& sp : h.tipo == HUNT_MVP ? mvp_spawns() : chefe_spawns(want)) {
 				if (std::find(want.begin(), want.end(), sp.mob) == want.end() || mvp_off(sp))
 					continue;
 				auto sk = h.skip.find(sp.key);
-				if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
+				if ((sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0) || reservado(sd, sp.key))
 					continue;
 				const int64 due = hunt_due(sp, unix);
 				if (due <= unix + (sp.chefe ? 0 : 30)) {
@@ -7865,7 +7903,7 @@ void mvph_step(t_tick now) {
 			++it;
 			continue;
 		}
-		if (!running && !h.fb_sent) {
+		if (!running && !h.fb_sent && (!h.missao || h.reserva)) {
 			h.fb_sent = true;
 			Bot cfgb;
 			load_cfg(sd, cfgb);
@@ -8897,6 +8935,87 @@ bool autocaca_gfila_largar(map_session_data* sd) {
 
 bool autocaca_gfila_continuar(map_session_data* sd) {
 	return sd != nullptr && autocaca::gfila_next(sd, "troca de personagem");
+}
+
+bool autocaca_mapa_ok(int16 m) { return autocaca::nav_grid(m) != nullptr; }
+
+bool autocaca_grupo_guardar(map_session_data* sd) {
+	if (sd == nullptr)
+		return false;
+	const autocaca::NavGrid* g = autocaca::nav_grid(sd->m);
+	struct map_data* md = map_getmapdata(sd->m);
+	if (g == nullptr || md == nullptr || md->getMapFlag(MF_TOWN))
+		return false;
+	autocaca::papel_usar(sd, "membro");
+	autocaca::Bot& b = autocaca::start(sd, autocaca::Mode::Hunt);
+	b.grupo_seguir = b.grupo = b.guarda = true;
+	autocaca::load_cfg(sd, b);
+	autocaca::explore_init(b, *g);
+	b.state = "guardando a posicao";
+	return true;
+}
+
+bool autocaca_grupo_alvo(map_session_data* sd, int32 gid) {
+	auto it = sd != nullptr ? autocaca::g_bots.find(sd->status.char_id) : autocaca::g_bots.end();
+	mob_data* md = map_id2md(gid);
+	if (it == autocaca::g_bots.end() || it->second.mode != autocaca::Mode::Hunt || md == nullptr || md->m != sd->m || md->status.hp == 0)
+		return false;
+	autocaca::set_target(it->second, md, true, gettick());
+	return true;
+}
+
+int32 autocaca_alvo(const map_session_data* sd) {
+	if (sd == nullptr)
+		return 0;
+	const auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt && it->second.target != 0)
+		return it->second.target;
+	return sd->ud.target;
+}
+
+bool autocaca_missao_cacar(map_session_data* sd, int32 tipo, const std::string& lista, int32 modo, bool reserva) {
+	using namespace autocaca;
+	if (sd == nullptr || tipo < HUNT_MVP || tipo > HUNT_ABATES || (tipo == HUNT_ABATES ? parse_maps(lista).empty() : parse_ids(lista).empty()))
+		return false;
+	auto old = g_bots.find(sd->status.char_id);
+	if (old != g_bots.end() && old->second.mode != Mode::None)
+		stop(sd, old->second, nullptr);
+	MvpHunt h;
+	h.tipo = tipo;
+	h.missao = true;
+	h.modo = modo == 1 ? 1 : 2;
+	h.reserva = reserva;
+	h.lista = lista;
+	g_mvph[sd->status.char_id] = h;
+	ensure_timer();
+	return true;
+}
+
+int32 autocaca_missao_fase(int32 char_id) {
+	const auto it = autocaca::g_mvph.find(char_id);
+	return it != autocaca::g_mvph.end() && it->second.missao ? it->second.phase : -1;
+}
+
+int32 autocaca_missao_alvo(int32 char_id) {
+	const auto it = autocaca::g_mvph.find(char_id);
+	return it != autocaca::g_mvph.end() && it->second.missao && it->second.phase == 1 ? it->second.cur.mob : 0;
+}
+
+bool autocaca_em_movimento(int32 char_id) {
+	return autocaca_is_hunting(char_id) || autocaca::g_pending.count(char_id) > 0 || autocaca::g_prep.count(char_id) > 0;
+}
+
+void autocaca_missao_parar(map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	const int32 cid = sd->status.char_id;
+	if (const auto it = autocaca::g_mvph.find(cid); it != autocaca::g_mvph.end() && it->second.missao)
+		autocaca::g_mvph.erase(it);
+	if (sd->fd != 0)
+		return;   // com voce no controle, o bot dele e o seu
+	autocaca::g_pending.erase(cid);
+	autocaca::g_prep.erase(cid);
+	autocaca_grupo_parar(sd);
 }
 
 void autocaca_grupo_parar(map_session_data* sd) {

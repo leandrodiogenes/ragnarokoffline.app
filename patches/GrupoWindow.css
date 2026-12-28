@@ -5,16 +5,17 @@
 #GrupoWindow .grow{flex:1}
 #GrupoWindow .gwn-title{cursor:move}
 /* #815: tamanho pelas pegas do WinResize do kit (#1016; px inline no #GrupoWindow) e divisória entre as colunas (--gwn-left) */
-#GrupoWindow.alto{display:flex;flex-direction:column}
-#GrupoWindow.alto .gwn-body{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-#GrupoWindow.alto .gwn-l{max-height:none}
-#GrupoWindow.alto .gwn-r{min-height:0;overflow-y:auto}
-#GrupoWindow .gwn-body{display:grid;grid-template-columns:var(--gwn-left,380px) 10px minmax(0,1fr);gap:4px;padding:12px;min-height:600px}
+#GrupoWindow{height:min(860px,calc(100vh - 40px));display:flex;flex-direction:column}
+#GrupoWindow .gwn-telas{flex:1;min-height:0;display:flex;flex-direction:column}
+#GrupoWindow .gwn-telas>*{flex:1;min-height:0}
+#GrupoWindow .gwn-body{grid-template-rows:minmax(0,1fr)}
+#GrupoWindow .gwn-r{min-height:0;overflow-y:auto}
+#GrupoWindow .gwn-body{display:grid;grid-template-columns:var(--gwn-left,380px) 10px minmax(0,1fr);gap:4px;padding:12px}
 #GrupoWindow .gwn-split{cursor:col-resize;touch-action:none;position:relative}
 #GrupoWindow .gwn-split::after{content:"";position:absolute;left:4px;top:30%;bottom:30%;width:2px;border-radius:1px;background:var(--ui-line-2);transition:background .12s}
 #GrupoWindow .gwn-split:hover::after,#GrupoWindow .gwn-split.drag::after{background:var(--ui-ac);top:0;bottom:0}
 #GrupoWindow.gwn-resizing{user-select:none}
-#GrupoWindow .gwn-l{display:flex;flex-direction:column;gap:6px;min-width:0;max-height:min(760px, calc(100vh - 140px));overflow-y:auto;padding-right:4px}
+#GrupoWindow .gwn-l{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-y:auto;padding-right:4px}
 #GrupoWindow .gwn-r{display:flex;flex-direction:column;gap:10px;min-width:0;padding-left:4px}
 #GrupoWindow .gwn-h5{margin:4px 0 2px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);font-weight:600;display:flex;align-items:center;gap:6px}
 #GrupoWindow .gwn-note{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
@@ -101,3 +102,142 @@
 #GrupoWindow .gwn-help[hidden]{display:none}
 #GrupoWindow .gwn-help .ui-dialog{max-width:440px;display:flex;flex-direction:column;gap:6px}
 #GrupoWindow .gwn-help p{margin:0}
+
+/* ================ Épico 95: lugares, missões, visão geral e composições. Prévia aprovada: docs/grupo-personagens/lugares/ */
+#GrupoWindow .gwn-top{flex:none;margin:6px 12px 0}
+#GrupoWindow .gwn-tela{display:grid;gap:12px;padding:12px;grid-template-rows:minmax(0,1fr)}
+#GrupoWindow .mi-art canvas{height:52px;width:auto}
+#GrupoWindow .gwn-card.descanso .gwn-art canvas{filter:grayscale(.5);opacity:.75}
+#GrupoWindow .mi-item .islot{border:0;background:none;width:24px;height:24px}
+#GrupoWindow .gwn-salva{z-index:100}
+#GrupoWindow .vg-sk{display:inline-block;width:44px;height:14px}
+#GrupoWindow .its{display:flex;flex-wrap:wrap;gap:4px}
+#GrupoWindow .junto{display:flex;align-items:center;gap:8px}
+#GrupoWindow .tempo{color:var(--ui-info)!important}
+#GrupoWindow .mi-alvo{display:flex;align-items:center;gap:10px;height:48px}
+/* escolha do mapa: lista à esquerda (favoritos do Atlas primeiro), ficha à direita; os dois rolam por dentro */
+.gd{flex:none;display:inline-block;width:9px;height:9px;border-radius:50%}
+#GrupoWindow .mapas{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,33%) minmax(0,1fr);gap:10px}
+#GrupoWindow .mapa-l{display:flex;flex-direction:column;gap:8px;min-height:0}
+#GrupoWindow .mapa-l .ui-panel{flex:1}
+#GrupoWindow .grupos{display:flex;flex-wrap:wrap;gap:4px}
+#GrupoWindow .grupos .ui-chip{height:22px;padding:0 7px;gap:5px;font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .grupos .ui-chip:disabled{opacity:.45;cursor:default}
+#GrupoWindow .grp{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:7px;padding:5px 10px;background:var(--ui-bg);border-bottom:1px solid var(--ui-line);color:var(--ui-tx-2);font-weight:600;font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .grp small{color:var(--ui-tx-3);font-weight:400}
+#GrupoWindow .mapa-l .nm > *{display:block;overflow:hidden;text-overflow:ellipsis}
+#GrupoWindow .mapa-l .lv{flex:none;font-variant-numeric:tabular-nums;color:var(--ui-tx-2)}
+#GrupoWindow .mapa-l .lv.ok{color:var(--ui-ok)}
+#GrupoWindow .mapa-l .lv.bad{color:var(--ui-bad)}
+#GrupoWindow .mapa-r{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-bg);overflow:hidden}
+#GrupoWindow .mapa-d{flex:1;min-height:0;display:block}
+#GrupoWindow .mapa-pe{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;border-top:1px solid var(--ui-line);background:var(--ui-tile);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .mapa-pe .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ui-tx-2)}
+#GrupoWindow .mi-item{gap:6px;width:176px;justify-content:flex-start;padding:0 8px}
+#GrupoWindow .mi-item span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
+#GrupoWindow [hidden]{display:none!important}
+#GrupoWindow .ui-tag{flex:none}
+#GrupoWindow .tn{font-variant-numeric:tabular-nums}
+/* faixa de comando: composições e os dois botões, em todas as abas; sempre do mesmo tamanho */
+#GrupoWindow .gwn-faixa{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 12px;border-bottom:1px solid var(--ui-line)}
+#GrupoWindow .gwn-comps{flex:1;min-width:0;display:flex;gap:6px;overflow:hidden}
+#GrupoWindow .gwn-comps .ui-chip{flex:none}
+#GrupoWindow .gwn-risco{width:1px;height:22px;background:var(--ui-line-2)}
+/* selo do lugar no card e na ficha: fundo cheio, para ler em cima do desenho */
+#GrupoWindow .gwn-badge .ui-tag{background:var(--ui-bg)}
+#GrupoWindow .gwn-card.missao{box-shadow:inset 0 3px 0 var(--ui-info)}
+#GrupoWindow .gwn-lugar{grid-column:1/3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:var(--ui-h);padding-top:8px;border-top:1px solid var(--ui-line)}
+#GrupoWindow .gwn-lugar .ui-seg button:disabled{opacity:.45;cursor:default}
+#GrupoWindow .gwn-lugar .gwn-note{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .gwn-acts{min-height:26px}
+/* Visão geral */
+#GrupoWindow .vg{grid-template-rows:auto minmax(0,1fr) auto}
+#GrupoWindow .vg-n{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+#GrupoWindow .vg td{height:54px;white-space:nowrap}
+#GrupoWindow .vg .quem{display:flex;align-items:center;gap:9px}
+#GrupoWindow .mi-art{flex:none;width:38px;height:44px;border-radius:var(--ui-r-sm);display:grid;place-items:center;overflow:hidden}
+#GrupoWindow .vg small{display:block;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .vg .ui-progress{width:84px}
+#GrupoWindow .falta{color:var(--ui-warn);font-weight:600}
+#GrupoWindow .ruim{color:var(--ui-bad);font-weight:600}
+#GrupoWindow .vg-pe{display:flex;align-items:center;gap:8px;min-height:var(--ui-h)}
+#GrupoWindow .vg-pe .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Missões */
+#GrupoWindow .mi{grid-template-columns:320px minmax(0,1fr)}
+#GrupoWindow .mi-l{display:flex;flex-direction:column;gap:8px;min-height:0}
+#GrupoWindow .mi-cab{display:flex;align-items:center;gap:8px}
+#GrupoWindow .mi-lista{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+#GrupoWindow .mi-c{flex:none;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-card);cursor:pointer}
+#GrupoWindow .mi-c:hover{border-color:var(--ui-line-2);background:var(--ui-card-h)}
+#GrupoWindow .mi-c.sel{background:var(--ui-sel);border-color:var(--ui-ac-line)}
+#GrupoWindow .mi-c .l{display:flex;align-items:center;gap:6px;min-width:0}
+#GrupoWindow .mi-c .l > :first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .mi-c small{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .mi-r{display:flex;flex-direction:column;min-height:0;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-panel);overflow:hidden}
+#GrupoWindow .mi-rol{flex:1;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
+#GrupoWindow .mi-pe{flex:none;display:flex;align-items:center;gap:8px;padding:9px 12px;border-top:1px solid var(--ui-line);background:var(--ui-tile);height:62px}
+#GrupoWindow .mi-pe .t{flex:1;min-width:0;max-height:2.8em;overflow:hidden;color:var(--ui-tx-2)}
+#GrupoWindow .mi-h{display:flex;align-items:center;gap:8px;margin:0;font-size:calc(var(--ui-fs) + 1px);font-weight:600}
+#GrupoWindow .mi-h small{font-weight:400;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .mi-bloco{display:flex;flex-direction:column;gap:8px}
+#GrupoWindow .mi-quem{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#GrupoWindow .mi-p{display:grid;grid-template-columns:38px minmax(0,1fr) 24px;gap:2px 8px;align-items:center;padding:7px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-card);cursor:pointer}
+#GrupoWindow .mi-p:hover:not(.off){border-color:var(--ui-ac-line)}
+#GrupoWindow .mi-p.on{border-color:var(--ui-ac);background:var(--ui-sel)}
+#GrupoWindow .mi-p.off{opacity:.5;cursor:default}
+#GrupoWindow .mi-p .n{min-width:0;line-height:1.25}
+#GrupoWindow .mi-p .n > *{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .mi-p .n small{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .mi-cap{width:24px;height:24px}
+#GrupoWindow .mi-p .pe{grid-column:1/-1;height:24px;display:flex;align-items:center;justify-content:center;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .mi-p .pe .ui-seg{padding:1px}
+#GrupoWindow .mi-p .pe .ui-seg button{height:20px;padding:0 7px;font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .mi-bloco.cresce{flex:1;min-height:330px}
+#GrupoWindow .mi-que{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+#GrupoWindow .mi-que > .ui-panel{flex:1}
+#GrupoWindow .mi-linha{display:flex;align-items:center;gap:8px;min-height:var(--ui-h);flex-wrap:nowrap;white-space:nowrap}
+#GrupoWindow .mi-linha .ui-search{flex:1;min-width:0}
+#GrupoWindow .mi-que .ui-li{padding:5px 10px}
+#GrupoWindow .mi-que .ui-li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .mi-que .ui-li small{flex:none}
+#GrupoWindow .mi-que .ui-li .q{flex:none;width:130px;text-align:right;color:var(--ui-tx-2)}
+#GrupoWindow .mi-para{display:flex;flex-wrap:wrap;gap:6px 22px}
+#GrupoWindow .mi-para .ui-num input{width:52px}
+#GrupoWindow .mi-para .ui-num.off{opacity:.45}
+#GrupoWindow .nw{white-space:nowrap}
+#GrupoWindow .co td small{display:block;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .mi-st{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+#GrupoWindow .mi-eq{display:flex;flex-direction:column;gap:6px}
+#GrupoWindow .mi-m{display:grid;grid-template-columns:38px minmax(0,1.3fr) minmax(0,1fr) 84px auto;gap:10px;align-items:center;padding:6px 8px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-card)}
+#GrupoWindow .mi-m small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .mi-m .b{display:flex;gap:6px}
+#GrupoWindow .mi-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+#GrupoWindow .mi-log{display:flex;flex-direction:column;gap:3px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .mi-log b{color:var(--ui-tx-3);font-weight:400;display:inline-block;min-width:52px}
+/* Composições */
+#GrupoWindow .co{grid-template-columns:240px minmax(0,1fr)}
+#GrupoWindow .co-r{display:flex;flex-direction:column;gap:10px;min-height:0}
+#GrupoWindow .co td{height:50px}
+#GrupoWindow .co .ui-panel{flex:1}
+#GrupoWindow .co .ui-seg button{padding:0 9px}
+#GrupoWindow .co .junto{display:flex;align-items:center;gap:8px}
+#GrupoWindow .co .junto .ui-select{flex:1}
+/* Opções: missões (GM), avisos e lounge */
+#GrupoWindow .gwn-opcoes{max-width:640px}
+#GrupoWindow .gwn-cartao{padding:10px 12px}
+#GrupoWindow .gwn-cartao .ui-num input{width:52px}
+#GrupoWindow .gwn-cartao input[type=time]{width:110px}
+#GrupoWindow .gwn-avisos{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+#GrupoWindow .gwn-lounge{display:flex;flex-direction:column;gap:8px;min-height:90px}
+#GrupoWindow .lg-l{display:flex;flex-direction:column;gap:4px}
+#GrupoWindow .lg-i{display:flex;align-items:center;gap:8px}
+#GrupoWindow .lg-i>b{width:18px;text-align:right}
+#GrupoWindow .lg-i>.tn{width:64px}
+#GrupoWindow .lg-p{flex:1;display:flex;gap:4px}
+#GrupoWindow .lg-p .ui-chip{height:22px;padding:0 7px;font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .lg-i .ui-num input{width:30px}
+#GrupoWindow .lg-b{display:flex;gap:6px}
+/* miniatura do mapa (mapPic) fora do tooltip */
+#GrupoWindow .gmm{flex:none;display:inline-block;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line);overflow:hidden;background:var(--ui-well)}
+#GrupoWindow .gmm img{display:block;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+#GrupoWindow .gmm.none img{visibility:hidden}

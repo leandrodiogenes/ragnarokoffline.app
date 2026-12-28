@@ -1935,6 +1935,22 @@ async function mvphAsk(line, okText) {
 	}
 	if (tab === 'mvp') { drawList(); drawDetail(); }
 }
+/**
+ * As três listas de alvos do bot para quem está de fora (missões do Grupo, #1564): { 1: [...], 2: [...], 3: [...], marcados: { 1, 2, 3 } }, com
+ * cada alvo { id, mob, lv, maps, vivo, texto }; id = o monstro, ou o mapa nos por abates. Só o que o bot sabe alcançar.
+ */
+CacadasWindow.alvosDoBot = async () => {
+	if (!ask) return null;
+	await Promise.all([loadMvps(), loadChefes(), loadMvpState(), loadAbates()]);
+	if (!mvph.loaded || !mvph.mvp.ids.length) { try { parseMvph(await rawAsk('botui', 'mvph', 6000)); } catch { /* sem as listas: nenhum marcado */ } }
+	const fora = { mvp: [], chefe: [], abates: [] };
+	const antes = bossPrefs.view;
+	bossPrefs.view = 'all';
+	try { for (const e of bossEntries()) if (canBot(e)) fora[e.kind].push(e); } finally { bossPrefs.view = antes; }
+	const est = e => { if (e.kind === 'chefe') { const b = chefeBadge(e.m); return [e.m.maps.some(x => chefeAlive(x) > 0), b.text]; } if (e.kind === 'abates') { const d = abData.maps.get(e.m.map); return [!!d?.b, d ? abState(d).text : '']; } const r = spawnsOf(e.m.mob); return [r.some(x => x.st === 1), respawnBadge(r)?.text || '']; };
+	const lista = v => v.map(e => { const [vivo, texto] = est(e); return { id: String(botId(e)), mob: e.m.mob, lv: e.m.lv || 0, maps: e.kind === 'abates' ? [e.m.map] : e.m.maps.filter(x => x.warp !== false).map(x => x.map), vivo, texto }; });
+	return { 1: lista(fora.mvp), 2: lista(fora.chefe), 3: lista(fora.abates), marcados: { 1: mvph.mvp.ids.map(String), 2: mvph.chefe.ids.map(String), 3: [...mvph.abates.ids] } };
+};
 function botToggle(e) {
 	const on = botHas(e), h = HUNTS[e.kind];
 	return mvphAsk(`mvph-set ${h.k} ${botId(e)} ${on ? 0 : 1}`);
@@ -1948,8 +1964,15 @@ function huntGo(kind) {
 	go.title = (kind === 'mvp' ? 'Vai atrás do MVP marcado que estiver vivo ou nascendo em 30 s; sem nenhum, grinda no mapa de fallback ou espera.'
 		: kind === 'chefe' ? 'Vai atrás dos chefes marcados que estiverem vivos, na ordem em que você marcou; sem nenhum, grinda no mapa de fallback ou espera.'
 			: 'Vai ao mapa marcado com o chefe vivo; sem nenhum, ao que está mais perto de completar. Lá, mata só o que falta, depois o chefe, e segue para o próximo. Mapa em espera fica para depois.') + outra;
-	go.addEventListener('click', () => mvphAsk(on ? 'mvph-parar' : `mvph-iniciar ${h.k}`, on ? `${h.nome} desligada.` : `${h.nome} ligada.`));
-	return go;
+	go.addEventListener('click', async () => { if (!on) await irComo('mvp'); mvphAsk(on ? 'mvph-parar' : `mvph-iniciar ${h.k}`, on ? `${h.nome} desligada.` : `${h.nome} ligada.`); });
+	if (doGrupo().length < 2) return go;
+	// #1564: a mesma caça, com a mesma lista, feita por um membro ou uma equipe longe de você
+	const wrap = el('span', 'cw-hunt-go'), eq = el('button', 'cw-btn small', bossPrefs.view === 'all' ? '⚔ Equipe…' : '⚔ Mandar equipe…');
+	eq.disabled = !n;
+	eq.title = `Manda um personagem ou uma equipe do grupo atrás ${kind === 'abates' ? 'dos mapas marcados' : `dos ${h.varios} marcados`}, sem você`;
+	eq.addEventListener('click', () => UIManager.getComponent('GrupoWindow')?.mandarCacar?.({ tipo: h.k, alvos: mvph[kind].ids.map(String) }));
+	wrap.append(go, eq);
+	return wrap;
 }
 function drawMvphBar(list) {
 	if (!mvph.loaded && ask) { mvph.loaded = true; mvphAsk('mvph'); }
@@ -3032,6 +3055,14 @@ const AB_GO_MODES = [
 	['contagem', 'Bot completa a contagem', 'O bot vai para lá, mata só os monstros que faltam e depois o chefe. Quando o chefe cair, ele para. A sua lista de monstros do mapa não muda.']
 ];
 
+/** Quem está no jogo no grupo de personagens (a barra do Grupo guarda o estado). */
+const doGrupo = () => UIManager.getComponent('GrupoWidget')?.estado?.()?.g || [];
+/** #1552: cada aba lembra se o teleporte dela é sozinho; Chefões começa sozinho só se você escolher. */
+const vaiSozinho = aba => !!position.goSo?.[aba];
+async function irComo(aba) {
+	if (!vaiSozinho(aba) || !doGrupo().some(m => m[0] !== UIManager.getComponent('GrupoWidget')?.estado?.()?.me && (m[22] === 0 || m[22] === 3))) return;
+	try { await rawAsk('grupoui', 'sozinho', 6000); } catch { /* sem resposta: vai com quem estiver */ }
+}
 /** `mvp` (aba Chefões): { note, dead, chefe, abates } — com ele morto, "apenas alvos" não teria o que caçar. */
 function askGoMode(h, slot, mvp = null) {
 	return new Promise(resolve => {
@@ -3042,7 +3073,18 @@ function askGoMode(h, slot, mvp = null) {
 		box.append(el('h4', '', `Ir caçar em ${mapName(h.map)}`));
 		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
 		box.append(el('p', 'cw-go-sub', mvp?.abates ? mvp.note.trim() : mvp ? `Alvo: ${mobs}.${mvp.note}` : `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
-		const done = value => { shade.remove(); resolve(value); };
+		const done = async value => { shade.remove(); if (value) await irComo(tab); resolve(value); };
+		if (doGrupo().length > 1) {   // #1552: sozinho ou com o grupo, lembrado por aba
+			const quem = el('div', 'cw-go-quem'), seg = el('span', 'ui-seg');
+			quem.append(el('span', '', 'Quem vai'), seg);
+			for (const [v, t, d] of [['grupo', 'Com o grupo', 'Quem está com você vai junto'], ['so', 'Sozinho', 'Quem está com você vai descansar. Chamar todos, na barra do Grupo, traz de volta']]) {
+				const b = el('button', vaiSozinho(tab) === (v === 'so') ? 'on' : '', t);
+				b.title = d;
+				b.addEventListener('click', () => { (position.goSo ||= {})[tab] = v === 'so'; position.save?.(); seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+				seg.append(b);
+			}
+			box.append(quem);
+		}
 		for (const [key, label, hint] of mvp ? (mvp.abates ? AB_GO_MODES : mvp.chefe ? CHEFE_GO_MODES : MVP_GO_MODES) : GO_MODES) {
 			const b = el('button', `cw-go-opt${key === position.goMode ? ' last' : ''}`);
 			b.append(el('b', '', label), el('small', '', hint));

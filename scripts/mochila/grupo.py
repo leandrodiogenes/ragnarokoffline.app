@@ -2,6 +2,7 @@
 
 Copia para src/UI/Components/:
 - GrupoTroca/GrupoTroca.js (#786): troca o "eu" depois do `@grupo trocar` (aviso `@@event grupo troca`).
+- GrupoWindow/GrupoTelas.js e GrupoLounge/ (épico 95): telas novas da janela, lounge, conversa e menu do item.
 - GrupoWidget/GrupoWidget.{js,css} (#799): widget de troca com um clique, pela ponte @grupoui (aviso `@@event grupoui`).
 E liga:
 - MapEngine: importa os dois, prepara e monta o widget a cada mapa, aplica a direção de antes da troca.
@@ -27,7 +28,11 @@ def apply(root: Path, rb: Path):
         shutil.copyfile(root / 'patches' / name, dst / name)
     dst = rb / 'src/UI/Components/GrupoWindow'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('GrupoWindow.js', 'GrupoWindow.css'):
+    for name in ('GrupoWindow.js', 'GrupoWindow.css', 'GrupoTelas.js'):   # telas de visão geral, missões e composições (épico 95)
+        shutil.copyfile(root / 'patches' / name, dst / name)
+    dst = rb / 'src/UI/Components/GrupoLounge'
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ('GrupoLounge.js', 'GrupoLounge.css'):   # descanso, conversa e menu do item (épico 95)
         shutil.copyfile(root / 'patches' / name, dst / name)
     for file, edits in {
         'src/Engine/MapEngine.js': [
@@ -62,6 +67,12 @@ def apply(root: Path, rb: Path):
             ("\t\t\t\t\tthis.objecttype = unit.job === 45 ? Entity.TYPE_WARP : unit.objecttype;\n\t\t\t\t\tentityAction.call(this);",
              "\n\t\t\t\t\tthis.animation.tick = Date.now(); // #1011: nunca 0 (chapéus animados paravam)",
              "this.animation.tick = Date.now(); // #1011"),
+        ],
+        # #1567: clique em quem descansa no lounge abre a conversa (GrupoLounge.js); true = não anda nem mira.
+        'src/Controls/EntityControl.js': [
+            ("\tstatic onMouseDown() {\n\t\tconst Entity = this.constructor;",
+             "\n\t\tif (this.objecttype === Entity.TYPE_PC && globalThis.__grupoClique?.(this)) return true; // lounge do Grupo (#1567)",
+             "__grupoClique"),
         ],
         'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
             ("        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);",

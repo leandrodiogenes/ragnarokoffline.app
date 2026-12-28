@@ -20,7 +20,9 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
-import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import * as Telas from './GrupoTelas.js';   // Visão geral, Missões e Composições (épico 95)
+import { editor as editorLounge } from 'UI/Components/GrupoLounge/GrupoLounge.js';   // #1565
 import css from './GrupoWindow.css?raw';
 
 const POLL = 3000;
@@ -33,12 +35,19 @@ let keepOpen = false, sel = 0, escolhido = 0, rolar = false, aba = 'p', ficha = 
 const prefs = Preferences.get('GrupoWindow', { w: 0, h: 0, left: 0 }, 1.0);
 const SIZE = { minW: 760, minH: 480, minLeft: 200, minRight: 420 };
 
+/** #1555: os avisos do topo, na ordem dos bits do servidor (#MG_GRUPO_AVISOS guarda os desligados). */
+const AVISOS = [['Alguém caiu', 'Com o botão Levantar'], ['Mochila cheia', 'Com o botão Arrumar mochilas'], ['Parou de caçar', 'Devia estar caçando e está parado há 30 s'], ['Gum ou comida acabando', 'De quem está caçando'], ['Pontos para distribuir', 'De atributo ou de skill'], ['Missões', 'Terminou, ou alguém ficou sem tempo']];
+
 const win = new GUIComponent('GrupoWindow', css);
 win.render = () => `<div id="GrupoWindow" class="ui-win">
 	<div class="ui-win-title gwn-title"><span class="ui-title-text">Grupo de personagens</span>
 		<button class="ui-titlebtn" data-a="help" title="Como funciona">?</button>
 		<button class="ui-titlebtn ui-x" data-a="close" title="Fechar (Esc)">×</button></div>
-	<div class="ui-win-body gwn-body">
+	<div class="gwn-faixa"><span class="ui-muted">Composições</span><div class="gwn-comps"></div><button class="ui-btn sm ghost" data-a="comp-salvar" title="Guardar onde cada um fica, o modo dele e quem segue quem">＋ Salvar a de agora</button><span class="gwn-risco"></span>
+		<button class="ui-btn sm" data-a="solo" title="Quem está com você vai descansar. Quem está em missão continua.">☾ Ir sozinho</button><button class="ui-btn sm" data-a="call" title="Quem descansa ou espera vem para o seu lado, no modo em que estava. Quem está em missão continua.">⤓ Chamar todos</button></div>
+	<div class="ui-tabs gwn-top"><button data-tela="p" class="on">Personagens</button><button data-tela="v">Visão geral</button><button data-tela="m">Missões <span class="c">0</span></button><button data-tela="c">Composições</button></div>
+	<div class="gwn-telas">
+	<div class="ui-win-body gwn-body" data-tela-de="p">
 		<div class="gwn-l">
 			<div class="gwn-h5">No grupo <span class="ui-muted gwn-cnt"></span><span class="gwn-note">arraste para ordenar</span><span class="grow"></span><button class="ui-btn sm" data-a="desfazer" disabled title="Nenhuma mudança recente no grupo">↶ Desfazer</button></div>
 			<div class="gwn-cards gwn-in"></div>
@@ -71,17 +80,29 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<span class="ui-seg gwn-aviso" title="O aviso flutua colado na barra e some em 6 s, sem mexer nos cartões."><button data-aviso="baixo">Embaixo</button><button data-aviso="cima">Em cima</button></span>
 				<span class="gwn-note">EXP da party</span>
 				<span class="ui-seg gwn-exp"><button data-exp="0">Cada um a sua</button><button data-exp="1">Dividir igual</button></span>
+				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Missões <span class="n">só GM</span></h3>
+					<div class="ui-row"><div class="lab">Hora do crédito<small>Todo dia, neste horário, cada um ganha tempo de missão</small></div><input class="ui-input" type="time" data-cfg="missao_hora"></div>
+					<div class="ui-row"><div class="lab">1 hora para cada<small>Níveis de base completos; abaixo disso, não ganha</small></div><span class="ui-num"><button data-cfg-d="-5" data-k="missao_niveis">−</button><input type="text" inputmode="numeric" data-cfg="missao_niveis"><span class="suf">níveis</span><button data-cfg-d="5" data-k="missao_niveis">+</button></span></div>
+					<div class="ui-row"><div class="lab">Guardar até<small>O que não foi usado soma de um dia para o outro até este limite</small></div><span class="ui-num"><button data-cfg-d="-1" data-k="missao_horas">−</button><input type="text" inputmode="numeric" data-cfg="missao_horas"><span class="suf">horas</span><button data-cfg-d="1" data-k="missao_horas">+</button></span></div>
+					<div class="ui-row"><div class="lab">Em missão ao mesmo tempo<small>Personagens, somando todas as equipes</small></div><span class="ui-num"><button data-cfg-d="-1" data-k="missao_max">−</button><input type="text" inputmode="numeric" data-cfg="missao_max"><button data-cfg-d="1" data-k="missao_max">+</button></span></div></div>
+				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Avisos no topo da tela</h3><div class="ui-card-body gwn-avisos">${AVISOS.map(([t, d], i) => `<label class="ui-switch" title="${d}"><input type="checkbox" data-avisar="${i}"><i></i>${t}</label>`).join('')}</div></div>
+				<div class="ui-card gwn-cartao"><h3 class="ui-sec">Lounge: onde descansam</h3><div class="ui-card-body gwn-lounge"></div></div>
 				<div class="gwn-foot">
-					<button class="ui-btn sm" data-a="call" title="Todos para o seu lado">⤓ Chamar todos</button>
 					<button class="ui-btn sm" data-a="soltar" title="Todos os outros saem do grupo e do jogo. Dá para desfazer por 2 minutos.">Soltar todos</button>
 				</div>
 			</div>
 		</div>
 	</div>
+	${Telas.HTML.v}${Telas.HTML.m}${Telas.HTML.c}
+	</div>
+	<div class="ui-dialog gwn-salva" hidden><div class="box"><h3>Salvar composição</h3><p>Guarda onde cada um fica, o modo dele e quem segue quem.</p><p><input type="text" class="ui-input" maxlength="24" style="width:100%"></p><div class="acts"><button class="ui-btn ghost" data-a="salva-nao">Cancelar</button><button class="ui-btn pri" data-a="salva-ok">Salvar</button></div></div></div>
 	<div class="gwn-help" hidden><div class="ui-dialog">
 		<b>Grupo de personagens</b>
 		<p>Os personagens do grupo ficam no mundo ao mesmo tempo. Você controla um; os outros jogam pelo Auto Caça no modo de cada um:</p>
-		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quando você troca de mapa todos vão junto.</p>
+		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quem está com você vai junto quando você troca de mapa.</p>
+		<p><b>Lugares</b>: além de estar com você, ele pode <b>descansar</b> no lounge ou ir em <b>missão</b> sem você. Ir sozinho manda todos descansar; Chamar todos traz de volta, no modo em que estavam. Trocou para alguém que está longe? Os outros ficam <b>esperando</b> ali e se defendem.</p>
+		<p><b>Missões</b>: um personagem ou uma equipe caça num mapa, ou atrás de MVPs e chefes. O primeiro é o capitão. Cada um tem o seu tempo de missão, que cresce todo dia e não gasta enquanto você joga com ele.</p>
+		<p><b>Composições</b>: guardam a arrumação do grupo e trocam tudo com um clique ou uma tecla.</p>
 		<p><b>Adicionar e tirar</b>: o + e o − no canto do card. Para vários de uma vez, marque a caixinha e use Adicionar marcados. <b>Desfazer</b> volta a última mudança, seja tirar ou adicionar, por 2 minutos (também com <b>Ctrl+Z</b> nesta janela).</p>
 		<p>Quem não conseguir entrar aparece com o motivo, com ↻ para tentar de novo e ✕ para tirar da lista.</p>
 		<p>Clique num personagem da barra para jogar com ele. A ordem da lista é a da barra e das teclas (Esc → Atalhos de teclado, grupo Personagem).</p>
@@ -89,6 +110,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 	</div></div>
 </div>`;
 win.needFocus = true;
+let tela = 'p';
 const root = () => win.getRoot();
 const $ = s => root()?.querySelector(s);
 const st = () => grupoEstado();
@@ -175,7 +197,7 @@ function todos() {
 	const daConta = cid => c.find(v => v[0] === cid);
 	const dentro = comFaltas(s).filter(m => pend(m[0]) !== 'saindo').map((m, i) => (m.falta ? { cid: m[0], nome: m[1], job: m[2], base: m[3], jl: daConta(m[0])?.[6] || 0,
 		mapa: daConta(m[0])?.[8] || '', modo: 0, look: lookDe(m[2], daConta(m[0])?.[7]), grupo: true, ordem: i + 1, falta: m.falta, pend: m.falta.desistiu ? '' : faltaTexto(m.falta) } : { cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11],
-		modo: m[12] || 0, look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));   // #1547: quem falta entrar, no lugar dele
+		modo: m[12] || 0, look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me, linha: m, lugar: m[0] === s.me ? 0 : lugarDe(m) }));   // #1547: quem falta entrar, no lugar dele
 	for (const [cid, x] of pendentes)
 		if (x.tipo === 'entrando' && !dentro.some(p => p.cid === cid)) {
 			const v = x.dado;
@@ -205,6 +227,7 @@ function foraDoLimite(base) {
 function impede(p) {
 	return p.pend || p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
 }
+const figurinhas = new Map();   // onde:cid -> canvas pequeno das telas novas
 const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
 function card(p) {
 	let el = cards.get(p.cid);
@@ -226,13 +249,13 @@ function card(p) {
 	marca.style.visibility = poe ? '' : 'hidden';
 	marca.classList.toggle('on', marcados.has(p.cid));
 	marca.textContent = marcados.has(p.cid) ? '✓' : '';
-	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}${p.falta?.desistiu ? ' parou' : ''}`;
+	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}${p.falta?.desistiu ? ' parou' : ''}${p.lugar ? ` ${LUGARES[p.lugar][2]}` : ''}`;
 	// Só o grupo se arrasta (ordem da barra). "Na conta" não: a ordem da conta se muda na janela Personagens e na seleção do
 	// login, que mostram todos (aqui você e os do grupo ficam em cima, fora da lista, e ordenar ficava confuso; #963).
 	el.draggable = !p.pend && !!p.grupo && !p.falta;
 	el.title = p.falta ? `${p.nome}: ${p.falta.motivo || faltaTexto(p.falta)}` : p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
-	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
+	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.falta ? '<span class="ui-tag">não voltou</span>' : p.linha ? Telas.seloLugar(p.linha) : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
 	el.querySelector('.gwn-classe').textContent = jobName(p.job);
 	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
@@ -341,6 +364,41 @@ function drawWho() {
 	who.querySelector('.gwn-who-tx').innerHTML = `<h3>${esc(p.nome)}</h3><div class="gwn-sub">${esc(jobName(p.job))} · Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''} · ${esc(nomeMapa(p.mapa))}${p.dead ? ' · <span class="ui-bad-tx">caído</span>' : ''}${m || p.grupo ? '' : ' · fora do grupo'}</div>
 		<div class="gwn-acts">${acts}</div>`;
 	desenho(canvas, p.look);
+	drawLugar(who, p, m, mine);
+}
+
+/** #1551: o lugar do escolhido, sempre na mesma linha (desligado para você e para quem está fora). */
+function drawLugar(who, p, m, mine) {
+	let l = who.querySelector('.gwn-lugar');
+	if (!l) { l = document.createElement('div'); l.className = 'gwn-lugar'; who.append(l); }
+	const lug = m && !mine ? lugarDe(m) : -1, mi = lug === 2 ? missaoDe(m[23]) : null;
+	const nota = !m ? 'Adicione ao grupo para escolher o lugar.' : mine ? 'Você está com este personagem.' : lug === 1 ? 'Não vem junto; volta no modo em que estava.' : lug === 3 ? 'Ficou ali até você voltar ou chamar.' : mi ? `${ondeMissao(mi)}, há ${dura(mi.s)}.` : 'Vem junto quando você troca de mapa.';
+	l.innerHTML = `<span>Lugar</span><span class="ui-seg">${[[0, 'Com você'], [1, '☾ Descansando'], [2, '⚔ Em missão…']].map(([k, t]) => `<button data-lugar="${k}" class="${lug === k || (k === 0 && lug === 3) ? 'on' : ''}" ${lug < 0 ? 'disabled' : ''}>${t}</button>`).join('')}</span><span class="gwn-note" title="${esc(nota)}">${esc(nota)}</span>`;
+}
+/** A faixa de cima (composições, Ir sozinho, Chamar todos) e as abas: sempre no lugar, só ligam e desligam. */
+let faixaHtml = '';
+function drawFaixa() {
+	const v = comps(), html = v.map((c, i) => `<button class="ui-chip ${Telas.valeComp(c) ? 'on' : ''}" data-comp="${c[0]}" title="${esc(teclaComp(i) ? `Atalho: ${teclaComp(i)}` : 'Sem atalho: defina em Esc → Atalhos de teclado')}">${esc(c[1])}</button>`).join('') || '<span class="gwn-note">nenhuma ainda</span>';
+	if (html !== faixaHtml || !$('.gwn-comps').firstChild) { faixaHtml = html; $('.gwn-comps').innerHTML = html; }
+	$('.gwn-faixa [data-a="solo"]').disabled = !podeSozinho();
+	$('.gwn-faixa [data-a="call"]').disabled = !podeChamar();
+	root().querySelectorAll('.gwn-top button').forEach(b => b.classList.toggle('on', b.dataset.tela === tela));
+	$('.gwn-top .c').textContent = String((st()?.ms || []).filter(x => !x.fim).length);
+	root().querySelectorAll('[data-tela-de]').forEach(x => { x.hidden = x.dataset.telaDe !== tela; });
+}
+let loungeDe = '';
+function drawOpcoesNovas() {
+	const o = st()?.o || {}, r = root(), v = { missao_niveis: o.niveis ?? 80, missao_horas: o.horas ?? 12, missao_max: o.max ?? 4, missao_hora: `${String(Math.floor((o.hora ?? 240) / 60)).padStart(2, '0')}:${String((o.hora ?? 240) % 60).padStart(2, '0')}` };
+	for (const i of r.querySelectorAll('[data-cfg]')) if (r.activeElement !== i) i.value = String(v[i.dataset.cfg]);
+	for (const i of r.querySelectorAll('[data-avisar]')) i.checked = !(o.avisos >> +i.dataset.avisar & 1);
+	if (aba === 'o' && tela === 'p' && loungeDe !== 'aberto') { loungeDe = 'aberto'; editorLounge($('.gwn-lounge'), toast); }
+	if (aba !== 'o' || tela !== 'p') loungeDe = '';
+}
+async function gravaCfg(k, n) {
+	const x = await acao(`cfg ${k} ${n}`);
+	toast(x.texto, x.ok ? 'ok' : 'bad');
+	await pedir(true);
+	drawOpcoesNovas();
 }
 
 function paneP() {
@@ -440,9 +498,12 @@ function drawPanes() {
 
 function draw() {
 	if (!win.__active) return;
+	drawFaixa();
+	if (tela !== 'p') { Telas.desenhar(tela); return; }
 	drawList();
 	drawWho();
 	drawPanes();
+	drawOpcoesNovas();
 }
 
 async function lerFicha() {
@@ -486,11 +547,10 @@ win.toggle = function () { if (this.__active) this.close(); else this.abrir(); }
 /** Tamanho (WinResize, #1016): px inline no #GrupoWindow (largura e altura), como pede o fitToViewport (#348).
  *  prefs.w/h continuam sendo a largura e a altura da janela (0 = padrão: 1060 de largura e altura do conteúdo). */
 let resizer = null;
-/** Com altura posta, a janela vira coluna flex e a ficha rola por dentro (.alto); a divisória acompanha. Barato: roda a cada passo. */
+/** A janela é coluna flex e cada coluna rola por dentro; a divisória acompanha. Barato: roda a cada passo. */
 function syncSize() {
 	const box = $('#GrupoWindow');
 	if (!box) return;
-	box.classList.toggle('alto', !!box.style.height);
 	applySplit();
 }
 /** A coluna dos cards guarda a largura; a ficha acompanha o tamanho da janela. Mais largura = mais cards por linha. */
@@ -553,6 +613,14 @@ win.init = function () {
 	this.draggable('.gwn-title');
 	initResize();
 	const r = this.getRoot();
+	Telas.liga(r, { toast, tela: () => tela, ficha: cid => { tela = 'p'; escolher(cid); }, figura: (cid, onde) => {
+		const v = todos(), p = [...v.dentro, ...v.fora].find(x => x.cid === cid), k = `${onde}:${cid}`;
+		let c = figurinhas.get(k);
+		if (!c) { c = document.createElement('canvas'); c.width = 110; c.height = 120; figurinhas.set(k, c); }
+		if (p) desenho(c, p.look);
+		return c;
+	} });
+	$('.gwn-salva input').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('[data-a="salva-ok"]').click(); if (e.key === 'Escape') $('.gwn-salva').hidden = true; });
 	r.addEventListener('click', async e => {
 		const t = e.target;
 		const a = t.closest('[data-a]')?.dataset.a;
@@ -560,7 +628,22 @@ win.init = function () {
 		if (a === 'close') return this.close();
 		if (a === 'help') { $('.gwn-help').hidden = false; return; }
 		if (a === 'help-ok') { $('.gwn-help').hidden = true; return; }
-		if (a === 'call') { const x = await acao('chamar'); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'call' || a === 'solo') { const x = a === 'call' ? await acao('chamar') : await irSozinho(); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'comp-salvar') return win.salvarComp();
+		if (a === 'salva-nao') { $('.gwn-salva').hidden = true; return; }
+		if (a === 'salva-ok') { const nome = $('.gwn-salva input').value.trim(); if (!nome) return toast('Dê um nome à composição.', 'warn'); $('.gwn-salva').hidden = true; return Telas.salvarAgora(nome).then(draw); }
+		const tl = t.closest('[data-tela]')?.dataset.tela;
+		if (tl) return win.abrirTela(tl);
+		const cp = t.closest('[data-comp]')?.dataset.comp;
+		if (cp) { const x = await usarComp(+cp); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		const cd = t.closest('[data-cfg-d]');
+		if (cd) return gravaCfg(cd.dataset.k, Math.max(1, (parseInt($(`[data-cfg="${cd.dataset.k}"]`).value, 10) || 0) + +cd.dataset.cfgD));
+		const lg = t.closest('[data-lugar]')?.dataset.lugar;   // #1551
+		if (lg && m) {
+			if (lg === '2') return lugarDe(m) === 2 ? win.verMissao(m[23]) : win.mandarCacar({ quem: [m[0]] });
+			const x = await acao(lg === '0' ? `chamar ${m[0]}` : `descansar ${m[0]}`);
+			return toast(x.texto, x.ok ? 'ok' : 'bad');
+		}
 		if (a === 'soltar') { const x = await tirar('todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		// #1549: marcar, adicionar vários, +/− do card e Desfazer
 		const doCard = t.closest('.gwn-card')?.dataset.cid;
@@ -637,7 +720,7 @@ win.init = function () {
 		const md = t.closest('[data-modo]');
 		if (md && m) { const x = await acao(`modo ${m[0]} ${md.dataset.modo}`); toast(x.texto, x.ok ? 'ok' : 'bad'); return; }
 		const tab = t.closest('.gwn-tabs button');
-		if (tab) { aba = tab.dataset.t; drawPanes(); if (aba === 'p' || aba === 's') lerFicha(); return; }
+		if (tab) { aba = tab.dataset.t; drawPanes(); drawOpcoesNovas(); if (aba === 'p' || aba === 's') lerFicha(); return; }
 		const row = t.closest('.gwn-card');
 		if (row) escolher(+row.dataset.cid);
 	});
@@ -660,6 +743,13 @@ win.init = function () {
 			return;
 		}
 		const sg = e.target?.dataset?.segue;
+		const cf = e.target?.dataset?.cfg;   // #1595
+		if (cf) { const [h, mi] = e.target.value.split(':').map(Number); return gravaCfg(cf, cf === 'missao_hora' ? (h || 0) * 60 + (mi || 0) : parseInt(e.target.value.replace(/\D/g, ''), 10) || 1); }
+		if (e.target?.dataset?.avisar !== undefined) {   // #1555
+			const i = +e.target.dataset.avisar, x = await acao(`avisos ${((st()?.o?.avisos || 0) & ~(1 << i)) | (e.target.checked ? 0 : 1 << i)}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			return;
+		}
 		if (sg) {   // #803: subgrupo
 			const x = await acao(`segue ${sg} ${e.target.value}`);
 			toast(x.texto, x.ok ? 'ok' : 'bad');
@@ -727,6 +817,18 @@ win.init = function () {
 		toast(x.texto, x.ok ? 'ok' : 'bad');
 	});
 };
+/** Abre numa tela: 'p' personagens, 'v' visão geral, 'm' missões, 'c' composições. */
+win.abrirTela = function (qual) {
+	tela = qual;
+	if (!this.__active) this.toggle(); else { this.focus?.(); draw(); }
+};
+/** Pedido de missão já com alguém, um mapa (#1596) ou uma lista de alvos: { quem: [cid], mapa, tipo, alvos }. */
+win.mandarCacar = function (o = {}) { Telas.novaMissao(o); this.abrirTela('m'); if (!o.quem?.length) setTimeout(() => toast('Escolha quem vai.', ''), 60); };
+win.verMissao = function (id) { Telas.verMissao(id); this.abrirTela('m'); };
+win.salvarComp = function () {
+	if (!this.__active) this.toggle();
+	setTimeout(() => { const d = $('.gwn-salva'), i = d.querySelector('input'); d.hidden = false; i.value = `Composição ${comps().length + 1}`; i.focus({ preventScroll: true }); i.select(); }, 0);
+};
 win.onAppend = function () {
 	resizer?.apply();
 	draw();
@@ -740,7 +842,8 @@ win.onAppend = function () {
 win.onRemove = () => { clearInterval(timer); timer = null; if (raf) cancelAnimationFrame(raf); raf = 0; };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.gwn-help').hidden) $('.gwn-help').hidden = true;
+	if (!$('.gwn-salva').hidden) $('.gwn-salva').hidden = true;
+	else if (!$('.gwn-help').hidden) $('.gwn-help').hidden = true;
 	else this.close();
 	return false;
 };

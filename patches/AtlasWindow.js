@@ -720,10 +720,15 @@ function drawDetail() {
 	const hunt = btn(`Auto Caça aqui${tg.size ? ` · ${tg.size} ${tg.size > 1 ? 'alvos' : 'alvo'}` : ''}`, () => autoHunt(id, [...tg], huntIds));
 	hunt.disabled = !m.warp || !m.tot;
 	hunt.title = tg.size ? 'Só nos alvos marcados' : 'Todos os monstros comuns do mapa';
+	// #1596: a missão abre na janela do Grupo já com este mapa; falta só dizer quem vai
+	const manda = btn('⚔ Mandar caçar…', () => UIManager.getComponent('GrupoWindow')?.mandarCacar?.({ mapa: id }));
+	const grupo = UIManager.getComponent('GrupoWidget')?.estado?.()?.g?.length || 0;
+	manda.disabled = !m.warp || !m.tot || m.kind === 0 || grupo < 2;
+	manda.title = grupo < 2 ? 'Adicione personagens ao Grupo para mandar alguém caçar' : manda.disabled ? 'O bot não caça neste mapa' : 'Um personagem ou uma equipe do grupo caça aqui, sem você';
 	const best = btn('Bestiário', () => { const top = d?.mobs.slice().sort((a, b) => b[1] - a[1])[0]?.[0]; if (top) BestiarioWindow.showMob?.(top); });
 	best.disabled = !m.tot;
 	best.title = 'Abre o Bestiário no monstro que mais aparece (clique direito num monstro para outro)';
-	bar.append(go, hunt, btn('Ver rota', () => route(id)), best, btn('No mapa-múndi', () => { const w = worldOf(id); if (w) ui.world = prefs.world = w.id; setTab('world'); draw(); }),
+	bar.append(go, hunt, manda, btn('Ver rota', () => route(id)), best, btn('No mapa-múndi', () => { const w = worldOf(id); if (w) ui.world = prefs.world = w.id; setTab('world'); draw(); }),
 		el('span', 'info', here ? 'Você está neste mapa.' : m.warp ? 'Teleporta para a entrada do mapa.' : 'Sem teleporte direto: use Ver rota.'));
 	box.replaceChildren(scroll, bar);
 	scroll.scrollTop = keep;

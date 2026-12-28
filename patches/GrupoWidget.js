@@ -16,14 +16,17 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
+import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
+import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import css from './GrupoWidget.css?raw';
-import { esc, pct, MODOS, lista, comFaltas, faltaTexto } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
+import { esc, pct, MODOS, LUGARES, lugarDe, dura, lista, comFaltas, faltaTexto } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
 /** #904: intervalos que a engrenagem do rastreador oferece (ms). */
@@ -33,12 +36,12 @@ export const INTERVALOS = [500, 1000, 2000, 3000];
 const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo' }, 2.0);
 const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.lado : '');
 const save = () => prefs.save();
-export { esc, pct, MODOS, comFaltas, faltaTexto };
+export { esc, pct, MODOS, LUGARES, lugarDe, dura, comFaltas, faltaTexto };
 export const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
 /** Cor da classe: uma das cores do tema, fixa por classe (janela do Grupo e Caçadas). */
 const CORES = ['--ui-ac', '--ui-ok', '--ui-warn', '--ui-info', '--ui-gold', '--ui-trait', '--ui-mod', '--ui-hp'];
 export const corDe = job => `var(${CORES[Math.abs(Number(job) || 0) % CORES.length]})`;
-const TECLAS = 6;
+const TECLAS = 12;   // #1561: o grupo aceita doze
 
 let ask = null, readyAt = 0, timer = null, last = '', state = null, busy = false;
 const ouvintes = new Set();
@@ -50,8 +53,10 @@ function avisarOuvintes() { for (const fn of ouvintes) { try { fn(state); } catc
 const widget = new GUIComponent('GrupoWidget', css);
 widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-bar"><b>Grupo</b><span class="gw-n"></span><span class="grow"></span>
+		<button data-a="comps" class="txt" title="Composições">▤<span class="tx"> Composições</span></button>
+		<button data-a="solo" class="txt" title="Ir sozinho: quem está com você vai descansar. Quem está em missão continua.">☾<span class="tx"> Ir sozinho</span></button>
+		<button data-a="call" class="txt" title="Chamar todos: quem descansa ou espera vem para o seu lado, no modo em que estava. Quem está em missão continua.">⤓<span class="tx"> Chamar todos</span></button>
 		<button data-a="win" title="Janela do Grupo (Alt+Y)">☰</button>
-		<button data-a="call" title="Chamar todos para o seu lado">⤓</button>
 		<button data-a="horiz" title="Horizontal / vertical">⇆</button>
 		<button data-a="compact" title="Compacta / normal">▭</button></div>
 	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
@@ -81,7 +86,9 @@ function draw() {
 	if (b.hidden) return;
 	const g = state.g;
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
-	const html = lista({ me: state.me, g: comFaltas(state), classe: jobName, tecla: teclaDe });
+	b.querySelector('[data-a="solo"]').disabled = !podeSozinho();
+	b.querySelector('[data-a="call"]').disabled = !podeChamar();
+	const html = lista({ me: state.me, g: comFaltas(state), classe: jobName, tecla: teclaDe, missao: textoMissao });
 	const list = b.querySelector('.gw-list');
 	if (list.innerHTML !== html) {
 		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
@@ -94,6 +101,37 @@ function draw() {
 	}
 	if (!arrasto) cabecalhoNaTela();
 }
+
+// ---------------------------------------------------------------- lugares, missões e composições (épico 95)
+const outros = () => (state?.g || []).filter(m => m[0] !== state.me);
+export const podeSozinho = () => outros().some(m => lugarDe(m) === 0 || lugarDe(m) === 3);
+export const podeChamar = () => outros().some(m => lugarDe(m) !== 2);
+export const missaoDe = id => (state?.ms || []).find(x => x.id === id);
+const nomeMapa = map => { const t = WorldData.title(map); try { return t || DB.getMapName?.(`${map}.rsw`, '') || map; } catch { return t || map; } };
+export { nomeMapa };
+/** Nome curto do monstro (o mesmo das Caçadas). */
+export const nomeMob = id => { const n = mobName(id); return n.startsWith('Monstro #') ? WorldData.mobInfo(id)?.name || n : n; };
+/** Onde a missão está e há quanto tempo: o cartão e a lista de missões usam. */
+export function ondeMissao(x) {
+	const [tipo, alvo] = x.sp.split(';');
+	return +tipo === 0 ? nomeMapa(alvo) : x.mob ? `${nomeMob(x.mob)} · ${nomeMapa(x.mp)}` : x.fim ? ['', 'MVPs', 'Chefes', 'Por abates'][+tipo] : 'esperando um alvo';
+}
+function textoMissao(id) { const x = missaoDe(id); return x ? `${ondeMissao(x)} · ${dura(x.s)}` : 'missão'; }
+export async function irSozinho() { return acao('sozinho'); }
+export async function chamarTodos() { return acao('chamar'); }
+/** Composições (#1554): a lista vem no estado completo e fica guardada entre os pedidos curtos. */
+export const comps = () => state?.cp || [];
+export async function usarComp(id) { const r = await acao(`comp usa ${id}`); setTimeout(() => pedir(true), 900); return r; }
+async function menuComps(e) {
+	if (!state?.cp) await pedir(true);
+	const v = comps();
+	PopupMenu.open(e.clientX, e.clientY, [{ title: 'Composições' },
+		...v.map((c, i) => ({ label: c[1], note: teclaComp(i), action: () => usarComp(c[0]) })),
+		!v.length && { label: 'Nenhuma ainda', disabled: true, hint: 'Salve a de agora, ou monte uma na janela do Grupo' }, '-',
+		{ label: 'Salvar a de agora…', icon: '＋', action: () => janela()?.salvarComp?.() },
+		{ label: 'Editar composições…', icon: '☰', action: () => janela()?.abrirTela?.('c') }]);
+}
+export function teclaComp(i) { try { const k = teclasComp[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; } }
 
 // ---------------------------------------------------------------- #843: cabeçalho para o lado da borda mais perto
 // O cabeçalho flutua fora do painel (some sem o mouse, como as abas do chat, sem empurrar os cartões). Na metade de cima da
@@ -208,6 +246,7 @@ export async function pedir(completo = false) {
 	let novo;
 	try { novo = JSON.parse(body); } catch { return null; }
 	if (!completo && state?.c) novo.c = state.c;   // a lista da conta só vem no pedido completo (janela)
+	if (!completo && state?.cp) novo.cp = state.cp;   // as composições também
 	const mudou = body !== last || completo;
 	last = body;
 	state = novo;
@@ -416,22 +455,31 @@ function menu(e, cid) {
 	const m = state?.g?.find(x => x[0] === cid);
 	if (!m) return;
 	const [, name, , , , , , , , , , dead, modo = 0] = m;
-	const mine = cid === state.me, segue = m[16] || 0;
+	const mine = cid === state.me, segue = m[16] || 0, lug = lugarDe(m), naMissao = lug === 2;
 	// #803: subgrupo: no Seguir, segue você (quem você controla) ou outro membro
 	const guias = mine ? [] : state.g.filter(x => x[0] !== cid)
 		.map(x => ({ label: `Seguir ${x[1]}${x[0] === state.me ? ' (mesmo depois de trocar)' : ''}`, checked: modo === 0 && segue === x[0], action: async () => { await acao(`segue ${cid} ${x[0]}`); if (modo !== 0) acao(`modo ${cid} 0`); } }));
 	PopupMenu.open(e.clientX, e.clientY, [
 		{ title: name },
 		!mine && { label: `Jogar com ${name}`, icon: '⇄', disabled: !!dead, hint: dead ? 'Está caído' : '', action: () => trocar(cid, name) },
+		!mine && dead && { label: 'Levantar', icon: '✚', hint: 'Ressurreição de quem tiver no mapa, ou um Token of Siegfried', action: () => acao(`levantar ${cid}`) },
 		!mine && '-',
-		!mine && { label: 'Seguir quem você controla', hint: 'Troca junto com você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },
-		...guias,
-		!mine && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
-		!mine && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },
+		!mine && { label: 'Vir com você', icon: '⤓', hint: lug ? '' : 'Traz para o seu lado', action: () => acao(`chamar ${cid}`) },
+		!mine && { label: 'Deixar descansando', icon: '☾', disabled: lug === 1, hint: lug === 1 ? 'Já está descansando' : '', action: () => acao(`descansar ${cid}`) },
+		!mine && (naMissao ? { label: 'Ver a missão', icon: '⚔', action: () => janela()?.verMissao?.(m[23]) } : { label: 'Mandar caçar…', icon: '⚔', action: () => janela()?.mandarCacar?.({ quem: [cid] }) }),
+		!mine && '-',
+		!mine && naMissao && { label: 'O modo dele se escolhe na missão', disabled: true },
+		!mine && !naMissao && { label: 'Seguir quem você controla', hint: 'Troca junto com você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },
+		...(naMissao ? [] : guias),
+		!mine && !naMissao && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
+		!mine && !naMissao && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },
 		'-',
-		mine ? { label: 'Chamar todos ao meu lado', icon: '⤓', action: () => acao('chamar') }
-			: { label: 'Chamar ao meu lado', icon: '⤓', action: () => acao(`chamar ${cid}`) },
-		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; o grupo vem junto', action: () => acao(`ir ${cid}`) },
+		mine && { label: 'Ir sozinho', icon: '☾', disabled: !podeSozinho(), hint: podeSozinho() ? 'Os outros vão descansar' : 'Ninguém está com você', action: irSozinho },
+		mine && { label: 'Chamar todos', icon: '⤓', disabled: !podeChamar(), action: chamarTodos },
+		mine && { label: 'Todos no meu alvo', icon: '⌖', action: () => acao('alvo') },
+		mine && { label: 'Segurem a posição', icon: '⚓', checked: !!state.o?.segura, action: () => acao('segurar') },
+		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
+		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },
 		!mine && '-',
@@ -470,7 +518,11 @@ widget.init = function () {
 		if (engolirClique) { engolirClique = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
 		const a = e.target.closest('[data-a]')?.dataset.a;
 		if (a === 'win') return janela()?.toggle?.();
-		if (a === 'call') return acao('chamar');
+		if (a === 'call') return chamarTodos();
+		if (a === 'solo') return irSozinho();
+		if (a === 'comps') return menuComps(e);
+		const lug = e.target.closest('[data-lugar]');   // #1551: o selo do lugar
+		if (lug) { e.stopPropagation(); return +lug.dataset.l === 2 ? janela()?.verMissao?.(state?.g?.find(m => m[0] === +lug.dataset.lugar)?.[23]) : acao(`chamar ${lug.dataset.lugar}`); }
 		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); WindowPlace.sizeChanged(widget); return; }
 		if (a === 'horiz') { prefs.horiz = !prefs.horiz; save(); draw(); WindowPlace.sizeChanged(widget); return; }   // #843
 		const ret = e.target.closest('[data-retentar]')?.dataset.retentar, esq = e.target.closest('[data-esquecer]')?.dataset.esquecer;   // #1547
@@ -511,11 +563,24 @@ widget.onRemove = () => { clearInterval(timer); timer = null; };
 /** `@@event grupoui mudou` (alguém entrou ou saiu) ou `ok <texto>` / `erro <texto>`: avisa e pede o estado. */
 widget.serverEvent = function (text) {
 	const t = String(text).trim();
+	const av = /^aviso (\w+) (\d+) (.+)$/.exec(t);   // #1555
+	if (av) return avisoDoGrupo(av[1], +av[2], av[3]);
 	const m = /^(ok|erro) (.+)$/.exec(t);
 	if (m) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad', m[1] === 'ok' && podeDesfazer() ? botaoDesfazer() : null, true);   // "entrou ao seu lado" não tira o Desfazer
 	if (m && m[1] === 'erro') globalThis.__grupoVoo?.cancela?.();   // troca recusada: a câmera desce no mesmo personagem
 	if (t === 'mudou' || m) { last = ''; pedir(janela()?.__active); }
 };
+/** #1555: aviso com a ação no próprio cartão, no topo. O servidor já filtra os tipos desligados. */
+function avisoDoGrupo(tipo, id, texto) {
+	const nome = state?.g?.find(m => m[0] === id)?.[1] || '';
+	const faz = { morte: ['Levantar', () => acao(`levantar ${id}`)], mochila: ['Arrumar mochilas', () => acao('arrumar')], parou: ['Chamar', () => acao(`chamar ${id}`)],
+		pontos: [`Jogar com ${nome}`, () => trocar(id, nome)], missao: ['Ver', () => janela()?.verMissao?.(id)] }[tipo];
+	const longe = lugarDe(state?.g?.find(m => m[0] === id) || []) === 2;
+	NotifyCenter.aviso({ icon: { morte: '☠', mochila: '▣', parou: '⏸', buff: '⌛', pontos: '✦', missao: '⚔' }[tipo] || '•', title: 'Grupo', text: texto, cls: tipo === 'morte' ? '' : 'rank',
+		...(faz && !(tipo === 'morte' && longe) ? { button: faz[0], action: faz[1] } : {}) });
+	last = '';
+	pedir(janela()?.__active);
+}
 /** GrupoTroca: a conexão passou para `gid`. Os cartões ficam e só o "você" muda; o estado novo chega depois do mapa. */
 widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); avisarOuvintes(); } };
 /** Troca de personagem do grupo (#801): pede o estado na hora. */
@@ -551,6 +616,25 @@ for (let i = 0; i < TECLAS; i++) {
 	teclas.push(Hotkeys.register({ id: `grupo.membro${i + 1}`, label: `Jogar com o ${i + 1}º do grupo`, module: 'Grupo de personagens', group: 'personagem',
 		run: () => { const m = comFaltas(state)[i]; if (m && !m.falta && m[0] !== state.me && !m[11]) trocar(m[0], m[1]); } }));
 }
+// #1561: trocar pela ordem e voltar ao último; #1551 e #1554: lugares e composições; ordens rápidas. Tudo sem tecla padrão.
+let anterior = 0, euAgora = 0;
+aoMudar(() => { const me = state?.me || 0; if (me && me !== euAgora) { if (euAgora) anterior = euAgora; euAgora = me; } });
+const vizinho = passo => () => {
+	const g = (state?.g || []).filter(m => !m[11]), i = g.findIndex(m => m[0] === state?.me);
+	const m = g.length > 1 ? g[(i + passo + g.length) % g.length] : null;
+	if (m) trocar(m[0], m[1]);
+};
+const atalho = (id, label, run) => Hotkeys.register({ id: `grupo.${id}`, label, module: 'Grupo de personagens', group: 'personagem', run });
+atalho('proximo', 'Jogar com o próximo do grupo', vizinho(1));
+atalho('antes', 'Jogar com o anterior do grupo', vizinho(-1));
+atalho('ultimo', 'Voltar ao último personagem que você usou', () => { const m = state?.g?.find(x => x[0] === anterior); if (m && !m[11]) trocar(m[0], m[1]); });
+atalho('sozinho', 'Grupo: ir sozinho', irSozinho);
+atalho('chamar', 'Grupo: chamar todos', chamarTodos);
+atalho('alvo', 'Grupo: todos no meu alvo', () => acao('alvo'));
+atalho('segurar', 'Grupo: segurem a posição (liga e desliga)', () => acao('segurar'));
+atalho('arrumar', 'Grupo: arrumar as mochilas de todos', () => acao('arrumar'));
+const teclasComp = [];
+for (let i = 0; i < 6; i++) teclasComp.push(atalho(`comp${i + 1}`, `Usar a ${i + 1}ª composição do grupo`, async () => { if (!state?.cp) await pedir(true); const c = comps()[i]; if (c) usarComp(c[0]); }));
 addEventListener('ro-hotkey-changed', e => { if (String(e.detail?.id || '').startsWith('grupo.membro')) { last = ''; draw(); } });
 
 export default UIManager.addComponent(widget);

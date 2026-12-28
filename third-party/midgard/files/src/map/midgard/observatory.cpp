@@ -41,6 +41,7 @@
 #include "dungeon_motor.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
+#include "missao.hpp"
 
 namespace midgard {
 
@@ -250,6 +251,8 @@ void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount) {
 	const bool transfer = g_transfer_char != 0 && g_transfer_char == sd.status.char_id;
 	if (transfer)
 		g_transfer_char = 0;
+	if (!transfer && (log_type == LOG_TYPE_PICKDROP_MONSTER || log_type == LOG_TYPE_NPC))
+		missao_zeny(sd, amount);   // #1564: relatório da missão
 	if (amount != 0 && counts(sd))
 		add(sd, "zeny", transfer ? "bank" : type_name(log_type), g_zeny_source != nullptr ? g_zeny_source : script_source(sd, log_type), 1, amount);
 }
@@ -276,6 +279,8 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 		cozinha_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
 		alquimia_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
 	}
+	if (it != nullptr && (log_type == LOG_TYPE_PICKDROP_PLAYER || log_type == LOG_TYPE_PICKDROP_MONSTER || log_type == LOG_TYPE_MVP))
+		missao_item(sd, it->nameid, amount);
 	if (it == nullptr || amount == 0 || !counts(sd))
 		return;
 	switch (log_type) {
@@ -316,6 +321,7 @@ static void quest_exp(map_session_data& sd, uint64 base, uint64 job) {
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job) {
 	if (src == nullptr && !population_engine_is_population_pc(sd.id))
 		quest_exp(const_cast<map_session_data&>(sd), base, job);
+	missao_exp(sd, base, job);   // #1560, #1564
 	if (!counts(sd))
 		return;
 	const char* from = src != nullptr && src->type == BL_MOB ? "mob" : "other";
@@ -363,6 +369,7 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
 	if (!ignored) bossnia_kill(md, const_cast<map_session_data*>(sd));
 	if (sd == nullptr || ignored)
 		return;
+	missao_abate(*sd, md);   // #1564
 	if (!counts(*sd))
 		return;
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;

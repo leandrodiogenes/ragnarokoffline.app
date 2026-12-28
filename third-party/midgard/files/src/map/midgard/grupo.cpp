@@ -38,7 +38,11 @@
 #include "../autocaca/autocaca.hpp"
 #include "armario.hpp"
 #include "chefes.hpp"
+#include "grupo_extra.hpp"
+#include "grupo_interno.hpp"
+#include "lounge.hpp"
 #include "midgard.hpp"
+#include "missao.hpp"
 #include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
 
@@ -189,11 +193,14 @@ void avisar_widget(map_session_data* quem, const std::string& texto = "mudou");
 
 
 /// Modo do membro (#789), guardado no personagem (MG_GRUPO_MODO): o que ele faz quando você não o controla.
-enum e_modo : int32 { MODO_SEGUIR = 0, MODO_SOLO = 1, MODO_PARADO = 2 };
 int32 modo_de(map_session_data& s) {
 	const int64 v = pc_readglobalreg(&s, add_str("MG_GRUPO_MODO"));
 	return v >= MODO_SEGUIR && v <= MODO_PARADO ? static_cast<int32>(v) : MODO_SEGUIR;
 }
+/// "Segurem a posição" (#1561): chave do grupo -> ligado. Só enquanto o servidor roda.
+std::unordered_set<uint32> g_segura;
+/// Lugar de quem ainda está entrando no jogo (composição que chama quem falta, #1554).
+std::unordered_map<uint32, int32> g_chega;
 
 uint32 chave_de(const map_session_data& sd) {
 	auto it = g_de.find(sd.status.char_id);
@@ -209,11 +216,18 @@ uint32 segue_cid(map_session_data& s) {
 /// Quem `s` segue agora: o membro escolhido, se estiver no grupo, no mesmo mapa e de pé; senão quem tem a conexão. Dois que
 /// se seguem: o 2º (quem é seguido por quem ele segue) volta para você. nullptr = sem dono.
 map_session_data* seguido(map_session_data& s, map_session_data* dono) {
+	const int32 lugar = grupo_lugar(s);
+	if (lugar == LUGAR_MISSAO) {   // #1585: a equipe segue o capitão; ele não segue ninguém
+		map_session_data* cap = missao_capitao(s);
+		return cap != nullptr && cap != &s && cap->m == s.m && !pc_isdead(cap) && cap->state.active && cap->prev != nullptr ? cap : nullptr;
+	}
+	if (lugar != LUGAR_JUNTO && s.fd == 0)
+		return nullptr;   // descansando ou esperando: não segue ninguém
 	const uint32 alvo = segue_cid(s);
 	if (alvo == 0 || alvo == s.status.char_id || dono == nullptr || alvo == dono->status.char_id)
 		return dono;
 	map_session_data* m = map_charid2sd(static_cast<int32>(alvo));
-	if (m == nullptr || chave_de(*m) == 0 || chave_de(*m) != chave_de(s) || m->m != s.m || pc_isdead(m) || !m->state.active || m->prev == nullptr)
+	if (m == nullptr || chave_de(*m) == 0 || chave_de(*m) != chave_de(s) || (m->fd == 0 && grupo_lugar(*m) != LUGAR_JUNTO) || m->m != s.m || pc_isdead(m) || !m->state.active || m->prev == nullptr)
 		return dono;
 	if (m->fd == 0 && segue_cid(*m) == s.status.char_id)
 		return dono;   // um segue o outro: não andam em roda
@@ -275,6 +289,27 @@ void sair_do_grupo(uint32 cid) {
 	}
 }
 
+/// Põe um membro sem client perto de x,y (0,0 = qualquer ponto do mapa) e termina a chegada por ele.
+bool por_em(map_session_data& membro, int16 m, int16 x, int16 y) {
+	if (membro.fd != 0 || !membro.state.active || m < 0)
+		return false;
+	int16 px = x, py = y;
+	const bool perto = x > 0 && y > 0;
+	if (!map_search_freecell(nullptr, m, &px, &py, perto ? 2 : -1, perto ? 2 : -1, 1)) {
+		if (!perto)
+			return false;
+		px = x;
+		py = y;
+	}
+	if (membro.state.dead_sit == 2 && pc_setstand(&membro, true))   // sentado no lounge: levanta antes de ir
+		clif_standing(membro);
+	if (pc_setpos(&membro, map_id2index(m), px, py, CLR_TELEPORT) != SETPOS_OK)
+		return false;
+	if (membro.prev == nullptr)
+		clif_parse_LoadEndAck(0, &membro);
+	return membro.prev != nullptr;
+}
+
 /// Põe um membro sem client ao lado de `lider`. Personagem sem client não manda o "mapa carregado" (LoadEndAck):
 /// o servidor faz por ele, como o rAthena faz com as lojas do @autotrade.
 bool colocar(map_session_data& membro, map_session_data& lider) {
@@ -285,6 +320,8 @@ bool colocar(map_session_data& membro, map_session_data& lider) {
 		x = lider.x;
 		y = lider.y;
 	}
+	if (membro.state.dead_sit == 2 && pc_setstand(&membro, true))
+		clif_standing(membro);
 	if (pc_setpos(&membro, lider.mapindex, x, y, CLR_TELEPORT) != SETPOS_OK)
 		return false;
 	if (membro.prev == nullptr)
@@ -363,8 +400,6 @@ TIMER_FUNC(grupo_troca_timer) {
 		why = std::string(nxt->status.name) + " não é do seu grupo.";
 	if (why.empty() && (!nxt->state.pc_loaded || pc_isdead(nxt)))
 		why = std::string(nxt->status.name) + (pc_isdead(nxt) ? " está morto." : " ainda está carregando.");
-	if (why.empty() && nxt->m != cur->m)
-		why = "Os dois precisam estar no mesmo mapa (@grupo chamar).";
 	if (why.empty())
 		why = impedimento(*cur);
 	if (why.empty() && nxt->prev == nullptr && nxt->state.active)
@@ -383,11 +418,31 @@ TIMER_FUNC(grupo_troca_timer) {
 	// parado = para). Solo é independente: se caçava sozinho, continua (deixar um parado e trocar para outro que caça).
 	// Em cidade (zona segura, inclui o arpg_hub) a troca nunca deixa bot ligado; a fila do grupo só vai junto se estava
 	// andando (as viagens do próprio bot, como o preparo, contam como andando).
+	// #1553: quem está descansando ou em missão pode ser assumido onde está. O time que estava com você fica esperando ali
+	// (se defende, não sai do lugar) até você voltar ou chamar.
+	const int32 lnxt = grupo_lugar(*nxt);
+	const bool longe = lnxt == LUGAR_DESCANSO || lnxt == LUGAR_MISSAO;
+	for (map_session_data* s : grupo_todos(*cur)) {
+		if (longe && s != nxt && grupo_lugar(*s) == LUGAR_JUNTO) {
+			grupo_lugar_poe(*s, LUGAR_ESPERA);
+			if (s != cur)
+				autocaca_grupo_parar(s);   // o tique religa na guarda
+		} else if (lnxt == LUGAR_ESPERA && grupo_lugar(*s) == LUGAR_ESPERA) {
+			grupo_lugar_poe(*s, LUGAR_JUNTO);
+			if (s != nxt)
+				autocaca_grupo_parar(s);
+		}
+	}
+	if (nxt->state.dead_sit == 2 && pc_setstand(nxt, true))
+		clif_standing(*nxt);
+	lounge_solta(nxt->status.char_id);
 	const bool eu_cacando = autocaca_em_ciclo(static_cast<int32>(cur->status.char_id));
 	const map_data* nmd = map_getmapdata(nxt->m);
 	const bool cidade = nmd != nullptr && nmd->getMapFlag(MF_TOWN);
 	bool continua = false;
-	if ((modo_de(*nxt) == MODO_SEGUIR && !eu_cacando) || cidade)
+	if (lnxt == LUGAR_MISSAO)   // a missão segue: ele continua caçando, agora com você olhando
+		continua = autocaca_grupo_assumir(nxt, missao_capitao(*nxt) != nxt);
+	else if ((modo_de(*nxt) == MODO_SEGUIR && !eu_cacando) || cidade || lnxt != LUGAR_JUNTO)
 		autocaca_grupo_parar(nxt);
 	else
 		continua = autocaca_grupo_assumir(nxt, modo_de(*nxt) == MODO_SEGUIR && segue_cid(*nxt) != 0);
@@ -442,7 +497,7 @@ TIMER_FUNC(grupo_troca_timer) {
 		nxt->status.name, nxt->status.char_id);
 	if (pc_setpos(nxt, nxt->mapindex, nxt->x, nxt->y, CLR_OUTSIGHT) != SETPOS_OK)
 		ShowWarning("Midgard grupo: pc_setpos falhou depois da troca para %s.\n", nxt->status.name);
-	if (fila_grupo)
+	if (fila_grupo && nxt->m == cur->m)
 		autocaca_gfila_continuar(nxt);   // #842: o bot de quem você assume continua a fila do grupo (mesma parada, ou a próxima)
 	return 0;
 }
@@ -586,14 +641,31 @@ std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
 	return "";
 }
 
-int32 acao_chamar(map_session_data& sd, uint32 so = 0) {
+/// `todos` (o "Chamar todos"): também quem descansa ou espera. Sem isso, só quem já está com você (dungeons). Quem está em missão só
+/// vem se for chamado pelo nome (`so`).
+int32 acao_chamar(map_session_data& sd, uint32 so = 0, bool todos = true) {
 	int32 n = 0;
-	if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
-		for (uint32 cid : it->second)
-			if (map_session_data* s = map_charid2sd(cid); s != nullptr && s != &sd && s->fd == 0 && (so == 0 || cid == so)) {
-				autocaca_grupo_parar(s);
-				n += colocar(*s, sd) ? 1 : 0;
-			}
+	const std::vector<map_session_data*> grupo = grupo_todos(sd);
+	for (map_session_data* s : grupo) {
+		if (s == &sd || s->fd != 0 || (so != 0 && s->status.char_id != so))
+			continue;
+		const int32 lugar = grupo_lugar(*s);
+		if (so == 0 && (lugar == LUGAR_MISSAO || (!todos && lugar != LUGAR_JUNTO)))
+			continue;
+		n += grupo_trazer(sd, *s) ? 1 : 0;
+	}
+	if (todos && grupo_lugar(sd) != LUGAR_MISSAO)
+		grupo_lugar_poe(sd, LUGAR_JUNTO);   // você saiu do descanso com a turma: na próxima troca ele não volta sozinho para lá
+	return n;
+}
+/// "Ir sozinho" (#1551): quem está com você, ou esperando, vai descansar.
+int32 acao_sozinho(map_session_data& sd) {
+	int32 n = 0;
+	for (map_session_data* s : grupo_todos(sd))
+		if (s != &sd && s->fd == 0 && (grupo_lugar(*s) == LUGAR_JUNTO || grupo_lugar(*s) == LUGAR_ESPERA)) {
+			lounge_descansar(sd, *s);
+			++n;
+		}
 	return n;
 }
 
@@ -755,6 +827,10 @@ size_t acao_soltar(map_session_data& sd, const std::string& alvo) {
 	for (uint32 cid : sair) {
 		g_solto[cid] = { gettick(), static_cast<size_t>(std::find(salva.begin(), salva.end(), cid) - salva.begin()) };   // #1549: Desfazer
 		map_session_data* s = map_charid2sd(cid);
+		if (s != nullptr) {
+			missao_tira(*s, "saiu do grupo");
+			grupo_lugar_poe(*s, LUGAR_JUNTO);
+		}
 		if (s != nullptr && s->status.party_id != 0 && s->status.party_id == sd.status.party_id)
 			party_leave(*s, false);   // #802: solto do grupo, sai da party dele também
 		tirar_do_jogo(cid);
@@ -922,8 +998,9 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		g += std::string(g.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
 			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
-			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(modo_de(*s)) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
-			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(segue_cid(*s)) + "," + mochila(*s) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
+			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(missao_modo(*s, modo_de(*s))) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
+			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
+			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
 	}
 	if (conta)
 		ler_contas();   // lista completa (janela aberta): relê as contas ligadas; Ligar/Desligar mudam elas na seleção, no char-server
@@ -968,7 +1045,9 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0))   // #864
 		+ ",\"revive\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_REVIVE")) ? 1 : 0)   // #869
 		+ ",\"loot\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMLOOT")) ? 0 : 1)   // #1548
-		+ ",\"lootc\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_LOOTCHEFE")) ? 1 : 0) + "}}";
+		+ ",\"lootc\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_LOOTCHEFE")) ? 1 : 0)   // #1551 em diante: segurar, avisos desligados e as opções das missões
+		+ ",\"segura\":" + std::to_string(g_segura.count(chave_de(sd)) ? 1 : 0) + ",\"avisos\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_AVISOS")))
+		+ missao_opcoes_json() + "},\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -991,6 +1070,19 @@ TIMER_FUNC(grupo_colocar_timer) {
 		return 0;
 	}
 	g_espera.erase(s->status.char_id);
+	if (const auto ch = g_chega.find(s->status.char_id); ch != g_chega.end()) {   // #1554: a composição disse onde ele fica
+		grupo_lugar_poe(*s, ch->second);
+		g_chega.erase(ch);
+	}
+	int32 lugar = grupo_lugar(*s);
+	if (lugar == LUGAR_ESPERA || (lugar == LUGAR_MISSAO && missao_id(*s) == 0))
+		grupo_lugar_poe(*s, lugar = lugar == LUGAR_ESPERA ? LUGAR_JUNTO : LUGAR_DESCANSO);
+	if (lugar == LUGAR_DESCANSO || lugar == LUGAR_MISSAO) {   // #1551: o lugar é lembrado; a missão leva daqui
+		if (!lounge_por(*lider, *s))
+			colocar(*s, *lider);
+		avisar_widget(lider, std::string("ok ") + s->status.name + (lugar == LUGAR_MISSAO ? " voltou para a missão." : " entrou e foi descansar."));
+		return 0;
+	}
 	const bool perto = colocar(*s, *lider);
 	avisar_widget(lider, std::string(perto ? "ok " : "erro ") + s->status.name
 		+ (perto ? " entrou ao seu lado." : " entrou, mas não consegui pôr ao seu lado: use ⤓ para chamar."));
@@ -1068,6 +1160,45 @@ std::unordered_map<uint32, t_tick> g_longe;
 constexpr int32 LONGE_CELULAS = 16;   // fora da tela, mais ou menos
 constexpr t_tick LONGE_MS = 4000;
 
+}  // namespace
+
+void grupo_cuidar(map_session_data& s, map_session_data& guia, int32 modo) {
+	const uint32 cid = s.status.char_id;
+	if (s.m != guia.m) {
+		autocaca_grupo_parar(&s);
+		colocar(s, guia);
+		g_longe.erase(cid);
+		return;
+	}
+	// Seguir e ficou longe (preso atrás de algo, caminho que não fecha) por uns segundos: vem para o lado de quem ele segue
+	// (você ou, no subgrupo #803, o membro escolhido).
+	map_session_data* perto = seguido(s, &guia);
+	if (perto == nullptr)
+		perto = &guia;
+	if (modo == MODO_SEGUIR && distance_bl(&s, perto) > LONGE_CELULAS) {
+		auto [it, novo] = g_longe.try_emplace(cid, gettick());
+		if (!novo && DIFF_TICK(gettick(), it->second) >= LONGE_MS) {
+			autocaca_grupo_parar(&s);
+			colocar(s, *perto);
+			g_longe.erase(cid);
+			return;
+		}
+	} else {
+		g_longe.erase(cid);
+	}
+	if (modo == MODO_PARADO) {
+		if (autocaca_is_hunting(cid))
+			autocaca_grupo_parar(&s);
+		return;
+	}
+	if (autocaca_is_hunting(cid) || autocaca_grupo_cacar(&s, modo == MODO_SEGUIR))
+		return;
+	if (modo == MODO_SEGUIR)
+		andar_ate(s, *perto);   // cidade ou mapa sem grade: o bot não caça, mas ele vem junto
+}
+
+namespace {
+
 /// Tique do grupo (#789), a cada 1 s: cada membro sem client faz o que o modo dele manda.
 ///   Seguir: Auto Caça com "seguir" (fora da luta fica perto de você); em cidade, só anda atrás.
 ///   Solo: Auto Caça livre no mapa. Parado: fica onde está.
@@ -1084,7 +1215,7 @@ TIMER_FUNC(grupo_tick) {
 		const bool revive = dmd != nullptr && dmd->getMapFlag(MF_TOWN) && pc_readaccountreg(dono, add_str("#MG_GRUPO_REVIVE")) != 0;
 		for (uint32 cid : membros) {
 			map_session_data* s = map_charid2sd(cid);
-			if (revive && s != nullptr && s != dono && s->fd == 0 && s->state.active && pc_isdead(s) && !g_espera.count(cid)) {
+			if (revive && s != nullptr && s != dono && s->fd == 0 && s->state.active && pc_isdead(s) && !g_espera.count(cid) && grupo_lugar(*s) == LUGAR_JUNTO) {
 				autocaca_grupo_parar(s);
 				status_revive(s, 100, 100, 0);
 				colocar(*s, *dono);
@@ -1092,7 +1223,7 @@ TIMER_FUNC(grupo_tick) {
 				avisar_widget(dono, std::string("ok ") + s->status.name + " ressuscitou e veio para o seu lado.");
 				continue;
 			}
-			if (s == nullptr || s == dono || s->fd != 0 || !s->state.active || pc_isdead(s) || g_espera.count(cid))
+			if (s == nullptr || s == dono || s->fd != 0 || !s->state.active || g_espera.count(cid) || (pc_isdead(s) && grupo_lugar(*s) != LUGAR_DESCANSO))
 				continue;
 			// Teleportado (Asa, habilidade, portal) e sem client para dizer "cheguei": fica fora do mapa, invisível e
 			// "entrando no mapa" para a troca. O servidor termina a chegada por ele.
@@ -1101,37 +1232,24 @@ TIMER_FUNC(grupo_tick) {
 					clif_parse_LoadEndAck(0, s);
 				continue;
 			}
-			const int32 modo = modo_de(*s);
-			if (s->m != dono->m) {
-				autocaca_grupo_parar(s);
-				colocar(*s, *dono);
-				g_longe.erase(cid);
+			const int32 lugar = grupo_lugar(*s);
+			if (lugar == LUGAR_MISSAO)
+				continue;   // missao_tique
+			if (lugar == LUGAR_DESCANSO) {
+				lounge_cuidar(*dono, *s);
 				continue;
 			}
-			// Seguir e ficou longe (preso atrás de algo, caminho que não fecha) por uns segundos: vem para o lado de quem ele segue
-			// (você ou, no subgrupo #803, o membro escolhido).
-			map_session_data* guia = seguido(*s, dono);
-			if (modo == MODO_SEGUIR && distance_bl(s, guia) > LONGE_CELULAS) {
-				auto [it, novo] = g_longe.try_emplace(cid, gettick());
-				if (!novo && DIFF_TICK(gettick(), it->second) >= LONGE_MS) {
-					autocaca_grupo_parar(s);
-					colocar(*s, *dono);
-					g_longe.erase(cid);
-					continue;
-				}
-			} else {
-				g_longe.erase(cid);
-			}
-			if (modo == MODO_PARADO) {
-				if (autocaca_is_hunting(cid))
-					autocaca_grupo_parar(s);
+			if (lugar == LUGAR_ESPERA || (g_segura.count(chave) && s->m == dono->m)) {   // #1553, #1561: fica ali e se defende
+				if (!autocaca_is_hunting(cid))
+					autocaca_grupo_guardar(s);
 				continue;
 			}
-			if (autocaca_is_hunting(cid) || autocaca_grupo_cacar(s, modo == MODO_SEGUIR))
-				continue;
-			if (modo == MODO_SEGUIR)
-				andar_ate(*s, *guia);   // cidade ou mapa sem grade: o bot não caça, mas ele vem junto
+			grupo_cuidar(*s, *dono, modo_de(*s));
 		}
+		if (dono->state.active && grupo_lugar(*dono) == LUGAR_DESCANSO && dono->m != lounge_mapa(*dono))
+			grupo_lugar_poe(*dono, LUGAR_JUNTO);   // saiu do lounge com você: já não está descansando
+		missao_tique(*dono);
+		extra_tique(*dono);
 		cuidar_party(*dono, membros);
 	}
 	return 0;
@@ -1407,15 +1525,82 @@ map_session_data* grupo_conexao_de(const map_session_data& sd) {
 	return chave != 0 ? com_conexao(chave) : nullptr;
 }
 
-std::vector<map_session_data*> grupo_membros(map_session_data& sd) {
+std::vector<map_session_data*> grupo_membros(map_session_data& sd) {   // #1551: só quem está com você
 	std::vector<map_session_data*> v{ &sd };
-	if (const auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
-		for (const uint32 cid : it->second)
-			if (map_session_data* s = map_charid2sd(cid); s != nullptr && s != &sd)
-				v.push_back(s);
+	for (map_session_data* s : grupo_todos(sd))
+		if (s != &sd && (s->fd > 0 || grupo_lugar(*s) == LUGAR_JUNTO))
+			v.push_back(s);
 	return v;
 }
-int32 grupo_chamar(map_session_data& sd) { return acao_chamar(sd); }
+int32 grupo_chamar(map_session_data& sd) { return acao_chamar(sd, 0, false); }
+
+// ---------------------------------------------------------------- grupo_interno.hpp
+int32 grupo_lugar(map_session_data& s) {
+	const int64 v = pc_readglobalreg(&s, add_str("MG_GRUPO_LUGAR"));
+	return v >= LUGAR_JUNTO && v <= LUGAR_ESPERA ? static_cast<int32>(v) : LUGAR_JUNTO;
+}
+void grupo_lugar_poe(map_session_data& s, int32 lugar) {
+	if (grupo_lugar(s) == lugar)
+		return;
+	pc_setglobalreg(&s, add_str("MG_GRUPO_LUGAR"), lugar);
+	g_longe.erase(s.status.char_id);
+	if (lugar != LUGAR_DESCANSO)
+		lounge_solta(s.status.char_id);
+}
+int32 grupo_modo(map_session_data& s) { return modo_de(s); }
+std::vector<map_session_data*> grupo_todos(const map_session_data& sd) {
+	std::vector<map_session_data*> v;
+	if (const auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+		for (const uint32 cid : it->second)
+			if (map_session_data* s = map_charid2sd(static_cast<int32>(cid)); s != nullptr)
+				v.push_back(s);
+	if (v.empty())
+		v.push_back(const_cast<map_session_data*>(&sd));
+	return v;
+}
+map_session_data* grupo_achar(const map_session_data& sd, uint32 cid) {
+	for (map_session_data* s : grupo_todos(sd))
+		if (s->status.char_id == cid)
+			return s;
+	return nullptr;
+}
+bool grupo_por_em(map_session_data& s, int16 m, int16 x, int16 y) { return por_em(s, m, x, y); }
+bool grupo_chegando(const map_session_data& s) { return g_espera.count(s.status.char_id) > 0; }
+void grupo_aviso(map_session_data* dono, const std::string& texto) { avisar_widget(dono, texto); }
+void grupo_notifica(map_session_data* dono, const char* tipo, uint32 cid, const std::string& texto) {
+	static const char* const TIPOS[] = { "morte", "mochila", "parou", "buff", "pontos", "missao" };
+	if (dono == nullptr || dono->fd <= 0)
+		return;
+	for (int32 i = 0; i < 6; ++i)
+		if (strcmp(TIPOS[i], tipo) == 0 && (pc_readaccountreg(dono, add_str("#MG_GRUPO_AVISOS")) >> i & 1))
+			return;   // desligado nas opções
+	avisar_widget(dono, std::string("aviso ") + tipo + " " + std::to_string(cid) + " " + texto);
+}
+bool grupo_calado(const char* tipo, uint32 cid, int64 ms) {
+	static std::unordered_map<std::string, t_tick> quando;
+	const std::string k = std::string(tipo) + std::to_string(cid);
+	const auto it = quando.find(k);
+	if (it != quando.end() && DIFF_TICK(gettick(), it->second) < ms)
+		return true;
+	quando[k] = gettick();
+	return false;
+}
+std::string grupo_jesc(const char* s) { return jesc(s); }
+std::vector<uint32> grupo_cids(const std::string& txt) { return ler_cids(txt); }
+size_t grupo_entrar(map_session_data& sd, const std::vector<uint32>& cids, int32 lugar) {
+	for (const uint32 cid : cids)
+		g_chega[cid] = lugar;
+	return por_na_fila(sd, cids, false);
+}
+bool grupo_trazer(map_session_data& dono, map_session_data& s) {
+	if (s.fd != 0 || !s.state.active)
+		return false;
+	missao_tira(s, "foi chamado por você");
+	lounge_solta(s.status.char_id);
+	grupo_lugar_poe(s, LUGAR_JUNTO);
+	autocaca_grupo_parar(&s);
+	return colocar(s, dono);
+}
 
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
@@ -1717,7 +1902,32 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		}
 	} else if (verbo == "chamar") {
 		const uint32 so = alvo.empty() ? 0 : std::strtoul(alvo.c_str(), nullptr, 10);
-		out = "ok|" + std::to_string(acao_chamar(*sd, so)) + " ao seu lado.";
+		const int32 n = acao_chamar(*sd, so);
+		out = n > 0 ? "ok|" + std::to_string(n) + " ao seu lado." : "err|Ninguém para chamar.";
+	} else if (verbo == "sozinho") {   // #1551
+		const int32 n = acao_sozinho(*sd);
+		out = n > 0 ? "ok|" + std::to_string(n) + (n == 1 ? " foi descansar." : " foram descansar.") : "err|Ninguém está com você.";
+	} else if (verbo == "descansar" && !alvo.empty()) {
+		int32 n = 0;
+		for (const uint32 cid : ler_cids(alvo))
+			if (map_session_data* s = grupo_achar(*sd, cid); s != nullptr && s != sd && s->fd == 0) {
+				lounge_descansar(*sd, *s);
+				++n;
+			}
+		out = n > 0 ? std::string("ok|") + (n == 1 ? "Foi descansar." : std::to_string(n) + " foram descansar.") : "err|Escolha outro personagem do grupo.";
+	} else if (verbo == "segurar") {   // #1561
+		const uint32 chave = chave_de(*sd);
+		const bool liga = alvo.empty() ? !g_segura.count(chave) : alvo != "0";
+		if (chave != 0 && liga)
+			g_segura.insert(chave);
+		else
+			g_segura.erase(chave);
+		for (map_session_data* s : grupo_todos(*sd))
+			if (s != sd && s->fd == 0 && grupo_lugar(*s) == LUGAR_JUNTO)
+				autocaca_grupo_parar(s);   // o tique religa do jeito novo
+		out = liga ? "ok|Segurando a posição: ficam onde estão e só se defendem." : "ok|Livres: cada um volta ao seu modo.";
+	} else if (missao_verbo(*sd, verbo, alvo, out) || lounge_verbo(*sd, verbo, alvo, out) || extra_verbo(*sd, verbo, alvo, out)) {
+		// missões, tempo e composições (missao.cpp), lounge (lounge.cpp), itens, levantar, ordens e visão geral (grupo_extra.cpp)
 	} else if (verbo == "desligar" && !alvo.empty()) {
 		std::string nome;
 		const std::string why = acao_desligar(*sd, alvo, nome);
@@ -1958,6 +2168,12 @@ map_session_data* grupo_loot(const mob_data& md, map_session_data* quem) {
 	if (!mvp && !is_chefe(*md.db))
 		return nullptr;
 	map_session_data* dono = grupo_conexao_de(*quem);
+	if (grupo_lugar(*quem) == LUGAR_MISSAO)   // #1586: na missão o loot é do capitão, com o bônus dele
+		if (map_session_data* cap = missao_capitao(*quem); cap != nullptr) {
+			if (cap->m != md.m || cap->prev == nullptr || pc_isdead(cap))
+				return nullptr;
+			return cap;
+		}
 	if (dono == nullptr || dono->m != md.m || !dono->state.active || dono->prev == nullptr || pc_isdead(dono))
 		return nullptr;
 	if (pc_readaccountreg(dono, add_str("#MG_GRUPO_SEMLOOT")) != 0 || (!mvp && pc_readaccountreg(dono, add_str("#MG_GRUPO_LOOTCHEFE")) == 0))

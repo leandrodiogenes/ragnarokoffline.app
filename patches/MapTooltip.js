@@ -26,6 +26,8 @@ const MapTooltip = createTip('map', { selector: '[data-tip-map]', idOf: n => n.d
 const want = id => () => MapTooltip.showing(id);
 const info = id => WorldData.mapInfo(id);
 const detail = id => WorldData.mapDetail(id, want(id));
+/** Para quem é a conta de nível: opts.me = { lv, nome } (quem vai na missão, #1564) ou você. */
+const quem = ctx => ctx?.opts?.me || WorldData.me();
 
 MapTooltip.addSection({ id: 'head', order: 0, label: 'Cabeçalho', provider: 'base', render(id, ctx) {
 	const h = el('div', 'h'), n = el('div', 'n'), title = WorldData.title(id), label = ctx.opts.label;
@@ -55,10 +57,10 @@ MapTooltip.addChip({ id: 'mvp', order: 50, label: 'MVP', provider: 'base', rende
 	const m = info(id);
 	return m?.mvp ? [[m.mvp > 1 ? `MVP ×${m.mvp}` : 'MVP', 'mvp']] : null;
 } });
-MapTooltip.addChip({ id: 'level', order: 60, label: 'Nível perto do seu', provider: 'base', render(id) {
-	const m = info(id), me = WorldData.me();
+MapTooltip.addChip({ id: 'level', order: 60, label: 'Nível perto do seu', provider: 'base', render(id, ctx) {
+	const m = info(id), me = quem(ctx);
 	if (!m?.tot || !m.lvAvg || !me.lv) return null;
-	return m.lvAvg > me.lv + ABOVE ? [[`perigoso: +${m.lvAvg - me.lv} níveis`, 'no']] : m.lvAvg < me.lv - BELOW ? [['fácil demais: EXP baixa', '']] : [['perto do seu nível', 'here']];
+	return m.lvAvg > me.lv + ABOVE ? [[`perigoso: +${m.lvAvg - me.lv} níveis`, 'no']] : m.lvAvg < me.lv - BELOW ? [['fácil demais: EXP baixa', '']] : [[me.nome ? 'perto do nível dele' : 'perto do seu nível', 'here']];
 } });
 MapTooltip.addSection({ id: 'marks', order: 10, label: 'Marcados na região (mapa-múndi)', provider: 'AtlasMundo', render(id, ctx) {
 	const list = ctx.opts.marks;
@@ -122,10 +124,10 @@ MapTooltip.addSection({ id: 'mobs', order: 20, label: 'Monstros', provider: 'Atl
 	return s;
 } });
 MapTooltip.addSection({ id: 'you', order: 30, label: 'Para você (no Shift)', provider: 'base', render(id, ctx) {
-	const m = info(id), me = WorldData.me();
+	const m = info(id), me = quem(ctx);
 	if (!ctx.full || !m?.tot || !me.lv) return null;
-	const s = section('Para você', `Nv ${me.lv}`), g = el('div', 'you');
-	const fit = m.lvAvg > me.lv + ABOVE ? ['bad', `perigoso: média ${m.lvAvg - me.lv} níveis acima`] : m.lvAvg < me.lv - BELOW ? ['warn', 'fácil demais: EXP baixa'] : ['ok', 'perto do seu nível'];
+	const s = section(me.nome ? `Para ${me.nome}` : 'Para você', `Nv ${me.lv}`), g = el('div', 'you');
+	const fit = m.lvAvg > me.lv + ABOVE ? ['bad', `perigoso: média ${m.lvAvg - me.lv} níveis acima`] : m.lvAvg < me.lv - BELOW ? ['warn', 'fácil demais: EXP baixa'] : ['ok', me.nome ? 'perto do nível dele' : 'perto do seu nível'];
 	g.append(el('span', '', 'Nível dos monstros'), el('b', fit[0], fit[1]));
 	s.append(g);
 	return s;

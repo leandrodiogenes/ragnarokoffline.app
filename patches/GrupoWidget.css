@@ -145,3 +145,16 @@
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}
+
+/* #1551: lugar do membro. O selo ocupa o espaço do botão de modo (mesma altura): o cartão não muda de tamanho nem de posição */
+#GrupoWidget .gw-m.missao .gw-modo.lugar{color:var(--ui-info);border-color:color-mix(in srgb,var(--ui-info) 45%,transparent)}
+#GrupoWidget .gw-m.espera .gw-modo.lugar{color:var(--ui-warn);border-color:color-mix(in srgb,var(--ui-warn) 45%,transparent)}
+#GrupoWidget .gw-m.descanso > :not(.gw-l1){opacity:.5}
+#GrupoWidget .gw-m.missao:not(.me){box-shadow:inset 0 3px 0 var(--ui-info)}
+#GrupoWidget.compact .gw-modo.lugar .tx{display:none}
+/* cabeçalho: Composições, Ir sozinho e Chamar todos. Deitada e normal, com texto; nas outras, só o desenho */
+#GrupoWidget .gw-bar button:disabled{opacity:.4;cursor:default;background:transparent;border-color:transparent}
+#GrupoWidget .gw-bar .tx{display:none}
+#GrupoWidget.horiz:not(.compact) .gw-bar button.txt{width:auto;padding:0 9px}
+#GrupoWidget.horiz:not(.compact) .gw-bar .tx{display:inline}
+#GrupoWidget.compact:not(.horiz) .gw-bar b{display:none}

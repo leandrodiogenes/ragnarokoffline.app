@@ -529,3 +529,11 @@
 #CacadasWindow .cw-fr-own .ui-num { height: 26px; }
 #CacadasWindow .cw-fr-own .ui-num output { display: grid; place-items: center; width: 30px; font-variant-numeric: tabular-nums; }
 #CacadasWindow .cw-fr-own small { color: var(--ui-tx-3); }
+
+/* #1552: quem vai, no diálogo do Ir caçar; #1564: mandar uma equipe, ao lado do botão da caça com o bot */
+.cw-go-quem{display:flex;align-items:center;gap:10px;margin:2px 0 8px;color:var(--ui-tx-2)}
+.cw-hunt-go{display:inline-flex;gap:6px;align-items:center}
+#CacadasWindow .cw-fila:not(.todas) .cw-hunt-go{margin-left:auto}
+#CacadasWindow .cw-fila.todas .cw-hunt-go .cw-btn{min-width:0;padding-left:9px;padding-right:9px;white-space:nowrap}
+#CacadasWindow .cw-fila-l{grid-template-columns:112px minmax(0,1fr) auto}
+#CacadasWindow .cw-fila-l > span:not(.cw-hunt-go){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

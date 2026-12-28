@@ -67,6 +67,8 @@
 #include "banco.hpp"
 #include "arsenal.hpp"
 #include "legacy.hpp"
+#include "lounge.hpp"
+#include "missao.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
 
@@ -1075,6 +1077,43 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`mapa`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 62, "Grupo: missoes, tempo por dia, composicoes e lounge", {   // missao.hpp e lounge.hpp (epico 95); principal = conta principal
+			"CREATE TABLE IF NOT EXISTS `midgard_missao` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `principal` int unsigned NOT NULL,"
+			" `equipe` varchar(600) NOT NULL,"
+			" `nomes` varchar(400) NOT NULL,"
+			" `cids` varchar(200) NOT NULL,"
+			" `spec` text NOT NULL,"
+			" `inicio` bigint NOT NULL,"
+			" `fim` bigint NOT NULL,"
+			" `motivo` varchar(120) NOT NULL,"
+			" `dados` mediumtext NOT NULL,"
+			" PRIMARY KEY (`id`), KEY `principal` (`principal`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_missao_tempo` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `saldo` bigint NOT NULL,"
+			" `dia` bigint NOT NULL,"
+			" PRIMARY KEY (`char_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_grupo_comp` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `principal` int unsigned NOT NULL,"
+			" `ord` int NOT NULL,"
+			" `nome` varchar(60) NOT NULL,"
+			" `dados` text NOT NULL,"
+			" PRIMARY KEY (`id`), KEY `principal` (`principal`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_lounge` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `principal` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL,"
+			" `x` smallint NOT NULL, `y` smallint NOT NULL, `rx` tinyint NOT NULL, `ry` tinyint NOT NULL,"
+			" `poses` tinyint NOT NULL, `dir` tinyint NOT NULL,"
+			" PRIMARY KEY (`id`), KEY `principal` (`principal`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1429,6 +1468,8 @@ void init() {
 	ferreiro_init();  // Ferreiro (épico 88): depois das caixas, de onde tira peças, e do Editor de NPCs, onde põe o ferreiro
 	tecelao_init();  // Tecelão (épico 91): depois do Editor de NPCs, onde põe o tecelão, e do de itens
 	banco_init();  // Banco de itens (épico 82): lê os scripts de NPC num thread
+	missao_init();  // Missões, composições e lounge do Grupo (épico 95): só lê o banco
+	lounge_init();
 	armario_init();  // Armário de visuais (épico 69): só lê o banco
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
@@ -1468,6 +1509,7 @@ void final() {
 	caixa_final();
 	caixas_final();
 	mercado_final();
+	missao_final();
 	armario_final();
 	banco_final();
 	itemedit_final();

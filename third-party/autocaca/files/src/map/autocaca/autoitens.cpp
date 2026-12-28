@@ -600,7 +600,10 @@ bool shown(map_session_data* sd, const s_storage* stor) {
 		|| (stor == &sd->premiumStorage && sd->state.storage_flag == 3);
 }
 
-int32 put_into(map_session_data* sd, s_storage* stor, int32 idx, int32 amount) {
+/// `cofre` = de quem e o armazem (#1559): o membro sem client guarda na Kafra de quem tem a conexao. nullptr = dele mesmo.
+int32 put_into(map_session_data* sd, s_storage* stor, int32 idx, int32 amount, map_session_data* cofre = nullptr) {
+	if (cofre == nullptr)
+		cofre = sd;
 	if (sd == nullptr || stor == nullptr || idx < 0 || idx >= MAX_INVENTORY)
 		return 1;
 	item* it = &sd->inventory.u.items_inventory[idx];
@@ -642,15 +645,17 @@ int32 put_into(map_session_data* sd, s_storage* stor, int32 idx, int32 amount) {
 		stor->amount++;
 	}
 	stor->dirty = true;
-	if (shown(sd, stor)) {
-		clif_storageitemadded(sd, &stor->u.items_storage[slot], slot, amount);
-		clif_updatestorageamount(*sd, stor->amount, stor->max_amount);
+	if (shown(cofre, stor)) {
+		clif_storageitemadded(cofre, &stor->u.items_storage[slot], slot, amount);
+		clif_updatestorageamount(*cofre, stor->amount, stor->max_amount);
 	}
 	pc_delitem(sd, idx, amount, 0, 4, LOG_TYPE_STORAGE);
 	return 0;
 }
 
-int32 take_from(map_session_data* sd, s_storage* stor, int32 sidx, int32 amount) {
+int32 take_from(map_session_data* sd, s_storage* stor, int32 sidx, int32 amount, map_session_data* cofre = nullptr) {
+	if (cofre == nullptr)
+		cofre = sd;
 	if (sd == nullptr || stor == nullptr)
 		return 1;
 	if (sidx < 0 || sidx >= std::min<int32>(stor->max_amount, MAX_STORAGE) || stor->u.items_storage[sidx].nameid == 0
@@ -664,15 +669,15 @@ int32 take_from(map_session_data* sd, s_storage* stor, int32 sidx, int32 amount)
 	item& s = stor->u.items_storage[sidx];
 	s.amount -= amount;
 	stor->dirty = true;
-	const bool vis = shown(sd, stor);
+	const bool vis = shown(cofre, stor);
 	if (s.amount <= 0) {
 		memset(&s, 0, sizeof(s));
 		stor->amount--;
 		if (vis)
-			clif_updatestorageamount(*sd, stor->amount, stor->max_amount);
+			clif_updatestorageamount(*cofre, stor->amount, stor->max_amount);
 	}
 	if (vis)
-		clif_storageitemremoved(*sd, sidx, amount);
+		clif_storageitemremoved(*cofre, sidx, amount);
 	return 0;
 }
 
@@ -787,8 +792,8 @@ int32 inv_have(map_session_data* sd, int32 id) {
 struct Task { StoreRule r; std::vector<int32> chain; size_t at; bool store, restock; };
 
 /// Trabalho de uma conta que espera uma pagina chegar do char-server.
-struct Job { std::vector<Task> tasks; int32 waiting; t_tick since; int32 stored, restocked; };
-std::map<uint32, Job> g_jobs;  // por account_id
+struct Job { std::vector<Task> tasks; int32 waiting; t_tick since; int32 stored, restocked; uint32 quem = 0; };   // quem: char_id de quem guarda
+std::map<uint32, Job> g_jobs;  // por account_id do cofre
 
 /// O armazem da pagina, se ja esta em memoria (principal, ou a extra carregada agora).
 s_storage* page_storage(map_session_data* sd, int32 page) {
@@ -801,7 +806,7 @@ s_storage* page_storage(map_session_data* sd, int32 page) {
 }
 
 /// Aplica as tarefas que estao nesta pagina. Avanca as que precisam da pagina seguinte.
-void run_page(map_session_data* sd, s_storage* stor, int32 page, std::vector<Task>& tasks, int32& stored, int32& restocked) {
+void run_page(map_session_data* sd, map_session_data* cofre, s_storage* stor, int32 page, std::vector<Task>& tasks, int32& stored, int32& restocked) {
 	const int32 max = std::min<int32>(stor->max_amount, MAX_STORAGE);
 	for (Task& t : tasks) {
 		if (t.at >= t.chain.size() || t.chain[t.at] != page)
@@ -817,7 +822,7 @@ void run_page(map_session_data* sd, s_storage* stor, int32 page, std::vector<Tas
 				if (static_cast<int32>(it.nameid) != r.id || it.equip || it.amount <= 0)
 					continue;
 				const int32 n = std::min(left, static_cast<int32>(it.amount));
-				const int32 res = put_into(sd, stor, i, n);
+				const int32 res = put_into(sd, stor, i, n, cofre);
 				if (res == 2) {
 					full = true;  // pagina cheia / pilha no limite: tenta a proxima
 					break;
@@ -841,7 +846,7 @@ void run_page(map_session_data* sd, s_storage* stor, int32 page, std::vector<Tas
 				if (static_cast<int32>(it.nameid) != r.id || it.amount <= 0)
 					continue;
 				const int32 n = std::min(need, static_cast<int32>(it.amount));
-				if (take_from(sd, stor, i, n) != 0) {
+				if (take_from(sd, stor, i, n, cofre) != 0) {
 					bagfull = true;  // mochila sem espaco/peso: para de vez
 					break;
 				}
@@ -858,13 +863,13 @@ void run_page(map_session_data* sd, s_storage* stor, int32 page, std::vector<Tas
 		else
 			t.at = t.chain.size();
 	}
-	if (stor == &sd->premiumStorage && stor->dirty)
-		storage_premiumStorage_save(sd);
+	if (stor == &cofre->premiumStorage && stor->dirty)
+		storage_premiumStorage_save(cofre);
 }
 
 /// Segue o trabalho: tudo que esta em memoria roda agora; a primeira pagina que falta e pedida
 /// ao char-server (o resto continua quando ela chegar). Devolve a pagina pedida (0 = terminou).
-int32 continue_job(map_session_data* sd, std::vector<Task>& tasks, int32& stored, int32& restocked) {
+int32 continue_job(map_session_data* sd, map_session_data* cofre, std::vector<Task>& tasks, int32& stored, int32& restocked) {
 	for (int32 guard = 0; guard < MAX_PAGES * 4; ++guard) {
 		int32 page = 0;
 		for (const Task& t : tasks)
@@ -874,14 +879,14 @@ int32 continue_job(map_session_data* sd, std::vector<Task>& tasks, int32& stored
 			}
 		if (page == 0)
 			return 0;
-		if (s_storage* stor = page_storage(sd, page)) {
-			run_page(sd, stor, page, tasks, stored, restocked);
+		if (s_storage* stor = page_storage(cofre, page)) {
+			run_page(sd, cofre, stor, page, tasks, stored, restocked);
 			continue;
 		}
 		// Com uma pagina extra aberta na tela, o espaco dela esta ocupado: tenta no proximo ciclo.
-		if (sd->state.storage_flag == 3)
+		if (cofre->state.storage_flag == 3)
 			return 0;
-		if (!intif_storage_request(sd, TABLE_STORAGE, static_cast<uint8>(page - 1), STOR_MODE_ALL))
+		if (!intif_storage_request(cofre, TABLE_STORAGE, static_cast<uint8>(page - 1), STOR_MODE_ALL))
 			return 0;
 		return page;
 	}
@@ -903,6 +908,7 @@ bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
 		return false;  // nao foi o Auto Store que pediu: o rAthena abre normalmente
 	Job job = std::move(j->second);
 	g_jobs.erase(j);
+	map_session_data* quem = job.quem == 0 || job.quem == sd->status.char_id ? sd : map_charid2sd(static_cast<int32>(job.quem));
 	// O jogador abriu outra pagina enquanto isto vinha: nao pisa nela (tenta no proximo ciclo).
 	if (sd->state.storage_flag == 3)
 		return true;
@@ -915,10 +921,14 @@ bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
 	const char* prev = g_mod;
 	g_mod = MOD_STORE;
 	const int32 st0 = job.stored, rs0 = job.restocked;
-	run_page(sd, ps, p->stor_id + 1, job.tasks, job.stored, job.restocked);
-	const int32 wait = continue_job(sd, job.tasks, job.stored, job.restocked);
+	if (quem == nullptr || (quem != sd && !midgard::grupo_mesmo(*sd, *quem))) {   // saiu do jogo enquanto a pagina vinha
+		g_mod = prev;
+		return true;
+	}
+	run_page(quem, sd, ps, p->stor_id + 1, job.tasks, job.stored, job.restocked);
+	const int32 wait = continue_job(quem, sd, job.tasks, job.stored, job.restocked);
 	g_mod = prev;
-	if (job.stored > st0 || job.restocked > rs0) {
+	if (quem == sd && (job.stored > st0 || job.restocked > rs0)) {
 		char msg[CHAT_SIZE_MAX];
 		safesnprintf(msg, sizeof(msg), "Auto Store: guardou %d, repos %d (paginas extras).", job.stored - st0, job.restocked - rs0);
 		clif_displaymessage(sd->fd, msg);
@@ -949,17 +959,19 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 		g_mod = MOD;
 		return false;
 	}
-	if (!midgard::grupo_kafra_livre(*sd)) {  // #796: a Kafra da conta principal e de quem tem a conexao
+	// #796, #1559: a Kafra da conta principal e de quem tem a conexao; o membro sem client guarda nela.
+	map_session_data* cofre = midgard::grupo_kafra_livre(*sd) ? sd : midgard::grupo_conexao_de(*sd);
+	if (cofre == nullptr || cofre->prev == nullptr || (cofre != sd && cofre->state.storage_flag == 3)) {
 		if (why)
 			*why = "a Kafra esta com o personagem que voce controla";
 		g_mod = MOD;
 		return false;
 	}
-	if (inventario::lote_ocupado(sd->status.account_id)) {  // #240: as paginas sao do lote agora
+	if (inventario::lote_ocupado(cofre->status.account_id)) {  // #240: as paginas sao do lote agora
 		g_mod = MOD;
 		return true;
 	}
-	auto j = g_jobs.find(sd->status.account_id);
+	auto j = g_jobs.find(cofre->status.account_id);
 	if (j != g_jobs.end()) {
 		if (DIFF_TICK(gettick(), j->second.since) < 15000) {
 			g_mod = MOD;
@@ -990,10 +1002,10 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 		if (st || rs)
 			tasks.push_back({ r, chain_of(order, r.page), 0, st, rs });
 	}
-	const int32 wait = continue_job(sd, tasks, stored, restocked);
+	const int32 wait = continue_job(sd, cofre, tasks, stored, restocked);
 	if (wait)
-		g_jobs[sd->status.account_id] = { std::move(tasks), wait, gettick(), 0, 0 };
-	else
+		g_jobs[cofre->status.account_id] = { std::move(tasks), wait, gettick(), 0, 0, sd->status.char_id };
+	else if (cofre == sd)
 		inventario::casas_auto_receita(sd);  // #1030: depois das regras; a opcao fica na Receita do Organizar
 	g_mod = MOD;
 	return true;
