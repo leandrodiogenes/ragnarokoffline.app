@@ -213,7 +213,8 @@ def load_items(path: Path) -> dict[int, dict]:
 
 
 COMPILED = APP / "vendor/roBrowserLegacy/src/DB/Items/ItemTable.js"
-JS_STRING = r"'((?:[^'\\]|\\.)*)'"
+# Aspas simples (Caixa de Itens, caixas, Cartões de EXP) ou duplas (JSON: Cozinha, Dungeons, Ferreiro, Tecelão).
+JS_STRING = r"""(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
 
 
 def compiled_items() -> dict[int, dict]:
@@ -223,8 +224,8 @@ def compiled_items() -> dict[int, dict]:
     if not COMPILED.is_file():
         return {}
     def js(s: str) -> str:
-        return re.sub(r"\\(x[0-9a-fA-F]{2}|.)", lambda m: chr(int(m.group(1)[1:], 16)) if m.group(1)[0] == "x" and len(m.group(1)) == 3
-                      else {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s)
+        return re.sub(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)", lambda m: chr(int(m.group(1)[1:], 16)) if len(m.group(1)) > 1
+                      else {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s[1:-1])
     items = {}
     for line in COMPILED.read_text(encoding="utf-8").splitlines():
         m = re.match(r"\s*(\d+): \{(.*)\}", line)
@@ -232,10 +233,10 @@ def compiled_items() -> dict[int, dict]:
             continue
         body = m.group(2)
         def field(name):
-            f = re.search(rf"\b{name}: {JS_STRING}", body)
+            f = re.search(rf"\b{name}: ({JS_STRING})", body)
             return js(f.group(1)) if f else ""
         def rows(name):
-            d = re.search(rf"\b{name}: \[(.*?)\](?:, \w+:|$)", body)
+            d = re.search(rf"\b{name}: \[((?:{JS_STRING}|[^\]'\"])*)\]", body)
             return [js(x) for x in re.findall(JS_STRING, d.group(1))] if d else []
         def number(name):
             n = re.search(rf"\b{name}: (\d+)", body)
@@ -243,7 +244,7 @@ def compiled_items() -> dict[int, dict]:
         items[int(m.group(1))] = {"name": field("identifiedDisplayName"), "uname": field("unidentifiedDisplayName"),
                                   "res": korean(field("identifiedResourceName")), "ures": korean(field("unidentifiedResourceName")),
                                   "desc": rows("identifiedDescriptionName"), "udesc": rows("unidentifiedDescriptionName"),
-                                  "slots": number("slotCount"), "cls": number("ClassNum"), "costume": False,
+                                  "slots": number("slotCount"), "cls": number("ClassNum"), "costume": False, "illust": field("illustResourcesName"),
                                   "effect": None, "package": None}
     return items
 
@@ -256,6 +257,43 @@ def hash_table(raw: bytes) -> dict[int, str]:
         if m:
             out[int(m.group(1))] = m.group(2)
     return out
+
+
+def client_setup() -> tuple[list[str], Path | None]:
+    """GRFs (na ordem de prioridade) e tabela de itens do client escolhido no app. Lê o client.json, e não o
+    state/asset-config, para o catálogo sair certo logo depois de trocar o client, sem abrir o app antes (#1665)."""
+    try:
+        chosen = json.loads((DATA / "client.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        chosen = {}
+    grfs = [chosen[k] for k in ("official_grf", "rdata_grf", "data_grf", "fallback_grf") if chosen.get(k) and Path(chosen[k]).is_file()]
+    if not chosen.get("data_grf") or chosen["data_grf"] not in grfs:
+        ini = (STATE / "asset-config/DATA.INI").read_text(encoding="utf-8")
+        return re.findall(r"^\d+=(?:\\\\\?\\)?(.+?)\s*$", ini, re.M), None
+    system = Path(chosen["data_grf"]).parent / "System"
+    tables = {p.name.lower(): p for p in system.glob("*")} if system.is_dir() else {}
+    return grfs, next((tables[n] for n in ("iteminfo.lub", "iteminfo.lua", "iteminfo_true.lub", "iteminfo_true.lua") if n in tables), None)
+
+
+def look_names(grfs: list[Grf]) -> tuple[dict[int, str], dict[int, str]]:
+    """View -> nome do desenho no personagem (chapéus e capas). O ícone de um item quase sempre usa o mesmo nome (#1666)."""
+    base = "data/luafiles514/lua files/datainfo/"
+    out = []
+    for ids, names, table in (("accessoryid.lub", "accname.lub", b"AccNameTable"), ("spriterobeid.lub", "spriterobename.lub", b"RobeNameTable")):
+        found: dict[int, str] = {}
+        for g in grfs:
+            raw = [g.read(base + f) if base + f in g.files else None for f in (ids, names)]
+            if not all(raw):
+                continue
+            lua = LuaRuntime(encoding=None, register_eval=False, attribute_filter=lambda o, n, s: (_ for _ in ()).throw(AttributeError()))
+            lua.execute(b"python=nil os=nil io=nil package=nil require=nil dofile=nil loadfile=nil debug=nil")
+            for code in raw:
+                lua.execute(lua_bytecode_64(code))
+            for view, name in (lua.globals()[table] or {}).items():
+                if isinstance(name, bytes):
+                    found.setdefault(view, korean(decode(name, "cp949")).lstrip("_"))
+        out.append(found)
+    return out[0], out[1]
 
 
 # ---------------------------------------------------------------- servidor
@@ -499,8 +537,8 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="no relatório, lista item por item")
     args = parser.parse_args()
 
-    ini = (STATE / "asset-config/DATA.INI").read_text(encoding="utf-8")
-    grfs = [Grf(p) for p in re.findall(r"^\d+=(?:\\\\\?\\)?(.+?)\s*$", ini, re.M)]
+    grf_paths, client_table = client_setup()
+    grfs = [Grf(p) for p in grf_paths]
     names = set().union(*(g.files for g in grfs))
     served = STATE / "assets/data"
     ours = {p.name.lower() for p in (OUT / "data").rglob("ro_*")}
@@ -535,12 +573,18 @@ def main() -> int:
     shown: dict[int, dict] = {}     # o que o jogo mostra hoje (sem contar os nossos complementos)
     mods: set[int] = set()          # definido por mod: não é nosso para consertar
     complement: dict[int, dict] = {}
+    client: dict[int, dict] = {}    # a tabela do próprio client, mesmo dos itens que a tradução cadastra
     for file in order:
         if not (STATE / 'assets/System' / file).is_file(): continue
         path = STATE / "assets/System" / file
         if file == "itemInfo.lua":  # o da tradução instalada, para poder gerar antes de reiniciar o app
             path = DATA / "runtime/vendor/ROenglishRE/Translation/Renewal/SystemEN/LuaFiles514/itemInfo.lua"
-        for k, v in load_items(path).items():
+        if file == "itemInfo_client.lub" and client_table:  # idem: a do client escolhido agora
+            path = client_table
+        table = load_items(path)
+        if file == "itemInfo_client.lub":
+            client = table
+        for k, v in table.items():
             if file in OURS:
                 complement.setdefault(k, v)
             elif k not in shown:
@@ -550,7 +594,8 @@ def main() -> int:
     # Compilado no client com ícone e descrição: nenhuma tabela Lua cadastra, e gerar uma linha nossa passaria por
     # cima dele (as caixas e os Cartões de EXP viraram a caixa azul genérica, #924). Fica como está, igual a um mod,
     # a não ser que haja uma correção manual do editor de itens para ele (essa vence e parte do compilado).
-    for k, e in compiled_items().items():
+    compiled = compiled_items()
+    for k, e in compiled.items():
         if k not in shown and icon(e["res"]) and described(e):
             if str(k) in manual:
                 shown[k] = e
@@ -630,15 +675,25 @@ def main() -> int:
         return kind if kind not in ("Armor", "Weapon") else next((p for p in item.get("Locations") or {} if p in GENERIC), kind)
 
     used = collections.Counter()
+    hats, robes = look_names(grfs)
+    generic = set(GENERIC.values())
+    def look(item):
+        """Nome do desenho que o item usa no personagem, se ele também existir como ícone."""
+        places = [p for p, on in (item.get("Locations") or {}).items() if on]
+        table = hats if any("Head" in p for p in places) else robes if any("Garment" in p for p in places) else {}
+        name = table.get(item.get("View"), "")
+        return "" if name in generic else name
     def resource(k, current):
         item = db[k]
         options = [("artes locais", f"ro_{k}" if k in own else "")]
         if current: options.append(("já cadastrada", current["res"]))
+        if k in client: options.append(("tabela do client", client[k]["res"]))
         if k in other: options.append(("RockMMO", other[k]["res"]))
         options.append(("tabela antiga", old_res.get(k, "")))
         twins = [t for t in by_name.get(plain_name(item["Name"]), []) if slot(db[t]) == slot(item)]
         options += [("item de mesmo nome", shown[t]["res"]) for t in twins[:3]]
         options.append(("parecido com o nome", item["AegisName"]))
+        options.append(("mesmo visual no personagem", look(item)))
         for why, res in options:
             if res and (complete(res) or why == "artes locais"):
                 used[why] += 1
@@ -648,7 +703,9 @@ def main() -> int:
                 used[why] += 1
                 return res
         used["ícone genérico do tipo"] += 1
-        for key in (item.get("SubType"), *(item.get("Locations") or {}), item.get("Type", "Etc").capitalize()):
+        kind = item.get("Type", "Etc").capitalize()
+        # Carta primeiro: o lugar dela é onde se encaixa, não o que ela é (carta de acessório saía com desenho de anel, #1672).
+        for key in ("Card",) if kind == "Card" else (item.get("SubType"), *(item.get("Locations") or {}), kind):
             if key in GENERIC:
                 return GENERIC[key]
         return GENERIC["Etc"]
@@ -681,6 +738,14 @@ def main() -> int:
         e = shown.get(k)
         if k in mods:
             continue
+        # A tabela do iRO traz alguns itens com o visual ou os slots zerados, ou com o nome em coreano: vale o do servidor (#1665).
+        if e is not None and e is client.get(k):
+            right = {**e, "cls": e["cls"] or item.get("View") or 0, "slots": max(int(e["slots"]), item.get("Slots", 0)),
+                     "name": item["Name"] if re.search("[가-힣]", e["name"]) and not re.search("[가-힣]", item["Name"]) else e["name"]}
+            if right != e and icon(e["res"]) and described(e) and k not in own and str(k) not in manual:
+                fix[k] = right
+                continue
+            e = right
         if e and icon(e["res"]) and described(e) and k not in own and str(k) not in manual:
             continue
         res, desc = resource(k, e), description(k, e)
@@ -749,6 +814,9 @@ def main() -> int:
         if db[k]["Name"].startswith("Sealed") and has_illust(pic):
             sealed_twin.setdefault(plain_name(VARIANT.sub("", db[k]["Name"])), pic)
     for k in sorted(cards):
+        if compiled.get(k, {}).get("illust"):  # carta nossa (dungeons): a ilustração vem compilada, e a tabela passaria por cima
+            table.pop(k, None)
+            continue
         if (OUT / f"data/texture/ui/cardbmp/ro_{k}.bmp").is_file():
             table[k] = f"ro_{k}"
             continue
