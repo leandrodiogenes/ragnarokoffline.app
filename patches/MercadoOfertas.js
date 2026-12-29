@@ -56,13 +56,14 @@ export function dur(sec) {
 
 /**
  * Botão que pede confirmação com um 2º clique (sem diálogo), o padrão das ações do Mercado.
- * `label` pode ser uma função (texto que muda); `need()` falso = 1 clique basta (#530). `btn.solta()` desarma.
+ * `label` pode ser uma função (texto que muda); `need()` falso = 1 clique basta (#530). `btn.solta()` desarma
+ * e chama `btn.aoSoltar` (opcional): confirmou, expirou ou foi desarmado.
  */
 export function botaoConfirma(label, ask2, run, cls = 'mw-btn buy', need = () => true) {
 	const text = () => typeof label === 'function' ? label() : label;
 	const btn = el('button', cls, text());
 	let armed = 0;
-	btn.solta = () => { if (armed) clearTimeout(armed); armed = 0; btn.classList.remove('confirm'); btn.textContent = text(); };
+	btn.solta = () => { if (armed) clearTimeout(armed); armed = 0; btn.classList.remove('confirm'); btn.textContent = text(); btn.aoSoltar?.(); };
 	btn.armado = () => !!armed;
 	btn.addEventListener('click', () => {
 		if (btn.disabled) return;

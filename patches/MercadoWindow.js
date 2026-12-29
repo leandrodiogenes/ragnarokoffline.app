@@ -34,6 +34,7 @@ import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import ItemCategory from 'UI/Components/ItemCategory/ItemCategory.js';   // #750: abas iguais às da Mochila/Kafra
 import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import SteadyList from 'UI/Components/UiTheme/SteadyList.js';   // #1628: lista que não se mexe embaixo do mouse
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos   // máscara de milhar nos campos de preço
 import MercadoItem from './MercadoItem.js';
 import MercadoApi, { asClientItem, saleLock } from './MercadoApi.js';
@@ -1591,10 +1592,10 @@ function fechaSellMk() {
 	if ($('.mw-orders')) $('.mw-orders').hidden = false;
 }
 
-async function refreshOrdens() {
+async function refreshOrdens(arruma = false) {
 	try {
 		ordens = (await MercadoApi.ordens()).sort((a, b) => nomeCmp(baseName(a.id), baseName(b.id)) || b.price - a.price);   // #1019
-		drawOrdens();
+		drawOrdens(arruma);
 	} catch (e) { message(e.message, 'error'); }
 }
 
@@ -1652,69 +1653,114 @@ function ordPlano(lista, tem) {
 	}
 	return { out, z };
 }
-// #757: a tabela guarda a linha de cada item; a mochila mudar troca só "Você tem" e o botão dos itens que mudaram
-const ordRows = new Map();   // id -> { g, tem: célula "Você tem", act: célula do botão }
+// #757/#1628: a mochila mudar (loot do bot, por exemplo) nunca refaz a lista. A SteadyList troca os valores no lugar, não mexe em linha com o
+// mouse em cima ou com um botão esperando o 2º clique, e põe a ordem em dia quando o mouse sai ou quando o jogador ordena, busca ou filtra.
+let ordTabela = null, ordOfertas = null;   // SteadyList da tabela por item e das ofertas do item aberto
+let ordTabBox = null, ordDetBox = null, ordBarra = null, ordRolagem = 0;
+let ordTodos = new Map();    // id -> grupo de TODOS os itens com ordem (a tabela mostra os que passam no filtro)
 let ordHaveUlt = new Map();  // o que a origem tinha no último desenho (id -> qtd)
+const ordTexto = (node, t) => { if (node.textContent !== t) node.textContent = t; };
+const ordArmados = () => [...$('.mw-orders').querySelectorAll('.mw-btn.confirm')];
+const ordPresa = () => busy || ordArmados().length > 0;
+const ordSoltaLista = () => { ordTabela?.release(); ordOfertas?.release(); };
+/** O jogador mexeu na lista (ordenar, buscar, abrir, trocar a origem): desarma o que estava armado e arruma na hora. */
+function ordRefaz() {
+	ordArmados().forEach(b => b.solta());
+	drawOrdens(true);
+}
+/**
+ * Botão de vender das ordens. O 1º clique GUARDA o plano: o 2º nunca vende mais nem outra coisa do que o valor que está escrito (#1628).
+ * `plano()` = { id, out, z } de agora; `linhas(plano)` = as linhas que ficam destacadas enquanto espera o 2º clique.
+ */
+function ordBotao({ rotulo, plano, linhas, dica, cls = 'mw-btn' }) {
+	let preso = null, acesas = [];
+	const un = p => p.out.reduce((t, [, k]) => t + k, 0);
+	const b = confirmButton(() => rotulo(un(plano())), () => {
+		preso = plano();
+		acesas = linhas(preso).filter(Boolean);
+		acesas.forEach(r => r.classList.add('armada'));
+		b.title = `Clique de novo para vender ${fmt(un(preso))}x ${baseName(preso.id)} por ${fmt(preso.z)} z`;
+		return `+${fmt(preso.z)} z?`;
+	}, () => vendeTudo(preso.id, preso.out), cls);
+	/** Valores novos no mesmo botão; armado, ele não muda até confirmar ou expirar. */
+	b.pinta = () => {
+		if (b.armado()) return;
+		const p = plano(), n = un(p);
+		ordTexto(b, rotulo(n));
+		b.disabled = !n;
+		b.title = dica(p, n);
+	};
+	b.aoSoltar = () => {
+		acesas.forEach(r => r.classList.remove('armada'));
+		acesas = [];
+		b.pinta();
+		setTimeout(ordSoltaLista, 0);
+	};
+	return b;
+}
+/** A célula do botão tem largura fixa: troca entre o botão e um traço sem empurrar nada. Armado, o botão fica. */
+function ordCelBotao(cel, b, tem, vazio) {
+	const quer = tem || b.armado() ? b : null;
+	if (quer ? cel.firstChild !== b : cel.textContent !== vazio || cel.firstChild === b) cel.replaceChildren(quer || el('span', 'flat', vazio));
+	b.pinta();
+}
 function ordInvMudou() {
 	if (!$('.mw-orders') || !ordens.length) return;
 	const have = ordHave();
 	const mudou = [];
 	for (const id of new Set(ordens.map(o => o.id))) if ((have.get(id) || 0) !== (ordHaveUlt.get(id) || 0)) mudou.push(id);
 	if (!mudou.length) return;   // o loot foi de item sem ordem: nada a fazer
-	const onlyMine = $('.mw-ordmine')?.checked;
-	// detalhe aberto de outro item, filtro "só o que tenho" ou ordem por "Você tem"/"Vender tudo": o desenho inteiro muda
-	if (ordItem ? mudou.includes(ordItem) : (onlyMine || ordSort.k === 'tem' || ordSort.k === 'ganho')) return drawOrdens();
+	// detalhe aberto, filtro "só o que tenho" ou ordem por "Você tem"/"Vender tudo": pode mudar quem aparece ou a ordem
+	if (ordItem ? mudou.includes(ordItem) : ($('.mw-ordmine')?.checked || ordSort.k === 'tem' || ordSort.k === 'ganho')) return drawOrdens();
 	ordHaveUlt = have;
 	if (ordItem) return;
 	for (const id of mudou) {
-		const c = ordRows.get(id);
-		if (!c) continue;
-		c.g.tem = have.get(id) || 0;
-		c.g.plano = ordPlano(c.g.lista, c.g.tem);
-		ordCelulas(c);
+		const g = ordTodos.get(id), row = ordTabela?.el(id);
+		if (!g) continue;
+		g.tem = have.get(id) || 0;
+		g.plano = ordPlano(g.lista, g.tem);
+		if (row) ordPinta(row, g);
 	}
 }
-function ordCelulas(c) {
-	const g = c.g;
-	c.tem.textContent = g.tem ? fmt(g.tem) : '—';
-	c.act.textContent = '';
-	if (g.tem) {
-		const n = g.plano.out.reduce((t, [, k]) => t + k, 0);
-		const b = confirmButton(`Vender ${fmt(n)}`, () => `+${fmt(g.plano.z)} z?`, () => vendeTudo(g.id, g.plano.out), 'mw-btn');
-		b.title = `Vende ${fmt(n)} para as ${g.plano.out.length} oferta(s) mais alta(s): +${fmt(g.plano.z)} z`;
-		c.act.append(b);
-	} else c.act.append(el('span', 'flat', '—'));
+
+// ---- a tabela, uma linha por item
+function ordLinha(g) {
+	const id = g.id, row = el('div', 'mw-ogrow');
+	const c = row._c = { g, merc: el('span'), qtd: el('span'), z: el('span', '', ''), cmp: el('span', 'mw-cmp'), tem: el('span'), act: el('span', 'mw-buy') };
+	const preco = el('span', 'mw-price');
+	preco.append(c.z, c.cmp);
+	c.btn = ordBotao({
+		rotulo: n => `Vender ${fmt(n)}`,
+		plano: () => ({ id, ...c.g.plano }),
+		linhas: () => [row],
+		dica: (p, n) => `Vende ${fmt(n)} para as ${p.out.length} oferta(s) mais alta(s): +${fmt(p.z)} z`,
+	});
+	c.act.addEventListener('click', e => e.stopPropagation());
+	row.append(iconBox(id), el('span', 'mw-name', baseName(id)), c.merc, c.qtd, preco, c.tem, c.act);
+	ItemTooltip.attach(row.children[0], id);
+	ItemTooltip.attach(row.children[1], id);
+	row.title = 'Clique para ver as ofertas deste item';
+	row.addEventListener('click', () => {
+		if (!c.g.lista.length) return;
+		ordRolagem = $('.mw-orders').scrollTop;
+		ordItem = id; ordMarks.clear(); ordRefaz(); $('.mw-orders').scrollTop = 0;
+	});
+	row.addEventListener('contextmenu', e => itemInfo(id, e));
+	return row;
 }
-function drawOrdens() {
-	const box = $('.mw-orders');
-	if (!box) return;
-	box.textContent = '';
-	ordRows.clear();
-	if (!ordens.length) { box.append(el('div', 'mw-empty', 'Nenhuma ordem de compra aberta agora.')); return; }
-	const have = ordHave();
-	ordHaveUlt = have;
-	const res = $('.mw-ordres');
-	if (res) {
-		const z = ordens.reduce((t, o) => t + o.qty * o.price, 0);
-		res.textContent = `${fmt(ordens.length)} ordens · ${fmt(z)} z reservados pelos comerciantes (pagam na hora, sem teto)`;
-	}
-	if (ordItem && ordens.some(o => o.id === ordItem)) return drawOrdItem(box, have);
-	ordItem = 0;
-	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
-	const onlyMine = $('.mw-ordmine')?.checked;
-	const por = new Map();
-	for (const o of ordens) {
-		if (onlyMine && !have.get(o.id)) continue;
-		let g = por.get(o.id);
-		if (!g) por.set(o.id, g = { id: o.id, lista: [], qtd: 0, max: 0, P: o.P, npc: o.npc });
-		g.lista.push(o); g.qtd += o.qty; g.max = Math.max(g.max, o.price);
-	}
-	let grupos = [...por.values()].filter(g => matches(baseName(g.id), terms(q)));
-	if (!grupos.length) { box.append(el('div', 'mw-empty', onlyMine ? `Nenhuma ordem para itens que você tem ${ordOrigem()}.` : 'Nada com esse nome.')); return; }
-	for (const g of grupos) { g.tem = have.get(g.id) || 0; g.plano = ordPlano(g.lista, g.tem); }
-	const val = { nome: g => baseName(g.id), merc: g => g.lista.length, qtd: g => g.qtd, preco: g => g.max, pct: g => (g.P ? g.max / g.P : 0), tem: g => g.tem, ganho: g => g.plano.z };
-	const f = val[ordSort.k] || val.preco;
-	grupos.sort((a, b) => { const x = f(a), y = f(b); return (typeof x === 'string' ? nomeCmp(x, y) : x - y) * ordSort.d || nomeCmp(baseName(a.id), baseName(b.id)); });
+function ordPinta(row, g) {
+	const c = row._c;
+	c.g = g;
+	const pct = g.P ? Math.round(g.max * 100 / g.P) : 0;
+	ordTexto(c.merc, fmt(g.lista.length));
+	ordTexto(c.qtd, fmt(g.qtd));
+	ordTexto(c.z, g.lista.length ? `${fmt(g.max)} z` : '—');
+	ordTexto(c.cmp, `${pct ? `${pct}% do mercado` : ''}${g.npc ? ` · NPC ${fmt(g.npc)}` : ''}`);
+	c.cmp.classList.toggle('up', !!g.npc && g.max > g.npc);
+	ordTexto(c.tem, g.tem ? fmt(g.tem) : '—');
+	ordCelBotao(c.act, c.btn, g.plano.out.length > 0, '—');
+}
+function ordCabecalho() {
 	const head = el('div', 'mw-ogrow mw-oghead');
 	head.append(el('span'));
 	for (const [k, t, title] of [['nome', 'Item'], ['merc', 'Comerciantes', 'Quantos comerciantes querem comprar'], ['qtd', 'Querem', 'Quantidade total que pedem'],
@@ -1722,95 +1768,151 @@ function drawOrdens() {
 		const c = el('span', `ord${ordSort.k === k ? ' on' : ''}`, t);
 		if (title) c.title = title;
 		if (ordSort.k === k) c.dataset.seta = ordSort.d > 0 ? '▲' : '▼';
-		c.addEventListener('click', () => { if (ordSort.k === k) ordSort.d = -ordSort.d; else { ordSort.k = k; ordSort.d = k === 'nome' ? 1 : -1; } drawOrdens(); });
+		c.addEventListener('click', () => { if (ordSort.k === k) ordSort.d = -ordSort.d; else { ordSort.k = k; ordSort.d = k === 'nome' ? 1 : -1; } ordRefaz(); });
 		head.append(c);
 	}
-	box.append(head);
-	for (const g of grupos) {
-		const row = el('div', 'mw-ogrow');
-		const pct = g.P ? Math.round(g.max * 100 / g.P) : 0;
-		const preco = el('span', 'mw-price', `${fmt(g.max)} z`);
-		const cmp = el('span', 'mw-cmp', `${pct ? `${pct}% do mercado` : ''}${g.npc ? ` · NPC ${fmt(g.npc)}` : ''}`);
-		if (g.npc && g.max > g.npc) cmp.classList.add('up');
-		preco.append(cmp);
-		const act = el('span', 'mw-buy');
-		act.addEventListener('click', e => e.stopPropagation());
-		const c = { g, tem: el('span', ''), act };
-		ordCelulas(c);
-		ordRows.set(g.id, c);
-		row.append(iconBox(g.id), el('span', 'mw-name', baseName(g.id)), el('span', '', fmt(g.lista.length)), el('span', '', fmt(g.qtd)), preco,
-			c.tem, act);
-		ItemTooltip.attach(row.children[0], g.id);
-		ItemTooltip.attach(row.children[1], g.id);
-		row.title = 'Clique para ver as ofertas deste item';
-		row.addEventListener('click', () => { ordItem = g.id; ordMarks.clear(); drawOrdens(); box.scrollTop = 0; });
-		row.addEventListener('contextmenu', e => itemInfo(g.id, e));
-		box.append(row);
-	}
+	return head;
 }
-function drawOrdItem(box, have) {
-	const id = ordItem, lista = ordens.filter(o => o.id === id).sort((a, b) => b.price - a.price);
-	const tem = have.get(id) || 0;
-	for (const k of [...ordMarks]) if (!lista.some(o => ordKey(o) === k)) ordMarks.delete(k);
-	const bar = el('div', 'mw-odbar');
+function ordMonta(box) {
+	if (ordTabela) return;
+	ordTabBox = el('div');
+	ordDetBox = el('div');
+	box.replaceChildren(ordTabBox, ordDetBox);
+	ordTabela = SteadyList.attach(ordTabBox, {
+		area: box, busy: ordPresa, key: g => g.id, make: ordLinha, update: ordPinta,
+		// saiu do filtro (acabou na mochila) ou não tem mais ordem: a linha fica no lugar, com os números de agora e sem o que vender
+		gone: (row, id) => ordPinta(row, ordTodos.get(id) || { ...row._c.g, lista: [], qtd: 0, max: 0, tem: ordHaveUlt.get(id) || 0, plano: { out: [], z: 0 } }),
+		empty: () => !ordens.length ? 'Nenhuma ordem de compra aberta agora.'
+			: $('.mw-ordmine')?.checked && !($('.mw-ordsearch')?.value || '').trim() ? `Nenhuma ordem para itens que você tem ${ordOrigem()}.` : 'Nada com esse nome.',
+	});
+	ordOfertas = SteadyList.attach(ordDetBox, {
+		area: box, busy: ordPresa, key: ordKey, make: ordOferta, update: ordPintaOferta,
+		gone: row => { row._c.vale = false; ordPintaOferta(row, row._c.o, false); },
+		empty: 'Nenhuma ordem de compra deste item agora.',
+	});
+}
+/** `arruma`: o jogador pediu (ou a janela acabou de abrir). Sem ele é mudança automática e nenhuma linha sai do lugar. */
+function drawOrdens(arruma = false) {
+	const box = $('.mw-orders');
+	if (!box) return;
+	ordMonta(box);
+	if (arruma && ordArmados().length) arruma = false;   // resposta que chegou com um botão esperando o 2º clique
+	const have = ordHave();
+	ordHaveUlt = have;
+	const res = $('.mw-ordres');
+	if (res) {
+		const z = ordens.reduce((t, o) => t + o.qty * o.price, 0);
+		res.textContent = ordens.length ? `${fmt(ordens.length)} ordens · ${fmt(z)} z reservados pelos comerciantes (pagam na hora, sem teto)` : '';
+	}
+	const todos = new Map();
+	for (const o of ordens) {
+		let g = todos.get(o.id);
+		if (!g) todos.set(o.id, g = { id: o.id, lista: [], qtd: 0, max: 0, P: o.P, npc: o.npc });
+		g.lista.push(o); g.qtd += o.qty; g.max = Math.max(g.max, o.price);
+	}
+	for (const g of todos.values()) { g.tem = have.get(g.id) || 0; g.plano = ordPlano(g.lista, g.tem); }
+	ordTodos = todos;
+	if (ordItem && arruma && !todos.has(ordItem)) ordItem = 0;   // sozinho não troca de tela: as ofertas ficam desligadas até o Voltar
+	ordTabBox.hidden = !!ordItem;
+	ordDetBox.hidden = !ordItem;
+	if (ordItem) return drawOrdItem(arruma);
+	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
+	const onlyMine = $('.mw-ordmine')?.checked;
+	const busca = terms(q);
+	const grupos = [...todos.values()].filter(g => (!onlyMine || g.tem) && matches(baseName(g.id), busca));
+	const val = { nome: g => baseName(g.id), merc: g => g.lista.length, qtd: g => g.qtd, preco: g => g.max, pct: g => (g.P ? g.max / g.P : 0), tem: g => g.tem, ganho: g => g.plano.z };
+	const f = val[ordSort.k] || val.preco;
+	grupos.sort((a, b) => { const x = f(a), y = f(b); return (typeof x === 'string' ? nomeCmp(x, y) : x - y) * ordSort.d || nomeCmp(baseName(a.id), baseName(b.id)); });
+	if (arruma || !ordTabBox.firstChild) ordTabela.top(ordCabecalho());
+	ordTabela.set(grupos, arruma);
+}
+
+// ---- as ofertas do item aberto
+const ordTem = () => ordHaveUlt.get(ordItem) || 0;
+const ordVivas = () => ordTodos.get(ordItem)?.lista || [];
+function ordOferta(o) {
+	const row = el('div', 'mw-odrow');
+	const c = row._c = { o, vale: true, ck: el('input'), quer: el('span'), z: el('span'), cmp: el('span', 'mw-cmp'), total: el('span', 'mw-price mw-total'), act: el('span', 'mw-buy') };
+	c.ck.type = 'checkbox';
+	c.ck.addEventListener('change', () => { if (c.ck.checked) ordMarks.add(ordKey(c.o)); else ordMarks.delete(ordKey(c.o)); row.classList.toggle('on', c.ck.checked); ordBarra?.pinta(); });
+	c.btn = ordBotao({
+		rotulo: n => `Vender ${fmt(n)}`,
+		plano: () => ({ id: c.o.id, ...(c.vale ? ordPlano([c.o], ordTem()) : { out: [], z: 0 }) }),
+		linhas: () => [row],
+		dica: (p, n) => `Vende ${fmt(n)} para ${c.o.seller}: +${fmt(p.z)} z`,
+	});
+	const preco = el('span', 'mw-price');
+	preco.append(c.z, c.cmp);
+	row.append(c.ck, el('span', 'mw-seller', o.seller), c.quer, preco, c.total, c.act);
+	row.addEventListener('click', e => { if (c.ck.disabled || e.target.closest('button, input')) return; c.ck.checked = !c.ck.checked; c.ck.dispatchEvent(new Event('change')); });
+	return row;
+}
+function ordPintaOferta(row, o, vale = true) {
+	const c = row._c, marcada = vale && ordMarks.has(ordKey(o));
+	c.o = o; c.vale = vale;
+	c.ck.checked = marcada;
+	c.ck.disabled = !vale;
+	row.classList.toggle('on', marcada);
+	row.classList.toggle('foi', !vale);
+	const pct = o.P ? Math.round(o.price * 100 / o.P) : 0;
+	ordTexto(c.quer, vale ? fmt(o.qty) : '—');
+	ordTexto(c.z, `${fmt(o.price)} z`);
+	ordTexto(c.cmp, `${pct ? `${pct}% do mercado` : ''}${o.npc ? ` · NPC ${fmt(o.npc)}` : ''}`);
+	c.cmp.classList.toggle('up', !!o.npc && o.price > o.npc);
+	ordTexto(c.total, vale ? `${fmt(o.qty * o.price)} z` : '—');
+	ordCelBotao(c.act, c.btn, vale && ordTem() > 0, vale ? 'não tem' : 'encerrada');
+}
+/** Barra do item aberto (Voltar, nome, "você tem", vender) e o cabeçalho das ofertas; montada uma vez por item. */
+function ordMontaBarra(id) {
+	const bar = el('div', 'mw-odbar'), head = el('div', 'mw-odrow mw-oghead');
 	const voltar = el('button', 'mw-btn', '‹ Voltar');
-	voltar.addEventListener('click', () => { ordItem = 0; ordMarks.clear(); drawOrdens(); });
-	const nome = el('b', '', baseName(id));
+	voltar.addEventListener('click', () => { ordItem = 0; ordMarks.clear(); ordRefaz(); $('.mw-orders').scrollTop = ordRolagem; });
+	const nome = el('b', '', baseName(id)), info = el('span', 'mw-cmp');
 	ItemTooltip.attach(nome, id);
-	const total = lista.reduce((t, o) => t + o.qty, 0);
-	bar.append(voltar, iconBox(id), nome, el('span', 'mw-cmp', `${fmt(lista.length)} comerciante(s) querem ${fmt(total)} · você tem ${fmt(tem)}`));
 	const todas = el('input'); todas.type = 'checkbox'; todas.title = 'Marcar todas';
-	// #757: marcar uma oferta refaz só os dois botões da barra (antes redesenhava a tela inteira)
-	let bM = null, bT = null;
-	const botoes = () => {
-		const marcadas = lista.filter(o => ordMarks.has(ordKey(o)));
-		const planoM = ordPlano(marcadas, tem), planoT = ordPlano(lista, tem);
-		const nM = planoM.out.reduce((t, [, k]) => t + k, 0), nT = planoT.out.reduce((t, [, k]) => t + k, 0);
-		const m = confirmButton(marcadas.length ? `Vender às marcadas (${fmt(nM)})` : 'Vender às marcadas', () => `+${fmt(planoM.z)} z?`, () => vendeTudo(id, planoM.out), 'mw-btn', () => nM > 0);
-		m.disabled = !nM;
-		const t = confirmButton(`Vender tudo (${fmt(nT)})`, () => `+${fmt(planoT.z)} z?`, () => vendeTudo(id, planoT.out), 'mw-btn buy', () => nT > 0);
-		t.disabled = !nT;
-		t.title = 'Vende o que você tem às ofertas mais altas primeiro';
-		if (bM) { bM.replaceWith(m); bT.replaceWith(t); } else bar.append(m, t);
-		bM = m; bT = t;
-		todas.checked = marcadas.length === lista.length && lista.length > 0;
-	};
-	botoes();
-	box.append(bar);
-	const head = el('div', 'mw-odrow mw-oghead');
-	const linhas = [];
+	const linhas = p => p.out.map(([o]) => ordOfertas.el(ordKey(o)));
+	const m = ordBotao({
+		rotulo: n => n ? `Vender às marcadas (${fmt(n)})` : 'Vender às marcadas', linhas,
+		plano: () => ({ id, ...ordPlano(ordVivas().filter(o => ordMarks.has(ordKey(o))), ordTem()) }),
+		dica: () => 'Vende só para as ofertas marcadas, as mais altas primeiro',
+	});
+	const t = ordBotao({
+		rotulo: n => `Vender tudo (${fmt(n)})`, linhas, cls: 'mw-btn buy',
+		plano: () => ({ id, ...ordPlano(ordVivas(), ordTem()) }),
+		dica: () => 'Vende o que você tem às ofertas mais altas primeiro',
+	});
+	bar.append(voltar, iconBox(id), nome, info, m, t);
 	todas.addEventListener('change', () => {
 		ordMarks.clear();
-		if (todas.checked) for (const o of lista) ordMarks.add(ordKey(o));
-		for (const l of linhas) { l.ck.checked = todas.checked; l.row.classList.toggle('on', todas.checked); }
-		botoes();
+		if (todas.checked) for (const o of ordVivas()) ordMarks.add(ordKey(o));
+		for (const o of ordVivas()) { const r = ordOfertas.el(ordKey(o)); if (r) ordPintaOferta(r, o); }
+		ordBarra.pinta();
 	});
 	head.append(todas, el('span', '', 'Comerciante'), el('span', '', 'Quer'), el('span', '', 'Paga por unidade'), el('span', '', 'Total'), el('span'));
-	box.append(head);
-	for (const o of lista) {
-		const row = el('div', `mw-odrow${ordMarks.has(ordKey(o)) ? ' on' : ''}`);
-		const ck = el('input'); ck.type = 'checkbox'; ck.checked = ordMarks.has(ordKey(o));
-		ck.addEventListener('change', () => { if (ck.checked) ordMarks.add(ordKey(o)); else ordMarks.delete(ordKey(o)); row.classList.toggle('on', ck.checked); botoes(); });
-		linhas.push({ row, ck });
-		const pct = o.P ? Math.round(o.price * 100 / o.P) : 0;
-		const preco = el('span', 'mw-price', `${fmt(o.price)} z`);
-		const cmp = el('span', 'mw-cmp', `${pct ? `${pct}% do mercado` : ''}${o.npc ? ` · NPC ${fmt(o.npc)}` : ''}`);
-		if (o.npc && o.price > o.npc) cmp.classList.add('up');
-		preco.append(cmp);
-		const act = el('span', 'mw-buy');
-		if (tem) {
-			const n = Math.min(o.qty, tem);
-			act.append(confirmButton(`Vender ${fmt(n)}`, () => `+${fmt(n * o.price)} z?`, () => vendeTudo(id, [[o, n]]), 'mw-btn'));
-		} else act.append(el('span', 'flat', 'não tem'));
-		row.append(ck, el('span', 'mw-seller', o.seller), el('span', '', fmt(o.qty)), preco, el('span', 'mw-price mw-total', `${fmt(o.qty * o.price)} z`), act);
-		row.addEventListener('click', e => { if (e.target.closest('button, input')) return; ck.checked = !ck.checked; ck.dispatchEvent(new Event('change')); });
-		box.append(row);
-	}
+	ordBarra = {
+		id,
+		pinta() {
+			const lista = ordVivas();
+			ordTexto(info, `${fmt(lista.length)} comerciante(s) querem ${fmt(lista.reduce((s, o) => s + o.qty, 0))} · você tem ${fmt(ordTem())}`);
+			m.pinta(); t.pinta();
+			todas.checked = lista.length > 0 && lista.every(o => ordMarks.has(ordKey(o)));
+		},
+	};
+	ordOfertas.top(bar, head);
+}
+function drawOrdItem(arruma) {
+	const lista = [...ordVivas()].sort((a, b) => b.price - a.price);
+	const vivas = new Set(lista.map(ordKey));
+	for (const k of [...ordMarks]) if (!vivas.has(k)) ordMarks.delete(k);
+	if (ordBarra?.id !== ordItem) { ordOfertas.clear(); ordMontaBarra(ordItem); arruma = true; }
+	ordOfertas.set(lista, arruma);
+	ordBarra.pinta();
 }
 
 /** Vende para várias ofertas em sequência (a mochila é relida a cada uma); para no primeiro erro. */
 async function vendeTudo(id, plano) {
-	if (busy || !plano.length) return;
+	if (busy) { message('Espere terminar o que está em andamento e clique de novo.', 'warn'); return; }
+	if (!plano.length) return;
 	if (ItemMarks.lockedIds().includes(id)) { message('Esse item está travado na mochila (Alt+clique destrava).', 'error'); return; }
 	busy = true;
 	let feitas = 0, unid = 0, z = 0, erro = '';
@@ -1838,10 +1940,11 @@ async function vendeTudo(id, plano) {
 	busy = false;
 	const sobra = deFora && (erro || !feitas) ? ' O que saiu e não foi vendido ficou na mochila.' : '';
 	if (feitas) message(`Vendido: ${fmt(unid)}x ${baseName(id)} para ${feitas} oferta(s) por ${fmt(z)} z.${erro ? ` Parou: ${erro}${sobra}` : ''}`, erro ? 'error' : 'ok');
-	else if (erro) message(erro + sobra, 'error');
+	else message(erro ? erro + sobra : `${baseName(id)} não está mais na mochila: nada foi vendido.`, 'error');   // #1628: saiu entre os dois cliques
 	ordMarks.clear();
 	await refreshSell();
 	await refreshOrdens();
+	ordSoltaLista();   // o mouse pode ter saído da lista durante a venda
 	refreshSaldo();
 	if (deFora) kafraPaginas();
 }
@@ -2434,13 +2537,14 @@ function initAdminItems() {
 // ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
-function showTab(name) {
+/** `volta`: reabertura sozinha depois do teleporte; as listas atualizam sem sair do lugar. */
+function showTab(name, volta = false) {
 	tab = name;
 	root().querySelectorAll('.mw-nav[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
 	root().querySelectorAll('.mw-page').forEach(p => { p.hidden = p.dataset.page !== name; });
 	ItemTooltip.hide();
 	if (name === 'armazem') refreshWh();
-	else if (name === 'vender') { refreshOrdens().then(refreshSell).then(drawOrdens).then(kafraPaginas); }
+	else if (name === 'vender') { refreshOrdens(!volta).then(refreshSell).then(() => drawOrdens(!volta)).then(kafraPaginas); }
 	else if (name === 'gerenciar') refreshSaldo();
 	else if (name === 'admin') refreshAdmin();
 	else { refreshLista(); if (detail) ofertasLista.vivo().then(() => ofertasLista.agenda(vivoCond)); }   // #876: voltou ao detalhe aberto
@@ -2497,9 +2601,10 @@ MercadoWindow.dropToInventory = function (item) {
 };
 
 MercadoWindow.open = function () {
+	const volta = keepOpen && !this.__active;   // o teleporte (Fly Wing do bot) tirou a janela da tela
 	keepOpen = true;
 	if (!this.__active) this.append();
-	showTab(tab);
+	showTab(tab, volta);
 };
 MercadoWindow.close = function () { keepOpen = false; novoDesde = 0; if (detail) closeDetail(); this.remove(); };
 /** #1021: abre direto no detalhe de um item (botão "Abrir no Mercado Central" da janela Mercado do item). */
@@ -2570,12 +2675,13 @@ MercadoWindow.init = function () {
 	// Vender / Gerenciar
 	$('.mw-src').addEventListener('change', e => {
 		if (loteRun) { e.target.value = sellSrc; return; }
+		ordArmados().forEach(b => b.solta());   // o que estava armado era da origem antiga
 		sellSrc = e.target.value;
 		clearPicks(); selectSell(null);
 		if (sellSrc[0] === 'k' && pickMode) setPickMode(false);
 		$('.mw-pick-toggle').style.display = sellSrc[0] === 'k' ? 'none' : '';   // #751: da Kafra, um item por vez (o lote vem depois)
 		sellItems = []; drawSellGrid();
-		refreshSell().then(drawOrdens);   // "Você tem" e "Só o que eu tenho" seguem a origem
+		refreshSell().then(() => drawOrdens(true));   // "Você tem" e "Só o que eu tenho" seguem a origem
 	});
 	// Vender em lote (#527-#529)
 	$('.mw-pick-toggle').addEventListener('click', () => { if (!loteRun) setPickMode(!pickMode); });
@@ -2599,8 +2705,8 @@ MercadoWindow.init = function () {
 	$('.mw-lote-go').replaceWith(loteGo);
 	$('.mw-lote-stop').addEventListener('click', () => { if (loteRun) loteRun.stop = true; });
 	$('.mw-sellsearch').addEventListener('input', () => drawSellGrid());
-	$('.mw-ordsearch').addEventListener('input', () => drawOrdens());
-	$('.mw-ordmine').addEventListener('change', () => drawOrdens());
+	$('.mw-ordsearch').addEventListener('input', ordRefaz);
+	$('.mw-ordmine').addEventListener('change', ordRefaz);
 	$('.mw-sf-qty').addEventListener('input', updateTotal);
 	$('.mw-sf-price').addEventListener('input', updateTotal);
 	// #530: 1 clique com preço normal; abaixo de 70% do mercado pede o 2º clique

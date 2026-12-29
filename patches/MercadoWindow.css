@@ -471,6 +471,10 @@
 #MercadoWindow .mw-ogrow:nth-child(even):not(.mw-oghead), #MercadoWindow .mw-odrow:nth-child(odd):not(.mw-oghead) { background: var(--ui-tile); }
 #MercadoWindow .mw-ogrow:not(.mw-oghead):hover, #MercadoWindow .mw-odrow:not(.mw-oghead):hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
 #MercadoWindow .mw-odrow.on { border-color: var(--ui-ac); }
+/* #1628: a linha que vai ser vendida, enquanto o botão espera o 2º clique; e a oferta que acabou, ainda no lugar */
+#MercadoWindow .mw-ogrow.armada:not(.mw-oghead), #MercadoWindow .mw-odrow.armada:not(.mw-oghead) { background: var(--ui-sel); border-color: var(--ui-ac); }
+#MercadoWindow .mw-ogrow.armada .mw-name, #MercadoWindow .mw-odrow.armada .mw-seller { color: var(--ui-ac); }
+#MercadoWindow .mw-odrow.foi { opacity: .5; }
 #MercadoWindow .mw-ogrow > :nth-child(n+3), #MercadoWindow .mw-odrow > :nth-child(n+3) { text-align: right; }
 #MercadoWindow .mw-oghead { position: sticky; top: 0; z-index: 2; cursor: default; background: var(--ui-tile); color: var(--ui-tx-3);
 	font-size: calc(var(--ui-fs) - 2.5px); text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid var(--ui-line); border-radius: 0; }
