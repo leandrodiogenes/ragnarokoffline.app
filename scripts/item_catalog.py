@@ -45,6 +45,8 @@ DATA = Path(os.environ["APPDATA"]) / "Ragnarok Offline"
 STATE = DATA / "state"
 OUT = APP / "client-assets"
 ROCK = Path(r"J:/Games/Ragnarok Offline/Setup/Rock-extract/textos-itens/iteminfo_eng.lua")
+# Nomes de arte dos outros servidores, do nosso extras.grf (ro-source/tools/extras_grf.py, #1673).
+EXTRAS = APP.parent / "extras/itens.json"
 UI = "data/texture/유저인터페이스/"
 DROP = "data/sprite/아이템/"
 OURS = {"itemInfo_fix.lua", "itemInfo_server.lua"}
@@ -676,6 +678,11 @@ def main() -> int:
 
     used = collections.Counter()
     hats, robes = look_names(grfs)
+    extras = json.loads(EXTRAS.read_text(encoding="utf-8")) if EXTRAS.is_file() else {}
+    other_art = {int(k): v[0] for k, v in extras.get("itens", {}).items()}
+    for table, field in ((hats, "chapeus"), (robes, "capas")):
+        for view, v in extras.get(field, {}).items():
+            table.setdefault(int(view), v[0])
     generic = set(GENERIC.values())
     def look(item):
         """Nome do desenho que o item usa no personagem, se ele também existir como ícone."""
@@ -693,6 +700,7 @@ def main() -> int:
         twins = [t for t in by_name.get(plain_name(item["Name"]), []) if slot(db[t]) == slot(item)]
         options += [("item de mesmo nome", shown[t]["res"]) for t in twins[:3]]
         options.append(("parecido com o nome", item["AegisName"]))
+        if other_art.get(k) not in generic: options.append(("outro servidor (extras.grf)", other_art.get(k, "")))
         options.append(("mesmo visual no personagem", look(item)))
         for why, res in options:
             if res and (complete(res) or why == "artes locais"):
