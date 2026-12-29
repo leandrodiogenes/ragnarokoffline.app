@@ -47,6 +47,10 @@ OUT = APP / "client-assets"
 ROCK = Path(r"J:/Games/Ragnarok Offline/Setup/Rock-extract/textos-itens/iteminfo_eng.lua")
 # Nomes de arte dos outros servidores, do nosso extras.grf (ro-source/tools/extras_grf.py, #1673).
 EXTRAS = APP.parent / "extras/itens.json"
+# Carta -> ilustração conferida a olho, pelo nome impresso na arte: nenhuma tabela de client as liga (#1675).
+EXTRA_CARDS = APP.parent / "extras/cartas.json"
+# Item -> arte que o usuário preferiu manter quando um client novo trouxe outra (#1675).
+KEEP_ART = APP.parent / "extras/manter.json"
 UI = "data/texture/유저인터페이스/"
 DROP = "data/sprite/아이템/"
 OURS = {"itemInfo_fix.lua", "itemInfo_server.lua"}
@@ -741,10 +745,14 @@ def main() -> int:
         return generated_description(item)
 
     # ------- tabelas
+    keep = {int(k): v for k, v in json.loads(KEEP_ART.read_text(encoding="utf-8")).items()} if KEEP_ART.is_file() else {}
     fix, missing = {}, {}
     for k, item in sorted(db.items()):
         e = shown.get(k)
         if k in mods:
+            continue
+        if e is not None and icon(keep.get(k)) and k not in own:
+            fix[k] = {**e, "res": keep[k], "ures": e["ures"] if icon(e["ures"]) else keep[k], "desc": description(k, e)}
             continue
         # A tabela do iRO traz alguns itens com o visual ou os slots zerados, ou com o nome em coreano: vale o do servidor (#1665).
         if e is not None and e is client.get(k):
@@ -817,6 +825,7 @@ def main() -> int:
     squeezed = {re.sub(r"[^a-z0-9가-힣]", "", n): n for n in cardbmp}
     table, lost, borrowed = dict(illust), [], []
     sealed_twin = {}
+    by_hand = {int(k): v for k, v in json.loads(EXTRA_CARDS.read_text(encoding="utf-8")).items()} if EXTRA_CARDS.is_file() else {}
     for k in sorted(cards):
         pic = f"ro_{k}" if (OUT / f"item-art/cards/{k}.png").is_file() else extra_illust.get(k) or illust.get(k)
         if db[k]["Name"].startswith("Sealed") and has_illust(pic):
@@ -829,6 +838,9 @@ def main() -> int:
             table[k] = f"ro_{k}"
             continue
         if has_illust(extra_illust.get(k) or illust.get(k)):
+            continue
+        if has_illust(by_hand.get(k)):
+            table[k] = by_hand[k]
             continue
         item = db[k]
         # 4540 e 311440 são a mesma carta selada; a arte da carta comum também serve à selada.
