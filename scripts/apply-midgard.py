@@ -604,6 +604,20 @@ BUILDIN_FUNC(efeito)
 	return midgard::efeito_soma(*sd, script_getstr(st, 2), script_getnum(st, 3), script_hasdata(st, 4) ? script_getnum(st, 4) : 0) ? SCRIPT_CMD_SUCCESS : SCRIPT_CMD_FAILURE;
 }
 ''')
+# dropautoloot: drop criado por script no abate entra na mochila pelas regras do drop normal (#1670, loot.hpp).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(dropautoloot', 'BUILDIN_DEF(dropautoloot, "ii"), // Midgard: drop de script com autoloot (#1670)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(dropautoloot)', '''
+/* dropautoloot(<item>,<chance em 0,01%>) -> 1 = entrou na mochila ou o Filtro de Loot tirou; 0 = ponha no chão. Marker: BUILDIN_FUNC(dropautoloot) */
+#include "../map/midgard/loot.hpp"
+BUILDIN_FUNC(dropautoloot)
+{
+	map_session_data* sd;
+	if (!script_rid2sd(sd))
+		return SCRIPT_CMD_FAILURE;
+	script_pushint(st, midgard::loot_autoloot(sd, script_getnum(st, 2), script_getnum(st, 3)) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 # Os efeitos da mesa chegam do char-server depois do login: avisa o client (#1252).
 chrif = server / 'src/map/chrif.cpp'
 text = chrif.read_text(encoding='utf-8')

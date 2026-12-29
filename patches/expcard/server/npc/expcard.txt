@@ -1,6 +1,6 @@
 //===== Cartões de EXP nativos (épico 47, #649) ==============
 // Substitui o mod exp-card (registry, BlaXun). Todo abate tem uma chance de deixar cair um
-// Cartão de EXP (base ou de classe, 50/50), preso ao matador durante a janela normal de loot.
+// Cartão de EXP (base ou de classe, 50/50), que entra na mochila pelo autoloot ou cai preso ao matador.
 // O nível do cartão vem do nível do monstro (faixas em .lv). Usar o cartão dá
 //   abates do nível x mediana 1x da faixa x rate do servidor / 100
 // A mediana é o BaseExp/JobExp do monstro normal típico da faixa (db/re/mob_db*.yml, sem MVP nem chefe) e .tot$
@@ -73,7 +73,10 @@ OnNPCKillEvent:
 		.@item = 50050 + .@t + .@job * 10;
 	else
 		.@item = 50090 + .@t + .@job * 10;
-	// Cai na posição do matador, preso a ele por item_first_get_time (como um drop comum).
+	// Autoloot, Filtro de Loot e divisão do grupo iguais aos do drop normal (#1670); a chance do comando é em 0,01%.
+	if (dropautoloot(.@item, .@chance / 10))
+		end;
+	// Sem autoloot ou sem espaço: cai na posição do matador, preso a ele por item_first_get_time (como um drop comum).
 	getmapxy(.@map$, .@x, .@y);
 	makeitemowned .@item, 1, .@map$, .@x, .@y;
 	end;

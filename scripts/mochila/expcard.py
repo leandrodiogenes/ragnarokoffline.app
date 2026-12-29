@@ -11,8 +11,8 @@ import shutil
 import sys
 
 GUARD = 'expcard (#650)'
-# O DBManager guarda o nome do recurso como os BYTES CP949 lidos em latin1 (ver caixa.py). Arte da carta em branco (item 779).
-RESOURCE = ''.join('\\x%02x' % b for b in '스페어카드'.encode('cp949'))
+# Ícone, arte e desenho no chão: Base usa os do item 1001828 (Chuseok Gift Ticket) e Classe os do 1001824 (Buff Ticket) (#1669).
+RESOURCE = ('Re_Costama_Ticket_3', '24_A_Ev_Ticket')
 
 
 def item_id(tier, job):
@@ -41,7 +41,7 @@ def entries(lv):
             ]
             js_desc = ', '.join("'" + d.replace("'", "\\'") + "'" for d in desc)
             out.append(f"\t{item_id(t, job)}: {{ ClassNum: 0, identifiedDisplayName: '{name}', unidentifiedDisplayName: '{name}', "
-                       f"identifiedResourceName: '{RESOURCE}', unidentifiedResourceName: '{RESOURCE}', "
+                       f"identifiedResourceName: '{RESOURCE[job]}', unidentifiedResourceName: '{RESOURCE[job]}', "
                        f"identifiedDescriptionName: [{js_desc}], unidentifiedDescriptionName: ['{name}'], slotCount: 0 }}, // {GUARD}\n")
     return ''.join(out)
 

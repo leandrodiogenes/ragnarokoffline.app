@@ -67,6 +67,8 @@ for f in $NAT db/re/item_db_nativo.yml db/re/mob_db_nativo.yml; do slim exec -i 
 slim exec "$MAPC" sh -c "sed -i '/native_mods.arpg/d' /rathena/npc/scripts_custom.conf"
 # NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
 slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /rathena/npc/native_mods/caixa/caixa.txt && echo "npc: npc/native_mods/caixa/caixa.txt" >> /rathena/conf/import/map_conf.txt' < "$DBT/npc/native_mods/caixa/caixa.txt"
+# Cartões de EXP (#1670): o NPC de agora por cima do que veio na imagem instalada.
+tr -d '\r' < "$HERE/../../patches/expcard/server/npc/expcard.txt" | slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/native_mods/expcard/expcard.txt'
 rm -rf "$DBT"
 {
   for k in login_server char_server map_server ipban_db log_db; do

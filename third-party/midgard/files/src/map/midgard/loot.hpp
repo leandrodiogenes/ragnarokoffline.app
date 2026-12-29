@@ -34,5 +34,8 @@ void loot_item(map_session_data* sd, int32 idx, int32 amount, uint32 log_type);
 void loot_zeny(map_session_data* sd, int32 delta, uint32 log_type);
 /// O item está fixado no Contador de Loot deste personagem? (Filtro de Loot: proteção "fixados passam".)
 bool loot_pinned(map_session_data* sd, int32 nameid);
+/// Drop criado por script no abate (Cartões de EXP, #1670): segue o caminho do mob_item_drop. `rate` = chance em 0,01%, comparada com
+/// o @autoloot. true = resolvido (entrou na mochila ou o Filtro de Loot tirou); false = quem chamou põe no chão, como no drop normal.
+bool loot_autoloot(map_session_data* sd, int32 nameid, int32 rate);
 
 }  // namespace midgard

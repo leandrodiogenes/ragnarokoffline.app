@@ -14,18 +14,22 @@
 #include <vector>
 
 #include <common/showmsg.hpp>
+#include <common/socket.hpp>
 #include <common/sql.hpp>
 #include <common/timer.hpp>
 
+#include "../battle.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
 #include "../npc.hpp"
+#include "../party.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "lootfiltro.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -435,6 +439,25 @@ void loot_item(map_session_data* sd, int32 idx, int32 amount, uint32 log_type) {
 bool loot_pinned(map_session_data* sd, int32 nameid) {
 	const LChar* c = char_of(sd);
 	return c != nullptr && c->loaded && std::find(c->pins.begin(), c->pins.end(), nameid) != c->pins.end();
+}
+
+bool loot_autoloot(map_session_data* sd, int32 nameid, int32 rate) {
+	if (sd == nullptr || nameid <= 0 || item_db.find(static_cast<t_itemid>(nameid)) == nullptr)
+		return false;
+	// As mesmas condições do mob_item_drop.
+	if (rate > sd->state.autoloot && !pc_isautolooting(sd, static_cast<t_itemid>(nameid)))
+		return false;
+	if (battle_config.idle_no_autoloot != 0 && DIFF_TICK(last_tick, sd->idletime) >= battle_config.idle_no_autoloot)
+		return false;
+	item it{};
+	it.nameid = static_cast<t_itemid>(nameid);
+	it.amount = 1;
+	it.identify = 1;
+	origin_scope scope("mob_drop", sd->killedrid);
+	// O monstro ainda existe durante o evento de abate; se o evento esperou na fila e ele já saiu, o filtro não tem o mapa e deixa passar.
+	if (lootf_drop(sd, map_id2md(sd->killedgid), it))
+		return true;
+	return party_share_loot(party_search(sd->status.party_id), sd, &it, sd->status.char_id) == 0;
 }
 
 void loot_zeny(map_session_data* sd, int32 delta, uint32 log_type) {

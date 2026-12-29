@@ -3875,6 +3875,87 @@ void midgard_selftest() {
 		lf("10 info 909,4001");
 		check("lootfiltro: preço no NPC e tipo", has("[909,") && has(",6]"));
 	}
+	{   // Cartões de EXP (#1670): o drop do NPC segue o autoloot, o Filtro de Loot e o peso, como o drop normal
+		auto lf = [](const std::string& line) { midgard::lootf_ui(0, sd, line.c_str()); };
+		const auto quantos = [] {   // cartões base e de classe na mochila
+			int32 n = 0;
+			for (const item& s : sd->inventory.u.items_inventory)
+				if ((s.nameid >= 50051 && s.nameid <= 50070) || (s.nameid >= 50101 && s.nameid <= 50119))
+					n += s.amount;
+			return n;
+		};
+		static int32 chao;
+		const auto no_chao = [] {
+			chao = 0;
+			map_foreachinmap([](block_list* bl, va_list) -> int32 {
+				const auto* f = static_cast<flooritem_data*>(bl);
+				if ((f->item.nameid >= 50051 && f->item.nameid <= 50070) || (f->item.nameid >= 50101 && f->item.nameid <= 50119))
+					++chao;
+				return 0;
+			}, sd->m, BL_ITEM);
+			return chao;
+		};
+		const int16 m0 = sd->m, x0 = sd->x, y0 = sd->y;
+		const auto auto0 = sd->state.autoloot;
+		const int32 peso0 = sd->max_weight, rid0 = sd->killedrid, gid0 = sd->killedgid;
+		const auto idle0 = sd->idletime;
+		sd->m = map_mapname2mapid("prontera");
+		sd->x = 156;
+		sd->y = 180;
+		sd->max_weight = 2000000000;
+		sd->idletime = last_tick;
+		sd->killedrid = 1002;   // Poring: cartão Nv 1
+		mob_data* md = mob_once_spawn_sub(sd, sd->m, 156, 185, "Poring", 1002, "", SZ_SMALL, AI_NONE);
+		if (md != nullptr)
+			mob_spawn(md);
+		sd->killedgid = md != nullptr ? md->id : 0;
+		midgard::set_config_int("expcard", "chance_1", 100000, "teste");
+		map_addiddb(sd);
+		const auto abate = [] { npc_event(sd, "expcard_ctrl::OnNPCKillEvent", 0); };
+		int32 tem = quantos(), piso = no_chao();
+		sd->state.autoloot = 10000;
+		abate();
+		const bool ligado = quantos() == tem + 1 && no_chao() == piso;
+		check("expcard: com autoloot o cartão entra na mochila", ligado);
+		tem = quantos();
+		sd->state.autoloot = 0;
+		abate();
+		check("expcard: sem autoloot cai no chão", quantos() == tem && no_chao() == piso + 1);
+		sd->state.autoloot = 10000;
+		sd->max_weight = 0;
+		abate();
+		check("expcard: com peso demais cai no chão", quantos() == tem && no_chao() == piso + 2);
+		sd->max_weight = 2000000000;
+		sd->state.autoloot = 500;   // @autoloot 5%: a chance do cartão (100%) é maior, então não pega
+		abate();
+		check("expcard: respeita o limite de chance do autoloot", quantos() == tem && no_chao() == piso + 3);
+		sd->state.autoloot = 10000;
+		lf("1 set 50051 prontera never");
+		lf("2 set 50061 prontera never");
+		abate();
+		check("expcard: o Filtro de Loot tira o cartão", md != nullptr && quantos() == tem && no_chao() == piso + 3);
+		lf("3 set 50051 prontera take");
+		lf("4 set 50061 prontera take");
+		lf("5 del 50051 prontera");
+		lf("6 del 50061 prontera");
+		map_deliddb(sd);
+		midgard::set_config_int("expcard", "chance_1", 4000, "teste");
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			const t_itemid id = sd->inventory.u.items_inventory[i].nameid;
+			if (id >= 50051 && id <= 50119)
+				pc_delitem(sd, i, sd->inventory.u.items_inventory[i].amount, 0, 0, LOG_TYPE_SCRIPT);
+		}
+		if (md != nullptr)
+			unit_free(md, CLR_OUTSIGHT);
+		sd->m = m0;
+		sd->x = x0;
+		sd->y = y0;
+		sd->state.autoloot = auto0;
+		sd->max_weight = peso0;
+		sd->killedrid = rid0;
+		sd->killedgid = gid0;
+		sd->idletime = idle0;
+	}
 	{   // Editor de itens (#928): ficha, salvar com View ao vivo, histórico, desfazer, voltar ao original e só GM
 		auto ie = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
 		auto has = [](const char* text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
