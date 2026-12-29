@@ -39,6 +39,8 @@ const require = createRequire(import.meta.url);
 function dataRoot() {
 	if (process.env.RAGNAROK_OFFLINE_HOME) return process.env.RAGNAROK_OFFLINE_HOME;
 	if (process.platform === 'darwin') return path.join(os.homedir(), 'Library/Application Support/Ragnarok Offline');
+	const game = path.join(process.env.RAGNAROK_RAIZ || 'J:/Games/Ragnarok', 'dados');   // a pasta do jogo (#1674)
+	if (process.platform === 'win32' && fs.existsSync(game)) return game;
 	if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData/Roaming'), 'Ragnarok Offline');
 	return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'Ragnarok Offline');
 }
