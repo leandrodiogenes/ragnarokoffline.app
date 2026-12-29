@@ -57,7 +57,7 @@ for (const [, id, body] of texts) {
 	ok(`${x.n}: nome, mapa, entrada, nível, tempo, vida e reviver iguais`, [x.n, x.e.slice(0, 3), x.lv, x.tempo, x.t, x.vida, x.reviver], [val('nome'), [val('mapa'), ...val('entra').split(',').map(Number)], +val('nivel'), three('tempo').map(v => v / 60), Math.max(...three('tempo')), three('vida').map(v => v / 1000), three('reviver')]);
 	ok(`${x.n}: uma etapa no guia para cada uma do servidor`, g.etapas.length, (body.match(/^etapa=/gm) || []).length);
 	ok(`${x.n}: chefe e monstros da ficha na tabela`, x.b.map(b => [b[1], b[2]]), x.b.map(b => mobs.get(b[0]) || null));
-	ok(`${x.n}: todo monstro das etapas existe`, [...body.matchAll(/(?:mob=|[=,])(309\d\d)/g)].filter(m => !mobs.has(+m[1])).map(m => m[1]), []);
+	ok(`${x.n}: todo monstro das etapas existe`, [...body.matchAll(/(?:mob=|mob2=|m=|chefe2?=|novo=|[=,])(30[89]\d\d)(?![\d.])/g)].filter(m => !mobs.has(+m[1])).map(m => m[1]), []);
 	ok(`${x.n}: pontos dentro do quadro e etapas com texto`, g.etapas.flatMap((e, i) => { const [map, , side, x0 = 0, y0 = 0, w = side] = g.mapas[e.m]; return [...e.p.filter(p => p[0] <= x0 || p[1] <= y0 || p[0] >= x0 + w || p[1] >= y0 + w).map(p => p[2]), ...(e.t && e.fazer && e.d && e.dica && x.maps.includes(map) && x0 + w <= side ? [] : [`etapa ${i + 1}`])]; }), []);
 	const own = (g, more = {}) => situacaoNossa(x, S(), { l: [[x.id]], pv: [[x.id]], g, in: 0, ...more });
 	ok(`${x.n}: situação`, [own([['A', x.lv]]).label, own([['A', 273], ['B', x.lv - 1]]).label, own([], { in: x.id }).label, own([], { l: [], pv: [] }).label, situacaoNossa(x, S(), null).label], ['Pronta', x.prova ? 'Pronta' : `Nível ${x.lv}`, 'Você está dentro', 'Desligada', '…']);
