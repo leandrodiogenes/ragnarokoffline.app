@@ -1,0 +1,10 @@
+<!doctype html><html data-ui-theme="dark"><head><meta charset="utf-8"><title>Tudo que eu tenho: página de teste</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(160deg,#5d6d4d,#39442f 70%)}</style></head>
+<body><script>window.LOG=[];window.process={env:{}};</script><script src="dist/dados.js"></script><script src="ui.js"></script><script>
+{ // depósitos como o jogador deixou na Kafra (o StoragePages lê ao carregar)
+	const D = window.DADOS.pages, meta = {};
+	for (const [k, v] of Object.entries(D)) { const m = /^p(\d+)\.(name|icon|color)$/.exec(k); if (m) (meta[m[1]] ||= {})[m[2]] = m[2] === 'icon' ? +v : decodeURIComponent(v); }
+	localStorage.setItem('StoragePages', JSON.stringify({ list: String(D.list || '1').split(',').map(Number), meta, folded: false, _version: 1 }));
+}
+	if (window.PREVIA_SLOT || /previa/.test(location.search)) localStorage.setItem('TudoWindow', JSON.stringify({ ...JSON.parse(localStorage.getItem('TudoWindow') || '{"tab":"*","bag":true}'), x: 8, y: 52, w: innerWidth - 16, h: innerHeight - 60, max: false, _version: 1 }));
+</script><script type="module" src="dist/js/harness.js"></script></body></html>

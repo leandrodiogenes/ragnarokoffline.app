@@ -220,6 +220,12 @@ const UiTheme = {
 	numMask,
 	/** Aviso de resultado na janela: UiTheme.winToast(MinhaJanela, 'Salvo.', 'ok' | 'bad' | 'warn'). Guia: UI-PADROES.md. */
 	winToast,
+	/** A janela está na tela? E `a` está na frente de `b`? Para decidir quem recebe um item quando duas janelas aceitam. */
+	shown: c => !!(c?.__active && c._host?.isConnected && c._host.style.display !== 'none'),
+	inFront(a, b) {
+		const z = c => Number(c?._host?.style.zIndex) || 50;
+		return z(a) !== z(b) ? z(a) > z(b) : !!(b._host.compareDocumentPosition(a._host) & Node.DOCUMENT_POSITION_FOLLOWING);
+	},
 	/** O mesmo, a partir do tom da mensagem da janela (#782): UiTheme.winResult(win, texto, 'good' | 'error' | 'warn' | 'info'); sem tom não mostra. */
 	winResult,
 	/** Confirmação dentro da janela: if (await UiTheme.winConfirm(MinhaJanela, { title, text, ok, danger })) { ... } */

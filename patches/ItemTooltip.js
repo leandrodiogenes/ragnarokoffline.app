@@ -1137,6 +1137,30 @@ function atlas(item) {
 	return wrap;
 }
 
+/**
+ * Linhas da janela que chamou (`options.rows`, lista ou função): [{ title, rows: [{ icon: nó, label, value, tone }], more }]. Uso: "Onde está" e
+ * "Usado em" da Tudo que eu tenho (épico 97).
+ */
+function rows(item, options) {
+	const list = typeof options.rows === 'function' ? options.rows(item) : options.rows;
+	if (!list?.length) return null;
+	const wrap = el('div', 'xrows');
+	for (const part of list) {
+		wrap.append(el('div', 'xhead', part.title));
+		for (const r of part.rows || []) {
+			const line = el('div', `xline${r.wide ? ' wide' : ''}`);
+			if (r.icon) line.append(r.icon);
+			const label = el('span', 'xl', r.label);
+			if (r.tone) label.style.color = r.tone;
+			line.append(label);
+			if (r.value !== undefined) line.append(el(r.wide ? 'span' : 'b', 'xv', r.value));
+			wrap.append(line);
+		}
+		if (part.more) wrap.append(el('div', 'xmore', part.more));
+	}
+	return wrap;
+}
+
 function note(item, options) {
 	const text = typeof options.note === 'function' ? options.note() : options.note;
 	if (!text) return null;
@@ -1149,7 +1173,7 @@ function note(item, options) {
  * A descrição do client (`desc`) é a coluna da direita (#307): fica embaixo
  * quando a caixa cabe em uma coluna e ao lado quando passaria de TWO_COLUMNS_AT.
  */
-export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, armario, atlas, note];
+export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, armario, atlas, rows, note];
 
 // #307 (decisão do usuário: regra por altura). Em 1 coluna a caixa passaria
 // disso? Abre a 2ª coluna. A descrição maior que SPLIT_AT divide em 2 colunas.
@@ -1298,7 +1322,7 @@ function cardNode(it, options, inf, art) {
 	if (/^sealed\b/i.test(inf.identifiedDisplayName || '')) chips.append(el('span', 'chip', 'Selada'));
 	const m = ItemMeta.get(it);
 	if (m) chips.append(el('span', 'chip', `Peso ${(Math.round(m.weight * 10) / 10).toLocaleString('pt-BR')}`));
-	text.append(name, chips, ...[market(it, options), desc(it), album(it), note(it, options)].filter(Boolean));
+	text.append(name, chips, ...[market(it, options), desc(it), album(it), rows(it, options), note(it, options)].filter(Boolean));
 	tip.append(big, text);
 	return tip;
 }

@@ -54,6 +54,20 @@ if (!Array.isArray(pref.list) || !pref.list.length) pref.list = [1];
 if (!pref.meta || typeof pref.meta !== 'object') pref.meta = {};
 if (pref.list.indexOf(1) === -1) pref.list.unshift(1);
 const views = [];   // redesenho de cada janela
+const watchers = new Set();
+/**
+ * Nome, ícone, cor e ordem dos depósitos, como o jogador escolheu na Kafra, para qualquer janela (épico 97). Sem import: `globalThis.__paginasKafra`.
+ *   Paginas.order()   Paginas.name(id, reserva)   Paginas.icon(id) = id de item ou 0   Paginas.color(id)   const parar = Paginas.watch(fn)
+ */
+export const Paginas = {
+	order: () => pref.list.slice(),
+	name: (id, fallback) => pref.meta[id]?.name || fallback || `Storage ${id}`,
+	icon: id => Number(pref.meta[id]?.icon) || 0,
+	color: id => pref.meta[id]?.color || COLORS[(id - 1) % COLORS.length],
+	watch: fn => { watchers.add(fn); return () => watchers.delete(fn); },
+};
+globalThis.__paginasKafra = Paginas;
+const changed = () => watchers.forEach(fn => { try { fn(); } catch (e) { console.error('[StoragePages]', e); } });
 
 // #280: as páginas no banco, por conta. Vagas usadas, última página e barra recolhida ficam locais.
 // Chaves: list = ordem; p<N>.name|icon|color|tab.
@@ -84,6 +98,7 @@ ClientData.bind('pages', {
 		}
 		try { pref.save(); } catch (_e) { /* cheio */ }
 		views.forEach(draw => { try { draw(); } catch (_e) { /* janela ainda não montada */ } });
+		changed();
 	},
 });
 
@@ -95,7 +110,7 @@ export function installPages(Component) {
 	const meta = id => pref.meta[id] || (pref.meta[id] = {});
 	const nameOf = id => meta(id).name || `Storage ${id}`;
 	const colorOf = id => meta(id).color || COLORS[(id - 1) % COLORS.length];
-	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { pref.save(); ClientData.touch('pages'); } catch (_e) {} }, 300); };
+	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { pref.save(); ClientData.touch('pages'); } catch (_e) {} changed(); }, 300); };
 	const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 	const scale = () => Component.scale || 1;
 	// teclado digitado aqui nao pode virar atalho do jogo; clique nao pode arrastar a janela

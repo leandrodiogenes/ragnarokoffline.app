@@ -1,0 +1,52 @@
+<div id="TudoWindow" class="ui-win">
+	<div class="ui-win-title td-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Tudo que eu tenho</span><button class="ui-titlebtn td-reload" title="Ler tudo de novo">↻</button><button class="ui-titlebtn td-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x td-close" title="Fechar (Esc)">×</button></div>
+	<div class="td-main">
+		<div class="td-rail" aria-label="Lugares"></div>
+		<div class="td-area">
+			<div class="td-bar">
+				<input data-ui-search class="td-q" type="search" placeholder="Buscar item ou receita">
+				<span class="ui-seg td-mode" title="Como as abas são divididas"><button data-mode="tipo">Tipo</button><button data-mode="uso">Uso</button></span>
+				<span class="ui-select"><select class="td-group" title="Como a grade é dividida"><option value="sec">Agrupar: seção</option><option value="lugar">Agrupar: lugar</option></select></span>
+				<span class="ui-select"><select class="td-order" title="Ordem dentro de cada grupo"><option value="id">Ordem padrão</option><option value="name">Nome</option><option value="qty">Quantidade</option></select></span>
+				<button class="ui-chip td-dep" title="Ícone do depósito em cada item; em vários lugares, o que tem mais">Mostrar depósito</button>
+			</div>
+			<div class="ui-tabs td-tabs"></div>
+			<div class="td-who" title="Vale na aba Equipamentos"><span>Para</span><span class="ui-select"><select class="td-char"></select></span><span class="ui-select"><select class="td-when">
+				<option value="">Qualquer nível</option><option value="now">Agora</option><option value="10">Próximos 10 níveis</option><option value="20">Próximos 20 níveis</option><option value="30">Próximos 30 níveis</option>
+				<option value="t1">T1</option><option value="t2">T2</option><option value="t3">T3</option><option value="t4">T4</option><option value="t5">T5</option><option value="t6">T6</option><option value="faixa">Faixa de nível</option></select></span>
+				<span>Nível</span><input class="ui-input td-lo" inputmode="numeric" maxlength="3" title="Do nível"><span>a</span><input class="ui-input td-hi" inputmode="numeric" maxlength="3" title="Até o nível"><span class="grow"></span><button class="ui-chip td-join" title="Junta num quadrinho só todas as cópias do mesmo equipamento, sem olhar os afixos. Ao tirar, você escolhe qual.">Juntar cópias</button></div>
+			<div class="td-secs"></div>
+			<div class="td-grid" tabindex="-1"></div>
+			<div class="td-acts"><b class="td-marked">Nada marcado</b><button class="ui-btn sm" data-act="all" title="Marca o que está na grade agora">Marcar todos</button><button class="ui-btn sm" data-act="none">Limpar</button><span class="grow"></span>
+				<button class="ui-btn sm" data-act="take" title="Põe os marcados na Mochila">Tirar para a Mochila</button><button class="ui-btn sm" data-act="home" title="Leva cada marcado para o depósito da casa dele, a do Organizar da Kafra">Levar para a casa</button><button class="ui-btn sm" data-act="send" title="Escolher o depósito">Mandar para…</button><button class="ui-btn sm" data-act="undo" title="Devolve o último movimento">Desfazer</button></div>
+		</div>
+		<div class="td-split" title="Arraste para mudar a largura"></div>
+		<div class="td-bag">
+			<div class="td-bag-head"><b>Minha mochila</b><span class="td-bag-info"></span></div>
+			<div class="td-bag-bar"><span class="ui-select"><select class="td-bag-cat" title="Que itens mostrar"></select></span><button class="ui-btn sm" data-act="recipe" title="Guarda agora a parte Automática da receita do Organizar, como o botão Guardar da Mochila">Guardar</button></div>
+			<div class="td-bag-grid"></div>
+		</div>
+	</div>
+	<div class="ui-win-foot td-foot"><span class="td-count"></span><span class="grow"></span><span class="td-leg">Também serve para: <i class="k2">C</i>Cozinha <i class="k3">A</i>Alquimia <i class="k4">F</i>Ferreiro <i class="k5">T</i>Tecelão</span><span class="td-keys">Atalho: <button class="td-key"></button><button class="td-key-clear">Limpar</button></span><button class="ui-btn sm td-bag-toggle" title="Mostra ou recolhe a Minha mochila">Mochila ao lado</button></div>
+	<div class="ui-dialog td-helpbox" hidden><div class="box"><h3>Como funciona</h3>
+		<div class="td-dlg">
+			<span>Aqui estão <b>todos os depósitos da Kafra e as mochilas e carrinhos</b> dos seus personagens. A Kafra pode estar fechada.</span>
+			<span><b>Uso</b> separa pelo que você faz com o item. Cada item aparece <b>uma vez</b> por tela, no uso principal; o selo diz para que ofício ele também serve. Clique numa seção para ver tudo o que serve para ela.</span>
+			<span><b>Clique</b> marca (Shift marca um intervalo). <b>Duplo clique</b> ou <b>Ctrl+clique</b> tira para a Mochila; no painel da direita, Ctrl+clique guarda e duplo clique usa ou equipa.</span>
+			<span><b>Arraste</b> para a sua mochila ou para um depósito da lista. Com <b>Shift</b> ao soltar, escolha a quantidade.</span>
+			<span><b>Botão direito</b> tem mover, quantidade, sempre guardar em e <b>Mudar uso</b>. Todo movimento tem Desfazer, menos o que sai do carrinho.</span>
+			<span><b>Juntar cópias</b> soma num quadrinho o mesmo equipamento, sem olhar os afixos. Ao tirar, uma janelinha mostra cada cópia para você escolher.</span>
+			<span>Na <b>Mochila</b> do jogo, <b>Ctrl+clique</b> manda o item para o depósito aberto aqui.</span>
+			<span>O que está com outro personagem é só consulta.</span></div>
+		<div class="acts"><button class="ui-btn pri" data-close>Entendi</button></div></div></div>
+	<div class="ui-dialog td-usebox" hidden><div class="box"><h3 class="td-use-title"></h3>
+		<p>Marque para que serve. A ★ é o uso principal, onde o item aparece. Vale para a conta toda.</p>
+		<div class="td-uses"></div>
+		<div class="acts"><button class="ui-btn ghost td-use-auto">Voltar ao automático</button><span class="grow"></span><button class="ui-btn pri" data-close>Pronto</button></div></div></div>
+	<div class="ui-dialog td-pickbox" hidden><div class="box"><h3 class="td-pick-title"></h3><p class="td-pick-note"></p>
+		<div class="td-pickgrid" tabindex="-1"></div>
+		<div class="acts"><b class="td-pick-n"></b><button class="ui-btn ghost td-pick-all">Todas</button><button class="ui-btn ghost td-pick-none">Nenhuma</button><span class="grow"></span><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri td-pick-ok">Mover</button></div></div></div>
+	<div class="ui-dialog td-qtybox" hidden><div class="box"><h3 class="td-qty-title"></h3>
+		<div class="td-dlg td-qty-row"><input class="ui-input td-qty" inputmode="numeric"><button class="ui-btn sm td-qty-max">Tudo</button><span class="td-qty-of"></span></div>
+		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri td-qty-ok">Mover</button></div></div></div>
+</div>

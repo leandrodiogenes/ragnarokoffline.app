@@ -14,6 +14,8 @@
  *   ItemMeta.canEquipNow(item)     // classe, nível, sexo do personagem logado
  *   ItemMeta.canEquipLater(item)   // classe atual ou futura, nível qualquer
  *   ItemMeta.jobCanEquip(item, job)   ItemMeta.jobIndexOf([jobs])   // outra classe pode equipar? qual da lista é a do personagem?
+ *   ItemMeta.playerOf(job, nível, homem)   // outro personagem, para o classFits (Tudo que eu tenho, épico 97)
+ *   ItemMeta.classFits(item, quem, futuro)   // a classe e o sexo dele usam o item? sem olhar o nível; futuro = também as classes que ele pode virar
  *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
  *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
@@ -170,6 +172,20 @@ export function jobIndexOf(jobs) {
 	if (!p) return -1;
 	const now = jobs.findIndex(j => of(j) === p.mapid);
 	return now >= 0 ? now : jobs.findIndex(j => of(j) !== undefined && reachable(p.mapid, of(j)));
+}
+
+/** Um personagem que não é o logado, no formato do player(). `job` = o número da classe no servidor. null = classe desconhecida. */
+export function playerOf(job, level, male) {
+	const mapid = META.jobs[String(job)];
+	return mapid === undefined ? null : { mapid, level: Number(level) || 0, sex: male ? 1 : 0 };
+}
+/** A classe e o sexo de `who` (playerOf ou player) usam o item? O nível fica de fora. null = não é equipamento ou sem dado. */
+export function classFits(item, who, future = false) {
+	const r = row(idOf(item));
+	if (!r || !EQUIP.has(r[2]) || r.length <= 4 || !who) return null;
+	if (r[8] !== 2 && who.sex !== r[8]) return false;
+	const set = META.sets[r[7]];
+	return future ? futureClasses(who.mapid).some(c => classOk(set, c)) : classOk(set, who.mapid);
 }
 
 /** Equipamento? (só eles têm regra de classe) */
@@ -466,7 +482,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip, jobCanEquip, jobIndexOf,
+	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, playerOf, classFits, isEquip, jobCanEquip, jobIndexOf,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

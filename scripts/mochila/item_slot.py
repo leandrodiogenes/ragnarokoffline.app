@@ -10,7 +10,8 @@
   - patches/ItemCategory.js → categorias das abas da Mochila/Kafra (filtro de listas, #166);
   - patches/ItemGuard.js    → proteções contra reciclagem automática e Auto Sell (#284, #285):
     marca laranja no slot (ItemBadges.addFlag) e painel de edição;
-  - patches/ItemVisual.js   → visual do item vestido no personagem (SpriteViewer + CharSprite, #913).
+  - patches/ItemVisual.js   → visual do item vestido no personagem (SpriteViewer + CharSprite, #913);
+  - patches/ItemTile.js     → o slot de 48 px das grades, com lugar fixo para cada marca (épico 98).
 Só instala os módulos (quem usa importa). Idempotente.
 """
 import json
@@ -54,8 +55,8 @@ def apply(root, rb):
 
     # #166: categorias das abas da Mochila/Kafra para filtrar listas; #284/#285: proteções (marca laranja, painel)
     # #913: ItemVisual (item vestido no personagem; usa o SpriteViewer do bestiario.py e o CharSprite do legado.py)
-    for name in ("ItemCategory", "ItemGuard", "ItemVisual"):
+    for name in ("ItemCategory", "ItemGuard", "ItemVisual", "ItemTile"):
         dst = rb / f"src/UI/Components/{name}"
         dst.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "patches" / f"{name}.js", dst / f"{name}.js")
-    print("installed AffixRarity + ItemMeta + ItemSlot + DropChance + ItemCategory + ItemGuard + ItemVisual")
+    print("installed AffixRarity + ItemMeta + ItemSlot + DropChance + ItemCategory + ItemGuard + ItemVisual + ItemTile")

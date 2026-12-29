@@ -228,6 +228,7 @@ function reply(c, total) {
 			if (kind !== 'ok') { reject(Error(body || 'Resposta inválida do servidor.')); return; }
 			try { resolve(JSON.parse(body)); } catch (_e) { reject(Error('Resposta inválida do servidor.')); }
 		};
+		waiting.cancel = () => { clearTimeout(timer); waiting = null; syncAll(); resolve(null); };
 		syncAll();
 	});
 }
@@ -301,12 +302,18 @@ async function undo(c) {
 	for (const x of Object.values(ctxs)) paint(x);
 }
 
-/** Pedido sem janela própria (Organizar): devolve o resumo, que também vai para o chat. Vale com a Kafra fechada (#1025). */
+/**
+ * Pedido sem janela própria (Organizar, Tudo que eu tenho): devolve o resumo, que também vai para o chat. Vale com a Kafra fechada (#1025).
+ * `send` manda o pedido; se devolver `false`, nada vai se mover e a resposta é ''. De fora: `KafraLote.pedir(total, send, names)`.
+ */
 async function plain(total, send, names = null) {
 	const st = UIManager.getComponent('Storage');
 	if (waiting || (st?.__active && st.stBusy?.())) throw Error('A Kafra ainda está movendo itens; espere terminar.');
-	const done = reply(null, total);
-	await send();
+	const done = reply(null, total), mine = waiting;
+	done.catch(() => {});   // se o envio falhar antes, ninguém mais espera por ela
+	let sent;
+	try { sent = await send(); } catch (e) { if (waiting === mine) mine.cancel(); throw e; }
+	if (sent === false) { if (waiting === mine) mine.cancel(); return ''; }   // nada vai se mover: não há resultado para esperar
 	const r = await done;
 	canUndo = !!r.undo;
 	const name = id => names?.(id) || (st ? pageName(st, id) : `Storage ${id}`);
@@ -438,7 +445,7 @@ function closed() {
 	if (ctxs.inv) sync(ctxs.inv);
 }
 
-const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, ouvir, canUndo: () => canUndo && !waiting,
+const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, pedir: plain, undoLast, ouvir, canUndo: () => canUndo && !waiting,
 	busy: () => !!waiting, last: () => lastResult };
 globalThis.__kafraLote = KafraLote;
 export default KafraLote;

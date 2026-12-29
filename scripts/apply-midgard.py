@@ -557,6 +557,16 @@ ACMD_FUNC(bancoui)
 	return midgard::banco_ui(fd, sd, message);
 }
 ''')
+# @tudoui: Tudo que eu tenho (épico 97, tudo.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(tudoui)', 'ACMD_DEF(tudoui), // Midgard: Tudo que eu tenho')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_tudoui', '''
+/* @tudoui -- Tudo que eu tenho. Marker: atcommand_midgard_tudoui */
+#include "../map/midgard/tudo.hpp"
+ACMD_FUNC(tudoui)
+{
+	return midgard::tudo_ui(fd, sd, message);
+}
+''')
 # @dungui: Dungeons (épico 86, dungeon.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(dungui)', 'ACMD_DEF(dungui), // Midgard: Dungeons')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_dungui', '''

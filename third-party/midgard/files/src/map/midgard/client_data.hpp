@@ -3,7 +3,7 @@
 //   @cdata <req> get <espaço>                      -> ok|{"chave":"valor",...}
 //   @cdata <req> set <espaço> <chave> <valor> ...  -> ok|1      vários pares por pedido
 //   @cdata <req> del <espaço> <chave> ...          -> ok|1
-// Espaços: marks e area (do personagem), pages, atlas, tips, nomes, carta e cash (da conta), ceu (do servidor inteiro: todo jogador lê,
+// Espaços: marks e area (do personagem), pages, atlas, tips, nomes, carta, cash e usos (da conta), ceu (do servidor inteiro: todo jogador lê,
 // só GM 99 grava ou apaga; o get traz "_gm":"1" ou "0" para a janela saber se libera os controles; épico 63, #957). Chave (até 160 letras) e valor (até 200): letras, números e
 // ._-:/%~!*(),#@ ; o resto o client manda com %XX. Até MAX_ROWS chaves por espaço.
 

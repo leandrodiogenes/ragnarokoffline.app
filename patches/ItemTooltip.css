@@ -206,3 +206,15 @@
 .tip .atlas .aline i { font-style: normal; color: var(--ui-gold); white-space: nowrap; }
 .tip .atlas .aline.here span { color: var(--ui-ok); }
 .tip .atlas .more { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
+
+/* linhas da janela que chamou (options.rows): "Onde está", "Usado em" (épico 97) */
+.tip .xrows { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--ui-line); }
+.tip .xhead { margin: 6px 0 2px; color: var(--ui-gold); font-weight: bold; }
+.tip .xhead:first-child { margin-top: 0; }
+.tip .xline { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.tip .xline .xl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-tx); }
+.tip .xline .xv { flex: none; color: var(--ui-tx); font-variant-numeric: tabular-nums; }
+.tip .xline.wide { align-items: baseline; min-height: 0; margin: 2px 0; }
+.tip .xline.wide .xl { flex: none; width: 74px; color: var(--ui-tx-2); }
+.tip .xline.wide .xv { flex: 1; min-width: 0; }
+.tip .xmore { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }

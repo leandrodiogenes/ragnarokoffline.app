@@ -2,9 +2,11 @@
 // Doc: ro-source/KAFRA-PROJECT.md.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <common/cbasetypes.hpp>
@@ -25,6 +27,33 @@ extern std::string casas_ultima;
 void casas_auto_receita(map_session_data* sd);
 /// Lotes da prévia `token`: `edits` = linha -> 0 (desmarcada, fica) ou outra página de destino (#1026). nullptr = ok; senão o motivo.
 const char* casas_lotes(map_session_data* sd, int32 token, const std::map<int32, int32>& edits, std::vector<Lote>& out);
+
+// ---- para outras janelas (Tudo que eu tenho, épico 97), sem a Kafra aberta
+/// Colunas de um item nas tabelas storage_N, inventory e cart_inventory, na ordem que o item_da_linha lê (0 a 28).
+extern const char* const COLUNAS_ITEM;
+/// A linha atual do SELECT COLUNAS_ITEM -> item (a mesma identidade que o lote compara).
+item item_da_linha(uint32& rowid);
+/// Afixos de um item: "id.valor.param/...".
+std::string opcoes_txt(const item& it);
+/// Uma página que existe (1 = principal).
+bool pagina_valida(int32 page);
+/// A página na memória do map-server (a principal; a extra, se é ela que está carregada); senão nullptr = está no banco.
+const s_storage* pagina_na_memoria(map_session_data* sd, int32 page);
+/// Os itens de uma página com a chave de cada um: "s<slot>" (na memória) ou "r<linha do banco>". false = o banco não respondeu.
+using ItensComChave = std::vector<std::pair<std::string, item>>;
+bool pagina_itens(map_session_data* sd, int32 page, ItensComChave& out);
+/// Item a guardar no depósito da casa dele (o mesmo do `onde`): page 0 = mochila; it.amount = quanto vai.
+struct CasaPedido {
+	int32 page, idx;
+	item it;
+};
+/// Resultado do casas_levar antes de mover: quantos vão, quantos não têm casa, quantos já estão nela, quantos não cabem.
+struct CasaResumo {
+	int32 vao = 0, sem = 0, em_casa = 0, cheio = 0;
+};
+/// Leva cada item para a casa dele, num pedido só e com Desfazer. nullptr = começou, e `aviso` recebe o resumo ou o erro; o resultado do
+/// movimento vem em @@event kafralote.
+const char* casas_levar(map_session_data* sd, std::vector<CasaPedido> list, std::function<void(map_session_data* sd, const CasaResumo& r, const char* error)> aviso);
 
 // ---- núcleo, sem rede nem banco (usado pelo selftest)
 enum e_casa : int32 {

@@ -65,6 +65,7 @@
 #include "album.hpp"
 #include "armario.hpp"
 #include "banco.hpp"
+#include "tudo.hpp"
 #include "arsenal.hpp"
 #include "legacy.hpp"
 #include "lounge.hpp"
@@ -1543,6 +1544,7 @@ void final() {
 	missao_final();
 	armario_final();
 	banco_final();
+	tudo_final();
 	itemedit_final();
 	mapmobs_final();
 	npcedit_final();
@@ -1733,7 +1735,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "abatesui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "abatesui", "tudoui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

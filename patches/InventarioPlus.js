@@ -103,6 +103,7 @@ const STYLE = `
 #InventoryV3 .footer .inv-tabweight { margin-left: auto !important; padding-right: 22px !important; }
 #InventoryV3 .ip-sell { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-zeny); font: bold calc(var(--ui-fs) + 1px) var(--ui-font); }
 #InventoryV3 .ip-sell:hover { background: var(--ui-bg); }
+#InventoryV3 .ip-tudo { color: var(--ui-ac); }
 #Storage .ip-st-countcell { margin-left: auto !important; justify-content: flex-end !important; padding-right: 22px !important; }
 #Storage .footer tr:has(.filter-buttons) { display: none !important; }
 #Storage .titlebar .ip-tb { flex: 0 0 auto; }
@@ -370,6 +371,13 @@ function attachInventory(inventory) {
 		sell.addEventListener('mousedown', e => e.stopPropagation());
 		sell.addEventListener('click', () => globalThis.__lojaWindow?.openPocket?.('inv'));
 		title.insertBefore(sell, title.querySelector('.mini'));
+		const all = el('button', 'ip-sell ip-tudo', '∑');   // épico 97 (#1616): a Kafra e as mochilas numa janela só
+		all.type = 'button';
+		all.title = 'Tudo que eu tenho: a Kafra e as mochilas de todos os personagens';
+		all.setAttribute('aria-label', all.title);
+		all.addEventListener('mousedown', e => e.stopPropagation());
+		all.addEventListener('click', () => globalThis.__tudoWindow?.toggle?.());
+		title.insertBefore(all, sell);
 	}
 	const bar = root.querySelector('#InventoryV3 .inv-toolbar');
 	if (bar) {
@@ -440,6 +448,12 @@ function attachStorage(st) {
 	org.addEventListener('mousedown', e => e.stopPropagation());
 	org.addEventListener('click', () => globalThis.__kafraOrganizar?.open());
 	reindex.before(org);
+	const all = el('button', 'sp-tbb ip-tb', 'Tudo');   // épico 97 (#1616)
+	all.type = 'button';
+	all.title = 'Tudo que eu tenho: todos os depósitos e mochilas numa janela só, começando por este depósito';
+	all.addEventListener('mousedown', e => e.stopPropagation());
+	all.addEventListener('click', () => globalThis.__tudoWindow?.openAt?.(`k${st.stCurrentPage?.() || 1}`));
+	org.before(all);
 	syncControls('st');
 }
 

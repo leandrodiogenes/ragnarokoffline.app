@@ -1,0 +1,113 @@
+/* Tudo que eu tenho (épico 97): só layout; cor só por token. Nada que aparece muda o tamanho de quem está em volta. */
+:host { --ui-mod: #6f8fd0; }
+#TudoWindow { position: relative; width: 1320px; height: 800px; display: flex; flex-direction: column; overflow: hidden; }
+#TudoWindow * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.grow { flex: 1; }
+/* o Common.css do jogo também tem um .ui-btn, claro: sem isto, o botão desligado fica cinza e com brilho branco */
+.ui-btn, .ui-btn:hover, .ui-btn:active, .ui-btn:disabled { box-shadow: none; }
+.ui-btn:disabled { background: var(--ui-btn-bg); border-color: var(--ui-line-2); color: var(--ui-tx); }
+.td-main { flex: 1; min-height: 0; display: flex; }
+
+/* lugares */
+.td-rail { flex: none; width: 254px; overflow-x: hidden; overflow-y: auto; border-right: 1px solid var(--ui-line); padding: 8px 6px; }
+.td-rail h4 { margin: 10px 8px 4px; font: 600 calc(var(--ui-fs) - 2px) var(--ui-font); color: var(--ui-tx-3); }
+.td-rail h4:first-child { margin-top: 2px; }
+.td-pl { position: relative; display: flex; width: 100%; height: 30px; align-items: center; gap: 6px; border: 1px solid transparent; background: none; color: var(--ui-tx); padding: 0 8px; border-radius: var(--ui-r-sm); cursor: pointer; text-align: left; font: var(--ui-fs) var(--ui-font); }
+.td-pl:hover { background: var(--ui-tile-h); }
+.td-pl.on { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+.td-pl.on:hover { background: var(--ui-sel); filter: var(--ui-hov-f); }
+.td-pl.zero { opacity: .5; }
+.td-pl.kid { padding-left: 24px; }
+.td-pl.drop { border-color: var(--ui-ac); background: var(--ui-ac-soft); }
+.td-pl .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-pl .n { flex: none; width: 40px; text-align: right; color: var(--ui-tx-3); font-variant-numeric: tabular-nums; font-size: calc(var(--ui-fs) - 1px); }
+.td-pl .tg { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--ui-tx-2); border-radius: 4px; }
+.td-pl .tg:hover { background: var(--ui-tile-h); color: var(--ui-tx); }
+/* ícone do depósito, o mesmo da Kafra; sem ícone, o número na cor dele */
+.td-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 4px; border: 1px solid transparent; }
+.td-ic.pic { border-color: var(--pc); }
+.td-ic > img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
+.td-ic > b { width: 18px; height: 18px; border-radius: 4px; font: 700 11px/18px var(--ui-font); text-align: center; color: #fff; background: var(--pc, var(--ui-tx-3)); } /* tema: número sobre a cor escolhida pelo jogador */
+
+/* itens */
+.td-area { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 10px 0; gap: 8px; }
+.td-bar { display: flex; align-items: center; gap: 8px; flex: none; }
+.td-bar > .ui-search { flex: 1; min-width: 0; }
+.td-bar > .ui-select { width: 142px; flex: none; }
+.td-mode button { width: 58px; padding: 0; }
+.td-dep { flex: none; }
+.td-tabs { flex: none; }
+.td-tabs > button { flex: 1 1 auto; min-width: 0; padding-left: 4px; padding-right: 4px; justify-content: center; white-space: nowrap; }
+.td-tabs .c { display: inline-block; min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-tx-3); }
+.td-tabs > .zero { opacity: .5; }
+/* a faixa das seções tem sempre duas linhas: trocar de aba não move a grade */
+.td-secs { flex: none; height: 62px; display: flex; flex-wrap: wrap; gap: 6px 5px; align-content: flex-start; overflow: hidden auto; }
+.td-secs .ui-chip { height: 28px; gap: 4px; padding: 0 7px; font-size: calc(var(--ui-fs) - 1px); white-space: nowrap; }
+.td-secs .ui-chip:disabled { opacity: .42; cursor: default; }
+.td-secs .n { min-width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Para quem e Quando: sempre no lugar; só ligados na aba Equipamentos */
+.td-who { flex: none; display: flex; align-items: center; gap: 6px; height: 30px; white-space: nowrap; color: var(--ui-tx-2); }
+.td-who .ui-select { flex: 0 1 190px; }
+.td-who .ui-input { width: 50px; padding: 0 2px; text-align: center; font-variant-numeric: tabular-nums; }
+.td-who.off > span:not(.ui-select) { opacity: .5; }
+.td-who .td-join { flex: none; }
+.td-grid { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: scroll; outline: none; }
+.td-grid .ui-vgroup { background: var(--ui-bg); padding: 6px 10px 0 6px; color: var(--ui-tx); }
+.td-grid .ui-vgroup b { flex: 1; }
+.td-grid .td-go { order: 2; margin-left: auto; border: 0; background: none; padding: 0 10px; color: var(--ui-tx-2); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; font-variant-numeric: tabular-nums; }
+.td-grid .td-go:hover { color: var(--ui-tx); text-decoration: underline; }
+.td-grid .ui-empty.td-fail { cursor: pointer; }
+.td-it { cursor: pointer; user-select: none; }
+.td-it:hover { box-shadow: 0 0 0 1px var(--ui-ac); }
+.td-it.it-on:hover { box-shadow: inset 0 0 0 1px var(--ui-ac), 0 0 0 1px var(--ui-ac) !important; }
+.td-it .td-ic { width: 16px; height: 16px; background: var(--ui-bg); }
+.td-it .td-ic > img { width: 14px; height: 14px; }
+.td-it .td-ic > b { width: 14px; height: 14px; font: 700 9px/14px var(--ui-font); }
+.td-leg i { min-width: 12px; height: 12px; border-radius: 3px; font: 700 9px/12px var(--ui-font); text-align: center; color: #fff; background: var(--k); font-style: normal; } /* tema: letra sobre a cor do ofício */
+.k2 { --k: #b4540a; } /* tema: dado, a cor de cada ofício é igual nos dois temas */
+.k3 { --k: #23854a; } /* tema: dado */
+.k4 { --k: #a03434; } /* tema: dado */
+.k5 { --k: #6a4fc9; } /* tema: dado */
+.td-acts { flex: none; display: flex; align-items: center; gap: 6px; height: 38px; border-top: 1px solid var(--ui-line); }
+.td-marked { width: 104px; font-variant-numeric: tabular-nums; }
+
+/* minha mochila */
+.td-split { flex: none; width: 6px; cursor: ew-resize; border-left: 1px solid var(--ui-line); touch-action: none; }
+.td-split:hover, .td-split.on { background: var(--ui-ac-line); }
+.td-bag { flex: none; width: max(210px, min(var(--bag, 300px), 100% - 894px)); min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px 0; }
+.td-nobag .td-bag, .td-nobag .td-split { display: none; }
+.td-bag-head { flex: none; height: 34px; display: flex; flex-direction: column; justify-content: center; }
+.td-bag-info { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-bag-bar { flex: none; display: flex; gap: 6px; }
+.td-bag-bar .ui-select { flex: 1; min-width: 0; }
+.td-bag-grid { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: scroll; }
+.td-bag-grid.drop, .td-grid.drop { box-shadow: inset 0 0 0 2px var(--ui-ac); }
+
+.td-foot { gap: 14px; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx-2); }
+.td-count { min-width: 210px; font-variant-numeric: tabular-nums; }
+.td-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.td-leg i { width: 13px; margin-left: 5px; }
+.td-keys { white-space: nowrap; }
+.td-bag-toggle { width: 132px; }
+
+/* diálogos */
+.td-dlg { padding: 4px 14px 12px; display: grid; gap: 8px; color: var(--ui-tx-2); }
+.td-helpbox .box { width: min(560px, 92%); }
+.td-usebox .box { width: min(760px, 94%); }
+.td-uses { padding: 0 14px 12px; columns: 3; column-gap: 14px; }
+.td-uses h5 { margin: 8px 0 2px; font: 600 calc(var(--ui-fs) - 1px) var(--ui-font); color: var(--ui-tx-3); break-after: avoid; }
+.td-uses .rw { display: flex; align-items: center; break-inside: avoid; }
+.td-uses .ui-check { flex: 1; min-width: 0; }
+.td-uses .st { flex: none; width: 26px; height: 24px; border: 0; background: none; padding: 0; color: var(--ui-tx-3); font: calc(var(--ui-fs) + 2px) var(--ui-font); cursor: pointer; }
+.td-uses .st.on { color: var(--ui-gold); }
+.td-uses .st:disabled { visibility: hidden; }
+.td-usebox .acts { justify-content: flex-start; }
+/* escolher a cópia: altura fixa, a janelinha não muda de tamanho */
+.td-pickbox .box { width: min(620px, 94%); display: flex; flex-direction: column; overflow: hidden; }
+.td-pickgrid { position: relative; height: 290px; margin: 0 8px 8px; overflow-x: hidden; overflow-y: scroll; outline: none; }
+.td-pickgrid .td-it.it-far { opacity: .4; cursor: default; }
+.td-pickbox .acts { align-items: center; }
+.td-pick-n { min-width: 104px; font-variant-numeric: tabular-nums; }
+.td-qty-row { grid-template-columns: 110px auto 1fr; align-items: center; }
+.td-qty { text-align: right; }

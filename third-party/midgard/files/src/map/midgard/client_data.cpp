@@ -33,9 +33,10 @@ struct s_space {
 	e_owner owner;
 };
 // atlas: aba e origem dos recentes (#354); tips: Esc → Tooltips (#371); carta: Esc → Celebração de cartas (#416);
+// usos: o que o jogador mudou no uso de cada item, na janela Tudo que eu tenho (#1614);
 // cash: favoritos e últimas compras da Cash Shop (#681); ceu: janela Céu e nuvens, do servidor inteiro (épico 63, #957)
 constexpr s_space SPACES[] = { { "marks", OWN_CHAR }, { "area", OWN_CHAR }, { "pages", OWN_ACCOUNT }, { "atlas", OWN_ACCOUNT },
-	{ "tips", OWN_ACCOUNT }, { "nomes", OWN_ACCOUNT }, { "carta", OWN_ACCOUNT }, { "cash", OWN_ACCOUNT }, { "ceu", OWN_SERVER } };
+	{ "tips", OWN_ACCOUNT }, { "nomes", OWN_ACCOUNT }, { "carta", OWN_ACCOUNT }, { "cash", OWN_ACCOUNT }, { "usos", OWN_ACCOUNT }, { "ceu", OWN_SERVER } };
 constexpr int32 GM_LEVEL = 99;
 
 /// Só o que cabe sem escape no SQL e no JSON (sem aspas, barra invertida nem espaço).

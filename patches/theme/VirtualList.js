@@ -9,6 +9,7 @@
  *     sync: (el, id) => {},                         // opcional: a cada desenho, para marcar a escolhida, a caixinha etc.
  *     settle: els => {},                            // opcional: a rolagem parou; recebe só as linhas à vista (desenhos pesados)
  *     empty: 'Nada aqui.',                          // texto do vazio; ou função
+ *     gap: [10, 6],                                 // opcional, com grupos: espaço antes do título (menos no primeiro) e entre ele e os itens
  *   });
  *   list.set(ids);              // troca os registros e volta ao topo; list.set(ids, true) mantém a rolagem
  *   list.set(ids, false, [{ key, title, items }]);   // com grupos: título que fecha e abre no clique; title é HTML. null = sem grupos
@@ -19,7 +20,7 @@
  *
  * Nada aqui muda a altura da caixa: a lista não empurra a janela.
  */
-export function attach(box, { h, w = 0, key = x => x, make, sync = null, settle = null, empty = '' }) {
+export function attach(box, { h, w = 0, key = x => x, make, sync = null, settle = null, empty = '', gap = [0, 0] }) {
 	const pad = document.createElement('div'), none = document.createElement('div');
 	pad.className = 'ui-vlist';
 	pad.style.position = 'relative';
@@ -45,9 +46,11 @@ export function attach(box, { h, w = 0, key = x => x, make, sync = null, settle 
 		let y = 0;
 		for (const g of groups || [{ items }]) {
 			if (groups) {
+				if (y) y += gap[0];
 				if (y + HEAD > from && y < to) put(`g:${g.key}`, () => title(g), y).classList.toggle('folded', folded.has(g.key));
 				y += HEAD;
 				if (folded.has(g.key)) continue;
+				y += gap[1];
 			}
 			for (let i = Math.max(0, Math.floor((from - y) / h)) * n; i < g.items.length && y + Math.floor(i / n) * h < to; i++) {
 				const it = g.items[i], el = put(key(it), () => make(it), y + Math.floor(i / n) * h, w ? 6 + (i % n) * w : undefined);

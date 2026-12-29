@@ -314,12 +314,7 @@ ItemTooltip.addSubtitle?.(boxSubtitle);
 // Ele tenta o Mercado (aba Armazém), depois os receptores por prioridade (loja de NPC e Loja 400, troca 300) e
 // só então a Kafra e o Carrinho. A caixa é um receptor de prioridade baixa: lojas e troca continuam ganhando, e
 // com a Kafra ou o Carrinho também abertos vale a janela que estiver na frente.
-const shown = c => c?.__active && c._host?.isConnected && c._host.style.display !== 'none';
-const zOf = c => Number(c?._host?.style.zIndex) || 50;
-function inFrontOf(a, b) {
-	if (zOf(a) !== zOf(b)) return zOf(a) > zOf(b);
-	return !!(b._host.compareDocumentPosition(a._host) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
+const { shown, inFront: inFrontOf } = UiTheme;
 win.inventoryTransferPriority = 100;
 win.receiveInventoryItemStack = function (item) {
 	if (!shown(this) || !box || !item || item.index === undefined) return false;

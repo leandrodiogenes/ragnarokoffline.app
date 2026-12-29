@@ -41,6 +41,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "../skill.hpp"
 #include "../autocaca/autocaca.hpp"
 #include "../inventario/casas.hpp"
+#include "tudo.hpp"
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
 #include "../storage.hpp"
@@ -8113,6 +8114,79 @@ void midgard_selftest() {
 		} else
 			map_delblock(p);
 		map_deliddb(p);
+	}
+	{  // Tudo que eu tenho (épico 97): usos pelas receitas em vigor, lugares com versão e mover com a Kafra fechada
+		using namespace midgard;
+		auto tu = [sd](const std::string& r) { tudo_ui(0, sd, r.c_str()); return ui_last_reply; };
+		auto tem = [](const std::vector<uint8>& l, uint8 s) { return std::find(l.begin(), l.end(), s) != l.end(); };
+		check("tudo: poção, arma, carta e Etc sem uso", tudo_secoes(501)[0] == US_CURA && tudo_secoes(1201) == std::vector<uint8>{ US_ARMA } && tudo_secoes(4001) == std::vector<uint8>{ US_CARTA });
+		bool coz = !cozinha_pratos().empty(), feito = true;
+		for (const auto& p : cozinha_pratos()) {
+			for (const auto& [m, n] : p.need)
+				if (const auto d = item_db.find(m); d != nullptr && d->type != IT_CARD && d->type != IT_AMMO)
+					coz = coz && tem(tudo_secoes(m), US_COZINHA);
+			if (const auto d = item_db.find(p.item); d != nullptr && (d->type == IT_HEALING || d->type == IT_USABLE || d->type == IT_DELAYCONSUME))
+				feito = feito && tudo_secoes(p.item)[0] == US_FEITO_COZ;
+		}
+		check("tudo: todo ingrediente de prato serve para a Cozinha, e o prato é Feito na Cozinha", coz && feito);
+		check("tudo: domador e comida de pet", tem(tudo_secoes(619), US_PET_DOMAR) && tem(tudo_secoes(537), US_PET_COMIDA));
+		const std::string cid = std::to_string(sd->status.char_id);
+		auto& bolsa = sd->inventory.u.items_inventory;
+		auto& caixa = sd->storage.u.items_storage;
+		auto& carro = sd->cart.u.items_cart;
+		const auto guarda_i = std::make_unique<s_storage>(sd->inventory), guarda_s = std::make_unique<s_storage>(sd->storage), guarda_c = std::make_unique<s_storage>(sd->cart);
+		const auto peso = sd->weight, peso_max = sd->max_weight;
+		std::memset(&sd->storage.u, 0, sizeof(sd->storage.u));
+		std::memset(&sd->cart.u, 0, sizeof(sd->cart.u));
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			std::memset(&bolsa[i], 0, sizeof(item));
+			sd->inventory_data[i] = nullptr;
+		}
+		const bool ativo = sd->state.active, vars = sd->vars_ok;
+		const int32 bl_id = sd->id, vagas = sd->status.inventory_slots;
+		sd->type = BL_PC; sd->permissions.set(PC_PERM_TRADE); sd->state.active = 1; sd->vars_ok = true; sd->id = sd->status.account_id; sd->status.inventory_slots = MAX_INVENTORY;
+		map_addiddb(sd);
+		sd->storage.max_amount = 100;
+		sd->storage.stor_id = 0;
+		sd->storage.amount = 2;
+		sd->weight = 0;
+		sd->max_weight = 1000000;
+		caixa[3].nameid = 909; caixa[3].amount = 40; caixa[3].identify = 1;
+		caixa[5].nameid = 1201; caixa[5].amount = 1; caixa[5].identify = 1; caixa[5].refine = 7; caixa[5].option[0].id = 500; caixa[5].option[0].value = 20;
+		carro[2].nameid = 909; carro[2].amount = 6; carro[2].identify = 1;
+		const std::string us = tu("1 usos 501,537,619,1201");
+		ShowInfo("MGT tudo usos: %s\n", us.c_str());
+		check("tudo: pedido de usos", us.rfind("ok|{\"v\":\"u", 0) == 0 && us.find("[501,[11") != std::string::npos && us.find("\"b\":[") != std::string::npos);
+		auto versao = [&]() { const std::string r = tu("2 lugares"); const size_t a = r.find("\"k\":[[1,\""); return a == std::string::npos ? std::string() : r.substr(a, r.find(']', a) - a); };
+		const std::string v1 = versao();
+		check("tudo: lugares com a Kafra, a mochila e o carrinho", !v1.empty() && v1.find("\",2,") != std::string::npos && ui_last_reply.find("[" + cid + ",") != std::string::npos);
+		const std::string it = tu("3 itens k1,c" + cid);
+		check("tudo: itens de um lugar, com refino e afixo só em quem tem", it.find("[\"s3\",909,40]") != std::string::npos && it.find("[\"s5\",1201,1,7,0,[0,0,0,0],0,\"500.20.0\",0,0]") != std::string::npos
+			&& it.find("[\"s2\",909,6]") != std::string::npos && it.find("\"falta\":[]") != std::string::npos);
+		check("tudo: personagem de outra conta é recusado", tu("4 itens m9").rfind("err|", 0) == 0 && tu("5 mover m m9:s0.909.1").rfind("err|Este item", 0) == 0);
+		tu("6 mover m k1:s3.909.15");
+		const int32 na_bolsa = bolsa[0].nameid == 909 ? bolsa[0].amount : 0;
+		check("tudo: tira uma parte da pilha com a Kafra fechada", ui_last_reply.rfind("ok|{\"vao\":1", 0) == 0 && caixa[3].amount == 25 && na_bolsa == 15);
+		check("tudo: a versão do lugar mudou", versao() != v1 && !inventario::lote_ocupado(sd->status.account_id));
+		check("tudo: item que já não está ali", tu("7 mover m k1:s9.909.1").rfind("err|Esse item", 0) == 0 && tu("8 mover m k1:s3.910.1").rfind("err|Esse item", 0) == 0);
+		tu("9 mover k1 m" + cid + ":s0.909.15");
+		inventario::lote_gravado(sd->status.account_id, 0, true);
+		check("tudo: guarda no depósito escolhido", caixa[3].amount == 40 && bolsa[0].nameid == 0 && !inventario::lote_ocupado(sd->status.account_id));
+		check("tudo: sem carrinho, nada sai dele", tu("13 mover m c" + cid + ":s2.909.6").rfind("err|", 0) == 0 && carro[2].amount == 6);
+		sd->sc.createSCE(SC_PUSH_CART);
+		tu("10 mover m c" + cid + ":s2.909.6");
+		check("tudo: tira do próprio carrinho", ui_last_reply.find("\"feito\":1") != std::string::npos && carro[2].nameid == 0 && bolsa[0].amount == 6);
+		sd->sc.deleteSCE(SC_PUSH_CART);
+		check("tudo: destino inválido", tu("11 mover k99 k1:s3.909.1").rfind("err|", 0) == 0 && tu("12 mover k1 k1:s3.909.1").rfind("err|", 0) == 0);
+		map_deliddb(sd);
+		sd->permissions.reset(PC_PERM_TRADE); sd->state.active = ativo; sd->vars_ok = vars; sd->id = bl_id; sd->status.inventory_slots = vagas;
+		sd->inventory = *guarda_i;
+		sd->storage = *guarda_s;
+		sd->cart = *guarda_c;
+		for (int32 i = 0; i < MAX_INVENTORY; ++i)
+			sd->inventory_data[i] = bolsa[i].nameid ? itemdb_search(bolsa[i].nameid) : nullptr;
+		sd->weight = peso;
+		sd->max_weight = peso_max;
 	}
 	{  // Banco (#1424): item que o script põe no chão conta como caminho
 		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");

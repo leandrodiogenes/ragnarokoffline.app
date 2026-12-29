@@ -11,6 +11,8 @@
  *
  * Entradas de outros módulos (Mercado ▸, Editor de itens): `ItemMenu.registrar(fn, { lugar })`, ver o registro abaixo (#1022).
  *
+ * `open(evento, item, lugar, { antes: [entradas] })`: entradas da janela que chamou, logo depois do Ver detalhe (Tudo que eu tenho, épico 97).
+ *
  * Opções que dependem de algo (Kafra aberta, item travado...) aparecem
  * esmaecidas com o motivo no title, para o menu não mudar de forma.
  *
@@ -437,18 +439,19 @@ const BUILDERS = { inventory: inventoryEntries, storage: storageEntries, equipme
  * Abre o menu do item. Não abre (devolve false) com Alt ou Shift — esses
  * continuam no caminho nativo (transferir / detalhe).
  */
-export function open(event, item, where) {
+export function open(event, item, where, { antes = null } = {}) {
 	if (!item || !event || event.altKey || event.shiftKey) return false;
 	const build = BUILDERS[where];
 	if (!build) return false;
 	let entries;
 	try { entries = build(item); } catch (e) { console.error('[ItemMenu]', e); return false; }
+	if (antes?.length) entries.splice(2, 0, ...antes, '-');   // depois do título e do Ver detalhe
 	entries.push(...extras(item, where, 'fim'));   // #1022: registro único (Editor de itens, GM)
 	event.preventDefault?.();
 	event.stopImmediatePropagation?.();
 	return PopupMenu.open(event.clientX, event.clientY, entries);
 }
 
-const ItemMenu = { open, showInfo, registrar, extras };
+const ItemMenu = { open, showInfo, registrar, extras, askCount };
 globalThis.__itemMenu = ItemMenu;
 export default ItemMenu;

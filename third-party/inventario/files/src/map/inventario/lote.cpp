@@ -84,6 +84,14 @@ std::unordered_map<uint32, std::vector<Lote>> undos;  // personagem -> como volt
 std::unordered_map<uint32, std::map<int32, int32>> refused;  // personagem -> linha da prévia -> 0 (desmarcou) ou outra página (#1026)
 std::set<std::pair<uint32, int32>> late;   // páginas pedidas que estouraram o tempo: não podem abrir a janela
 
+std::map<std::pair<uint32, int32>, t_tick> saving;  // conta e página mandadas gravar, sem confirmação ainda (#1613)
+constexpr int32 SAVING_MAX = 5000;
+
+void save_page(map_session_data* sd, const s_storage* stor) {
+	if (intif_storage_save(sd, stor))
+		saving[{ sd->status.account_id, stor->stor_id }] = gettick();
+}
+
 void answer(map_session_data* sd, const std::string& text) {
 	if (sd->fd)
 		clif_displaymessage(sd->fd, ("@@event kafralote " + text).c_str());
@@ -379,12 +387,12 @@ void run(map_session_data* sd, uint32 aid) {
 		j.done.push_back({ l.dst, l.src, false, {}, j.cur.moved });
 		if (dst == nullptr) {  // desfazer para a mochila: ela primeiro, o depósito depois (mesma conexão, na ordem)
 			chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
-			intif_storage_save(sd, src);
+			save_page(sd, src);
 			continue;
 		}
 		j.phase = Job::SAVE;
 		j.since = gettick();
-		intif_storage_save(sd, dst);
+		save_page(sd, dst);
 		return;  // continua em lote_gravado
 	}
 	finish(sd, aid, false);
@@ -433,7 +441,7 @@ TIMER_FUNC(lote_timer) {
 	} else if (j.phase == Job::SAVE && age > WAIT_SAVE) {
 		if (s_storage* dst = page_of(sd, j, j.lots[j.at].dst)) {  // sem confirmação: grava de novo (é a página inteira)
 			j.since = gettick();
-			intif_storage_save(sd, dst);
+			save_page(sd, dst);
 		}
 	}
 	if (jobs.count(aid))
@@ -629,6 +637,7 @@ bool lote_recebida(map_session_data* sd, const s_storage* p) {
 }
 
 void lote_gravado(uint32 account_id, uint8 stor_id, bool ok) {
+	saving.erase({ account_id, stor_id });
 	auto hit = jobs.find(account_id);
 	if (hit == jobs.end() || hit->second.phase != Job::SAVE || hit->second.lots[hit->second.at].dst != stor_id)
 		return;
@@ -641,7 +650,7 @@ void lote_gravado(uint32 account_id, uint8 stor_id, bool ok) {
 		if (l.src == BAG)
 			chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
 		else if (s_storage* src = page_of(sd, j, l.src))
-			intif_storage_save(sd, src);
+			save_page(sd, src);
 		j.phase = Job::QUEUE;
 		j.since = gettick();
 		j.at++;
@@ -705,6 +714,15 @@ const char* lote_ler(map_session_data* sd, LoteLeitor reader) {
 
 bool lote_pode_guardar(map_session_data* sd, int32 idx) {
 	return can_store(sd, idx);
+}
+
+bool lote_gravando(uint32 account_id) {
+	for (auto it = saving.lower_bound({ account_id, INT32_MIN }); it != saving.end() && it->first.first == account_id;) {
+		if (DIFF_TICK(gettick(), it->second) < SAVING_MAX)
+			return true;
+		it = saving.erase(it);
+	}
+	return false;
 }
 
 int32 lote_aberta(map_session_data* sd) {

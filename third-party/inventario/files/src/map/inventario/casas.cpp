@@ -379,7 +379,8 @@ std::map<int32, Onde> onde_contar(map_session_data* sd, t_itemid id) {
 }
 
 // ---- #751: o Mercado lista e tira itens dos depósitos sem a Kafra aberta
-/// A página na memória do map-server (o principal; a extra, se é ela que está carregada); senão nullptr.
+}  // namespace
+
 const s_storage* pagina_na_memoria(map_session_data* sd, int32 page) {
 	if (page == 1)
 		return &sd->storage;
@@ -397,17 +398,20 @@ std::string opcoes_txt(const item& it) {
 	return o;
 }
 
+namespace {
+
 std::string linha_item(const std::string& chave, const item& it) {
 	return "[\"" + chave + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.amount) + "," + std::to_string(it.refine) + ","
 		+ std::to_string(it.attribute) + "," + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + ","
 		+ std::to_string(it.card[3]) + "," + std::to_string(it.enchantgrade) + ",\"" + opcoes_txt(it) + "\"]";
 }
 
-constexpr const char* COLUNAS = "`id`,`nameid`,`amount`,`identify`,`refine`,`attribute`,`card0`,`card1`,`card2`,`card3`,"
+}  // namespace
+
+const char* const COLUNAS_ITEM = "`id`,`nameid`,`amount`,`identify`,`refine`,`attribute`,`card0`,`card1`,`card2`,`card3`,"
 	"`option_id0`,`option_val0`,`option_parm0`,`option_id1`,`option_val1`,`option_parm1`,`option_id2`,`option_val2`,`option_parm2`,"
 	"`option_id3`,`option_val3`,`option_parm3`,`option_id4`,`option_val4`,`option_parm4`,`expire_time`,`bound`,`unique_id`,`enchantgrade`";
 
-/// Uma linha do SELECT COLUNAS -> item (a mesma identidade que o lote compara).
 item item_da_linha(uint32& rowid) {
 	item it{};
 	char* d = nullptr;
@@ -431,6 +435,31 @@ item item_da_linha(uint32& rowid) {
 	it.enchantgrade = static_cast<uint8>(std::atoi(col(28)));
 	return it;
 }
+
+bool pagina_valida(int32 page) { return valid_page(page); }
+
+bool pagina_itens(map_session_data* sd, int32 page, ItensComChave& out) {
+	if (const s_storage* st = pagina_na_memoria(sd, page)) {
+		const int32 max = std::min<int32>(st->max_amount, MAX_STORAGE);
+		for (int32 i = 0; i < max; ++i)
+			if (const item& it = st->u.items_storage[i]; it.nameid)
+				out.emplace_back("s" + std::to_string(i), it);
+		return true;
+	}
+	const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
+	if (!table || !query(std::string("SELECT ") + COLUNAS_ITEM + " FROM `" + table->table + "` WHERE `account_id` = " + std::to_string(midgard::conta_de(*sd))))
+		return false;
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		uint32 rowid = 0;
+		const item it = item_da_linha(rowid);
+		if (it.nameid)
+			out.emplace_back("r" + std::to_string(rowid), it);
+	}
+	Sql_FreeResult(mmysql_handle);
+	return true;
+}
+
+namespace {
 
 std::string paginas_json(map_session_data* sd) {
 	std::string out;
@@ -466,23 +495,11 @@ std::string paginas_json(map_session_data* sd) {
 
 std::string itens_json(map_session_data* sd, int32 page) {
 	std::string out;
-	if (const s_storage* st = pagina_na_memoria(sd, page)) {
-		const int32 max = std::min<int32>(st->max_amount, MAX_STORAGE);
-		for (int32 i = 0; i < max; ++i)
-			if (const item& it = st->u.items_storage[i]; it.nameid)
-				out += (out.empty() ? "" : ",") + linha_item("s" + std::to_string(i), it);
-	} else {
-		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
-		if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `account_id` = " + std::to_string(midgard::conta_de(*sd))))
-			return "err|Não consegui ler esse depósito.";
-		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
-			uint32 rowid = 0;
-			const item it = item_da_linha(rowid);
-			if (it.nameid)
-				out += (out.empty() ? "" : ",") + linha_item("r" + std::to_string(rowid), it);
-		}
-		Sql_FreeResult(mmysql_handle);
-	}
+	ItensComChave list;
+	if (!pagina_itens(sd, page, list))
+		return "err|Não consegui ler esse depósito.";
+	for (const auto& [chave, it] : list)
+		out += (out.empty() ? "" : ",") + linha_item(chave, it);
 	return "ok|{\"i\":[" + out + "]}";
 }
 
@@ -501,7 +518,7 @@ bool item_da_chave(map_session_data* sd, int32 page, const std::string& chave, i
 	if (chave[0] != 'r')
 		return false;
 	const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
-	if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `id` = " + std::to_string(n)
+	if (!table || !query(std::string("SELECT ") + COLUNAS_ITEM + " FROM `" + table->table + "` WHERE `id` = " + std::to_string(n)
 			+ " AND `account_id` = " + std::to_string(midgard::conta_de(*sd))))
 		return false;
 	bool ok = false;
@@ -876,6 +893,47 @@ Plano plano_juntar(const Casas& c, const Depositos& stores) {
 				out.rows.push_back({ page, hit->second, casa_categoria(it.nameid), i, it });
 		}
 	return out;
+}
+
+const char* casas_levar(map_session_data* sd, std::vector<CasaPedido> list, std::function<void(map_session_data* sd, const CasaResumo& r, const char* error)> aviso) {
+	Casas casas;
+	if (!load(midgard::conta_de(*sd), casas))
+		return "Não consegui ler as casas no banco.";
+	return lote_ler(sd, [casas, list = std::move(list), aviso = std::move(aviso)](map_session_data* who, const LotePaginas& page, const char* error) {
+		CasaResumo r;
+		if (error)
+			return aviso(who, r, error);
+		const Depositos stores = all_pages(page);
+		Chooser pick(casas, stores);
+		std::vector<Lote> lots;
+		std::map<std::pair<int32, int32>, size_t> at;
+		for (const CasaPedido& p : list) {
+			std::vector<int32> homes = pick.homes(p.it);
+			if (homes.empty())
+				homes = pick.having(p.it.nameid);
+			if (homes.empty()) {
+				r.sem++;
+				continue;
+			}
+			if (std::find(homes.begin(), homes.end(), p.page) != homes.end()) {
+				r.em_casa++;
+				continue;
+			}
+			const int32 dst = pick.take(p.it, homes);
+			if (dst == 0) {
+				r.cheio++;
+				continue;
+			}
+			auto [hit, fresh] = at.try_emplace({ p.page, dst }, lots.size());
+			if (fresh)
+				lots.push_back({ p.page - 1, dst - 1, false, {}, {} });
+			lots[hit->second].keys.push_back({ p.it, p.idx, -1 });
+			r.vao++;
+		}
+		aviso(who, r, nullptr);
+		if (!lots.empty())
+			lote_iniciar(who, std::move(lots));
+	});
 }
 
 const char* casas_lotes(map_session_data* sd, int32 token, const std::map<int32, int32>& edits, std::vector<Lote>& out) {
