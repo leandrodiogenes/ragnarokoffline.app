@@ -26,7 +26,7 @@ SORT_INV = (
     "\t\t\tconst _g = globalThis.__itemGrid;\n"
     "\t\t\t_g?.wantMarket?.(copy);\n"
     "\t\t\tconst _m = it => (_g ? _g.marketValue(it, key) : -1);\n"
-    "\t\t\tcopy.sort((a, b) => (_m(b) - _m(a)) || _invName(a).localeCompare(_invName(b)));\n"
+    "\t\t\tcopy.sort((a, b) => (_m(b) - _m(a)) || compareNames(_invName(a), _invName(b)));\n"
     "\t\t}\n"
 )
 SORT_ST = (
@@ -34,7 +34,7 @@ SORT_ST = (
     "\t\t\tconst _g = globalThis.__itemGrid;\n"
     "\t\t\t_g?.wantMarket?.(list);\n"
     "\t\t\tconst _m = it => (_g ? _g.marketValue(it, key) : -1);\n"
-    "\t\t\treturn list.slice().sort((a, b) => (_m(b) - _m(a)) || _stName(a).localeCompare(_stName(b)));\n"
+    "\t\t\treturn list.slice().sort((a, b) => (_m(b) - _m(a)) || compareNames(_stName(a), _stName(b)));\n"
     "\t\t}\n"
 )
 INV_ANCHOR = "\t\telse if (key === 'amount') { copy.sort((a, b) => (b.count || 1) - (a.count || 1)); }\n"

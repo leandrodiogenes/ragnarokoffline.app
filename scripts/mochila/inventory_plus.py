@@ -34,13 +34,13 @@ NPC_OPTIONS = ('<option value="npc">Valor NPC</option>'
 NPC_SORT_INV = (
     "\t\telse if (key === 'npc' || key === 'npcunit') { /* inventory-plus #163 */\n"
     "\t\t\tconst _p = it => (globalThis.__itemMeta?.sellPrice?.(it) || 0) * (key === 'npc' ? (it.count || 1) : 1);\n"
-    "\t\t\tcopy.sort((a, b) => (_p(b) - _p(a)) || _invName(a).localeCompare(_invName(b)));\n"
+    "\t\t\tcopy.sort((a, b) => (_p(b) - _p(a)) || compareNames(_invName(a), _invName(b)));\n"
     "\t\t}\n"
 )
 NPC_SORT_ST = (
     "\t\tif (key === 'npc' || key === 'npcunit') { /* inventory-plus #163 */\n"
     "\t\t\tconst _p = it => (globalThis.__itemMeta?.sellPrice?.(it) || 0) * (key === 'npc' ? (it.count || 1) : 1);\n"
-    "\t\t\treturn list.slice().sort((a, b) => (_p(b) - _p(a)) || _stName(a).localeCompare(_stName(b)));\n"
+    "\t\t\treturn list.slice().sort((a, b) => (_p(b) - _p(a)) || compareNames(_stName(a), _stName(b)));\n"
     "\t\t}\n"
 )
 

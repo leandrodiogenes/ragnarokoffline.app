@@ -35,6 +35,7 @@ import ItemCategory from 'UI/Components/ItemCategory/ItemCategory.js';   // #750
 import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import SteadyList from 'UI/Components/UiTheme/SteadyList.js';   // #1628: lista que não se mexe embaixo do mouse
+import { compareNames } from 'UI/Components/UiTheme/NameSort.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos   // máscara de milhar nos campos de preço
 import MercadoItem from './MercadoItem.js';
 import MercadoApi, { asClientItem, saleLock } from './MercadoApi.js';
@@ -92,7 +93,7 @@ const root = () => MercadoWindow.getRoot();
 const $ = s => root()?.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 // #757: ordenar por nome com um Collator reaproveitado (DESEMPENHO.md), não localeCompare a cada comparação
-const nomeCmp = new Intl.Collator().compare;
+const nomeCmp = compareNames;   // #1662: ordem natural
 
 function el(tag, className, text) {
 	const node = document.createElement(tag);

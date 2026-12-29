@@ -49,6 +49,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 
 // ---------------------------------------------------------------------------
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
+import { compareNames } from 'UI/Components/UiTheme/NameSort.js';   // #1662: Nv 2 antes de Nv 10
 // Preferências
 // ---------------------------------------------------------------------------
 export const DEFAULT_BANDS = [
@@ -220,7 +221,7 @@ export function sortList(list, mode, itemOf = x => x) {
 	});
 	const val = VAL[mode];
 	if (val) for (const r of rows) r.v = Number(val(r.it)) || 0;
-	rows.sort((a, b) => (val ? b.v - a.v : 0) || a.n.localeCompare(b.n) || a.i - b.i);
+	rows.sort((a, b) => (val ? b.v - a.v : 0) || compareNames(a.n, b.n) || a.i - b.i);
 	return rows.map(r => r.x);
 }
 

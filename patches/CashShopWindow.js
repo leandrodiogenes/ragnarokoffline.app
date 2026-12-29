@@ -36,6 +36,7 @@ import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js'
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
+import { compareNames } from 'UI/Components/UiTheme/NameSort.js';
 import CONTEUDO from './CashShopConteudo.json';
 
 const CMD = 'caixasui';
@@ -277,7 +278,6 @@ let artObs = null;
 const $ = sel => win.getRoot()?.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
-const coll = new Intl.Collator('pt-BR', { sensitivity: 'base' });
 const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const name = id => itemName?.(id) || DB.getItemInfo(id)?.identifiedDisplayName || `#${id}`;
 const unpack = s => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -315,7 +315,7 @@ function load(force = false) {
 				ver = d.v;
 				manual = !!d.man;
 				cats = (d.cat || []).map(([id, n, icon]) => ({ id, name: unpack(n), icon }));
-				if (!manual) cats.sort((a, b) => coll.compare(a.name, b.name));
+				if (!manual) cats.sort((a, b) => compareNames(a.name, b.name));
 				items = new Map((d.it || []).map(([id, p, t, c]) => [id, { id, p, tab: t, cat: c }]));
 				resetNodes();
 				owned = countOwned();
@@ -384,12 +384,12 @@ function rows() {
 		if (m) out.push({ o, ...m });
 	}
 	const by = {
-		nome: (a, b) => coll.compare(name(a.o.id), name(b.o.id)),
+		nome: (a, b) => compareNames(name(a.o.id), name(b.o.id)),
 		pa: (a, b) => a.o.p - b.o.p, pd: (a, b) => b.o.p - a.o.p, id: (a, b) => a.o.id - b.o.id,
 	};
 	const sort = prefs.sort;
 	out.sort(sort === 'rel' || !by[sort]
-		? (a, b) => a.rank - b.rank || (tab === 'recent' ? recent.indexOf(a.o.id) - recent.indexOf(b.o.id) : coll.compare(name(a.o.id), name(b.o.id)))
+		? (a, b) => a.rank - b.rank || (tab === 'recent' ? recent.indexOf(a.o.id) - recent.indexOf(b.o.id) : compareNames(name(a.o.id), name(b.o.id)))
 		: by[sort]);
 	return out;
 }
@@ -888,7 +888,7 @@ async function loadAdm(force = false) {
 			admRow.clear();
 			sel.clear();
 			ADM_ORDER.length = 0;
-			ADM_ORDER.push(...[...adm.keys()].sort((a, b) => coll.compare(name(a), name(b))));
+			ADM_ORDER.push(...[...adm.keys()].sort((a, b) => compareNames(name(a), name(b))));
 			$('.cs-adm').textContent = '';
 		} catch (e) {
 			msg(e.message, 'bad');

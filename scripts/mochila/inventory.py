@@ -160,7 +160,8 @@ def apply(root, rb):
             (
                 "import { htmlToText } from 'Utils/HtmlHelper.js';\n",
                 "import { htmlToText } from 'Utils/HtmlHelper.js';\n"
-                "import WinResize from 'UI/Components/UiTheme/WinResize.js'; /* mochila-winresize */\n",
+                "import WinResize from 'UI/Components/UiTheme/WinResize.js'; /* mochila-winresize */\n"
+                "import { compareNames } from 'UI/Components/UiTheme/NameSort.js'; /* #1662 */\n",
             ),
             (
                 "\t\tif (extendBtn) {\n\t\t\textendBtn.addEventListener('mousedown', onResize);\n\t\t}\n",
@@ -285,7 +286,7 @@ def apply(root, rb):
             "\tfunction _invSortList(list) {\n"
             "\t\tconst key = Component._invSort || 'default';\n"
             "\t\tconst copy = list.slice();\n"
-            "\t\tif (key === 'name') { copy.sort((a, b) => _invName(a).localeCompare(_invName(b))); }\n"
+            "\t\tif (key === 'name') { copy.sort((a, b) => compareNames(_invName(a), _invName(b))); }\n"
             "\t\telse if (key === 'weight') { copy.sort((a, b) => (_invStackWeight(b) - _invStackWeight(a)) || (a.index - b.index)); }\n"
             "\t\telse if (key === 'amount') { copy.sort((a, b) => (b.count || 1) - (a.count || 1)); }\n"
             "\t\telse if (key === 'type') { copy.sort((a, b) => (a.type - b.type) || (a.index - b.index)); }\n"

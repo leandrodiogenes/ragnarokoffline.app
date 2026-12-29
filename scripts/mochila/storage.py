@@ -98,7 +98,7 @@ def apply(root, rb):
             "\t}\n"
             "\tfunction _stSortList(list) {\n"
             "\t\tconst key = Component._stSort || 'default';\n"
-            "\t\tif (key === 'name') { return list.slice().sort((a, b) => _stName(a).localeCompare(_stName(b))); }\n"
+            "\t\tif (key === 'name') { return list.slice().sort((a, b) => compareNames(_stName(a), _stName(b))); }\n"
             "\t\tif (key === 'amount') { return list.slice().sort((a, b) => (b.count || 1) - (a.count || 1)); }\n"
             "\t\treturn list;\n"
             "\t}\n"
@@ -145,7 +145,8 @@ def apply(root, rb):
         _imp = "import WheelSteps from 'UI/WheelSteps.js';\n"
         if _sc.count(_imp) != 1:
             sys.exit("StorageCommon.js: WheelSteps import anchor not unique for WinResize")
-        _sc = _sc.replace(_imp, _imp + "import WinResize from 'UI/Components/UiTheme/WinResize.js'; /* #1016 */\n", 1)
+        _sc = _sc.replace(_imp, _imp + "import WinResize from 'UI/Components/UiTheme/WinResize.js'; /* #1016 */\n"
+                          "import { compareNames } from 'UI/Components/UiTheme/NameSort.js'; /* #1662 */\n", 1)
 
         # 1b) troca o resize nativo (altura, bugado no layout novo) pelo 2D proprio
         anc_rz = "extendBtn.addEventListener('mousedown', () => onResize());"

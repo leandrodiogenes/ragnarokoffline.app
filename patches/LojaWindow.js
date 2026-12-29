@@ -33,6 +33,7 @@ import PACKETVER from 'Network/PacketVerManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
+import { compareNames } from 'UI/Components/UiTheme/NameSort.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
@@ -350,7 +351,7 @@ function sorted(list) {
 	const out = list.slice();
 	const cmp = {
 		loja: (a, b) => a.order - b.order,
-		nome: (a, b) => nameOf(a).localeCompare(nameOf(b), 'pt-BR'),
+		nome: (a, b) => compareNames(nameOf(a), nameOf(b)),
 		preco_desc: (a, b) => b.price - a.price || a.order - b.order,
 		preco_asc: (a, b) => a.price - b.price || a.order - b.order,
 		total: (a, b) => b.price * b.max - a.price * a.max || a.order - b.order,

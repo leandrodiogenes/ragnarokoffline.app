@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 const H = path.dirname(fileURLToPath(import.meta.url)), APP = path.resolve(H, '../..'), RB = path.resolve(process.argv[2] || path.join(APP, 'vendor/roBrowserLegacy'));
-const SYNC = { MercadoWindow: ['MercadoWindow.js', 'MercadoWindow.html', 'MercadoWindow.css', 'MercadoOfertas.js'], UiTheme: ['theme/SteadyList.js'] };
+const SYNC = { MercadoWindow: ['MercadoWindow.js', 'MercadoWindow.html', 'MercadoWindow.css', 'MercadoOfertas.js'], UiTheme: ['theme/SteadyList.js', 'theme/NameSort.js'] };
 for (const [dir, files] of Object.entries(SYNC)) for (const f of files) fs.copyFileSync(path.join(APP, 'patches', f), path.join(RB, 'src/UI/Components', dir, path.basename(f)));
 const { build } = await import(pathToFileURL(path.join(RB, 'node_modules/vite/dist/node/index.js')).href);
 const { dirs } = JSON.parse(fs.readFileSync(path.join(RB, 'aliases.json'), 'utf8'));

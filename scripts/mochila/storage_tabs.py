@@ -95,7 +95,7 @@ def apply(root, rb):
     if "storage-tabs: nivel" not in s:
         s = _sub(s, "\t\tif (key === 'type') {",
                  "\t\tif (key === 'level') { const _lv = it => globalThis.__itemSlot?.requiredLevel?.(it) || 0; "
-                 "return list.slice().sort((a, b) => (_lv(b) - _lv(a)) || _stName(a).localeCompare(_stName(b))); } // storage-tabs: nivel\n"
+                 "return list.slice().sort((a, b) => (_lv(b) - _lv(a)) || compareNames(_stName(a), _stName(b))); } // storage-tabs: nivel\n"
                  "\t\tif (key === 'type') {",
                  "StorageCommon.js (_stSortList level)")
         s = _sub(s, "\tfunction _stSortList(list) {\n",

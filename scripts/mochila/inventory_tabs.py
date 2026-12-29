@@ -211,7 +211,7 @@ def apply(root, rb):
     if "inventory-tabs: nivel" not in s:
         s = _sub(s, "\t\telse if (key === 'amount') {",
                  "\t\telse if (key === 'level') { const _lv = it => globalThis.__itemSlot?.requiredLevel?.(it) || 0; "
-                 "copy.sort((a, b) => (_lv(b) - _lv(a)) || _invName(a).localeCompare(_invName(b))); } // inventory-tabs: nivel\n"
+                 "copy.sort((a, b) => (_lv(b) - _lv(a)) || compareNames(_invName(a), _invName(b))); } // inventory-tabs: nivel\n"
                  "\t\telse if (key === 'amount') {",
                  "InventoryCommon.js (_invSortList level)")
         # a opção só existe nas abas de equipamento; fora delas volta para "Ordem"
