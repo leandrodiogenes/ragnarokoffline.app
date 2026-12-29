@@ -46,7 +46,7 @@ GAME = Path(os.environ.get("RAGNAROK_RAIZ", "J:/Games/Ragnarok"))
 DATA = GAME / "dados"
 STATE = DATA / "state"
 OUT = APP / "client-assets"
-ROCK = Path(r"J:/Games/Ragnarok Offline/Setup/Rock-extract/textos-itens/iteminfo_eng.lua")
+ROCK = Path(r"J:/Games/Ragnarok Offline/Setup/Rock-extract/clients/rockmmo/textos/iteminfo_eng.lua")
 # Nomes de arte dos outros servidores, do nosso extras.grf (ro-source/tools/extras_grf.py, #1673).
 EXTRAS = APP.parent / "extras/itens.json"
 # Carta -> ilustração conferida a olho, pelo nome impresso na arte: nenhuma tabela de client as liga (#1675).
