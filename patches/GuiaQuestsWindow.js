@@ -1,6 +1,7 @@
 /**
  * Guia de Quests (épico 12): corrente de episódios, passo atual, mapa com o alvo, quadro fixo na tela e marcas no minimapa.
  * Passos e caminhos em GuiaQuestsDados.js; progresso e teleporte no servidor (@questui, quest_guide.hpp).
+ * Dungeons (#1427): passo com `dg` mostra a situação e abre a ficha; a ficha abre aqui com `follow`, que segue o caminho até ela na linha de cima.
  * Aviso do servidor: "@@event quests <variável> <valor>" quando a história anda.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -18,7 +19,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapName, mapPicture, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
-import { EPISODES, GOALS, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
+import { EPISODES, GOALS, VALKYRIE, WARPS, areas, current, nextStop, pathText, pathTo, points } from './GuiaQuestsDados.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './GuiaQuestsWindow.html?raw';
@@ -45,6 +46,13 @@ let timer = null, eventTimer = null, marks = 0, boardKey = '';
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
+/** A janela de Dungeons, pedida na hora (uma importa os dados da outra, nunca a janela). */
+const dungeons = () => { try { return UIManager.getComponent('DungeonWindow'); } catch { return null; } };
+/** O que o jogador segue: um dos GOALS ou o caminho até uma dungeon ('dg31'). { name, until, dg, path } */
+function following() {
+	const id = prefs.goal, own = GOALS.find(g => g.id === id), dg = own ? own.dg : +(/^dg(\d+)$/.exec(id)?.[1] || 0), path = dg && state ? pathTo(dg, state) : null;
+	return own ? { ...own, path } : path ? { name: dungeons()?.summary(dg).n || '', until: path.episode, dg, path } : null;
+}
 const btn = (text, click, cls = '') => { const b = el('button', cls, text); b.addEventListener('click', click); return b; };
 function setMessage(text, tone = '') { if (!win.__active) { if (text && tone === 'error') screenToast({ icon: '!', title: 'Guia de Quests', text }); return; } const box = $('.gq-message'); box.textContent = text; box.className = `gq-message ${tone}`; UiTheme.winResult(win, text, tone); }   // #782: resultado também no alto da janela
 async function request(line, cmd = 'questui') {
@@ -53,8 +61,8 @@ async function request(line, cmd = 'questui') {
 	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
 	return JSON.parse(text.slice(cut + 1) || '0');
 }
-/** Lê o progresso. O passo escolhido na janela acompanha o atual quando ele anda. */
-async function refresh(quiet = false) {
+/** Lê o progresso. O passo escolhido na janela acompanha o atual quando ele anda. solo: quem pediu foi a janela de Dungeons, que lê o dela junto. */
+async function refresh(quiet = false, solo = false) {
 	const mine = ++epoch, who = Session.GID || 0;
 	if (who !== owner) { owner = who; state = null; drawBoard(); }
 	if (!quiet) setMessage('Carregando…');
@@ -73,6 +81,7 @@ async function refresh(quiet = false) {
 	draw();
 	boardKey = '';
 	tick();
+	if (!solo && (win.__active || dungeons()?.__active)) dungeons()?.storyChanged?.();
 	return true;
 }
 function announce(before) {
@@ -151,7 +160,7 @@ function drawBoard(list = []) {
 	const head = el('div', 'head'), foot = el('div', 'foot'), close = btn('×', () => { prefs.board = false; prefs.save?.(); boardKey = ''; tick(); if (win.__active) draw(); }, 'close');
 	close.title = 'Esconder o quadro (volta pela janela do Guia)';
 	head.append(el('span', '', e.name), el('span', '', `${now.step + 1} de ${e.steps.length}`), close);
-	foot.append(...actions(s), btn('Detalhes', () => win.open()));
+	foot.append(...actions(s), ...(s.dg ? [btn('Dungeon', () => dungeons()?.openAt(s.dg, 'f'))] : []), btn('Detalhes', () => win.open()));
 	const lines = [list[0]?.text || s.text];
 	if (s.need) lines.push(`${itemName({ ITID: s.need[0], IsIdentified: 1 })}: ${fmt(owned(s.need[0]))} de ${fmt(s.need[1])}`);
 	if (state.lv < (e.level || 0)) lines.push(`Precisa de nível ${e.level}.`);
@@ -182,6 +191,15 @@ function skipBox(e) {
 	box.append(el('b', '', 'Prefere pular a história?'), el('p', '', `A Valkyrie de Prontera vende um ticket de ${e.skip} milhões de zeny que conclui este episódio. Você não ganha a EXP nem os prêmios dele, e os anteriores precisam estar feitos.`), btn('Ir até a Valkyrie', () => go(VALKYRIE)));
 	return box;
 }
+/** O passo é uma dungeon: nome, situação (a mesma da janela Dungeons) e a ficha dela. */
+function dungeonBox(s) {
+	const d = dungeons()?.summary(s.dg), box = el('div', 'gq-inst'), text = el('span'), tag = el('span', `ui-tag ${d?.tone || ''}`, d?.label || '…'), open = btn(d?.how ? 'Como fazer' : 'Ver a ficha', () => dungeons()?.openAt(s.dg, 'f'));
+	tag.title = d?.why || '';
+	open.title = 'Abre a ficha em Dungeons: passo a passo, chefes e prêmios';
+	text.append(el('b', '', d?.n || 'Dungeon'), el('small', '', s.inst));
+	box.append(text, tag, open);
+	return box;
+}
 function drawDetail() {
 	const e = EPISODES[pick.episode], s = e.steps?.[pick.step], here = pick.episode === now.episode && pick.step === now.step, out = [];
 	if (!s) out.push(el('h3', '', e.name), el('p', '', `${e.info}. Os passos deste episódio ainda não estão no guia.`));
@@ -196,7 +214,7 @@ function drawDetail() {
 			out.push(row);
 		}
 		if (s.list) { const ul = el('ul', 'gq-list'); ul.append(...s.list.map(i => { const ok = i[3](state); return el('li', ok ? 'gq-ok' : '', `${ok ? '✓' : '○'} ${i[0]}`); })); out.push(ul); }
-		if (s.inst) out.push(el('div', 'gq-inst', s.inst));
+		if (s.dg) out.push(dungeonBox(s));
 		buttons.append(...actions(s));
 		canvas.width = canvas.height = 230;
 		const where = el('small', '', targets.length > 1 ? mapName(s.map) : `${mapName(s.map)} ${s.x},${s.y}`);
@@ -209,7 +227,7 @@ function drawDetail() {
 	$('.gq-detail').replaceChildren(...out);
 }
 function drawEpisodes() {
-	const e = EPISODES[pick.episode], goal = GOALS.find(g => g.id === prefs.goal), top = $('.gq-steps').scrollTop;
+	const e = EPISODES[pick.episode], goal = following(), end = goal?.path, top = $('.gq-steps').scrollTop;
 	$('.gq-eps').replaceChildren(...EPISODES.map((x, i) => {
 		const b = btn('', () => { pick = { episode: i, step: i === now.episode ? Math.max(0, now.step) : 0 }; draw(); }, `gq-ep${i === pick.episode ? ' on' : ''}${goal && i > goal.until ? ' off' : ''}`), fin = x.done(state);
 		b.append(el('b', '', x.name), el('small', fin ? 'gq-ok' : i === now.episode ? 'gq-tag' : '', fin ? '✓ Concluído' : i === now.episode && x.steps ? `Passo ${now.step + 1} de ${x.steps.length}` : i === now.episode ? 'É o próximo' : x.info));
@@ -218,6 +236,7 @@ function drawEpisodes() {
 	$('.gq-steps').replaceChildren(...(e.steps || []).map((s, i) => {
 		const fin = e.done(state) || (pick.episode === now.episode && i < now.step), on = pick.episode === now.episode && i === now.step, b = btn('', () => { pick.step = i; draw(); }, `gq-step${fin ? ' done' : on ? ' now' : ''}${i === pick.step ? ' on' : ''}`);
 		b.append(el('i', '', fin ? '✓' : String(i + 1)), el('span', '', s.title));
+		if (end?.left && end.episode === pick.episode && end.step === i) { const flag = el('span', 'ui-tag', 'Destino'); flag.title = goal.name; b.append(flag); }
 		return b;
 	}));
 	if (!e.steps) $('.gq-steps').append(el('div', 'gq-empty', 'Passos em breve. Enquanto isso, use a janela de quests do jogo ou a Valkyrie.'));
@@ -231,14 +250,24 @@ function drawGoals() {
 		if (price) text.append(el('p', 'gq-dim', `Pulando com tickets da Valkyrie: ${price} milhões de zeny${left[0].skip ? '' : ', depois do Novo Mundo'}.`));
 		if (left.length) foot.append(btn(prefs.goal === g.id ? 'Seguindo' : 'Seguir', () => { prefs.goal = g.id; prefs.tab = 'episodes'; prefs.save?.(); pick = { episode: now.episode, step: Math.max(0, now.step) }; draw(); }, 'go'));
 		else if (g.go) foot.append(btn('Ir', () => go({ map: g.go[0], x: g.go[1], y: g.go[2] }), 'go'));
+		foot.append(btn('Dungeon', () => dungeons()?.openAt(g.dg, 'f')));
 		row.append(text, foot);
 		return row;
 	});
 	$('.gq-goals').replaceChildren(el('p', '', 'Escolha o que você quer alcançar. O guia destaca só os episódios que faltam para isso.'), ...rows);
 }
+/** Linha de cima: o que está sendo seguido e quanto falta. Sempre no lugar; sem nada, os botões ficam desligados. */
+function drawFollow() {
+	const goal = following(), box = $('.gq-follow'), text = box.querySelector('span'), [see, drop] = box.querySelectorAll('button');
+	const p = goal?.path, left = !p ? '' : !p.left ? 'a história já chegou lá' : p.missing ? `o Guia ainda não tem os passos do ${p.missing}` : p.left > 1 ? `faltam ${p.left} passos` : 'falta 1 passo';
+	text.textContent = goal ? `Seguindo: ${goal.name}${left ? ` (${left})` : ''}` : 'Nenhum objetivo seguido';
+	text.title = goal ? `${goal.name}. ${p ? pathText(p) : ''}` : 'Escolha na aba Objetivos, ou no botão Guia da ficha de uma dungeon';
+	see.disabled = !goal?.dg; drop.disabled = !goal;
+}
 function draw() {
 	if (!win.__active) return;
-	root().querySelectorAll('.gq-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === prefs.tab));
+	drawFollow();
+	root().querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === prefs.tab));
 	$('.gq-board input').checked = prefs.board;
 	$('.gq-main').hidden = !state || prefs.tab !== 'episodes';
 	$('.gq-goals').hidden = !state || prefs.tab !== 'goals';
@@ -247,7 +276,25 @@ function draw() {
 
 win.setTransport = fn => { ask = fn; };
 win.serverEvent = () => { clearTimeout(eventTimer); eventTimer = setTimeout(() => refresh(true), 400); };
-win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh().then(() => { if (this.__active) root().querySelector('.gq-step.on')?.scrollIntoView({ block: 'nearest' }); }); };
+/** Rola só a lista até o passo escolhido (scrollIntoView sobe a tela inteira do jogo). */
+function showPick() {
+	const box = $('.gq-steps'), on = box.querySelector('.gq-step.on');
+	if (!on) return;
+	const a = on.getBoundingClientRect(), b = box.getBoundingClientRect();
+	if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - (b.height - a.height) / 2;
+}
+win.open = function () { keepOpen = true; if (!this.__active) this.append(); else this.focus?.(); refresh().then(() => { if (this.__active) showPick(); }); };
+/** Segue até uma dungeon (id de DungeonDados.js): abre no passo de agora e marca o destino. */
+win.follow = function (id) {
+	prefs.goal = `dg${id}`; prefs.tab = 'episodes'; prefs.save?.();
+	if (state) pick = { episode: Math.max(0, now.episode), step: Math.max(0, now.step) };
+	draw();
+	this.open();
+};
+// para a janela de Dungeons: o progresso lido, reler junto com ela e redesenhar quando a situação dela muda
+win.progress = () => state;
+win.reread = () => refresh(true, true);
+win.redraw = draw;
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
@@ -258,8 +305,11 @@ win.init = function () {
 	this.draggable('.gq-title');
 	$('.gq-close').addEventListener('click', () => this.close());
 	$('.gq-refresh').addEventListener('click', () => refresh());
+	const [see, drop] = root().querySelectorAll('.gq-follow button');
+	see.addEventListener('click', () => { const goal = following(); if (goal?.dg) dungeons()?.openAt(goal.dg, 'f'); });
+	drop.addEventListener('click', () => { prefs.goal = ''; prefs.save?.(); draw(); });
 	$('.gq-board input').addEventListener('change', event => { prefs.board = event.target.checked; prefs.save?.(); boardKey = ''; tick(); });
-	root().querySelectorAll('.gq-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
+	root().querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.gq-key'), clear: $('.gq-key-clear'), theme: 'dark',
 		get: hotkey.key, set: hotkey.set

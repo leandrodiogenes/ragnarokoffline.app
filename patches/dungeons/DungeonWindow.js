@@ -9,6 +9,8 @@
  * - Ranking (#1647): DungeonRank.js, também no lugar da ficha (`lado` = 'rank').
  * - Prêmios das nossas (#1418), loja, baú da semana e Provações (#1533): DungeonPremios.js; a ficha da direita dá lugar à loja e ao baú da semana (`lado`).
  * - Configurar (#1486, só GM): DungeonConfig.js. Vida, reviver e tempo da ficha vêm do servidor (`nossas`), já com o que foi configurado.
+ * - Guia de Quests (#1427): o requisito de história que falta mostra onde o personagem está nela e abre o Guia (`help`, em DungeonEstado.js); o caminho é o `pathTo` do
+ *   GuiaQuestsDados.js, com o progresso que o próprio Guia leu. Cada janela relê junto com a outra, para as duas dizerem a mesma coisa.
  * - Ficha com cabeçalho, abas e rodapé de altura fixa: trocar de aba ou de dungeon não move nada em volta.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -30,6 +32,7 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
+import { EPISODES, pathText, pathTo } from 'UI/Components/GuiaQuestsWindow/GuiaQuestsDados.js';
 import OFICIAIS from './DungeonDados.js';
 import GUIAS_OFICIAIS from './DungeonGuias.js';
 import { DIFS, GUIAS, NOSSAS, situacaoNossa } from './DungeonNossas.js';
@@ -83,6 +86,11 @@ const nivel = d => (d.prova ? prefs.grau : prefs.dif), vidaDe = d => (d.prova &&
 const hpOf = (d, b, i) => { const hp = d.partes && d.vida ? vidaDe(d)[nivel(d)] * 1e6 * (d.partes[d.b.findIndex(x => x[0] === b.id)] || 0) : d.vida && i <= (d.duas || 0) ? vidaDe(d)[nivel(d)] * 1e9 / (d.duas ? 2 : 1) : 0; return hp ? { ...b, hp, real: hp } : b; };   // duas: gêmeas, metade para cada
 const bossName = b => { const n = mobLabel(b.id); return /^Monstro #/.test(n) ? b.name : n; };
 const top = d => (d.b.length ? d.b.map(M).reduce((a, b) => (b.real > a.real ? b : a)) : null);
+/** A janela do Guia de Quests. Pedida na hora: uma importa os dados da outra, nunca a janela. */
+const guide = () => { try { return UIManager.getComponent('GuiaQuestsWindow'); } catch { return null; } };
+const way = d => { const s = guide()?.progress?.(); if (!s) return null; const path = pathTo(d.id, s); return { path, text: path ? pathText(path) : '' }; };
+/** No passo da história que é esta dungeon, quem abre pode ser outro NPC: o passo, ou null. */
+const storyStep = d => { const p = d.k === 'n' ? null : way(d)?.path, s = p && EPISODES[p.now.episode]?.steps?.[p.now.step]; return s?.npc && s.dg === d.id ? s : null; };
 const sit = d => (d.k === 'n' ? situacaoNossa(d, state, nossas, Premios) : state ? situation(d, state, performance.now()) : { tone: '', label: failed ? '?' : '…', why: failed || 'Lendo do servidor', ready: false, reqs: [] });
 const dur = t => (t >= 3600 ? `até ${t / 3600} hora${t > 3600 ? 's' : ''}` : `até ${t / 60} min`);
 
@@ -94,9 +102,9 @@ async function call(line, timeout = 10000) {
 	return JSON.parse(text.slice(cut + 1));
 }
 let reading = null;
-const read = () => (reading ||= readNow().finally(() => { reading = null; }));
-async function readNow() {
-	const [s, own] = await Promise.all([call(`estado ${ASK}`), call('nossas').catch(() => null), Premios.ler(call)]);   // servidor antigo não tem as nossas
+const read = (story = win.__active) => (reading ||= readNow(story).finally(() => { reading = null; }));
+async function readNow(story) {
+	const [s, own] = await Promise.all([call(`estado ${ASK}`), call('nossas').catch(() => null), Premios.ler(call), story && guide()?.reread?.()]);   // servidor antigo não tem as nossas
 	nossas = own || { l: [], g: [], in: 0 };
 	for (const [id, , , , , vida, reviver, tempo] of nossas.l) if (vida) Object.assign(byId.get(id) || {}, { vida: vida.map(n => n / 1000), reviver, tempo: tempo.map(n => n / 60) });
 	for (const [id, , , , , vida, reviver, tempo, vidaMao, tempoMao] of nossas.pv || []) Object.assign(byId.get(id) || {}, { vida: vida.map(n => n / 1000), reviver, tempo: tempo.map(n => n / 60), vidaMao: vidaMao.map(n => n / 1000), tempoMao: tempoMao.map(n => n / 60) });
@@ -105,6 +113,7 @@ async function readNow() {
 	failed = '';
 	drawTrack();
 	if (win.__active) refresh();
+	guide()?.redraw?.();
 }
 const reload = () => loadRetry(async () => { await read(); return true; }, { alive: () => win.__active || !state, onFail: error => { failed = error.message; if (win.__active) refresh(); } });
 let later = 0;
@@ -116,6 +125,17 @@ async function go(id, n = 0) {
 	if (busy) return;
 	busy = true;
 	try { await call(`ir ${id} ${n}`); toast(n ? 'Você está perto de quem resolve isso.' : 'Você está perto da entrada.'); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
+}
+/** Vai a um ponto pelo servidor do Guia de Quests (qualquer mapa). */
+async function travel([name, map, x, y]) {
+	if (busy) return;
+	busy = true;
+	try {
+		if (!ask) throw Error('Servidor indisponível.');
+		const text = String(await ask('questui', `go ${map} ${x} ${y}`, 10000));
+		if (!text.startsWith('ok|')) throw Error(text.split('|')[1] || 'Resposta inválida do servidor.');
+		toast(`Você está perto de ${name}.`);
+	} catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
 }
 /** Entrar direto (#1423): o servidor abre a oficial e entra. */
 async function straight(d) {
@@ -242,7 +262,7 @@ function miss(id) {
 	if (a && !a.done) return `<span class="ui-tag warn" title="Você tem ${a.have} de ${a.need} no Álbum de Cartas">Falta no Álbum</span>`;
 	return Armario.data && Armario.state(id) === 'novo' ? '<span class="ui-tag warn" title="O visual ainda não está no Armário da conta">Falta no Armário</span>' : '';
 }
-const reqLine = ([tone, text, more, ir], d) => `<div class="dg-req ${tone}"><i>${{ ok: '✓', bad: '×', warn: '!', info: 'i' }[tone]}</i><span>${esc(text)}${more ? `<small>${esc(more)}</small>` : ''}</span>${ir ? `<button class="ui-btn sm" data-ir="${d.id}.${ir}">Ir</button>` : ''}</div>`;
+const reqLine = ([tone, text, more, ir, act], d) => `<div class="dg-req ${tone}"><i>${{ ok: '✓', bad: '×', warn: '!', info: 'i' }[tone]}</i><span>${esc(text)}${more ? `<small>${esc(more)}</small>` : ''}</span>${ir ? `<button class="ui-btn sm" data-ir="${d.id}.${ir}">Ir</button>` : act ? `<button class="ui-btn sm" data-${act[0]}="${act[1]}" title="${esc(act[3])}">${esc(act[2])}</button>` : ''}</div>`;
 const facts = b => [`Nv ${b.lv}`, `${big(b.hp)} de HP`, ...(b.taken !== 100 ? [`recebe ${b.taken}% do dano: vale ${big(b.real)}`] : []), RACES[b.race], `${ELEMENTS[b.ele]} ${b.eleLv}`, SIZES[b.size]];
 /** Chefes da ficha: os do guia, na ordem em que aparecem, com os números da tabela. */
 function bosses(d) {
@@ -280,12 +300,12 @@ function fitPins() {
 const difs = d => (d.prova ? Premios.graus(d, prefs) : `<h4>Dificuldade</h4><div class="dg-difs">${DIFS.map((n, i) => `<button class="dg-dif ${i === prefs.dif ? 'on' : ''}" data-dif="${i}"><b>${n}</b><span>${dec(d.vida[i])} bilhões de HP, ${dec(d.tempo[i])} min</span><span>${d.reviver[i] ? `${d.reviver[i]} ${d.reviver[i] > 1 ? 'chances' : 'chance'} de levantar` : 'Quem cai não levanta'}</span></button>`).join('')}</div>`);
 const VIEW = {
 	v(d, g) {
-		const s = sit(d), list = bosses(d);
+		const s = d.k !== 'n' && state ? situation(d, state, performance.now(), way(d)) : sit(d), list = bosses(d), now = storyStep(d), e = now ? [now.map, now.x, now.y, now.npc] : d.e;
 		return `<div class="dg-cols" style="grid-template-columns:minmax(0,1fr) 336px"><div class="scroll">
 			${g ? `<h4>A história</h4>${g.historia.map(p => `<p class="story">${esc(p)}</p>`).join('')}` : '<h4>O guia</h4><div class="ui-note">Guia ainda não escrito. O que está aqui vem do servidor.</div>'}
 			<h4 class="gap">O que você enfrenta</h4>${list.length ? `<div class="dg-foes">${list.map((b, i) => `<button class="dg-foe" data-boss="${i}" data-tip-mob="${b.id}"><span class="dg-face" data-mob="${b.id}"></span><span class="tx"><b class="cut">${esc(bossName(b))}</b><span class="cut sm">Nv ${b.lv}, ${big(b.real)}${b.taken !== 100 ? ' de vida efetiva' : ' de HP'}</span></span></button>`).join('')}</div>` : '<p class="story">Nenhum chefe achado no script desta.</p>'}</div>
 			<div class="scroll">${d.prova ? `${difs(d)}<div class="dgp-sep"></div>` : ''}<h4>Para entrar</h4><div class="dg-reqs">${state ? [...s.reqs, ...(g?.antes || [])].map(r => reqLine(r, d)).join('') : '<span class="ui-sk" style="width:70%"></span><span class="ui-sk" style="width:55%"></span><span class="ui-sk" style="width:80%"></span>'}</div>
-			${d.prova ? '' : d.k === 'n' ? difs(d) : `<h4>Onde começa</h4><div class="dg-from"><span class="dg-mini" data-map="${d.e[0]}">${DOOR}</span><span><b>${esc(d.e[3])}</b><small class="sm">${esc(mapDisplay(d.e[0]))}</small><small class="sm">${d.e[0]} ${d.e[1]},${d.e[2]}</small></span></div>`}</div></div>`;
+			${d.prova ? '' : d.k === 'n' ? difs(d) : `<h4>Onde começa</h4><div class="dg-from"><span class="dg-mini" data-map="${e[0]}">${DOOR}</span><span><b>${esc(e[3])}</b><small class="sm">${esc(mapDisplay(e[0]))}</small><small class="sm">${e[0]} ${e[1]},${e[2]}</small></span></div>`}</div></div>`;
 	},
 	f(d, g) {
 		if (!g) return '<div class="ui-empty dg-fill">O passo a passo desta ainda não foi escrito.<br>Só entra aqui o que foi lido do script do servidor.</div>';
@@ -410,10 +430,14 @@ win.setTransport = fn => { ask = fn; Luta.setCall(fn); };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); else this.focus?.(); reload(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
-/** Abre na ficha de uma instância (id do servidor). */
-win.openAt = function (id) {
+/** Para o Guia de Quests: { n, tone, label, why, how: tem o passo a passo escrito } de uma dungeon oficial. */
+win.summary = id => { const d = byId.get(id), { tone, label, why } = sit(d); return { n: d.n, tone, label, why, how: !!GUIDES[id] }; };
+/** A história andou, ou o Guia de Quests está mostrando uma dungeon: relê só daqui (quem chama já releu o dele). */
+win.storyChanged = () => { read(false).catch(() => {}); };
+/** Abre na ficha de uma instância (id do servidor), na página pedida ('f' = Como fazer, ou a Visão geral se o guia dela ainda não foi escrito). */
+win.openAt = function (id, page = '') {
 	const d = byId.get(Number(id));
-	if (d) { prefs.sel = d.id; lado = ''; step = boss = 0; if (!inTab(d, prefs.tab)) prefs.tab = d.k === 'c' ? 'h' : d.k; }
+	if (d) { if (page) prefs.page = page === 'f' && !GUIDES[d.id] ? 'v' : page; prefs.sel = d.id; lado = ''; step = boss = 0; if (!inTab(d, prefs.tab)) prefs.tab = d.k === 'c' ? 'h' : d.k; }
 	this.open();
 	if (d) { refresh(); const on = $('.dg-row.on'), box = $('.dg-list'); if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - 120; faces(); }
 };
@@ -426,6 +450,9 @@ function onClick(event) {
 	else if ((x = t('[data-page]'))) { prefs.page = x.dataset.page; save(); drawCard(); }
 	else if ((x = t('[data-step]'))) { step = +x.dataset.step; drawCard(); }
 	else if ((x = t('[data-boss]'))) { boss = +x.dataset.boss; prefs.page = 'c'; save(); drawCard(); }
+	else if ((x = t('[data-guia]'))) guide()?.follow(+x.dataset.guia);
+	else if ((x = t('[data-ver]'))) win.openAt(+x.dataset.ver);
+	else if ((x = t('[data-quem]'))) { const who = way(byId.get(+x.dataset.quem))?.path?.who; if (who) travel(who); }
 	else if ((x = t('[data-ir]'))) go(...x.dataset.ir.split('.').map(Number));
 	else if ((x = t('.dg-row'))) pick(+x.dataset.id);
 	else if (t('.dg-ready')) { ready = !ready; drawList(false); }
@@ -439,7 +466,7 @@ function onClick(event) {
 	else if ((x = t('[data-escolhe]'))) escolhe(+x.dataset.escolhe);
 	else if ((x = t('[data-grau]'))) { prefs.grau = +x.dataset.grau; save(); drawCard(); }
 	else if ((x = t('[data-dif]'))) { prefs.dif = +x.dataset.dif; save(); drawCard(); }
-	else if (t('.dg-go')) { const d = cur(); if (d.k === 'n') enter(d); else go(d.id); }
+	else if (t('.dg-go')) { const d = cur(), now = storyStep(d); if (d.k === 'n') enter(d); else if (now) travel([now.npc, now.map, now.x, now.y]); else go(d.id); }
 	else if (t('.dg-dir')) { const d = cur(); if (d.k === 'n') abreBau(d.id); else straight(d); }
 	else if (t('.dg-end')) end();
 	else if (t('.dg-admin')) config.abrir(cur().k === 'n' ? cur().id : 0);

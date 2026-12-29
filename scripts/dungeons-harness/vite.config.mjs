@@ -9,6 +9,9 @@ export default {
 	server: { port: 8979, strictPort: true, host: '127.0.0.1', fs: { strict: false }, proxy: { '/data': 'http://127.0.0.1:3338' } },
 	resolve: { alias: [
 		{ find: 'UI/Components/DungeonWindow/DungeonWindow.js', replacement: `${P}/dungeons/DungeonWindow.js` },
+		{ find: 'UI/Components/DungeonWindow/DungeonDados.js', replacement: `${P}/dungeons/DungeonDados.js` },
+		{ find: 'UI/Components/GuiaQuestsWindow/GuiaQuestsDados.js', replacement: `${P}/GuiaQuestsDados.js` },
+		{ find: 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js', replacement: `${P}/GuiaQuestsWindow.js` },
 		{ find: 'UI/Components/CacadasWindow/CacadasShared.js', replacement: `${P}/CacadasShared.js` },
 		...packs.map(([k, v]) => ({ find: k, replacement: `${RB}/${v}` })),
 		...dirs.map(d => ({ find: new RegExp(`^${d}/`), replacement: `${RB}/src/${d}/` })),

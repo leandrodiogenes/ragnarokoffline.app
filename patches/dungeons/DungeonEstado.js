@@ -43,13 +43,27 @@ export function span(sec) {
 export const clock = sec => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), p = n => String(n).padStart(2, '0'); return `${h ? `${h}:` : ''}${p(Math.floor(sec % 3600 / 60))}:${p(sec % 60)}`; };
 export const days = list => (list.length > 1 ? 'fim de semana' : DAYS[list[0]]);
 
+/** Requisito que se resolve em outra dungeon: id -> a dungeon que falta fazer. */
+const BEFORE = { 26: 25, 27: 26, 42: 41, 59: 58, 60: 58, 73: 72 };
+/**
+ * O próximo passo de quem não tem o requisito (#1427): { more: a frase, act: [atributo data-, valor, texto, dica] ou null }.
+ * guide: { path: o caminho no Guia de Quests (null = não é de episódio do guia), text: ele em uma frase }; null = o guia ainda não respondeu.
+ */
+function help(d, guide) {
+	if (!guide) return { more: '', act: null };
+	const { path, text } = guide, see = BEFORE[d.id] ? ['ver', BEFORE[d.id], 'Ver', 'Abre a ficha da dungeon que falta'] : null;
+	if (path?.left) return { more: text, act: path.now.step >= 0 ? ['guia', d.id, 'Guia', 'Abre o Guia de Quests no seu passo e segue até esta dungeon'] : null };
+	if (see) return { more: '', act: see };
+	if (path?.who) return { more: `quem dá: ${path.who[0]}`, act: ['quem', d.id, 'Ir', `Leva até ${path.who[0]}`] };
+	return { more: path ? '' : 'o Guia de Quests ainda não tem estes passos', act: null };
+}
 /**
  * Situação de uma dungeon: { tone: 'ok' | 'info' | 'warn' | 'bad' | '', label, why, ready, reqs }.
- * reqs: [[tom, texto, detalhe, n do `ir` ou 0]], na ordem em que o jogador resolve.
+ * reqs: [[tom, texto, detalhe, n do `ir` ou 0, botão do `help` ou null]], na ordem em que o jogador resolve.
  */
-export function situation(d, s, now = s.at) {
+export function situation(d, s, now = s.at, guide = null) {
 	const reqs = [], left = wait(d, s, now), here = s.in?.id === d.id;
-	const add = (ok, text, more = '', ir = 0) => reqs.push([ok, text, more, ir]);
+	const add = (ok, text, more = '', ir = 0, act = null) => reqs.push([ok, text, more, ir, act]);
 	const low = d.lv && s.lv < d.lv, high = d.max && s.lv > d.max;
 	if (d.max) add(low || high ? 'bad' : 'ok', `Nível ${d.lv} a ${d.max}`, `você está no ${s.lv}`);
 	else if (d.lv) add(low ? 'bad' : 'ok', `Nível ${d.lv} ou mais`, `você está no ${s.lv}`);
@@ -60,7 +74,10 @@ export function situation(d, s, now = s.at) {
 	add(few ? 'warn' : 'ok', gp > 1 ? `Grupo com ${gp} personagens` : 'Estar num grupo', !people ? (gp > 1 ? 'crie um grupo e chame outro personagem' : 'crie um grupo; pode ter só você')
 		: few ? 'falta gente no seu grupo' : lead ? 'você é o líder: é quem abre a dungeon' : 'quem abre a dungeon é o líder');
 	const tests = (d.need || []).map(n => [n, test(n, s)]), past = tests.some(x => x[1] === 2), miss = tests.find(x => x[1] === 0)?.[0];
-	for (const [n, r] of tests) add(r === 1 ? 'ok' : r === 2 || d.dir ? 'info' : 'warn', n.t, r === 2 ? 'você já passou desta parte' : r === 0 && d.dir ? 'só pelo NPC: o Entrar direto dispensa' : '', r === 0 ? n.ir || 0 : 0);
+	for (const [n, r] of tests) {
+		const { more, act } = n === miss && !n.ir && !past && !d.dir ? help(d, guide) : { more: '', act: null };   // um botão só, no primeiro que falta; com Entrar direto, nem precisa
+		add(r === 1 ? 'ok' : r === 2 || d.dir ? 'info' : 'warn', n.t, r === 2 ? 'você já passou desta parte' : r === 0 && d.dir ? 'só pelo NPC: o Entrar direto dispensa' : more, r === 0 ? n.ir || 0 : 0, act);
+	}
 	const closed = d.day && !d.day.includes(s.wd);
 	if (d.day) add(closed ? 'warn' : 'ok', `Só abre ${d.day.length > 1 ? 'no' : 'na'} ${days(d.day)}`);
 	if (d.rep) add(left ? 'warn' : 'info', left ? `Libera em ${span(left)}` : `Repete ${d.rep}`, left ? `repete ${d.rep}` : stale(d, s, now) ? 'a primeira conversa só limpa a espera; fale de novo para abrir' : '');

@@ -4,7 +4,8 @@
  *
  * Passo: { at: valor da variável da história em que ele começa, ou função(estado) que diz se já começou; title, text, map, x, y,
  *          land: ponto onde o Ir deixa (NPC que só aparece ao pisar ali), hunt: mapa e monstros para o Auto Caça,
- *          need: [item, quantidade, dica, mapa e monstros para o Auto Caça], list: [[nome, x, y, feito(estado)]], inst: aviso da instância }
+ *          need: [item, quantidade, dica, mapa e monstros para o Auto Caça], list: [[nome, x, y, feito(estado)]], inst: aviso da instância,
+ *          dg: id da instância em DungeonDados.js (abre a ficha dela, #1427), npc: quem abre, quando não é o NPC da ficha }
  * Estado (servidor, quest_guide.hpp): { lv, vars, quests: Map(id -> 0|1|2) }.
  */
 const step = (at, title, text, map, x, y, extra) => ({ at, title, text, map, x, y, ...extra });
@@ -87,7 +88,7 @@ const ROYAL = [
 	step(5, 'Procure Nyhill no corredor', 'Ande até o ponto marcado e a cena começa sozinha.', C, 183, 164),
 	step(6, 'Fale com Skia no quarto de hóspedes', 'Ela está com Nyhill, que passou mal.', C, 25, 35),
 	step(7, 'Volte a Bell', 'Ele avisa que o ritual vai começar, e Nillem te leva à biblioteca.', Q, 26, 30),
-	step(8, 'Participe do ritual', 'Fale com Nillem para criar a instância e entre pelo portal ao lado dele, em 88,90.', L, 91, 85, { inst: 'Precisa de um grupo com você como líder. Pode ser só você.' }),
+	step(8, 'Participe do ritual', 'Fale com Nillem para criar a instância e entre pelo portal ao lado dele, em 88,90.', L, 91, 85, { dg: 31, inst: 'Precisa de um grupo com você como líder. Pode ser só você.' }),
 	step(9, 'Fale com Ian Walther', 'Ele está na biblioteca, perto de onde você volta.', L, 85, 82),
 	step(10, 'Fale com Nillem', 'Ele está ao lado.', L, 91, 85),
 	step(11, 'Fale com Lindt, o bibliotecário', 'Peça para ver o documento real.', L, 76, 80),
@@ -98,7 +99,7 @@ const ROYAL = [
 	step(16, 'Visite Kronecker Heine', 'No quarto da família Heine.', Q, 19, 85),
 	step(17, 'Fale com Nillem no seu quarto', 'Aceite ir com ele à biblioteca.', Q, 28, 28),
 	step(18, 'Encontre Nillem no passado', 'Use o Dimension Warper da biblioteca.', 'prt_lib_q', 91, 85),
-	step(19, 'Derrote Bijou', 'Fale com Nillem para conectar e entre pelo portal que aparece.', 'prt_lib_q', 91, 85, { inst: 'Instância com o MVP Bijou, nível 115. Precisa de um grupo com você como líder.' }),
+	step(19, 'Derrote Bijou', 'Fale com Nillem para conectar e entre pelo portal que aparece.', 'prt_lib_q', 91, 85, { dg: 32, inst: 'Instância com o MVP Bijou, nível 115. Precisa de um grupo com você como líder.' }),
 	step(20, 'Fale com Nillem', 'Ele quer ver a cidade lá fora.', 'prt_lib_q', 91, 85),
 	step(21, 'Encontre Nillem na Prontera do passado', 'Saia da biblioteca pela porta marcada.', 'prt_q', 157, 334),
 	step(22, 'Conte tudo a Kronecker', 'Ele está na biblioteca do presente. Se não aparecer, fale antes com Nillem.', L, 80, 79),
@@ -140,9 +141,9 @@ const TERRA = [
 	step(leaders(10), 'Conte a Lazy que deu certo', 'Ele continua no salão.', BASE, 86, 61),
 	step(17, 'Fale com o Rebellion Squadder', 'Ele fica no corredor de entrada e pode te levar até a saída.', BASE, 65, 46),
 	step(18, 'Encontre Nihil no hotel de Einbroch', 'Ele aparece quando você entra no quarto.', 'ein_in01', 269, 285, { land: [273, 275] }),
-	step(19, 'Tome a base dos Heart Hunters', 'Fale com Julian para criar a instância e entre pelo Striker Unit Commander, ao lado.', 'ein_fild04', 281, 337, { inst: 'Instância com o MVP Heart Hunter Ebel, nível 110. Precisa de um grupo com você como líder.' }),
+	step(19, 'Tome a base dos Heart Hunters', 'Fale com Julian para criar a instância e entre pelo Striker Unit Commander, ao lado.', 'ein_fild04', 281, 337, { dg: 34, inst: 'Instância com o MVP Heart Hunter Ebel, nível 110. Precisa de um grupo com você como líder.' }),
 	step(20, 'Encontre Rookie no laboratório', 'Ele está no fim do corredor do laboratório Werner.', 'slabw01', 236, 91),
-	step(21, 'Entre na sala central', 'Fale com Rookie para criar a instância e entre pelo portal em 246,88.', 'slabw01', 236, 91, { inst: 'Instância com o MVP Pet Child, nível 120. Precisa de um grupo com você como líder.' }),
+	step(21, 'Entre na sala central', 'Fale com Rookie para criar a instância e entre pelo portal em 246,88.', 'slabw01', 236, 91, { dg: 36, inst: 'Instância com o MVP Pet Child, nível 120. Precisa de um grupo com você como líder.' }),
 	step(22, 'Leve a Star of Blessing a Nihil', 'Ele está no hotel de Einbroch. Não guarde nem venda a estrela.', 'ein_in01', 269, 285, { land: [273, 275] }),
 	step(23, 'Fale com Skia no castelo', 'Ela está no seu quarto.', Q, 18, 37),
 	step(24, 'Fale com Philopontess na base militar', 'Rookie, em ein_fild04, te leva até lá. Fim do episódio.', 'que_swat', 145, 57)
@@ -163,7 +164,7 @@ const ILLUSION = [
 	step(has(7860), 'Fale com Philofontes na sala secreta', 'Se você saiu, o Retired Rebellion, em 104,106, te leva de volta.', PUB, 160, 102, ROOM),
 	step(fin(7860), 'Fale com o Middle-Aged Man', 'Ele está na mesma sala.', PUB, 163, 102, ROOM),
 	step(has(7861), 'Fale com o Republic Guard', 'Ele está em frente ao laboratório de Lighthalzen.', LH, 56, 270),
-	step(has(7862), 'Retome o laboratório Regenschirm', 'Fale com Oscar para criar a instância e entrar. Siga até o fim.', LH, 55, 278, { inst: 'Precisa de um grupo com você como líder. Pode ser só você.' }),
+	step(has(7862), 'Retome o laboratório Regenschirm', 'Fale com Oscar para criar a instância e entrar. Siga até o fim.', LH, 55, 278, { dg: 39, inst: 'Precisa de um grupo com você como líder. Pode ser só você.' }),
 	step(fin(7862), 'Volte a Philofontes no bar', 'Ele te manda falar com Lazy.', PUB, 93, 105),
 	step(has(7864), 'Fale com Lazy no bar', 'Ele aparece quando você chega perto da mesa.', PUB, 106, 69, TABLE),
 	step(has(17000), 'Fale com Lazy na outra mesa', 'Ele mudou de lugar, ali perto.', PUB, 105, 58, TABLE),
@@ -186,7 +187,7 @@ const ILLUSION = [
 	step(has(11597), 'Investigue o segundo ponto', 'Pise no ponto marcado.', 'ein_fild03', 268, 207, { land: [268, 207] }),
 	step(has(11598), 'Investigue o terceiro ponto', 'Pise no ponto marcado.', 'ein_fild03', 218, 266, { land: [218, 266] }),
 	step(has(11599), 'Volte ao Rebellion Crew', 'Escolha "I\'m going inside".', 'ein_fild03', 278, 269),
-	step(has(11600), 'Entre na mina', 'Fale com o Rebellion Crew: "Open the gate" e depois "Go inside". Siga até falar com Dien no fim.', 'ein_fild03', 278, 269, { inst: 'Instância Sealed OS. Precisa de um grupo com você como líder.' }),
+	step(has(11600), 'Entre na mina', 'Fale com o Rebellion Crew: "Open the gate" e depois "Go inside". Siga até falar com Dien no fim.', 'ein_fild03', 278, 269, { dg: 40, inst: 'Precisa de um grupo com você como líder.' }),
 	step(has(11601), 'Fale com o Rebellion Crew na base', 'É a base escondida em Einbech.', BASE, 68, 41),
 	step(has(11602), 'Pegue o amuleto no quarto de Dien', 'Clique na caixa de enfeites, na sala das senhoras.', BASE, 161, 91),
 	step(has(11603), 'Entregue o amuleto a Dien', 'Ela está em Os e te leva a Cor. A partir daqui o Miguel fica liberado.', 'sp_os', 252, 359),
@@ -197,7 +198,7 @@ const ILLUSION = [
 	step(has(17018), 'Fale com Aas', 'Ela está ao lado. Se não aparecer, fale com Tes.', COR, 135, 147),
 	step(has(17019), 'Fale com Elena', 'Ela procura o pesquisador que fugiu.', COR, 110, 130),
 	step(has(16353), 'Siga Elena', 'Ela está no local da explosão.', COR, 180, 169),
-	step(has(16354), 'Capture Elyumina', 'Fale com Elena para criar a instância e entrar. Resolva as duas caixas e derrote EL1-A17T.', COR, 180, 169, { inst: 'Instância com o MVP EL1-A17T, nível 118. Precisa de um grupo com você como líder.' }),
+	step(has(16354), 'Capture Elyumina', 'Fale com Elena para criar a instância e entrar. Resolva as duas caixas e derrote EL1-A17T.', COR, 180, 169, { dg: 43, npc: 'Elena Volkova', inst: 'Instância com o MVP EL1-A17T, nível 118. Precisa de um grupo com você como líder.' }),
 	step(has(16357), 'Volte a Elena', 'Conte que deu certo.', COR, 180, 169),
 	step(has(16358), 'Fale com Goni', 'Ele está na tenda do interrogatório.', COR, 136, 210),
 	step(has(16359), 'Fale com Rookie', 'Ele está na mesma tenda. Se não aparecer, fale com Goni.', COR, 135, 216),
@@ -217,9 +218,9 @@ export const EPISODES = [
 export const VALKYRIE = { map: P, x: 128, y: 193 };
 /** Objetivos: até qual episódio (inclusive), o que fazer depois e, se libera antes do fim dele, ready(estado). */
 export const GOALS = [
-	{ id: 'bijou', name: 'Enfrentar a Bijou', until: 1, after: 'Fale com Friedrich Heine no castelo, uma vez por dia, e depois com Nillem.' },
-	{ id: 'ebel', name: 'Enfrentar Heart Hunter Ebel', until: 2, ready: s => v(s, 'terra_gloria_main') >= 20, after: 'Fale com Julian, em ein_fild04 281,337.', go: ['ein_fild04', 281, 337] },
-	{ id: 'miguel', name: 'Enfrentar o Miguel', until: 3, ready: s => done(s, 11603), after: 'Fale com Est, em sp_cor 163,56, e entre em grupo. Depois repita com o Operation Officer, ao lado.', go: ['sp_cor', 162, 56] }
+	{ id: 'bijou', name: 'Enfrentar a Bijou', until: 1, dg: 32, after: 'Fale com Friedrich Heine no castelo, uma vez por dia, e depois com Nillem.' },
+	{ id: 'ebel', name: 'Enfrentar Heart Hunter Ebel', until: 2, dg: 35, ready: s => v(s, 'terra_gloria_main') >= 20, after: 'Fale com Julian, em ein_fild04 281,337.', go: ['ein_fild04', 281, 337] },
+	{ id: 'miguel', name: 'Enfrentar o Miguel', until: 3, dg: 41, ready: s => done(s, 11603), after: 'Fale com Est, em sp_cor 163,56, e entre em grupo. Depois repita com o Operation Officer, ao lado.', go: ['sp_cor', 162, 56] }
 ];
 
 /** Episódio e passo atuais: o primeiro não concluído. step -1 = passos ainda não montados; episode -1 = tudo feito. */
@@ -230,6 +231,43 @@ export function current(state) {
 	if (!steps) return { episode, step: -1 };
 	const value = at?.(state) ?? 0, found = steps.findLastIndex(s => typeof s.at === 'function' ? s.at(state) : s.at <= value);
 	return { episode, step: Math.max(0, found) };
+}
+/**
+ * Dungeons que a história libera fora de um passo marcado com `dg` (#1427): id -> [episódio, título do passo em que ela abre ('' = depois do fim), quem dá a missão: [nome, mapa, x, y]].
+ * Episódio sem passos escritos: só o nome dele. Ao escrever os passos, ponha aqui o título certo; test-guia.mjs confere com o `need` de DungeonDados.js.
+ */
+const OPENS = {
+	32: ['16.1', '', ['Friedrich Heine', Q, 21, 83]],
+	35: ['16.2', 'Encontre Rookie no laboratório'], 37: ['16.2', '', ['Rookie', 'que_swat', 150, 58]],
+	41: ['17.1', 'Fale com a Advance Squad em Cor', ['Est', COR, 163, 56]], 42: ['17.1', 'Fale com a Advance Squad em Cor'], 43: ['17.1', ''],
+	...Object.fromEntries([53, 54, 55, 56, 57, 58, 59, 60].map(id => [id, ['17.2']])), ...Object.fromEntries([67, 68, 69, 70, 71, 72, 73].map(id => [id, ['18']])), ...Object.fromEntries([74, 75, 76, 77, 78].map(id => [id, ['19']]))
+};
+/**
+ * Caminho do jogador até uma dungeon da história, ou null se ela não depende de um episódio do guia.
+ * { episode, step: onde ela abre (step = nº de passos: depois do fim), now, left: passos que faltam (0 = já chegou), missing: primeiro episódio do caminho sem passos escritos, who: quem dá a missão }
+ */
+export function pathTo(id, state) {
+	const now = current(state), at = now.episode < 0 ? [EPISODES.length, 0] : [now.episode, Math.max(0, now.step)], ends = [];
+	EPISODES.forEach((e, i) => e.steps?.forEach((s, n) => { if (s.dg === id) ends.push([i, n]); }));
+	const [ep, title, who] = OPENS[id] || [];
+	if (ep) { const i = EPISODES.findIndex(e => e.id === ep), { steps } = EPISODES[i]; ends.push([i, !steps ? 0 : title ? steps.findIndex(s => s.title === title) : steps.length]); }
+	if (!ends.length) return null;
+	const written = i => !!EPISODES[i].steps;
+	const here = ends.find(([i, n]) => i === at[0] && n === at[1] && written(i));
+	const ahead = here ? null : ends.find(([i, n]) => i > at[0] || (i === at[0] && (n > at[1] || !written(i)))), [episode, step] = here || ahead || ends.at(-1);
+	let left = 0, missing = '';
+	if (ahead) for (let i = at[0]; i <= episode; ++i) {
+		if (!written(i)) { missing = EPISODES[i].id; left ||= 1; break; }
+		left += (i === episode ? step : EPISODES[i].steps.length) - (i === at[0] ? at[1] : 0);
+	}
+	return { episode, step, now, left, missing, who };
+}
+/** O caminho em uma frase, igual nas duas janelas. */
+export function pathText(p) {
+	if (!p.left) return '';
+	const e = EPISODES[p.now.episode];
+	if (!e.steps) return `Você está em ${e.name}, e os passos dele ainda não estão no Guia de Quests.`;
+	return `Você está em ${e.name}, passo ${p.now.step + 1} de ${e.steps.length}${p.missing ? `. O Guia ainda não tem os passos do ${p.missing}.` : `: ${p.left > 1 ? `faltam ${p.left} passos` : 'falta 1 passo'}.`}`;
 }
 /** Pontos do passo: os da lista que faltam ou, sem lista pendente, o próprio alvo. */
 export function points(s, state) {

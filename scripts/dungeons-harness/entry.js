@@ -52,6 +52,7 @@ const { default: WorldData } = await import('UI/Components/Tooltips/WorldData.js
 const { default: UiTheme } = await import('UI/Components/UiTheme/UiTheme.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 win.setTransport(async (cmd, line) => {
+	if (cmd === 'questui') return T.questui(line);
 	T.log.push(`${cmd} ${line.slice(0, 60)}`); await wait(T.delay);
 	if (T.fail) throw Error('Sem resposta do servidor.');
 	if (line.startsWith('estado')) return `ok|${JSON.stringify({ now: Math.floor(Date.now() / 1000), ...T.S })}`;
@@ -110,4 +111,14 @@ T.chao = async (mapa, [x0, y0, w], list, marca, espera = 0, W = 620) => {
 { const { default: Sess } = await import('Engine/SessionStorage.js'); T.sess = Sess; Sess.Entity = { job: 4257, _job: 4257, sex: 1, head: 3, headpalette: 0, bodypalette: 0, position: [0, 0, 0] }; }
 T.iv = (await import('UI/Components/ItemVisual/ItemVisual.js')).default;
 { const { default: IM } = await import('UI/Components/ItemMeta/ItemMeta.js'); const g = IM.get?.bind(IM); IM.get = id => T.views[id] ? { ...(g?.(id) || {}), type: 'Armor', loc: ['Costume_Head_Top'] } : g?.(id); IM.view = id => T.views[id] || 0; }
+// Guia de Quests (#1427): T.historia({ ep13_ryu: 5 }, [[7862, 1]]) põe o personagem num ponto da história, nas duas janelas
+{
+	const G = await import('UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js'), guia = G.default;
+	T.questui = async line => { T.log.push(`questui ${line}`); await wait(T.delay); return line === 'get' ? `ok|${JSON.stringify({ lv: T.S.lv, vars: T.S.v, quests: T.S.q.map(q => q.slice(0, 2)) })}` : 'ok|1'; };
+	T.historia = (v = {}, q = []) => { T.S.v = v; T.S.q = q.map(x => [...x, 0]); guia.serverEvent(); };
+	guia.setTransport((cmd, line) => T.questui(line));
+	for (const c of [guia, G.guiaQuestsWidget, G.guiaQuestsIcon]) c.prepare();
+	G.guiaQuestsWidget.append();
+	Object.assign(T, { guia, quadro: G.guiaQuestsWidget, gr: () => guia.getRoot() });
+}
 document.title = 'pronto2';

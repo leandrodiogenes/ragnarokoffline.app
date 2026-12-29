@@ -7,7 +7,10 @@ input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px
 p{margin:0}h3{margin:0;font:bold calc(var(--ui-fs) + 5px)/1.25 var(--ui-font);color:var(--ui-tx)}
 .go{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}.go:hover:enabled{background:var(--ui-sel)}
 
-.gq-tabs{padding:10px 12px 0;margin:0 12px;padding-left:0;padding-right:0}.gq-tabs button{min-width:130px}.gq-tabs .gq-refresh{min-width:0;margin-left:auto}
+.gq-tabs{padding:10px 12px 0;margin:0 12px;padding-left:0;padding-right:0}.gq-tabs button{min-width:130px}.gq-tabs .gq-refresh{min-width:0}
+/* o que está sendo seguido (#1427): lugar fixo, com ou sem objetivo */
+.gq-follow{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 10px;color:var(--ui-tx-2)}.gq-follow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:4px}
+#GuiaQuestsWindow .gq-follow button{flex:none;min-width:0;padding:4px 10px;font-size:calc(var(--ui-fs) - 1px)}
 /* #631: o conteúdo das duas abas fica numa moldura presa às abas (Episódios não tinha borda; Objetivos já tinha a dela) */
 .gq-body{height:min(560px,68vh);margin:0 12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:0 6px 6px 6px;overflow:hidden}
 .gq-main{height:100%;padding:10px;display:grid;grid-template-columns:216px minmax(0,1fr) 400px;gap:10px}
@@ -22,7 +25,8 @@ p{margin:0}h3{margin:0;font:bold calc(var(--ui-fs) + 5px)/1.25 var(--ui-font);co
 .gq-detail{display:flex;flex-direction:column;gap:10px;padding:12px}.gq-detail>*{flex:none}
 .gq-ep .gq-tag,.gq-tag{font-size:calc(var(--ui-fs) - 1px);color:var(--ui-gold)}.gq-ep .gq-ok,.gq-ok{color:var(--ui-ok)}.gq-warn{color:var(--ui-bad)}.gq-dim{color:var(--ui-tx-2)}.gq-empty{padding:14px;color:var(--ui-tx-2)}
 .gq-acts{display:flex;gap:6px}.gq-detail .go{flex:1}
-.gq-need,.gq-inst{display:flex;align-items:center;gap:10px;padding:7px 9px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.gq-need>span:nth-child(2){flex:1}.gq-need small{display:block;color:var(--ui-tx-2)}
+.gq-need,.gq-inst{display:flex;align-items:center;gap:10px;padding:7px 9px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.gq-need>span:nth-child(2){flex:1}.gq-need small,.gq-inst small{display:block;color:var(--ui-tx-2)}
+.gq-inst>span:first-child{flex:1;min-width:0}.gq-inst .ui-tag{flex:none;min-width:92px;text-align:center;justify-content:center}.gq-inst button{flex:none}.gq-step .ui-tag{margin-left:auto;flex:none}
 .gq-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
 .gq-map{position:relative;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px;overflow:hidden}.gq-map canvas{display:block;width:230px;height:230px;margin:0 auto}.gq-map small{display:block;padding:4px 8px;text-align:center;color:var(--ui-tx-2);border-top:1px solid var(--ui-line)}
 .gq-skip{padding:9px 10px;border:1px solid var(--ui-line-2);border-radius:6px;background:var(--ui-tile)}.gq-skip p{margin:3px 0 7px}
