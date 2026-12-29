@@ -2593,8 +2593,8 @@ void midgard_selftest() {
 	pc_setglobalreg(sd, add_str("outra_variavel"), 9);
 	quest("301 get");
 	check("quests: so as variaveis de historia", has("\"vars\":{\"ep16_royal\":3}"));
-	quest("302 go prt_cas_q 26 30");
-	check("quests: mapa bloqueado recusa", has("err|"));
+	quest("302 go bossnia_01 26 30");   // #1625: a trava do mapa não conta mais; só a arena da Bossnia continua fechada
+	check("quests: arena da Bossnia recusa", has("err|"));
 	quest("303 go prontera 9999 10");
 	check("quests: ponto fora do mapa recusado", has("err|Destino"));
 	quest("304 go naoexiste 10 10");
@@ -6182,7 +6182,14 @@ void midgard_selftest() {
 				gu("204 tempo");
 				diga("tempo");
 				check("tempo: todos da conta, com o credito de hoje", has("\"150998\":[7200,7200]") && has("\"150997\":[7200,7200]"));
+				// #1625: a trava de teleporte do mapa nao barra a missao nem as outras janelas; a arena da Bossnia continua fora
+				const int16 m_travado = map_mapname2mapid("prt_fild08"), m_boss = map_mapname2mapid("bossnia_01");
+				for (const e_mapflag f : { MF_NOWARP, MF_NOWARPTO, MF_GVG })
+					map_setmapflag(m_travado, f, true);
+				check("teleporte: mapa travado e aceito, Bossnia e mapa que nao existe nao", mapa_aberto(m_travado) && can_warp(map_id2index(m_travado)) && !mapa_aberto(-1) && (m_boss < 0 || !mapa_aberto(m_boss)));
 				gu("205 missao nova 150998:0 0;prt_fild08;2;0;7200;1;909;5");
+				for (const e_mapflag f : { MF_NOWARP, MF_NOWARPTO, MF_GVG })
+					map_setmapflag(m_travado, f, false);
 				diga("nova");
 				const int32 id = missao_id(*m2);
 				check("missao: comeca e muda o lugar", has("ok|") && id > 0 && grupo_lugar(*m2) == LUGAR_MISSAO && missao_capitao(*m2) == m2);
@@ -7868,6 +7875,23 @@ void midgard_selftest() {
 			autocaca_ui_atcommand(0, sd, "1 mvph-iniciar 3 ant_d02_i");
 			check("bot: sem acesso, o Ir cacar recusa", autocaca_test_caca(sd, rel).find("|ok|2|") != std::string::npos);
 			autocaca_ui_atcommand(0, sd, "1 off");
+			// #1626: so o alvo nao grava a lista do mapa; a que as cacadas deixaram presa se limpa uma vez, a escolhida fica
+			ShowInfo("MGT bot 1626: estava em %s\n", map_getmapdata(sd->m)->name);
+			sd->m = map_mapname2mapid("tur_d04_i");   // a caça de chefes acima pode ter levado o personagem a outro mapa
+			sd->state.warping = 0;
+			sd->state.active = 1;
+			const bool presa = autocaca_test_lista(sd, "3799,3800,3801,3802,3803").rfind("|", 0) == 0;
+			const std::string minha = autocaca_test_lista(sd, "3799");
+			autocaca_ui_atcommand(0, sd, "1 cacada 2 tur_d04_i -1 3800");
+			rel = gettick();
+			autocaca_test_caca(sd, rel);
+			autocaca_test_caca(sd, rel + 2000);
+			const std::string so = autocaca_test_lista(sd);
+			ShowInfo("MGT bot 1626: presa %d, minha %s, so o alvo %s\n", presa, minha.c_str(), so.c_str());
+			check("bot 1626: lista presa pela cacada se limpa, a sua fica", presa && minha.rfind("3799|", 0) == 0);
+			check("bot 1626: so o alvo vale so enquanto ligado e nao grava nada", so.rfind("3799|3800|", 0) == 0 && minha.rfind("3799|3800|", 0) != 0 && so.substr(so.size() - 2) == minha.substr(minha.size() - 2));
+			autocaca_ui_atcommand(0, sd, "1 off");
+			autocaca_test_lista(sd, "");
 			for (const char* q : { "1 mvph-limpar 1", "1 mvph-limpar 2", "1 mvph-limpar 3" }) autocaca_ui_atcommand(0, sd, q);
 			sd->m = m1;
 			sd->state.active = ativo;
@@ -7990,6 +8014,29 @@ void midgard_selftest() {
 			ShowInfo("MGT bot 1607: na borda, andando %d: %s\n", andando, e.c_str());
 			check("bot 1607: na borda do alcance, para e conjura", borda != nullptr && andando && e == "usando habilidade" && p->ud.skilltimer != INVALID_TIMER);
 			if (borda != nullptr) unit_free(borda, CLR_OUTSIGHT);
+			{   // #1626: "Defender-se" desligado e nenhum alvo vivo (so um MVP que nao esta aqui): defende-se mesmo assim
+				volta();
+				mob_data* bate = nasce(1752, 2);
+				autocaca_test_end(p);
+				autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
+				autocaca_test_want(p, { 1039 });
+				if (bate != nullptr) bate->target_id = p->id;
+				turnos(3);
+				const bool defendeu = bate != nullptr && alvo() == bate->id;
+				volta();
+				mob_data* quero = nasce(1754, 12);
+				autocaca_test_end(p);
+				autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
+				autocaca_test_want(p, { 1754 });
+				if (bate != nullptr) bate->target_id = p->id;
+				turnos(3);
+				const bool ignora = bate != nullptr && alvo() != bate->id;
+				ShowInfo("MGT bot 1626: sem alvo vivo defende %d, com alvo vivo respeita o desligado %d\n", defendeu, ignora);
+				check("bot 1626: sem alvo vivo, defende-se de quem ataca", defendeu && ignora);
+				for (mob_data* md : { bate, quero })
+					if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				volta();
+			}
 			// #1608: Sagrado, que só o Procella (15 AP) fere
 			volta();
 			learn(CD_PNEUMATICUS_PROCELLA, 10);

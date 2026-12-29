@@ -26,6 +26,7 @@
 #include "../pc.hpp"
 #include "../status.hpp"
 #include "abates.hpp"
+#include "bestiary.hpp"
 #include "grupo.hpp"
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
@@ -156,13 +157,10 @@ std::string spec_le(const std::string& t, s_spec& s) {
 		return "Escolha o que a equipe vai caçar.";
 	if (s.tipo == 0) {
 		const int16 m = map_mapname2mapid(s.alvo.c_str());
-		const map_data* md = m >= 0 ? map_getmapdata(m) : nullptr;
-		if (md == nullptr || md->instance_id != 0)
+		if (!mapa_aberto(m))
 			return "Este mapa não existe agora.";
-		if (md->getMapFlag(MF_TOWN))
+		if (map_getmapflag(m, MF_TOWN))
 			return "Cidade não serve para missão: o bot não caça ali.";
-		if (md->getMapFlag(MF_NOWARPTO) || md->getMapFlag(MF_GVG) || md->getMapFlag(MF_BATTLEGROUND))
-			return "Este mapa não aceita teleporte.";
 		if (!autocaca_mapa_ok(m))
 			return "O Auto Caça não consegue andar neste mapa.";
 	}

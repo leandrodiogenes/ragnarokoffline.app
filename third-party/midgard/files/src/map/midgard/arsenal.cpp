@@ -212,8 +212,8 @@ template <typename T> std::string numbers(const T& list) {
 		out += (out.empty() ? "" : ",") + std::to_string(n);
 	return "[" + out + "]";
 }
-std::string warp_flag(map_session_data* sd, uint16 index) {
-	return can_warp(sd, index) ? "1" : "0";
+std::string warp_flag(uint16 index) {
+	return can_warp(index) ? "1" : "0";
 }
 
 std::string catalog() {
@@ -225,7 +225,7 @@ std::string catalog() {
 std::string all_maps(map_session_data* sd) {
 	std::string out;
 	for (const auto& [index, items] : g_maps)
-		out += (out.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + "\"," + warp_flag(sd, index) + "," + numbers(items) + "]";
+		out += (out.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + "\"," + warp_flag(index) + "," + numbers(items) + "]";
 	return "ok|[" + out + "]";
 }
 std::string list(map_session_data* sd) {
@@ -261,7 +261,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 		const int16 m = map_mapindex2mapid(index);
 		const std::shared_ptr<s_map_drops> drops = m >= 0 ? map_drop_db.find(m) : nullptr;
 		auto add_extra = [&](uint32 rate, const std::string& mob) {
-			extra += (extra.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(rate) + "," + warp_flag(sd, index) + ",[" + mob + "]]";
+			extra += (extra.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(rate) + "," + warp_flag(index) + ",[" + mob + "]]";
 		};
 		for (const auto& [mob_id, qty] : here) {
 			const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
@@ -280,7 +280,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 				s_source& s = mobs[mob_id];
 				std::copy(std::begin(rate), std::end(rate), s.rate);
 				s.mine = mine;
-				s.maps += (s.maps.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(qty) + "," + std::to_string(total) + "," + warp_flag(sd, index) + "]";
+				s.maps += (s.maps.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(qty) + "," + std::to_string(total) + "," + warp_flag(index) + "]";
 			}
 			if (drops != nullptr)
 				if (const auto own = drops->specific.find(mob_id); own != drops->specific.end())

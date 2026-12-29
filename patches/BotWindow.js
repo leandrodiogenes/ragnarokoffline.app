@@ -360,9 +360,16 @@ function spriteFor(id) {
 	return s;
 }
 
+/** #1626: a caçada em andamento caça só estes alvos; a lista abaixo volta a valer quando ela acabar. O lugar é fixo, no título. */
+function drawFoco() {
+	const at = $('.bw-foco'), names = (server?.foco || []).map(mobName);
+	at.textContent = names.length ? `Agora, pela caçada, só: ${names.join(', ')}` : '';
+	at.title = names.length ? `${names.join(', ')}\nA lista abaixo volta a valer quando a caçada acabar ou se você mudar a lista.` : '';
+}
 function drawMobs() {
 	const box = $('.bw-mobs');
 	box.replaceChildren();
+	drawFoco();
 	const mobs = mobRows();
 	if (!mobs.length) {
 		box.append(el('div', 'bw-empty', server?.town ? 'Cidade: o bot não caça aqui.' : 'Nenhum monstro neste mapa.'));
@@ -420,6 +427,8 @@ setInterval(async () => {
 		learnNames(r.data);
 		const before = (server.mobs || []).map(m => m[0]).sort((a, b) => a - b).join(',');
 		server.mobs = r.data.mobs;
+		server.foco = r.data.foco;
+		drawFoco();
 		server.town = r.data.town;
 		const now = server.mobs.map(m => m[0]).sort((a, b) => a - b).join(',');
 		if (now !== before) { drawMobs(); return; }

@@ -687,7 +687,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 		std::sort(maps.begin(), maps.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
 		std::string m;
 		for (size_t i = 0; i < maps.size() && i < 8; ++i)
-			m += (m.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(maps[i].second)) + "\"," + std::to_string(maps[i].first) + "," + (can_warp(sd, maps[i].second) ? "1" : "0") + "]";
+			m += (m.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(maps[i].second)) + "\"," + std::to_string(maps[i].first) + "," + (can_warp(maps[i].second) ? "1" : "0") + "]";
 		mobs += (mobs.empty() ? "[" : ",[") + std::to_string(r.mob) + "," + std::to_string(r.level) + "," + (r.mvp ? "1" : "0") + "," + std::to_string(r.rate) + ",[" + m + "]," + std::to_string(r.mine) + "]";
 	}
 	int32 boxes = 0;

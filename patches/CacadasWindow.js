@@ -2011,7 +2011,7 @@ function drawMvphBar(list) {
 		const modo = el('select', 'cw-fila-modo');
 		modo.append(new Option('Bot apenas o alvo', '2'), new Option('Bot automático (alvo + monstros marcados)', '1'));
 		modo.value = String(cfg.modo);
-		modo.title = 'Apenas o alvo: no mapa dele, só ele fica marcado na lista do bot. Automático: marca o alvo e mantém os outros monstros marcados desse mapa.';
+		modo.title = 'Apenas o alvo: o bot caça só ele. Automático: caça o alvo e os outros monstros marcados desse mapa. A sua lista do mapa não muda.';
 		modo.addEventListener('keydown', e => e.stopPropagation());
 		modo.addEventListener('change', () => mvphAsk(`mvph-opt ${h.k} ${mvph[kind].max} ${modo.value}`));
 		bar.append(modo);
@@ -3042,25 +3042,25 @@ async function mvpWarp(m, map) {
 // ---------------------------------------------------------------------------
 // "Ir caçar": escolher como (F9b-1 do Auto Caça)
 //   Manual            — só teleporta;
-//   Bot automático    — teleporta e liga o bot, marcando os monstros da caçada que estiverem desmarcados;
-//   Bot apenas alvos  — idem, deixando marcados só os monstros da caçada.
+//   Bot automático    — teleporta e liga o bot nos monstros da caçada e nos marcados do mapa;
+//   Bot apenas alvos  — idem, só nos monstros da caçada. Nenhum dos dois muda a lista salva do mapa (#1626).
 // O pedido vai antes para o bot (@botui cacada ...): o servidor guarda e liga o bot quando o teleporte chegar.
 // ---------------------------------------------------------------------------
 const GO_MODES = [
 	['manual', 'Manual', 'Só teleporta para lá. O bot fica como está.'],
-	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Os monstros da caçada que estiverem desmarcados na lista do bot passam a ser alvo.'],
-	['alvos', 'Bot apenas alvos', 'Teleporta e liga o bot deixando marcados SÓ os monstros da caçada na lista do bot para esse mapa.']
+	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Caça os monstros da caçada e os marcados na lista do bot para esse mapa.'],
+	['alvos', 'Bot apenas alvos', 'Teleporta e liga o bot SÓ nos monstros da caçada. A sua lista de monstros do mapa não muda.']
 ];
 const MVP_GO_MODES = [
 	GO_MODES[0],
 	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Caça o MVP e os outros monstros marcados na lista do bot para esse mapa.'],
-	['alvos', 'Bot apenas o MVP', 'Teleporta e liga o bot deixando marcado SÓ o MVP na lista do bot para esse mapa.']
+	['alvos', 'Bot apenas o MVP', 'Teleporta e liga o bot SÓ no MVP. A sua lista de monstros do mapa não muda.']
 ];
 
 const CHEFE_GO_MODES = [
 	GO_MODES[0],
 	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Caça o chefe e os outros monstros marcados na lista do bot para esse mapa.'],
-	['alvos', 'Bot apenas o chefe', 'Teleporta e liga o bot deixando marcado SÓ o chefe na lista do bot para esse mapa.']
+	['alvos', 'Bot apenas o chefe', 'Teleporta e liga o bot SÓ no chefe. A sua lista de monstros do mapa não muda.']
 ];
 
 const AB_GO_MODES = [

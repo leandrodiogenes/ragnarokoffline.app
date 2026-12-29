@@ -7,7 +7,7 @@ O resultado é versionado e copiado para o client pelo item_slot.py.
 
 Fontes, na ordem em que o map-server carrega:
   1. db/re/item_db.yml do checkout do rAthena (com os Imports do Footer), mais os
-     itens nativos de patches/*/server/db/item_db.yml (Bounty, Caixa de Itens);
+     itens nativos de patches/*/server/db/item_db.yml e item_db_nativo.yml (o build.sh gera de novo sozinho quando falta um, #1627);
   2. db/item_db.yml de cada mod listado em state/mods/enabled.txt (vão para o
      db/import a cada start e sobrescrevem campo a campo, como o rAthena faz).
 
@@ -158,6 +158,7 @@ def db_files():
         files.append(RATHENA / imp["Path"])
     # Itens nativos que a imagem põe na tabela base (Bounty Marker, Caixa de Itens #187).
     files.extend(sorted(APP.glob("patches/*/server/db/item_db.yml")))
+    files.extend(sorted(APP.glob("patches/*/server/db/item_db_nativo.yml")))   # Dungeons, Halloween: importados depois da base
     enabled =[l.strip() for l in (MODS / "enabled.txt").read_text(encoding="utf-8").splitlines()
                if l.strip() and not l.startswith("#")]
     for mod in enabled:
@@ -169,7 +170,8 @@ def db_files():
 
 items = {}
 for path in db_files():
-    for node in (load_yaml(path).get("Body") or []):
+    doc = load_yaml(path)
+    for node in (doc if isinstance(doc, list) else doc.get("Body") or []):   # item_db_nativo.yml é só a lista
         iid = node.get("Id")
         if iid is None:
             continue

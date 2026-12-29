@@ -37,7 +37,10 @@ namespace midgard {
 
 /// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas. `created` = também os criados no editor.
 std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created = false);
-bool can_warp(map_session_data* sd, uint16 index);
+/// #1625 (DEC-87): dá para ir a este mapa pelas nossas janelas? Regra única (Atlas, Missões, Caçadas, bot, guias). A trava de teleporte do
+/// mapa (nowarp, nowarpto) não conta, nem precisa de permissão de GM. Fora só o que não existe agora, instância e a arena da Bossnia.
+bool mapa_aberto(int16 m);
+bool can_warp(uint16 index);
 /// Chance de drop para este personagem, como no @mobinfo (mob_getdroprate: bônus de drop por raça/classe, buffs, VIP e teto).
 /// `rate` e o retorno em 0,01%, já com a taxa do servidor.
 int32 drop_with_bonus(map_session_data* sd, const std::shared_ptr<s_mob_db>& mob, int32 rate);

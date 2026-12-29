@@ -152,8 +152,6 @@ std::string ir(int32 fd, const std::string& req, map_session_data& sd, std::istr
 		return "err|Essa entrada não existe neste servidor.";
 	if (pc_cant_act(&sd) || pc_isdead(&sd))
 		return "err|Feche loja, troca ou conversa com NPC antes de viajar.";
-	if (map_getmapflag(sd.m, MF_NOWARP) && !pc_has_permission(&sd, PC_PERM_WARP_ANYWHERE))
-		return "err|Não é possível se teleportar deste mapa.";
 	int16 x = p->x, y = p->y;
 	celula_ao_lado(m, x, y);
 	ui_reply(fd, req.c_str(), "ok|1");
@@ -186,8 +184,6 @@ std::string direto(int32 fd, const std::string& req, map_session_data& sd, std::
 		return "err|Feche loja, troca ou conversa com NPC antes de entrar.";
 	if (const map_data* md = map_getmapdata(sd.m); md == nullptr || md->instance_id > 0)
 		return "err|Saia da instância atual antes.";
-	if (map_getmapflag(sd.m, MF_NOWARP) && !pc_has_permission(&sd, PC_PERM_WARP_ANYWHERE))
-		return "err|Não é possível se teleportar deste mapa.";
 	const party_data* pd = sd.status.party_id > 0 ? party_search(sd.status.party_id) : nullptr;
 	if (pd == nullptr || !lider(sd))
 		return "err|Crie um grupo: quem abre a dungeon é o líder.";

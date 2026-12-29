@@ -18,7 +18,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapName, mapPicture, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
-import { EPISODES, GOALS, NEAR, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
+import { EPISODES, GOALS, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './GuiaQuestsWindow.html?raw';
@@ -86,7 +86,7 @@ async function act(work) {
 	try { await work(); } catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 }
-const go = ({ map, x, y, land }, near = NEAR[map]) => act(async () => { const to = near || { map, x: land?.[0] ?? x, y: land?.[1] ?? y }; await request(`go ${to.map} ${to.x} ${to.y}`); setMessage(near ? `Daqui siga a marca no minimapa.` : '', 'good'); });
+const go = ({ map, x, y, land }) => act(async () => { await request(`go ${map} ${land?.[0] ?? x} ${land?.[1] ?? y}`); setMessage('', 'good'); });
 /** Vai ao mapa e liga o Auto Caça só nos alvos. */
 const hunt = ([map, mobs]) => act(async () => {
 	const r = String(await ask('botui', `cacada 2 ${map} -1 ${mobs.join(',')}`, 6000));
@@ -137,8 +137,8 @@ function tick() {
 	if (s?.need && win.__active) draw();
 }
 function actions(s) {
-	const out = [btn(NEAR[s.map] ? 'Ir até perto' : 'Ir', () => go(s), 'go')];
-	out[0].title = NEAR[s.map] ? `O mapa não aceita teleporte. Leva até ${NEAR[s.map].name}` : `${mapName(s.map)} ${s.x},${s.y}`;
+	const out = [btn('Ir', () => go(s), 'go')];
+	out[0].title = `${mapName(s.map)} ${s.x},${s.y}`;
 	const prey = s.hunt || s.need?.[3];
 	if (prey) out.push(btn('Auto Caça', () => hunt(prey)));
 	return out;
@@ -230,7 +230,7 @@ function drawGoals() {
 		text.append(el('b', '', g.name), el('p', '', left.length ? `Falta: ${left.map(e => e.name).join(', ')}.` : `Liberado. ${g.after}`));
 		if (price) text.append(el('p', 'gq-dim', `Pulando com tickets da Valkyrie: ${price} milhões de zeny${left[0].skip ? '' : ', depois do Novo Mundo'}.`));
 		if (left.length) foot.append(btn(prefs.goal === g.id ? 'Seguindo' : 'Seguir', () => { prefs.goal = g.id; prefs.tab = 'episodes'; prefs.save?.(); pick = { episode: now.episode, step: Math.max(0, now.step) }; draw(); }, 'go'));
-		else if (g.go) foot.append(btn(NEAR[g.go[0]] ? 'Ir até perto' : 'Ir', () => go({ map: g.go[0], x: g.go[1], y: g.go[2] }), 'go'));
+		else if (g.go) foot.append(btn('Ir', () => go({ map: g.go[0], x: g.go[1], y: g.go[2] }), 'go'));
 		row.append(text, foot);
 		return row;
 	});

@@ -16,7 +16,7 @@ import MobTooltip, { ABOVE, BELOW, RANKS, el, fmt, mapDisplay, mapLabel, mapPic,
 import { RACES, ELEMENTS, itemIconImg } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
 const KINDS = [['Cidade', 'k0'], ['Campo', 'k1'], ['Dungeon', 'k2'], ['Outro', '']];
-const FLAGS = [[1, 'sem Asa de Mosca'], [2, 'sem memo'], [4, 'PvP'], [8, 'GvG'], [16, 'sem Galho'], [32, 'sem salvar'], [64, 'não sai por teleporte']];
+const FLAGS = [[1, 'sem Asa de Mosca'], [2, 'sem memo'], [4, 'PvP'], [8, 'GvG'], [16, 'sem Galho'], [32, 'sem salvar']];
 const plain = id => ({ ITID: Number(id), IsIdentified: 1 });
 const sell = id => (ItemMeta.known(plain(id)) ? ItemMeta.sellPrice(plain(id)) : 0);
 const num = (n, d = 1) => (n > 0 && n < 0.01 ? '<0,01' : (n >= 10 ? Math.round(n) : n).toLocaleString('pt-BR', { maximumFractionDigits: n >= 10 ? 0 : n < 1 ? 2 : d }));

@@ -1379,10 +1379,10 @@ std::string shop(map_session_data* sd, std::istringstream& in, const std::string
 	return added ? "ok|" + std::to_string(n) : "err|O item não entrou na mochila; a compra ficou no log do servidor.";
 }
 
-/// Mapa de monstros que aceita teleporte. GM com permissão vai a qualquer um, como no @warp.
-bool can_visit(map_session_data* sd, const std::string& name) {
+/// Mapa de monstros a que dá para ir (mapa_aberto).
+bool can_visit(const std::string& name) {
 	const int16 m = map_mapname2mapid(name.c_str());
-	if (m < 0 || (map_getmapflag(m, MF_NOWARPTO) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE)))
+	if (!mapa_aberto(m))
 		return false;
 	const uint16 index = map_id2index(m);
 	for (const auto& [mob_id, list] : mob_spawn_data)
@@ -1473,7 +1473,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 			mobs += (k ? ",[" : "[") + std::to_string(m.id) + "," + std::to_string(m.level) + "," + std::to_string(m.rate) + "," + std::to_string(m.qty) + ",\"" + m.name + "\"]";
 		}
 		const std::string name = mapindex_id2name(index);
-		out += (out.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(chance) + "," + std::to_string(spot.total) + (can_visit(sd, name) ? ",1,[" : ",0,[") + mobs + "]]";
+		out += (out.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(chance) + "," + std::to_string(spot.total) + (can_visit(name) ? ",1,[" : ",0,[") + mobs + "]]";
 	}
 	int32 have = 0;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i)
@@ -1577,10 +1577,8 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (out.empty() && verb == "go") {
 		std::string name;
 		in >> name;
-		if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
-			out = "err|Não é possível se teleportar deste mapa.";
-		else if (!can_visit(sd, name))
-			out = "err|Esse mapa não aceita teleporte.";
+		if (!can_visit(name))
+			out = "err|Nenhum monstro nasce nesse mapa.";
 		else {
 			ui_reply(fd, req.c_str(), "ok|1");  // antes: a troca de mapa pode engolir a resposta
 			if (pc_setpos(sd, map_id2index(map_mapname2mapid(name.c_str())), 0, 0, CLR_TELEPORT) != SETPOS_OK)

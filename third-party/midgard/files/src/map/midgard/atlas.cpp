@@ -285,7 +285,7 @@ std::vector<s_map_info> catalog(map_session_data* sd) {
 		const auto here = spawns.find(info.index);
 		info.kind = kind_of(info.name, m, here != spawns.end() && !here->second.empty());
 		info.flags = flags_of(m);
-		info.warp = can_warp(sd, info.index);
+		info.warp = can_warp(info.index);
 		if (here != spawns.end()) {
 			uint64 levels = 0, count = 0;
 			double exp_sum = 0, hp_sum = 0;
@@ -723,10 +723,8 @@ std::string go(map_session_data* sd, const int32 fd, const char* req, const std:
 	const int16 m = map_of(name);
 	if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 		return "err|Feche loja, troca, correio ou conversa com NPC antes de teleportar.";
-	if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
-		return "err|Não é possível se teleportar deste mapa.";
-	if (m < 0 || !can_warp(sd, map_id2index(m)))
-		return "err|Esse mapa não aceita teleporte.";
+	if (m < 0 || !can_warp(map_id2index(m)))
+		return "err|Esse mapa não existe neste servidor.";
 	if (req != nullptr)
 		ui_reply(fd, req, "ok|1");  // antes: a troca de mapa pode engolir a resposta
 	else

@@ -183,7 +183,7 @@ std::string chefes_list(map_session_data* sd) {
 			const map_data* mapdata = map_getmapdata(m);
 			if (mapdata == nullptr)
 				continue;
-			const bool warp = can_warp(sd, mapdata->index);
+			const bool warp = can_warp(mapdata->index);
 			any_warp |= warp;
 			most = std::max(most, st.total);
 			list += (list.empty() ? "[\"" : ",[\"") + std::string(mapdata->name) + "\"," + std::to_string(st.total) + "," + std::to_string(st.dead) + ","
@@ -218,10 +218,10 @@ std::string chefes_list(map_session_data* sd) {
 }
 
 std::vector<uint32> chefes_main() {
-	std::map<uint32, int32> most;  // maior quantidade num mapa com teleporte
+	std::map<uint32, int32> most;  // maior quantidade num mapa
 	for (const auto& [key, st] : chefe_states()) {
 		map_data* mapdata = map_getmapdata(key.first);
-		if (st.total <= 0 || mapdata == nullptr || mapdata->getMapFlag(MF_NOWARPTO))
+		if (st.total <= 0 || mapdata == nullptr || !mapa_aberto(key.first))
 			continue;
 		most[key.second] = std::max(most[key.second], st.total);
 	}

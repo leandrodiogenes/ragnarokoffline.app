@@ -10,15 +10,6 @@
 const step = (at, title, text, map, x, y, extra) => ({ at, title, text, map, x, y, ...extra });
 const done = (s, id) => s.quests.get(id) === 2, v = (s, name) => s.vars[name] || 0;
 
-const BASE_DOOR = { map: 'einbech', x: 215, y: 80, name: 'a porta da base, em Einbech' }, SWAT = { map: 'ein_fild04', x: 284, y: 332, name: 'Rookie, em ein_fild04' };
-const CASTLE = { map: 'prontera', x: 156, y: 327, name: 'o portão do castelo' };
-/** Mapa que não aceita teleporte -> de onde seguir a pé. */
-export const NEAR = {
-	prt_cas: CASTLE, prt_cas_q: CASTLE, prt_lib: CASTLE, prt_lib_q: CASTLE, prt_q: CASTLE, prt_pri00: CASTLE,
-	rebel_in: BASE_DOOR, que_swat: SWAT, slabw01: SWAT,
-	moc_fild22b: { map: 'moc_fild20', x: 349, y: 179, name: 'o Rift Guard, em moc_fild20' }
-};
-
 /** Passagens: [mapa, x, y, mapa de chegada, x, y, o que fazer se não for um portal comum, liberada(estado)]. */
 const story = (from, to = 99) => s => v(s, 'ep16_royal') >= from && v(s, 'ep16_royal') <= to;
 export const WARPS = [

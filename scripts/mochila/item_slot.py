@@ -13,10 +13,27 @@
   - patches/ItemVisual.js   → visual do item vestido no personagem (SpriteViewer + CharSprite, #913).
 Só instala os módulos (quem usa importa). Idempotente.
 """
+import json
+import re
 import shutil
+import subprocess
+import sys
+
+
+def fresh_meta(root):
+    """#1627: item nosso fora do ItemMeta.json some da busca do Editor de itens e fica sem peso e preço nas janelas. Faltou um, gera de novo."""
+    meta = root / "patches" / "ItemMeta.json"
+    have = json.loads(meta.read_text(encoding="utf-8"))["i"]
+    ours = set()
+    for db in root.glob("patches/*/server/db/item_db*.yml"):
+        ours.update(re.findall(r"^\s*- Id: (\d+)", db.read_text(encoding="utf-8"), re.M))
+    if ours - have.keys():
+        print(f"ItemMeta.json: faltam {len(ours - have.keys())} itens nossos, gerando de novo")
+        subprocess.run([sys.executable, str(root / "scripts/mochila/item_meta_gen.py")], check=True)
 
 
 def apply(root, rb):
+    fresh_meta(root)
     dst = rb / "src/UI/Components/AffixRarity"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "AffixRarity.js", dst / "AffixRarity.js")

@@ -43,10 +43,11 @@ int32 drop_with_bonus(map_session_data* sd, const std::shared_ptr<s_mob_db>& mob
 	return sd == nullptr || mob == nullptr || rate <= 0 ? rate : mob_getdroprate(sd, mob, rate, 100);
 }
 
-bool can_warp(map_session_data* sd, uint16 index) {
-	const int16 m = map_mapindex2mapid(index);
-	return m >= 0 && std::strcmp(mapindex_id2name(index), "bossnia_01") != 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
+bool mapa_aberto(int16 m) {
+	const map_data* md = m >= 0 ? map_getmapdata(m) : nullptr;
+	return md != nullptr && md->instance_id == 0 && std::strcmp(md->name, "bossnia_01") != 0;
 }
+bool can_warp(uint16 index) { return mapa_aberto(map_mapindex2mapid(index)); }
 /// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
 /// Monstro criado no editor (#1048) só com `created`; o módulo que conta progresso escolhe os dele pelo mobnovo_counts (#1139).
 std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created) {
@@ -283,7 +284,7 @@ std::string all_maps(map_session_data* sd) {
 		std::string row;
 		for (const auto& [id, qty] : mobs)
 			row += (row.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(qty) + "]";
-		out += (out.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + (can_warp(sd, index) ? "\",1,[" : "\",0,[") + row + "]]";
+		out += (out.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + (can_warp(index) ? "\",1,[" : "\",0,[") + row + "]]";
 	}
 	return "ok|[" + out + "]";
 }
@@ -313,7 +314,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 		uint32 total = 0;
 		for (const auto& [other, qty] : mobs)
 			total += qty;
-		maps += (maps.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + "\"," + std::to_string(here->second) + "," + std::to_string(total) + (can_warp(sd, index) ? ",1]" : ",0]");
+		maps += (maps.empty() ? "[\"" : ",[\"") + std::string(mapindex_id2name(index)) + "\"," + std::to_string(here->second) + "," + std::to_string(total) + (can_warp(index) ? ",1]" : ",0]");
 		const int16 m = map_mapindex2mapid(index);
 		const std::shared_ptr<s_map_drops> found = m >= 0 ? map_drop_db.find(m) : nullptr;
 		if (found == nullptr)

@@ -729,8 +729,6 @@ OnRequest:
 		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
 		else if (!.@ok || .@mp$ == "") .@out$ = "err|Esse MVP não nasce nesse mapa.";
 		else if (Hp < 1) .@out$ = "err|Você está caído.";
-		else if (getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
-		else if (getmapflag(.@mp$, MF_NOWARPTO)) .@out$ = "err|Esse mapa não aceita teleporte (castelo/instância).";
 		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		else {
 			if (.tp_cost > 0) Zeny -= .tp_cost;
@@ -741,7 +739,7 @@ OnRequest:
 		}
 	} else if (.@op$ == "chfwarp") {
 		// chfwarp <mob> <mapa> (#404): teleporte para o mapa de um chefe da aba Chefões, com o custo do teleporte das caçadas.
-		// A lista de chefes e os mapas vêm do servidor (@bestui chefes); aqui só não aceita MVP nem mapa fechado para teleporte.
+		// A lista de chefes e os mapas vêm do servidor (@bestui chefes); aqui só não aceita MVP. A trava de teleporte do mapa não conta (#1625).
 		.@mid = atoi(.@atcmd_parameters$[2]);
 		.@mp$ = .@atcmd_parameters$[3];
 		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
@@ -750,8 +748,6 @@ OnRequest:
 		else if (getmonsterinfo(.@mid, MOB_MVPEXP) > 0) .@out$ = "err|Esse monstro é MVP: use a aba MVPs.";
 		else if (getmapusers(.@mp$) < 0) .@out$ = "err|Mapa desconhecido.";
 		else if (Hp < 1) .@out$ = "err|Você está caído.";
-		else if (getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
-		else if (getmapflag(.@mp$, MF_NOWARPTO)) .@out$ = "err|Esse mapa não aceita teleporte (castelo/instância).";
 		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		else {
 			if (.tp_cost > 0) Zeny -= .tp_cost;
@@ -774,7 +770,6 @@ OnRequest:
 		else if (!abates_api("acesso", .@mp$)) .@out$ = "err|Este personagem ainda não pode entrar nesse mapa.";
 		else if (.@atcmd_parameters$[3] == "chefe" && .@x < 1) .@out$ = "err|O chefe não está vivo agora.";
 		else if (Hp < 1) .@out$ = "err|Você está caído.";
-		else if (strcharinfo(3) != .@mp$ && getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
 		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		else {
 			if (.tp_cost > 0) Zeny -= .tp_cost;
@@ -816,8 +811,6 @@ OnRequest:
 			.@out$ = "err|Caçada não encontrada.";
 		} else if (Hp < 1) {
 			.@out$ = "err|Você está caído.";
-		} else if (getmapflag(strcharinfo(3), MF_NOWARP)) {  // prisão, instâncias, castelos
-			.@out$ = "err|Não é possível se teleportar deste mapa.";
 		} else if (Zeny < .tp_cost) {
 			.@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		} else {
@@ -849,7 +842,6 @@ OnRequest:
 		else if (Hp < 1) .@out$ = "err|Você está caído.";
 		else if (!.@back && strcharinfo(3) == .arena$) .@out$ = "err|Você já está na Arena de MVPs.";
 		else if (.@back && cc_arb$ == "") .@out$ = "err|Não sei de onde você veio: use um teleporte.";
-		else if (!.@back && getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
 		else {
 			if (.@back) {
 				deletearray .@w$;

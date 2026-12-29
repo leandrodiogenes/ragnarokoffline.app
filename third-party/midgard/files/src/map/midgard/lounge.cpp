@@ -207,6 +207,7 @@ bool lounge_ficar(map_session_data& dono, map_session_data& s) {
 		}
 	}
 	int16 x = 0, y = 0;
+	bool volta = false;
 	if (v.ponto == 0) {
 		if (const s_ponto* p = ponto_de(l, escolhe(l, cid, 0)); p != nullptr) {   // há lugar livre: vai até ele
 			v.ponto = p->id;
@@ -215,13 +216,22 @@ bool lounge_ficar(map_session_data& dono, map_session_data& s) {
 		} else if (std::max(std::abs(s.x - cx), std::abs(s.y - cy)) > EM_VOLTA) {   // longe: volta para perto
 			x = static_cast<int16>(cx);
 			y = static_cast<int16>(cy);
-			if (!map_search_freecell(nullptr, m, &x, &y, 4, 4, 1))
-				return false;
+			volta = true;
 		}
 	}
 	if (x > 0) {   // andando; longe demais para ir a pé, quem chama teleporta
 		levanta(s, v);
-		if (!unit_walktoxy(&s, x, y, 0))
+		bool foi = false;
+		for (int32 k = 0; k < (volta ? 12 : 1) && !foi; ++k) {   // a célula sorteada pode ficar atrás de um obstáculo: tenta outra
+			if (volta) {
+				x = static_cast<int16>(cx);
+				y = static_cast<int16>(cy);
+				if (!map_search_freecell(nullptr, m, &x, &y, 4, 4, 1))
+					continue;
+			}
+			foi = unit_walktoxy(&s, x, y, 0) != 0;
+		}
+		if (!foi)
 			return false;
 		v.ultima = 3;
 		v.prox = gettick() + 6000;

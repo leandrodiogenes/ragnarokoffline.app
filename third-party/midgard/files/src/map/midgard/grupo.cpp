@@ -842,8 +842,7 @@ std::string acao_desligar(map_session_data& sd, const std::string& alvo, std::st
 }
 
 /// #810: quem você controla vai até um membro (mapa e posição dele). Os outros vêm junto pelo tique (troca de mapa).
-/// Sem custo por enquanto (decisão pendente do usuário). Respeita os mapas: sair de mapa sem warp (MF_NOWARP, ou
-/// MF_NOTELEPORT no mesmo mapa) e entrar em mapa que não aceita warp (MF_NOWARPTO), a não ser com a permissão de GM.
+/// Sem custo por enquanto (decisão pendente do usuário). Vale em qualquer mapa (#1625: a trava de teleporte não conta).
 std::string acao_ir(map_session_data& sd, uint32 cid) {
 	map_session_data* m = cid != 0 ? achar_membro(sd, std::to_string(cid)) : nullptr;
 	if (m == nullptr || m == &sd)
@@ -852,13 +851,6 @@ std::string acao_ir(map_session_data& sd, uint32 cid) {
 		return std::string(m->status.name) + " está entrando no mapa.";
 	if (pc_isdead(&sd))
 		return "Você está caído.";
-	const bool livre = pc_has_permission(&sd, PC_PERM_WARP_ANYWHERE);
-	if (!livre && m->m == sd.m && map_getmapflag(sd.m, MF_NOTELEPORT))
-		return "Este mapa não deixa teleportar.";
-	if (!livre && m->m != sd.m && map_getmapflag(sd.m, MF_NOWARP))
-		return "Não dá para sair deste mapa por teleporte.";
-	if (!livre && map_getmapflag(m->m, MF_NOWARPTO))
-		return std::string("O mapa de ") + m->status.name + " não aceita teleporte.";
 	int16 x = m->x, y = m->y;
 	if (!map_search_freecell(m, m->m, &x, &y, 2, 2, 1)) {
 		x = m->x;

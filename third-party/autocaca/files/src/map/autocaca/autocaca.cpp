@@ -59,6 +59,7 @@
 
 #include <common/nullpo.hpp>
 #include <common/random.hpp>
+#include <common/showmsg.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 
@@ -215,6 +216,13 @@ struct Bot {
 	// monstros
 	std::vector<int32> want;                     // mob_id da lista; vazia = todos (menos MVP)
 	std::vector<int32> ignore;                   // mob_id que voce desmarcou neste mapa (janela)
+	/// #1626: o que a cacada pediu, so enquanto o bot estiver ligado (a lista salva do mapa nunca muda sozinha). "So o alvo" = `want`.
+	struct Foco {
+		std::vector<int32> extra;                // modo automatico: alvos que valem mesmo desmarcados
+		bool todos = false;                      // "so os alvos" de uma cacada de qualquer monstro
+		int32 mvp = 0;                           // 1 = o alvo e MVP: caca MVPs, mesmo com a opcao desligada; 2 = e passa na frente
+	};
+	Foco foco;
 	t_tick started = 0;
 	int32 goal_mob = 0;                          // GID do monstro que e o destino (0 = lugar)
 	t_tick mob_check = 0;
@@ -409,6 +417,7 @@ int32 best_ammo(map_session_data* sd, const Bot& b, mob_data* md);
 void ammo_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now);
 bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now);
 void load_cfg(map_session_data* sd, Bot& b);
+bool mvph_active(int32 char_id);
 
 void say(map_session_data* sd, const char* fmt, ...) {
 	char out[CHAT_SIZE_MAX];
@@ -591,6 +600,8 @@ bool wanted(const Bot& b, int32 mob_id) {
 		return true;
 	if (!b.want.empty())
 		return std::find(b.want.begin(), b.want.end(), mob_id) != b.want.end();
+	if (b.foco.todos || std::find(b.foco.extra.begin(), b.foco.extra.end(), mob_id) != b.foco.extra.end())
+		return true;
 	return std::find(b.ignore.begin(), b.ignore.end(), mob_id) == b.ignore.end();
 }
 
@@ -1746,6 +1757,17 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 	map_session_data* lider = b.grupo_seguir ? midgard::grupo_lider_de(*sd) : nullptr;  // #789
 	if (lider != nullptr && lider->m != sd->m)
 		lider = nullptr;
+	// #1626: nenhum alvo vivo no mapa (so o MVP marcado, esperando nascer): ficar apanhando parado nao serve a ninguem. Defende-se
+	// mesmo com "Defender-se" desligado.
+	bool defende = b.defend;
+	if (!defende && !b.treino) {
+		defende = true;
+		MobScan vivos(sd->m);
+		for (block_list* bl = vivos.first(); vivos.exists() && defende; bl = vivos.next()) {
+			mob_data* md = reinterpret_cast<mob_data*>(bl);
+			defende = !mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id);
+		}
+	}
 	MobScan it(sd->m);   // #465: só os monstros deste mapa
 	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
@@ -1773,7 +1795,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		}
 		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada. #872: no Defensor, a ameaca vale mesmo
 		// desmarcada. #873: alvo da parada da fila do grupo neste mapa vale para todo membro do grupo.
-		if (!wanted(b, md->mob_id) && !(aggro && b.defend) && !ameaca && !alvo_da_fila(sd, md->mob_id) && !alvo_dos_abates(sd, md->mob_id))
+		if (!wanted(b, md->mob_id) && !(aggro && defende) && !ameaca && !alvo_da_fila(sd, md->mob_id) && !alvo_dos_abates(sd, md->mob_id))
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now && (!aggro || on_unit))
@@ -5124,6 +5146,43 @@ std::string rules_text(const std::unordered_map<int32, int32>& r, bool json) {
 	return out;
 }
 
+/// #1626: ate 2026-12-28, "so o alvo" das Cacadas gravava a lista do mapa desmarcando todo o resto, e o personagem ficava preso
+/// nela. Uma vez por personagem, limpa a lista em que sobrou marcada a minoria dos monstros comuns (ou so MVP e chefe). O que voce
+/// desmarcar daqui em diante fica.
+void ign_limpa(map_session_data* sd) {
+	if (cfg_int(sd, "cfg.ignv", 0) != 0 || !cfg_put_int(sd, "cfg.ignv", 1))
+		return;
+	int32 limpas = 0;
+	for (const auto& [index, nasce] : midgard::mob_spawns(true)) {   // a lista do Atlas: tem tambem quem nasce por evento (moblist nao tem)
+		const int16 m = map_mapindex2mapid(index);
+		if (m < 0)
+			continue;
+		const std::string key = map_key(m);
+		const std::vector<int32> ign = parse_ids(cfg_str(sd, key));
+		if (ign.empty())
+			continue;
+		std::set<int32> marcado, fora;
+		for (const auto& [id, qtd] : nasce) {
+			const std::shared_ptr<s_mob_db> db = mob_db.find(id);
+			if (db == nullptr || db->get_bosstype() != BOSSTYPE_NONE)
+				continue;
+			(std::find(ign.begin(), ign.end(), static_cast<int32>(id)) == ign.end() ? marcado : fora).insert(static_cast<int32>(id));
+		}
+		if (marcado.size() < fora.size()) {
+			cfg_put_str(sd, key, "");
+			++limpas;
+		}
+	}
+	if (limpas > 0)
+		ShowInfo("autocaca: %s: %d lista(s) de monstros que as cacadas tinham deixado presas voltaram a todos marcados.\n", sd->status.name, limpas);
+}
+
+/// Os monstros que voce desmarcou no mapa onde o personagem esta.
+std::vector<int32> ign_mapa(map_session_data* sd) {
+	ign_limpa(sd);
+	return parse_ids(cfg_str(sd, map_key(sd->m)));
+}
+
 void load_cfg(map_session_data* sd, Bot& b) {
 	{
 		int32 v[3] = { 0, 0, 0 };
@@ -5263,7 +5322,11 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.hate_on = cfg_int(sd, "cls.hate", 0) != 0;
 	b.feel_on = cfg_int(sd, "cls.feel", 0) != 0;
 	g_show[sd->status.char_id] = b.show;
-	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
+	b.ignore = ign_mapa(sd);
+	if (b.foco.mvp > 0)
+		b.hunt_mvp = true;
+	if (b.foco.mvp > 1)
+		b.mvp_first = true;
 }
 
 // ---------------------------------------------------------------- perfis (F9)
@@ -5681,7 +5744,7 @@ bool mvp_off(const MvpSpawn& sp) {
 }
 
 /// #407: os chefes marcados na fila, um por mapa onde nascem (base unica do midgard/chefes.hpp), na ordem em que foram marcados.
-/// Mapa que nao aceita teleporte (castelo, guilda, quest) fica de fora.
+/// #1625: vale qualquer mapa (midgard::mapa_aberto); a trava de teleporte do mapa nao conta.
 std::vector<MvpSpawn> chefe_spawns(const std::vector<int32>& want) {
 	std::vector<std::pair<size_t, MvpSpawn>> found;
 	for (const auto& [key, st] : midgard::chefe_states()) {
@@ -5689,7 +5752,7 @@ std::vector<MvpSpawn> chefe_spawns(const std::vector<int32>& want) {
 		if (st.total <= 0 || w == want.end())
 			continue;
 		map_data* mapdata = map_getmapdata(key.first);
-		if (mapdata == nullptr || mapdata->getMapFlag(MF_NOWARPTO))
+		if (mapdata == nullptr || !midgard::mapa_aberto(key.first))
 			continue;
 		MvpSpawn sp;
 		sp.mob = static_cast<int32>(key.second);
@@ -5814,7 +5877,7 @@ int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
 /// `fit` recebe os mob_id, para saber se uma cura que fere morto-vivo tem em quem sair; `types`, quantos nascem de cada (raca, tamanho).
 int64 map_mob_hp(map_session_data* sd, std::vector<int32>* fit, std::map<std::pair<int32, int32>, int64>* types) {
 	const struct map_data* mapd = map_getmapdata(sd->m);
-	const std::vector<int32> ign = parse_ids(cfg_str(sd, map_key(sd->m)));
+	const std::vector<int32> ign = ign_mapa(sd);
 	std::vector<std::pair<int64, int32>> hp;   // HP, quantos nascem
 	int64 total = 0;
 	for (int32 i = 0; mapd != nullptr && i < MAX_MOB_LIST_PER_MAP; ++i) {
@@ -6185,7 +6248,7 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 
 std::string state_json(map_session_data* sd) {
 	struct map_data* md = map_getmapdata(sd->m);
-	const std::vector<int32> ign = parse_ids(cfg_str(sd, map_key(sd->m)));
+	const std::vector<int32> ign = ign_mapa(sd);
 	// Monstros do mapa: as linhas de spawn + os vivos agora (um evento pode ter posto mais).
 	std::vector<int32> ids;
 	std::unordered_map<int32, int32> alive;
@@ -6406,6 +6469,7 @@ std::string state_json(map_session_data* sd) {
 	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
 	Bot cfgb_cls;
 	load_cfg(sd, cfgb_cls);
+	const auto bot_on = g_bots.find(sd->status.char_id);   // #1626: so estes alvos agora (cacada)
 	return std::string("{\"v\":1,\"rev\":") + std::to_string(cfg_int(sd, "cfg.rev", 0))
 		+ ",\"town\":" + (town ? "1" : "0")
 		+ ",\"cfg\":{\"semdano\":" + std::to_string(cfg_int(sd, "cfg.semdano", 0))
@@ -6417,6 +6481,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"defender\":" + std::to_string(cfg_int(sd, "cfg.defender", 1))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
+		+ ",\"foco\":[" + (bot_on != g_bots.end() && bot_on->second.mode == Mode::Hunt ? join_ids(bot_on->second.want) : std::string()) + "]"
 		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
 		+ ",\"gsp\":" + std::to_string(cfg_int(sd, "atk.gsp", 0))
 		+ ",\"ele\":" + std::to_string(cfg_int(sd, "atk.ele", 50))
@@ -6830,8 +6895,13 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "cfg.semdano", semdano);
 	if (rota >= 0)
 		cfg_put_int(sd, "cfg.rota", rota);
-	if (has_ign)
+	if (has_ign && ign != join_ids(ign_mapa(sd))) {
 		cfg_put_str(sd, map_key(sd->m), ign);
+		if (auto at = g_bots.find(sd->status.char_id); at != g_bots.end() && at->second.mode == Mode::Hunt && !mvph_active(sd->status.char_id)) {
+			at->second.want.clear();   // #1626: voce escolheu a lista agora: ela passa na frente do "so o alvo" da cacada
+			at->second.foco = {};
+		}
+	}
 	for (const auto& kv : f5) {
 		if (kv.first[0] == '#')
 			cfg_put_int(sd, kv.first.substr(1), atoi(kv.second.c_str()));
@@ -7001,27 +7071,6 @@ struct Pending {
 };
 std::unordered_map<int32, Pending> g_pending;  // char_id -> pedido
 
-/// Todos os monstros do mapa (linhas de spawn + vivos), como a lista da janela.
-std::vector<int32> map_mob_ids(int16 m) {
-	std::vector<int32> ids;
-	struct map_data* md = map_getmapdata(m);
-	if (md != nullptr)
-		for (int32 i = 0; i < MAX_MOB_LIST_PER_MAP; ++i) {
-			const spawn_data* sp = md->moblist[i];
-			if (sp != nullptr && sp->id > 0 && std::find(ids.begin(), ids.end(), sp->id) == ids.end())
-				ids.push_back(sp->id);
-		}
-	MobScan it(m);   // #465: só os monstros deste mapa
-	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
-		mob_data* mb = reinterpret_cast<mob_data*>(bl);
-		if (mb->m != m || mb->master_id != 0 || mb->special_state.ai)
-			continue;
-		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
-			ids.push_back(mb->mob_id);
-	}
-	return ids;
-}
-
 void apply_pending(map_session_data* sd, const Pending& p) {
 	if (p.mode == 3) {   // MVPs por abates: a lista do mapa fica como voce deixou; o mvph_step troca os alvos conforme a contagem anda
 		cmd_cacar(sd, nullptr);
@@ -7029,6 +7078,7 @@ void apply_pending(map_session_data* sd, const Pending& p) {
 		if (ab != g_bots.end() && ab->second.mode == Mode::Hunt) {
 			ab->second.want = p.mobs;
 			ab->second.hunt_mvp = ab->second.mvp_first = true;
+			ab->second.foco.mvp = 2;
 		}
 		return;
 	}
@@ -7040,38 +7090,22 @@ void apply_pending(map_session_data* sd, const Pending& p) {
 		say(sd, "[Auto Caca] mapa de fallback: cacando com a lista salva deste mapa.");
 		return;
 	}
-	const std::string key = map_key(sd->m);
-	std::vector<int32> ign = parse_ids(cfg_str(sd, key));
-	if (p.mode == 2) {
-		ign.clear();
-		if (!p.mobs.empty())
-			for (int32 id : map_mob_ids(sd->m))
-				if (std::find(p.mobs.begin(), p.mobs.end(), id) == p.mobs.end())
-					ign.push_back(id);
-	} else {
-		ign.erase(std::remove_if(ign.begin(), ign.end(), [&](int32 id) {
-			return std::find(p.mobs.begin(), p.mobs.end(), id) != p.mobs.end();
-		}), ign.end());
-	}
-	if (static_cast<int32>(ign.size()) > MAX_IGNORE)
-		ign.resize(MAX_IGNORE);
-	cfg_put_str(sd, key, join_ids(ign));
-	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
-	// Alvo da caçada que e MVP: liga "Caçar MVPs" (senao o bot nunca o escolhe).
-	for (int32 id : p.mobs) {
-		std::shared_ptr<s_mob_db> db = mob_db.find(id);
-		if (db != nullptr && db->get_bosstype() == BOSSTYPE_MVP && cfg_int(sd, "cfg.mvp", 0) == 0) {
-			cfg_put_int(sd, "cfg.mvp", 1);
-			say(sd, "[Auto Caca] a cacada tem MVP: \"Cacar MVPs\" foi ligado.");
-			break;
-		}
-	}
+	// #1626: os alvos valem so enquanto o bot estiver ligado; a lista do mapa e o "Cacar MVPs" salvos ficam como voce deixou.
 	cmd_cacar(sd, nullptr);
 	auto it = g_bots.find(sd->status.char_id);
 	if (it != g_bots.end() && it->second.mode == Mode::Hunt) {
+		if (p.mode == 2) {
+			it->second.want = p.mobs;
+			it->second.foco.todos = p.mobs.empty();
+		} else
+			it->second.foco.extra = p.mobs;
+		for (int32 id : p.mobs)
+			if (const std::shared_ptr<s_mob_db> db = mob_db.find(id); db != nullptr && db->get_bosstype() == BOSSTYPE_MVP)
+				it->second.foco.mvp = 1;
+		load_cfg(sd, it->second);
 		it->second.cc_slot = p.slot;
 		it->second.cc_fila = p.fila;
-		say(sd, "[Auto Caca] cacada: %s%s.", p.mode == 2 ? "so os alvos da cacada marcados" : "alvos da cacada marcados",
+		say(sd, "[Auto Caca] cacada: %s%s.", p.mode == 2 ? "so os alvos dela (a lista do mapa nao muda)" : "os alvos dela e os marcados do mapa",
 			p.slot >= 0 ? "; o bot para quando ela completar" : " (aceite a cacada para o bot parar ao completar)");
 	}
 }
@@ -7100,6 +7134,8 @@ struct Prep {
 	std::string npc;
 	int32 cc_slot = -1, deaths = 0;
 	bool cc_fila = false;
+	std::vector<int32> want;     // #1626: os alvos da cacada voltam com ele
+	Bot::Foco foco;
 	t_tick at = 0, arrived = 0;
 	std::shared_ptr<Bot> sup;    // fase 4: a aba Suporte do personagem (#1)
 	t_tick sup_last = 0;
@@ -7122,6 +7158,8 @@ void start_prep(map_session_data* sd, Bot& b, const char* why) {
 	p.cc_slot = b.cc_slot;
 	p.cc_fila = b.cc_fila;
 	p.deaths = b.deaths;
+	p.want = b.want;
+	p.foco = b.foco;
 	p.at = gettick();
 	stop(sd, b, nullptr);
 	g_prep[sd->status.char_id] = p;
@@ -7283,6 +7321,9 @@ void prep_step(t_tick now) {
 					bi->second.cc_slot = done.cc_slot;
 					bi->second.cc_fila = done.cc_fila;
 					bi->second.deaths = done.deaths;
+					bi->second.want = done.want;
+					bi->second.foco = done.foco;
+					load_cfg(sd, bi->second);
 					bi->second.prep_last = now;
 					bi->second.prep_checked = true;
 					say(sd, "[Auto Caca] preparo feito: de volta a caca em %s.", done.back.c_str());
@@ -9152,6 +9193,17 @@ void autocaca_test_want(map_session_data* sd, const std::vector<int32>& want) {
 		it->second.want = want;
 		it->second.treino = false;
 	}
+}
+
+std::string autocaca_test_lista(map_session_data* sd, const char* nova) {
+	using namespace autocaca;
+	if (nova != nullptr) {
+		cfg_put_str(sd, map_key(sd->m), nova);
+		cfg_put_int(sd, "cfg.ignv", 0);
+	}
+	const std::string ign = join_ids(ign_mapa(sd));
+	const auto it = g_bots.find(sd->status.char_id);
+	return ign + "|" + (it != g_bots.end() ? join_ids(it->second.want) : "") + "|" + std::to_string(cfg_int(sd, "cfg.mvp", 0));
 }
 
 std::string autocaca_test_placar(map_session_data* sd) {

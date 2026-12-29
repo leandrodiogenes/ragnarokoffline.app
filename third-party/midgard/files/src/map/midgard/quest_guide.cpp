@@ -86,10 +86,8 @@ int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) 
 			out = "err|Destino inválido.";
 		else if (pc_cant_act(sd) || pc_isdead(sd))
 			out = "err|Feche loja, troca ou conversa com NPC antes de viajar.";
-		else if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
-			out = "err|Não é possível se teleportar deste mapa.";
-		else if (!can_warp(sd, map_id2index(m)))
-			out = "err|Esse mapa não aceita teleporte.";
+		else if (!can_warp(map_id2index(m)))
+			out = "err|Não dá para ir direto a esse mapa.";
 		else {
 			int16 x = static_cast<int16>(tx), y = static_cast<int16>(ty);
 			if (x > 0 && y > 0)  // 0,0 = lugar sorteado

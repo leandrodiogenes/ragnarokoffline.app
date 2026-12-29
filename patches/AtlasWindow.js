@@ -32,7 +32,7 @@ import css from './AtlasWindow.css?raw';
 
 const CMD = 'atlasui';
 const KINDS = [['Cidade', 'k0'], ['Campo', 'k1'], ['Dungeon', 'k2'], ['Outro', 'k3']];
-const FLAGS = [[1, 'sem Asa de Mosca'], [2, 'sem memo'], [4, 'PvP'], [8, 'GvG'], [16, 'sem Galho'], [32, 'sem salvar'], [64, 'não sai por teleporte']];
+const FLAGS = [[1, 'sem Asa de Mosca'], [2, 'sem memo'], [4, 'PvP'], [8, 'GvG'], [16, 'sem Galho'], [32, 'sem salvar']];
 const RANKS = ['—', 'C', 'B', 'A', 'S'];
 const COLORS = ['#e0a33a', '#3cb5a0', '#e05a5a', '#9a7be0', '#5aa0e0', '#9bc95a', '#e07ab8', '#c9c9c9'];
 const NO_GROUP = { id: 0, n: 'Sem grupo', c: '#8a93a6' }; // tema: dado (cor de grupo)
