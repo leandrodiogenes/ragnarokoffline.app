@@ -8,7 +8,7 @@
  *   AreasNoChao.pick({ rx, ry, color, label, done: (x, y) => {} });   // o próximo clique (ou toque) no chão escolhe; não anda nem ataca
  *   AreasNoChao.cancel();                       // desiste de escolher; AreasNoChao.picking() diz se está escolhendo
  *
- * - Chão: gancho do MapHooks na fase 'ground', antes de árvores e personagens, que ficam por cima como em qualquer pedaço do chão.
+ * - Chão: gancho do MapHooks na fase 'models', depois dos modelos (o piso de alguns mapas é feito deles e cobria a área, #1688) e antes dos personagens. Árvore e parede continuam na frente.
  * - Só a célula onde dá para andar é pintada; o contorno mostra o quadrado inteiro. A malha é refeita só quando algo muda.
  * - Minimapa: `globalThis.__minimapOver` (ligado no MiniMapCommon por scripts/mochila/mapa_monstros.py).
  * - Rótulo: elemento por cima do jogo e por baixo das janelas, parado no centro da área.
@@ -18,6 +18,7 @@ import Renderer from 'Renderer/Renderer.js';
 import Altitude from 'Renderer/Map/Altitude.js';
 import Mouse from 'Controls/MouseEventHandler.js';
 
+// A profundidade vale como se a marca estivesse meia célula mais perto da câmera: o piso de modelo 3D tem saliências acima da altura de andar. Na tela ela não sai do lugar.
 const VS = `#version 300 es
 precision highp float;
 in vec3 aPosition;
@@ -25,7 +26,12 @@ in vec4 aColor;
 out vec4 vColor;
 uniform mat4 uModelViewMat;
 uniform mat4 uProjectionMat;
-void main(void) { gl_Position = uProjectionMat * uModelViewMat * vec4(aPosition.x, aPosition.y - 0.12, aPosition.z, 1.0); vColor = aColor; }`;
+void main(void) {
+	vec4 eye = uModelViewMat * vec4(aPosition.x, aPosition.y - 0.12, aPosition.z, 1.0), near = uProjectionMat * vec4(eye.xyz * (1.0 - min(0.5, 0.5 / max(length(eye.xyz), 0.001))), 1.0);
+	gl_Position = uProjectionMat * eye;
+	gl_Position.z = near.z / near.w * gl_Position.w;
+	vColor = aColor;
+}`;
 const FS = `#version 300 es
 precision highp float;
 in vec4 vColor;
@@ -100,12 +106,12 @@ const hook = {
 	name: 'áreas no chão',
 	init() { dirty = true; },
 	render(stage, ctx) {
-		// O jogo zera Mouse.world no começo do quadro e só o acha depois do chão: aqui o ponto vale para o quadro seguinte.
-		if (stage === 'models' && picking && Mouse.intersect && Mouse.world.x >= 0) {
+		if (stage !== 'models') return;   // o jogo zera Mouse.world no começo do quadro e só o acha depois do chão
+		if (picking && Mouse.intersect && Mouse.world.x >= 0) {
 			const { x, y } = Mouse.world;
 			if (!hover || hover.x !== x || hover.y !== y) { hover = { ...picking, x, y, strong: true }; dirty = true; }
 		}
-		if (stage !== 'ground' || (!areas.length && !picking)) return;
+		if (!areas.length && !picking) return;
 		const { gl } = ctx;
 		if (!program) { program = ctx.createProgram(VS, FS); buffer = gl.createBuffer(); dirty = true; }
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);

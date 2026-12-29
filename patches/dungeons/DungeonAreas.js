@@ -11,6 +11,7 @@ import MapHooks from 'Renderer/MapHooks.js';
 import Altitude from 'Renderer/Map/Altitude.js';
 import { areaRadius, holeRadius, nearArea } from './DungeonEstado.js';
 
+// A profundidade vale como se a marca estivesse meia célula mais perto da câmera: o piso de modelo 3D tem saliências acima da altura de andar. Na tela ela não sai do lugar.
 const VS = `#version 300 es
 precision highp float;
 in vec3 aPosition;
@@ -24,7 +25,12 @@ flat out vec4 vShape;
 flat out float vHide;
 uniform mat4 uModelViewMat;
 uniform mat4 uProjectionMat;
-void main(void) { gl_Position = uProjectionMat * uModelViewMat * vec4(aPosition.x, aPosition.y - 0.14, aPosition.z, 1.0); vLocal = aLocal; vInfo = aInfo; vShape = aShape; vHide = aHide; }`;
+void main(void) {
+	vec4 eye = uModelViewMat * vec4(aPosition.x, aPosition.y - 0.14, aPosition.z, 1.0), near = uProjectionMat * vec4(eye.xyz * (1.0 - min(0.5, 0.5 / max(length(eye.xyz), 0.001))), 1.0);
+	gl_Position = uProjectionMat * eye;
+	gl_Position.z = near.z / near.w * gl_Position.w;
+	vLocal = aLocal; vInfo = aInfo; vShape = aShape; vHide = aHide;
+}`;
 // aInfo: raio, fim (s), duração (s), tipo do servidor (2 = marca). aShape: miolo livre, forma (0 círculo, 1 retângulo, 2 fatia), ângulo (rad), meia largura (células) ou meia abertura (rad)
 const FS = `#version 300 es
 precision highp float;
@@ -163,7 +169,7 @@ const hook = {
 	name: 'áreas das dungeons',
 	init() { dirty = true; },
 	render(stage, ctx) {
-		if (stage !== 'ground' || (!areas.length && !ask)) return;
+		if (stage !== 'models' || (!areas.length && !ask)) return;   // depois dos modelos: em mapa com o piso feito de modelos (dg_nine, dg_ferry) ele cobria a marca (#1688)
 		const { gl } = ctx, now = clock(), at0 = ask?.() || [];
 		if (at0.length !== marks.length || at0.some(([x, y], i) => marks[i].x !== x || marks[i].y !== y)) { marks = at0.map(([x, y]) => ({ kind: 2, x, y, R: 3, R0: 0, dur: 1, end: 1e9 })); dirty = true; }
 		if (areas.some(a => a.end < now)) { areas = areas.filter(a => a.end >= now); dirty = true; }

@@ -104,8 +104,8 @@ T.chao = async (mapa, [x0, y0, w], list, marca, espera = 0, W = 620) => {
 	const P = new Float32Array([2 / w, 0, 0, 0, 0, 0, 0, 0, 0, 2 / w, 0, 0, -1 - 2 * x0 / w, -1 - 2 * y0 / w, 0, 1]), I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 	const ctx = { gl, modelView: I, projection: P, createProgram: (v, f) => WebGL.createShaderProgram(gl, v, f) };
 	Areas.show(list); Areas.follow(marca ? () => marca : null);
-	Hooks.mapReady(gl, {}); Hooks.stage('ground', ctx);
-	if (espera) { await pause(espera); gl.clear(gl.COLOR_BUFFER_BIT); Hooks.stage('ground', ctx); }
+	Hooks.mapReady(gl, {}); Hooks.stage('models', ctx);
+	if (espera) { await pause(espera); gl.clear(gl.COLOR_BUFFER_BIT); Hooks.stage('models', ctx); }
 	return gl.getError();
 };
 { const { default: Sess } = await import('Engine/SessionStorage.js'); T.sess = Sess; Sess.Entity = { job: 4257, _job: 4257, sex: 1, head: 3, headpalette: 0, bodypalette: 0, position: [0, 0, 0] }; }
