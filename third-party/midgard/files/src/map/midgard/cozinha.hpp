@@ -20,6 +20,9 @@
 //   @cozui <req> guardar <produção> <página>   -> ok|1 e, no fim, @@event cozinha guardou <produção> <página> <unidades> <erro ou nada>
 //   @cozui <req> troca <0 a 2>                 -> ok|1; troca um pedido do dia ainda não feito (3 por dia)
 //   @cozui <req> mesa   -> ok|"<espaço>:<item>:<ms que faltam>:<ms ao todo>,..." ou "-"
+//   Os dois abaixo são da barra de buffs (BuffBar.js, #1645) e valem também para a Alquimia, com a Cozinha desligada:
+//   @cozui <req> estoque <item,item,...>   -> ok|{"k":{item:[[página,qtd]]},"b":1 = Kafra ocupada, lista incompleta}
+//   @cozui <req> usar <item>   -> ok|0 usou o da mochila, ok|1 tirou 1 da Kafra e usou
 //   Só GM nível 99:
 //   @cozui <req> cfg | cfgset <chave>=<valor>,...   -> ok|{"now":{},"def":{},"low":{},"high":{}}
 //   @cozui <req> nivel <1 a 100>               -> ok|1; põe a conta neste nível (teste)

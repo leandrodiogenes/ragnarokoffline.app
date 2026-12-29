@@ -2574,6 +2574,37 @@ void midgard_selftest() {
 			const int64 pesado = midgard::kafra_para(sd, sd, 59955, 3);
 			ShowInfo("MGT kafra_para: %d %d %d mochila %d pesado %d sobra %d\n", static_cast<int32>(a), static_cast<int32>(b), static_cast<int32>(c), na_mochila, static_cast<int32>(pesado), sd->storage.u.items_storage[4].amount);
 			check("repor da Kafra: tira o que ha, nao duplica e respeita o peso", a == 3 && b == 2 && c == 0 && na_mochila == 5 && pesado == -1 && sd->storage.u.items_storage[4].amount == 5);
+			{   // #1645: a barra de buffs usa direto da Kafra
+				auto pede = [](const char* text) { midgard::cozinha_ui(0, sd, text); };
+				auto resta = [] { return static_cast<int32>(sd->storage.u.items_storage[4].amount); };
+				const t_tick espera = sd->canuseitem_tick;
+				pc_bonus_script_clear(sd, BSF_PERMANENT);
+				sd->inventory = bag;
+				sd->max_weight = 1000000;
+				pede("460 estoque 59955,59966,501");
+				const bool conta = has("\"59955\":[[1,5]") && has("\"59966\":[") && !has("\"501\"") && has("\"b\":");
+				pede("461 estoque 501");
+				const bool alheio = has("err|");
+				pede("462 usar 59955");
+				const bool usou = has("ok|1") && resta() == 4 && pc_search_inventory(sd, 59955) < 0 && midgard::mesa_active(*sd, 1) == 59955;
+				midgard::kafra_para(sd, sd, 59955, 1);
+				sd->canuseitem_tick = 0;
+				pede("463 usar 59955");   // com um na mochila, a Kafra não é tocada
+				const bool mochila = has("ok|0") && resta() == 3 && pc_search_inventory(sd, 59955) < 0;
+				sd->max_weight = sd->weight;
+				pede("464 usar 59955");
+				const bool cheia = has("err|") && resta() == 3;
+				sd->max_weight = 1000000;
+				pede("465 usar 501");
+				const bool outro = has("err|") && resta() == 3;
+				sd->storage.u.items_storage[4] = {};
+				pede("466 usar 59955");
+				const bool acabou = has("err|") && pc_search_inventory(sd, 59955) < 0;
+				ShowInfo("MGT mesa kafra: conta %d alheio %d usou %d mochila %d cheia %d outro %d acabou %d\n", conta, alheio, usou, mochila, cheia, outro, acabou);
+				check("espacos de buff: usar direto da Kafra, mochila primeiro e recusas sem tirar", conta && alheio && usou && mochila && cheia && outro && acabou);
+				pc_bonus_script_clear(sd, BSF_PERMANENT);
+				sd->canuseitem_tick = espera;
+			}
 			sd->storage = before;
 			sd->inventory = bag;
 			sd->max_weight = max0;

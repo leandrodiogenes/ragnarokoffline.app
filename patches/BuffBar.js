@@ -2,7 +2,8 @@
  * UI/Components/StatusIcons/BuffBar.js — a barra de buffs do jogo, à direita da tela, com duas melhorias (épico 87):
  *
  * 1. Seis espaços fixos no alto, de Cozinha e Alquimia (#1428): o vazio também aparece, e cada um mostra quanto falta. Clicar abre os itens da
- *    mochila que servem naquele espaço, para usar dali. O estado vem do CozinhaMesa, não dos ícones; os ícones nossos saem do meio dos outros.
+ *    mochila e da Kafra que servem naquele espaço, para usar dali; o que só há na Kafra sai de lá e é usado na hora (`@cozui estoque` e `usar`,
+ *    #1645). O estado vem do CozinhaMesa, não dos ícones; os ícones nossos saem do meio dos outros.
  * 2. Tooltip que explica (#1429): nome, tempo, quanto o efeito muda em você agora (medido pelo servidor, `@statui efeito`) e o que ele faz, na
  *    descrição em português da habilidade e no nível ativo. O efeito ruim tem moldura vermelha.
  *
@@ -19,6 +20,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { addCss, createTip, footer, section, sk } from 'UI/Components/Tooltips/HoverCard.js';
 import { colorNodes, ink, reflow, textOf } from 'UI/Components/Tooltips/SkillTooltip.js';
 import { BASE, TRAITS, build, compareTabs } from 'UI/Components/AtributosWindow/AtributosConta.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import Mesa, { SLOT, SLOTS } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
 import { EFFECT as COZINHA } from 'UI/Components/CozinhaWindow/CozinhaDados.js';
 import { EFFECT as ALQUIMIA } from 'UI/Components/AlquimiaWindow/AlquimiaDados.js';
@@ -65,7 +67,7 @@ function mount() {
 			b.append(art, pie, time);
 			box.append(b);
 			seats.set(slot, { root: b, art, pie, time, item: -1 });
-			b.addEventListener('click', () => { b.blur(); menu(slot, b.getBoundingClientRect()); });   // sem foco: Espaço e Enter continuam do jogo
+			b.addEventListener('click', () => { b.blur(); menu(slot, b); });   // sem foco: Espaço e Enter continuam do jogo
 		});
 		const line = el('i', 'bb-line');
 		line.style.top = `${ORDER.length * STEP}px`;
@@ -96,23 +98,79 @@ function draw() {
 	if (liveTime?.node.isConnected) liveTime.node.textContent = liveTime.text();
 }
 
-/** O que há na mochila para este espaço: [{ item, count }], o que já está ativo primeiro. */
+// ---------------------------------------------------------------- mochila e Kafra
+let ask = null;
+StatusIcons.setTransport = fn => { ask = fn; };
+/** Pedido ao servidor: o texto depois de "ok|", ou erro com o motivo. */
+async function call(name, line, timeout = 8000) {
+	if (!ask) throw Error('Sem ligação com o servidor.');
+	const text = String(await ask(name, line, timeout)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1));
+	return text.slice(cut + 1);
+}
+const FRESH = 5000;          // passar o mouse e clicar logo depois pergunta uma vez só
+const stored = new Map();    // espaço -> { at, n: Map(item -> quantos na Kafra), busy, error, job }
+/** Lê a Kafra para este espaço, se a última leitura é velha. Nunca falha: o motivo fica em `error`. */
+function readKafra(slot) {
+	const had = stored.get(slot);
+	if (had?.job) return had.job;
+	if (had && Date.now() - had.at < FRESH) return Promise.resolve(had);
+	const got = { at: 0, n: had?.n || null, busy: false, error: '' };
+	const ids = Object.keys(SLOT).filter(id => SLOT[id] === slot);
+	got.job = call('cozui', `estoque ${ids.join(',')}`).then(text => {
+		const { k, b } = JSON.parse(text);
+		got.n = new Map(Object.entries(k).map(([id, pages]) => [Number(id), pages.reduce((n, [, q]) => n + q, 0)]));
+		got.busy = !!b;
+	}).catch(error => { got.n = null; got.error = error.message || 'Sem resposta.'; }).then(() => { got.job = null; got.at = Date.now(); return got; });
+	stored.set(slot, got);
+	return got.job;
+}
+/** O que serve para este espaço: [{ id, bag, kafra }]. Primeiro o que já está ativo, depois o que há na mochila. */
 function ready(slot) {
 	const sum = new Map(), now = Mesa.active(slot)?.item;
-	for (const it of Inventory.getUI?.()?.list || []) if (SLOT[it.ITID] === slot) { const s = sum.get(it.ITID) || { item: it, count: 0 }; s.count += it.count || 1; sum.set(it.ITID, s); }
-	return [...sum.values()].sort((a, b) => (b.item.ITID === now) - (a.item.ITID === now) || nameOf(a.item.ITID).localeCompare(nameOf(b.item.ITID)));
+	const of = id => { if (!sum.has(id)) sum.set(id, { id, bag: 0, kafra: 0 }); return sum.get(id); };
+	for (const it of Inventory.getUI?.()?.list || []) if (SLOT[it.ITID] === slot) of(it.ITID).bag += it.count || 1;
+	for (const [id, n] of stored.get(slot)?.n || []) if (n > 0) of(id).kafra = n;
+	return [...sum.values()].sort((a, b) => (b.id === now) - (a.id === now) || !!b.bag - !!a.bag || nameOf(a.id).localeCompare(nameOf(b.id)));
 }
-function menu(slot, rect) {
+const amounts = s => [s.bag && `Mochila ×${fmt(s.bag)}`, s.kafra && `Kafra ×${fmt(s.kafra)}`].filter(Boolean).join(' · ');
+let using = false;
+async function fromKafra(slot, id) {
+	if (using) return;
+	using = true;
+	try { await call('cozui', `usar ${id}`); } catch (error) {
+		const icon = el('span');
+		icon.append(ItemSlot.img(plain(id)));
+		NotifyCenter.aviso({ icon, title: `${nameOf(id)}: não foi usado`, text: error.message || 'O servidor não respondeu.' });
+	}
+	using = false;
+	stored.delete(slot);
+}
+/** O da mochila de agora (com o menu aberto o bot pode ter comido o que estava na lista); sem ele, o da Kafra. */
+function use(slot, id) {
+	const ui = Inventory.getUI?.(), item = ui?.list.find(it => it.ITID === id);
+	if (item) ui.useItem(item); else fromKafra(slot, id);
+}
+let asked = 0;   // só o último clique abre o menu
+async function menu(slot, seat) {
 	tip.hide();
-	const now = Mesa.active(slot), list = ready(slot), ui = Inventory.getUI?.();
-	PopupMenu.open(rect.left - 330, rect.top, [
+	const turn = ++asked, wait = readKafra(slot);
+	// A lista abre completa, para nada pular depois; se a Kafra demorar, abre com o que há na mochila.
+	seat.classList.add('wait');
+	const kafra = await Promise.race([wait, new Promise(ok => setTimeout(ok, 1500))]);
+	seat.classList.remove('wait');
+	if (turn !== asked || !seat.isConnected) return;
+	const rect = seat.getBoundingClientRect(), now = Mesa.active(slot), list = ready(slot);
+	const note = !kafra ? 'A Kafra demorou a responder: pode faltar item' : kafra.error ? 'Não deu para ver a Kafra: só a mochila' : kafra.busy ? 'Kafra ocupada: pode faltar item' : '';
+	PopupMenu.open(0, rect.top, [
 		{ title: now ? `${SLOTS[slot]}: ${nameOf(now.item)}, faltam ${long(now.end - Date.now())}` : `${SLOTS[slot]}: espaço livre` },
-		...list.map(({ item, count }) => ({ label: `${now ? item.ITID === now.item ? 'Renovar' : 'Trocar por' : 'Usar'} ${nameOf(item.ITID)}`, item: item.ITID, detail: effectOf(item.ITID), note: `×${fmt(count)}`, action: () => ui.useItem(item) })),
-		!list.length && { label: 'Nada na mochila para este espaço', disabled: true },
+		...list.map(s => ({ label: `${now ? s.id === now.item ? 'Renovar' : 'Trocar por' : 'Usar'} ${nameOf(s.id)}`, item: s.id, detail: effectOf(s.id), note: amounts(s), action: () => use(slot, s.id) })),
+		!list.length && { label: note ? 'Nada na mochila para este espaço' : 'Nada na mochila nem na Kafra para este espaço', disabled: true },
+		note && { label: note, icon: '⚠', disabled: true, hint: kafra?.error || '' },
 		'-',
 		{ label: `Abrir a ${place(slot)}`, icon: alchemy(slot) ? '⚗' : '🍲', action: () => openWindow(slot) },
 		{ label: 'Avisar quando um efeito acabar', checked: !!Mesa.prefs.warn, action: () => { Mesa.prefs.warn = !Mesa.prefs.warn; Mesa.prefs.save?.(); } },
-	], { wide: true });
+	], { wide: true, right: rect.left - 8 });
 }
 
 // ---------------------------------------------------------------- ícones do jogo
@@ -137,8 +195,6 @@ StatusIcons.onRemove = function (...args) { clearInterval(clock); tip.hide(); re
 Mesa.onChange(draw);
 
 // ---------------------------------------------------------------- quanto muda, pelo servidor
-let ask = null;
-StatusIcons.setTransport = fn => { ask = fn; };
 const known = new Map();   // ícone -> { start, at, data | error }
 const skillOf = new Map(); // ícone -> { skill, lv }: não muda enquanto o efeito é o mesmo
 let wanted = 0, waiting = 0;
@@ -158,9 +214,7 @@ async function fetchWanted() {
 	if (look && tip.showing(icon)) {
 		const got = { start: look.start, at: Date.now() };
 		try {
-			const text = String(await ask('statui', `efeito ${icon}`, 8000)), cut = text.indexOf('|');
-			if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1));
-			got.data = JSON.parse(text.slice(cut + 1));
+			got.data = JSON.parse(await call('statui', `efeito ${icon}`));
 			got.rows = rowsOf(got.data);
 			skillOf.set(icon, { skill: got.data.skill, lv: got.data.lv });
 			bad.set(icon, got.data.deb);
@@ -188,6 +242,20 @@ export function rowsOf({ st, speed, s }) {
 
 // ---------------------------------------------------------------- tooltip
 const tip = createTip('buff', { selector: '[data-tip-buff]', idOf: n => Number(n.dataset.tipBuff) });
+let peeking = 0;
+/** A leitura da Kafra para o tooltip: a de agora, ou nulo enquanto a primeira não chega. Só pergunta por quem parou o mouse no espaço. */
+function peek(slot) {
+	const had = stored.get(slot);
+	if (!had || (!had.job && Date.now() - had.at >= FRESH)) {
+		clearTimeout(peeking);
+		peeking = setTimeout(async () => {
+			if (!tip.showing(`seat:${slot}`)) return;
+			await readKafra(slot);
+			if (tip.showing(`seat:${slot}`)) tip.redraw(`seat:${slot}`);
+		}, 160);
+	}
+	return had && (had.n || had.at) ? had : null;
+}
 const seatOf = id => String(id).startsWith('seat:') ? Number(String(id).slice(5)) : 0;
 const lines = icon => (StatusTable[icon]?.descript || []).map(l => String(l[0] || '').trim()).filter(t => t && !t.includes('%s'));
 const skillFor = icon => skillOf.get(icon)?.skill || 0;
@@ -222,9 +290,13 @@ tip.addSection({ id: 'now', order: 10, label: 'Muda em você agora', render(id, 
 	if (slot) {
 		const now = Mesa.active(slot);
 		if (now) { const s = section('O que está dando'); s.append(el('div', 'desc', effectOf(now.item))); return s; }
-		const list = ready(slot), s = section('Na mochila', list.length ? '' : 'nada para este espaço');
-		for (const { item, count } of list.slice(0, 5)) { const r = el('div', 'bf-row'); r.append(el('span', '', nameOf(item.ITID)), el('b', '', `×${fmt(count)}`)); s.append(r); }
-		if (list.length > 5) s.append(el('div', 'more', `e mais ${list.length - 5}`));
+		// Altura fixa: a Kafra responde depois, e o rodapé não pode descer.
+		const s = section('Para usar'), box = el('div', 'bf-stock'), got = peek(slot), list = got ? ready(slot) : [];
+		if (!got) for (const w of [130, 100, 115]) { const r = el('div', 'bf-row'); r.append(sk(w), sk(60)); box.append(r); }
+		for (const it of list.slice(0, 5)) { const r = el('div', 'bf-row'); r.append(el('span', '', nameOf(it.id)), el('b', '', amounts(it))); box.append(r); }
+		if (got && !list.length) box.append(el('div', 'bf-none', got.error ? 'Nada na mochila. A Kafra não respondeu.' : 'Nada na mochila nem na Kafra.'));
+		if (list.length > 5) box.append(el('div', 'more', `e mais ${list.length - 5}`));
+		s.append(box);
 		return s;
 	}
 	const got = measure(id), s = section('Muda em você agora'), grid = el('div', 'bf-now');
@@ -252,7 +324,7 @@ tip.addSection({ id: 'what', order: 20, label: 'O que faz', render(id) {
 	if (row) { const r = el('div', 'bf-lv'), t = el('span'); t.append(colorNodes(row.text, ink)); r.append(el('b', '', `Nv ${lv}`), t); s.append(r); }
 	return s;
 } });
-tip.addSection({ id: 'foot', order: 99, label: 'Linha de atalhos', render: id => seatOf(id) ? footer('buff', ['Clique: usar, renovar ou trocar']) : footer('buff') });
+tip.addSection({ id: 'foot', order: 99, label: 'Linha de atalhos', render: id => seatOf(id) ? footer('buff', ['Clique no espaço para escolher o que usar'], { more: false }) : footer('buff') });
 addCss(`
 .bf-ico{flex:none;width:44px;height:44px;border-radius:6px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center}
 .bf-ico img,.bf-ico canvas{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
@@ -261,6 +333,7 @@ addCss(`
 .bf-row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ui-tx-2)}
 .bf-row b{flex:none;font-variant-numeric:tabular-nums;color:var(--ui-tx)}
 .bf-now{min-height:54px}
+.bf-stock{min-height:110px}
 .bf-none{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
 .bf-lv{display:flex;gap:8px;margin-top:5px;padding:4px 7px;border-radius:4px;background:var(--ui-sel);font-size:calc(var(--ui-fs) - 1px)}
 .bf-lv>b{flex:none;color:var(--ui-ac)}

@@ -893,10 +893,23 @@ int32 cozinha_ui(const int32 fd, map_session_data* sd, const char* message) {
 		return -1;
 	load_recs();
 	const bool gm = pc_get_group_level(sd) >= ADMIN;
-	if (!active())
+	const bool espaco = verb == "estoque" || verb == "usar";   // espaços de buff: também são da Alquimia
+	if (!espaco && !active())
 		out = "err|A Cozinha está desligada. Ligue com @midgard enable cozinha.";
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
+	else if (espaco) {
+		std::string what;
+		in >> what;
+		if (verb == "estoque")
+			out = mesa_estoque(*sd, what);
+		else if (pc_isdead(sd))
+			out = "err|Você está caído.";
+		else if (pc_cant_act(sd) || sd->mail.item[0].nameid != 0)
+			out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
+		else
+			out = mesa_usar(*sd, static_cast<t_itemid>(std::strtoul(what.c_str(), nullptr, 10)));
+	}
 	else if (verb == "list")
 		out = list(sd, read_source(in));
 	else if (verb == "plan")

@@ -12,6 +12,7 @@
 .bb-seat:not(.on) .time { background: none; }
 .bb-seat.low { border-color: var(--ui-warn); }
 .bb-seat.low .time { color: var(--ui-warn); }
+.bb-seat.wait .art { opacity: .4; }
 .bb-line { position: absolute; right: 4px; width: 24px; height: 1px; margin-top: 1px; background: var(--ui-line-2); }
 #StatusIcons .state.debuff canvas { box-sizing: border-box; border-radius: 3px; box-shadow: 0 0 0 2px var(--ui-bad); }
 #StatusIcons .state .description { display: none !important; } /* a caixa antiga; quem explica é o tooltip novo */

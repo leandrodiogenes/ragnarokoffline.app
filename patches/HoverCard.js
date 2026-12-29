@@ -281,16 +281,16 @@ export function addCss(text) {
 	const st = host?.shadowRoot?.querySelector('style');
 	if (st) st.textContent += '\n' + text;
 }
-/** "Clique: …  ·  Shift: tudo  ·  F: fixar" (opção "Linha de atalhos no rodapé"). */
-export function footer(kind, parts = []) {
+/** "Clique: …  ·  Shift ver tudo  ·  F prender na tela" (opção "Linha de atalhos no rodapé"). more: false = não há versão completa a mostrar. */
+export function footer(kind, parts = [], { more = true } = {}) {
 	if (!TooltipPrefs.prefs.hint) return null;
 	const f = el('div', 'foot');
 	const add = (key, text) => { const s = el('span'); if (key) s.append(el('kbd', '', key), ' '); s.append(text); f.append(s); };
 	for (const p of parts) add('', p);
-	if (TooltipPrefs.prefs[kind]?.mode !== 'full') add('Shift', 'tudo');
+	if (more && TooltipPrefs.prefs[kind]?.mode !== 'full') add('Shift', 'ver tudo');
 	const key = normalizeHotkey(TooltipPrefs.prefs.pinKey);
-	if (key) add(hotkeyLabel(key), 'fixar');
-	else if (TooltipPrefs.prefs.pinMiddle) add('', 'clique do meio: fixar');
+	if (key) add(hotkeyLabel(key), 'prender na tela');
+	else if (TooltipPrefs.prefs.pinMiddle) add('', 'clique do meio: prender na tela');
 	return f.childElementCount ? f : null;
 }
 /** Na fixada, o rodapé vira botões. list: [[texto, ação, desligado?, dica?]]; a ação pode devolver uma mensagem (ou Promise). */

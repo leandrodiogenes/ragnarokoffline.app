@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <cstdlib>
+#include <sstream>
 #include <vector>
 
 #include <common/db.hpp>
@@ -22,6 +23,7 @@
 #include "cozinha.hpp"  // estrelas da receita: duração a mais (#1341)
 #include "grupo.hpp"
 #include "itemedit.hpp"
+#include "stock.hpp"
 #include "treino.hpp"
 /// pc.cpp; não está no pc.hpp.
 void pc_bonus_script_free_entry(map_session_data* sd, s_bonus_script_entry* entry);
@@ -135,6 +137,51 @@ std::string mesa_text(const map_session_data& sd) {
 		out += (out.empty() ? "" : ",") + std::to_string(slot) + ":" + std::to_string(id) + ":" + std::to_string(left_of(*e)) + ":" + std::to_string(total);
 	});
 	return out.empty() ? "-" : out;
+}
+
+std::string mesa_estoque(map_session_data& sd, const std::string& ids) {
+	t_stock stock;
+	std::istringstream in(ids);
+	for (std::string part; std::getline(in, part, ',') && stock.size() < 60;)
+		if (const t_itemid id = static_cast<t_itemid>(std::strtoul(part.c_str(), nullptr, 10)); id != 0 && mesa_slot_of(id) != 0)
+			stock[id];
+	if (stock.empty())
+		return "err|Nenhum item de espaço de buff no pedido.";
+	const bool busy = kafra_busy(&sd);
+	read_stock(&sd, stock, true);
+	return "ok|{\"k\":" + stock_json(stock) + ",\"b\":" + (busy ? "1" : "0") + "}";
+}
+
+std::string mesa_usar(map_session_data& sd, t_itemid id) {
+	const std::shared_ptr<item_data> data = item_db.find(id);
+	if (data == nullptr || mesa_slot_of(id) == 0)
+		return "err|Este item não é de um espaço de buff.";
+	auto bag = [&]() {
+		for (int32 i = 0; i < MAX_INVENTORY; ++i)
+			if (const item& it = sd.inventory.u.items_inventory[i]; it.nameid == id && it.amount > 0 && it.equip == 0)
+				return i;
+		return -1;
+	};
+	const std::string name = data->ename;
+	int32 slot = bag();
+	const bool stored = slot < 0;
+	if (stored) {
+		// Conferido antes de tirar: o que não dá para usar agora continua na Kafra.
+		if (itemdb_isNoEquip(data.get(), sd.m) || map_getmapflag(sd.m, MF_NOITEMCONSUMPTION))
+			return "err|" + name + " não pode ser usado neste mapa.";
+		if (sd.sc.cant.consume)
+			return "err|Um efeito impede você de usar itens agora.";
+		const int64 got = kafra_para(&sd, &sd, id, 1);
+		if (got < 0)
+			return "err|A mochila está cheia ou pesada demais: " + name + " passa por ela antes de ser usado.";
+		slot = bag();
+		if (got == 0 || slot < 0)
+			return kafra_busy(&sd) ? "err|A Kafra está ocupada com outro movimento. Tente de novo em alguns segundos." : "err|Não há mais " + name + " na Kafra.";
+	}
+	sd.canuseitem_tick = 0;   // os 100 ms entre itens: com o bot bebendo poção, o clique falharia à toa
+	if (!pc_useitem(&sd, slot))
+		return stored ? "err|" + name + " saiu da Kafra e ficou na mochila: não deu para usar agora." : "err|Não deu para usar " + name + " agora.";
+	return stored ? "ok|1" : "ok|0";
 }
 
 void mesa_map_loaded(map_session_data& sd) {
