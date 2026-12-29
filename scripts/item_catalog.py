@@ -41,7 +41,9 @@ except ImportError as exc:
     raise SystemExit("Dependências: py -3 -m pip install lupa pillow pyyaml") from exc
 
 APP = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ["APPDATA"]) / "Ragnarok Offline"
+# A pasta do jogo (#1674): programa em app/, dados em dados/, GRFs em grf/.
+GAME = Path(os.environ.get("RAGNAROK_RAIZ", "J:/Games/Ragnarok"))
+DATA = GAME / "dados"
 STATE = DATA / "state"
 OUT = APP / "client-assets"
 ROCK = Path(r"J:/Games/Ragnarok Offline/Setup/Rock-extract/textos-itens/iteminfo_eng.lua")

@@ -73,11 +73,12 @@ def build(pals: list[bytes]) -> dict[int, bytes]:
 
 def main() -> None:
     app = Path(__file__).resolve().parent.parent
-    data = Path(os.environ['APPDATA']) / 'Ragnarok Offline'
+    game = Path(os.environ.get('RAGNAROK_RAIZ', 'J:/Games/Ragnarok'))   # a pasta do jogo (#1674)
+    data = game / 'dados'
     if len(sys.argv) > 1:
         roots = [(Path(sys.argv[1]), True)]
     else:
-        roots = [(data / 'state/assets', True), (data / 'runtime/client-assets', False), (app.parent.parent / 'resources/payload/client-assets', False)]
+        roots = [(data / 'state/assets', True), (data / 'runtime/client-assets', False), (game / 'app/resources/payload/client-assets', False)]
     total = 0
     with ThreadPoolExecutor(8) as pool:
         for korean, ascii_dir, count in RACES:

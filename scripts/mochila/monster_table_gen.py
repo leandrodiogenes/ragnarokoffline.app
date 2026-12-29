@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RATHENA = ROOT / 'vendor/rathena'
 OUT = ROOT / 'patches/MonsterTableExtra.json'
-STATE = Path(os.environ['APPDATA']) / 'Ragnarok Offline/state'
+STATE = Path(os.environ.get('RAGNAROK_RAIZ', 'J:/Games/Ragnarok')) / 'dados/state'
 TABLE = 'src/DB/Monsters/MonsterTable.js'
 SPRITES = 'data\\sprite\\몬스터\\'
 LUA = 'data\\luafiles514\\lua files\\datainfo\\'

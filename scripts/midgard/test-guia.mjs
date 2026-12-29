@@ -7,7 +7,7 @@ import { EPISODES, GOALS, WARPS, areas, areaAt, current, nextStop, pathText, pat
 const load = async f => (await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL(`../../patches/dungeons/${f}`, import.meta.url))).toString('base64')));
 const { default: DUNGEONS } = await load('DungeonDados.js'), { situation } = await load('DungeonEstado.js');
 
-const end = JSON.parse(readFileSync(`${process.env.APPDATA}/Ragnarok Offline/state/endpoint.json`, 'utf8'));
+const end = JSON.parse(readFileSync(`${process.env.RAGNAROK_RAIZ || 'J:/Games/Ragnarok'}/dados/state/endpoint.json`, 'utf8'));
 const base = process.argv[2] || `http://${end.host}:${end.asset}`;
 const state = (vars = {}, quests = [], lv = 248) => ({ lv, vars, quests: new Map(quests) });
 

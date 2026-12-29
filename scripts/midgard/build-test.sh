@@ -14,7 +14,7 @@ python "$(cygpath -w "$APP/scripts/apply-autocaca.py")" "$(cygpath -w "$APP")" "
 python "$(cygpath -w "$APP/scripts/apply-midgard.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
 python "$(cygpath -w "$APP/scripts/apply-inventario.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"   # o @vendaui entra no atcommand.inc
 cp "$HERE/selftest.cpp" "$S/rathena/src/map/midgard/selftest.cpp"   # só no teste
-DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
+DATA="/j/Games/Ragnarok/dados"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
 slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }
 FLAGS='CXXFLAGS="-g -O2 -fno-omit-frame-pointer -fno-optimize-sibling-calls" CPPFLAGS="-DRAGNAROK_CRASH_TRACE -DINVENTORY_EXPANSION_SIZE=500" LIBS="-lunwind" LDFLAGS="-Wl,--build-id=sha1 -rdynamic"'

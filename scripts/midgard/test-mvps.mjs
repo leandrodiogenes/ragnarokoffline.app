@@ -12,7 +12,7 @@ assert.equal(new Set(ids).size, ids.length, 'id repetido');
 assert.deepEqual([...ids].sort((a, b) => a - b), [...MVP_PLACE.keys()].sort((a, b) => a - b));
 
 const flags = ['npc/mapflag/nowarpto.txt', 'npc/re/mapflag/nowarpto.txt'].map(f => readFileSync(new URL(`../../vendor/rathena/${f}`, import.meta.url), 'utf8')).join('\n');
-const end = JSON.parse(readFileSync(`${process.env.APPDATA}/Ragnarok Offline/state/endpoint.json`, 'utf8'));
+const end = JSON.parse(readFileSync(`${process.env.RAGNAROK_RAIZ || 'J:/Games/Ragnarok'}/dados/state/endpoint.json`, 'utf8'));
 for (const key of new Set([...MVP_PLACE.values()].filter(p => p.go).map(p => p.go.join(' ')))) {
 	const [map, x, y] = key.split(' ');
 	assert(!new RegExp(`^${map}\\t`, 'm').test(flags), `${map} não aceita teleporte`);

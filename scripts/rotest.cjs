@@ -22,6 +22,7 @@ const home = process.env.HOME || process.env.USERPROFILE || '';
 // and data_root() (stack/src/config.rs). On Linux that is XDG_DATA_HOME, not
 // ~/.config: that one holds only Chromium's userData.
 const appData = process.env.RAGNAROK_OFFLINE_HOME
+    || (fs.existsSync('J:/Games/Ragnarok/dados') && 'J:/Games/Ragnarok/dados')   // a pasta do jogo (#1674)
     || (process.platform === 'darwin' ? path.join(home, 'Library/Application Support/Ragnarok Offline')
         : process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(home, 'AppData/Roaming'), 'Ragnarok Offline')
             : path.join(process.env.XDG_DATA_HOME || path.join(home, '.local/share'), 'Ragnarok Offline'));

@@ -3,7 +3,7 @@
 # Nada aqui toca o servidor do jogo: rede, banco e map-server próprios, removidos no fim.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
+DATA="/j/Games/Ragnarok/dados"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
 slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }
 # MGT_SUFIXO=x: nomes próprios de rede e containers, para rodar mais de um teste ao mesmo tempo.

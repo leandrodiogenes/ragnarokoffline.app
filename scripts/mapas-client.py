@@ -6,8 +6,8 @@
 Copia, mantendo o caminho dentro de data/:
   patches/mapas/<mapa>/data/**        o mapa (.gat, .gnd, .rsw) e o minimapa (texture/ui/map/<mapa>.bmp)
   patches/<evento>/client-data/**     retratos e arte do evento (texture/ui/illust/...)
-para <destino>/data/. Sem destino: o client-assets do runtime (%APPDATA%/Ragnarok Offline/runtime) e do payload
-(J:/Games/Ragnarok Offline/resources/payload), como os do item_catalog.py (ITENS-GUIA.md).
+para <destino>/data/. Sem destino: o client-assets do runtime (<pasta do jogo>/dados/runtime) e do payload
+(<pasta do jogo>/app/resources/payload), como os do item_catalog.py (ITENS-GUIA.md).
 E escreve <destino>/data/mapas_nativos.json ({ "<mapa>": "<titulo>" }), que o client lê ao entrar no jogo (MapasNativos.js): mapa novo
 aparece com nome no Atlas sem recompilar (#1054).
 "texture/ui" é o atalho do app para a pasta coreana da interface (stack/src/assets.rs, copy_data_aliased).
@@ -31,9 +31,10 @@ if args[:1] == ['--remover']:
     if len(args) < 3 or not (Path(args[2]) / 'data' / f'{args[1]}.gnd').is_file():
         sys.exit('--remover: <mapa> <pasta do mapa removido>')
     removed, sources, args = (args[1], Path(args[2])), [], args[3:]
+game = Path(os.environ.get('RAGNAROK_RAIZ', 'J:/Games/Ragnarok'))   # a pasta do jogo (#1674)
 targets = [Path(p) for p in args] or [
-    Path(os.environ['APPDATA']) / 'Ragnarok Offline/runtime/client-assets',
-    root.parent.parent / 'resources/payload/client-assets',
+    game / 'dados/runtime/client-assets',
+    game / 'app/resources/payload/client-assets',
 ]
 
 

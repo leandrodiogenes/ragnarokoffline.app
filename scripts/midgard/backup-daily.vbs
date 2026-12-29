@@ -3,5 +3,5 @@
 Set sh = CreateObject("WScript.Shell")
 folder = Replace(CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName), "\", "/")
 code = sh.Run("""" & "C:\Program Files\Git\bin\bash.exe" & """ -lc ""bash '" & folder & "/backup.sh' daily""", 0, True)
-If code = 3 Then sh.Popup "O backup automatico do Ragnarok Offline falha ha mais de 3 dias. Veja backup\auto\backup.log ou peca ajuda ao Claude.", 30, "Ragnarok Offline", 48
+If code = 3 Then sh.Popup "O backup automatico do Ragnarok Offline falha ha mais de 3 dias. Veja o backup.log na pasta de backups ou peca ajuda ao Claude.", 30, "Ragnarok Offline", 48
 WScript.Quit code

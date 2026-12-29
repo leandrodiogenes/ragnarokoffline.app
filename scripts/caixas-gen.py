@@ -34,7 +34,7 @@ import yaml
 APP = Path(__file__).resolve().parent.parent
 SRC = APP.parent
 DB = APP / 'vendor/rathena/db/re'
-MODS = Path(os.path.expandvars(r'%APPDATA%/Ragnarok Offline/state/mods'))
+MODS = Path(os.environ.get('RAGNAROK_RAIZ', 'J:/Games/Ragnarok')) / 'dados/state/mods'
 ARPG = MODS / 'arpg-equipments'
 
 # Itens das caixas novas (59920 já é usado).

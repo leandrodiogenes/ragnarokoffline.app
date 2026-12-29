@@ -30,7 +30,7 @@ ART = catalog.OUT / "item-art"
 OVERRIDES = ART / "overrides.json"
 CACHE = catalog.STATE / "item-art-cache/editor"
 RUNTIME = catalog.DATA / "runtime/client-assets"
-PAYLOAD = Path(r"J:/Games/Ragnarok Offline/resources/payload/client-assets")
+PAYLOAD = catalog.GAME / "app/resources/payload/client-assets"
 REGIONS = ("dpRO", "kROM", "LATAM")
 VENDOR_DB = catalog.APP / "vendor/rathena/db"
 

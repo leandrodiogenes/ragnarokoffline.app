@@ -31,7 +31,7 @@ nome={}
 import sys; sys.path.insert(0,A+'scripts')
 from pathlib import Path
 import item_catalog as IC
-D=Path(os.environ['APPDATA'])/'Ragnarok Offline/state/assets/System'
+D=Path(os.environ.get('RAGNAROK_RAIZ', 'J:/Games/Ragnarok'))/'dados/state/assets/System'
 for f in ('itemInfo_server.lua','itemInfo_client.lub','itemInfo.lua','itemInfo_fix.lua'):
     for i,e in IC.load_items(D/f).items():
         if i in ids:

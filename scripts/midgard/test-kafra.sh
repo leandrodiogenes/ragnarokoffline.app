@@ -4,7 +4,7 @@
 # Nada aqui toca o servidor do jogo. Protocolo e casos: test-kafra.py.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; BUILD="$1"
-DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"; PORT=16121
+DATA="/j/Games/Ragnarok/dados"; PORT=16121
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
 slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }
 NET=kafra-test; PW="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"

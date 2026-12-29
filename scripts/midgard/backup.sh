@@ -2,7 +2,7 @@
 # Midgard — backup e verificação de restauração (M0-01, backlog #14).
 #
 #   backup.sh snapshot [--with-image]   cópia a quente, sem parar o jogo
-#   backup.sh daily                     um backup verificado por dia em backup/auto/, guarda os 7 últimos
+#   backup.sh daily                     um backup verificado por dia em backup/ (na pasta do jogo) ou backup/auto/, guarda os 7 últimos
 #                                       (tarefa agendada "Ragnarok Offline Backup", de hora em hora)
 #   backup.sh verify <pasta>            restaura o dump num MariaDB descartável e compara contagens
 #   backup.sh full <arquivo.tar.gz> --authorized
@@ -23,8 +23,19 @@
 #  segurança e de cópia para testes.
 set -euo pipefail
 
-APPDATA_DIR="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
-RO_SOURCE="$(cd "$(dirname "$0")/../../.." && pwd)"
+# Dois lugares (#1678): na pasta do jogo, <raiz>/launcher/ferramentas (dados em <raiz>/dados, backups em <raiz>/backup), ou no
+# projeto, com os dados em RAGNAROK_OFFLINE_HOME ou na pasta do jogo.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -d "$HERE/../../dados" ]; then
+  RAIZ="$(cd "$HERE/../.." && pwd)"
+  APPDATA_DIR="$RAIZ/dados"
+  BACKUPS="$RAIZ/backup"
+  AUTO_DIR="$BACKUPS"
+else
+  APPDATA_DIR="$(cygpath -u "${RAGNAROK_OFFLINE_HOME:-${RAGNAROK_RAIZ:-J:/Games/Ragnarok}/dados}")"
+  BACKUPS="$(cd "$HERE/../../.." && pwd)/backup"
+  AUTO_DIR="$BACKUPS/auto"
+fi
 DOCKER="$APPDATA_DIR/runtime/bin/docker-slim.exe"
 STACK="$APPDATA_DIR/runtime/bin/ragnarok-stack.exe"
 DB_IMAGE="ragnarokmac/mariadb:11.4"
@@ -71,7 +82,7 @@ cmd_snapshot() {
   load_reader_pw
   local ts dir
   ts="$(date +%Y%m%d-%H%M%S)"
-  dir="${SNAPSHOT_DIR:-$RO_SOURCE/backup/midgard-$ts}"
+  dir="${SNAPSHOT_DIR:-$BACKUPS/midgard-$ts}"
   mkdir -p "$dir"
   echo "snapshot em $dir"
 
@@ -92,7 +103,7 @@ cmd_snapshot() {
   done
   tail -1 "$dir/db-hot.sql" | grep -q "Dump completed" || die "dump incompleto"
   live_sql "$COUNT_SQL" > "$dir/counts-after.tsv"
-  py -3 -X utf8 "$(cygpath -w "$RO_SOURCE/ragnarokoffline.app/scripts/midgard/dump_private_tables.py")" \
+  py -3 -X utf8 "$(cygpath -w "$HERE/dump_private_tables.py")" \
     "$(cygpath -w "$STACK")" "$(cygpath -w "$dir/db-private.sql.gz")" | tr -d '\r' > "$dir/counts-private.tsv" \
     || die "não consegui copiar login e mod_store"
   gzip -9 "$dir/db-hot.sql"
@@ -119,7 +130,7 @@ cmd_snapshot() {
       echo "estabilidade: o jogo gravou durante o dump (contagens antes != depois)"
     fi
     [ -z "$skipped" ] || echo "aviso: histórico corrompido, só a estrutura na cópia:$skipped"
-    echo "app: $(git -C "$(cygpath -w "$RO_SOURCE/ragnarokoffline.app")" rev-parse --short HEAD 2>/dev/null || echo '?')"
+    echo "app: $(git -C "$(cygpath -w "$HERE")" rev-parse --short HEAD 2>/dev/null || cat "$APPDATA_DIR/runtime/VERSION" 2>/dev/null || echo '?')"
     echo "image-bundle.id: $(cat "$APPDATA_DIR/state/image-bundle.id" 2>/dev/null || echo '?')"
     for f in "$dir"/*.gz; do echo "sha256 $(basename "$f") $(sha "$f")"; done
   } > "$dir/MANIFEST.txt"
@@ -183,7 +194,7 @@ cmd_verify() {
 # Sai com 0 (feito ou nada a fazer), 1 (falhou) ou 3 (falhou e o último backup bom tem mais de 3 dias).
 cmd_daily() {
   local old try dir free stamp
-  AUTO="$RO_SOURCE/backup/auto"
+  AUTO="$AUTO_DIR"
   mkdir -p "$AUTO"
   exec >> "$AUTO/backup.log" 2>&1
   "$DOCKER" ps --format '{{.Names}}' 2>/dev/null | grep -q ragnarok-map || exit 0   # jogo fechado

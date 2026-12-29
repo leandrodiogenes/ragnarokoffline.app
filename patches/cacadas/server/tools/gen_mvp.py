@@ -18,6 +18,7 @@ O NPC cacadas_mvp (npc/cacadas_mvp.txt) faz o resto. Rode de novo quando o
 rAthena/mods mudarem os spawns (o resultado é determinístico).
 """
 from collections import defaultdict
+import os
 from pathlib import Path
 import json
 import re
@@ -25,8 +26,8 @@ import sys
 import tarfile
 
 HERE = Path(__file__).resolve().parent.parent
-DEFAULT_IMAGES = Path(r"C:\Users\Leandro\AppData\Roaming\Ragnarok Offline\runtime\dist\images.tar.gz")
-DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
+DEFAULT_IMAGES = Path(os.environ.get("RAGNAROK_RAIZ", "J:/Games/Ragnarok"), "dados/runtime/dist/images.tar.gz")
+DEFAULT_INDEX = Path(os.environ.get("RAGNAROK_RAIZ", "J:/Games/Ragnarok"), "app/resources/payload/mods/navigation-server-monsters/mob-index.tsv")
 ERA = "renewal"
 STOCK_DIR = HERE / "npc" / "mvpstock"
 TABLE = HERE / "npc" / "cacadas_mvp_table.txt"

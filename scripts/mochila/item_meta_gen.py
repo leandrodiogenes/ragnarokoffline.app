@@ -50,7 +50,7 @@ RATHENA = Path(sys.argv[1]) if len(sys.argv) > 1 else APP / "vendor/rathena"
 if not (RATHENA / "db/re/item_db.yml").is_file():
     sys.exit(f"rAthena não encontrado em {RATHENA}. Rode scripts/vendor-fetch.sh rathena vendor/rathena "
              "ou passe o checkout como argumento.")
-MODS = Path.home() / "AppData/Roaming/Ragnarok Offline/state/mods"
+MODS = Path("J:/Games/Ragnarok/dados/state/mods")
 OUT = APP / "patches/ItemMeta.json"
 
 

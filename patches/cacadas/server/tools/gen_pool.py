@@ -30,12 +30,13 @@ Saída: uma function F_CC_Pool que preenche os arrays globais temporários
   $@cc_pmob$[]  "id:qtd,id:qtd,..." (ordenado por qtd, maior primeiro)
 """
 from collections import defaultdict
+import os
 from pathlib import Path
 import re
 import sys
 
 RATHENA = Path(__file__).resolve().parents[4] / "vendor" / "rathena"
-DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
+DEFAULT_INDEX = Path(os.environ.get("RAGNAROK_RAIZ", "J:/Games/Ragnarok"), "app/resources/payload/mods/navigation-server-monsters/mob-index.tsv")
 OUT = Path(__file__).resolve().parent.parent / "npc" / "cacadas_pool.txt"
 ERA = "renewal"
 FILE_OK = re.compile(r"^npc/re/mobs/(fields|dungeons)/|^npc/re/custom/lasagna/|^npc/re/mobs/(tra_fild_123|verus|int_land)\.txt$"
