@@ -1678,7 +1678,7 @@ int32 attack_element(map_session_data* sd) {
 /// O seu ataque basico tira HP desse monstro? (Neutro contra Fantasma nao tira.)
 bool can_damage(map_session_data* sd, mob_data* md) {
 	const status_data* ts = status_get_status_data(*md);
-	if (ts == nullptr)
+	if (ts == nullptr || midgard::dungeon_mob(md->mob_id))   // #1570: na dungeon nossa a etapa so anda com ele morto, e as habilidades podem ferir
 		return true;
 	return battle_attr_fix(sd, md, 100, attack_element(sd), ts->def_ele, ts->ele_lv) > 0;
 }
@@ -2280,6 +2280,12 @@ int32 support_cat(uint16 id) {
 	return -1;
 }
 
+/// #1570: o efeito deste buff esconde quem usa, ou o impede de andar ou de conjurar?
+bool buff_trava(sc_type sc) {
+	const auto db = sc != SC_NONE ? status_db.find(sc) : nullptr;
+	return db != nullptr && ((db->look & (OPTION_HIDE | OPTION_CLOAK | OPTION_CHASEWALK | OPTION_INVISIBLE)) != 0 || db->state[SCS_NOMOVE] || db->state[SCS_NOMOVECOND] || db->state[SCS_NOCAST]);
+}
+
 /// Habilidade que so sai em voce (o alvo e voce mesmo, ou o grupo em volta).
 bool support_self(uint16 id) {
 	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
@@ -2351,6 +2357,12 @@ bool needs_cure(block_list* bl, uint16 id) {
 
 /// Falta o buff desta habilidade em quem recebe?
 bool needs_buff(map_session_data* sd, block_list* bl, uint16 id) {
+	if (id == TK_SEVENWIND && midgard::dungeon_aqui(sd->m)) {   // #1570: no nivel 7 a arma vira Holy, e chefe Holy de dungeon nossa ficava imune
+		MobScan it(sd->m);
+		for (block_list* mb = it.first(); it.exists(); mb = it.next())
+			if (reinterpret_cast<mob_data*>(mb)->status.def_ele == ELE_HOLY)
+				return false;
+	}
 	status_change* sc = status_get_sc(bl);
 	if (sc == nullptr)
 		return false;
@@ -6080,6 +6092,9 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		const sc_type sc = skill_get_sc(c.id);
 		return one_hit || sc == SC_SILENCE || sc == SC_BLIND || sc == SC_CONFUSION || sc == SC_DECREASEAGI;
 	}), debuffs.end());
+	// #1570: combo de uma classe de antes, com menos de 1/10 do poder da melhor, so tomava o turno (chutes do Taekwon no Soul Ascetic).
+	if (!ske)
+		combos.erase(std::remove_if(combos.begin(), combos.end(), [top](const C& c) { return top > 0 && c.pow * 10 < top; }), combos.end());
 	put(combos, 4, -1);
 	put(debuffs, 1, -1);
 	const size_t first_dmg = sk.size();
@@ -6158,6 +6173,8 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		}
 		if (slot_gear(sd, id, lv) != SkillWhy::None)
 			continue;  // falta o item (gema...) ou a arma: nao sugere
+		if (cat != 4 && cat != 5 && buff_trava(skill_get_sc(id)))
+			continue;  // #1570: esconder-se ou ficar preso no lugar prende o bot (Hiding, Hide do Doram, Gospel...)
 		if (npc_gives(skill_get_sc(id)))
 			continue;
 		if (id == AB_OFFERTORIUM && magnificat)

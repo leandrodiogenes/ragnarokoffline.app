@@ -81,3 +81,5 @@ DROP TABLE IF EXISTS `midgard_prosa_pj`;
 DROP TABLE IF EXISTS `midgard_prosa_par`;
 DROP TABLE IF EXISTS `midgard_prosa_fato`;
 DROP TABLE IF EXISTS `midgard_prosa_usada`;
+DROP TABLE IF EXISTS `midgard_dungeon_vitoria`;
+DROP TABLE IF EXISTS `midgard_dungeon_vitoria_pj`;

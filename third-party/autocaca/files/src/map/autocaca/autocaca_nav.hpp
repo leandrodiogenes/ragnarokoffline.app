@@ -30,6 +30,7 @@ struct Portal {
 /// Grade de um mapa, montada uma vez e guardada.
 struct NavGrid {
 	int16 m = -1;
+	int32 inst = 0;               ///< instancia do mapa quando a grade foi montada (0 = mapa comum)
 	int32 xs = 0, ys = 0;
 	std::vector<uint8_t> pass;    ///< 1 = andavel, 0 = parede/abismo
 	std::vector<uint8_t> npc;     ///< 1 = area de toque de NPC (warp): nunca pisar

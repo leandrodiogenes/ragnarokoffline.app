@@ -140,6 +140,246 @@
   ]
  },
  {
+  "id": 59700,
+  "nome": "Lamplight Honey",
+  "arte": "꿀단지",
+  "desc": [
+   "Mel que as mariposas da lanterna juntaram.",
+   "Baú da ^0000CCThe Last Lantern^000000. Lamplight Mead, na ^777777Cozinha^000000, e a relíquia Last Light, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59701,
+  "nome": "Cracked Mask",
+  "arte": "하얀가면",
+  "desc": [
+   "Ainda sorri, mesmo partida.",
+   "Baú da ^0000CCNine Masks^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59702,
+  "nome": "Vein Heartore",
+  "arte": "금광석",
+  "desc": [
+   "Bate uma vez por minuto, se você escutar.",
+   "Baú da ^0000CCThe Hollow Vein^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59703,
+  "nome": "Bottled Thunder",
+  "arte": "마법의호리병",
+  "desc": [
+   "Não agite.",
+   "Baú da ^0000CCVigil of Storms^000000. Stormglass Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59704,
+  "nome": "Marionette String",
+  "arte": "줄",
+  "desc": [
+   "Puxa de volta quando você puxa.",
+   "Baú da ^0000CCThe Final Act^000000. Puppeteer's Draught, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59705,
+  "nome": "Fallen Stardust",
+  "arte": "별의흐느낌",
+  "desc": [
+   "Poeira de um céu que não existe mais.",
+   "Baú da ^0000CCEdge of the Fallen Star^000000. Stardust Coat, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59706,
+  "nome": "Hour Spice",
+  "arte": "별의가루",
+  "desc": [
+   "Uma pitada, e o forno esquece que horas são.",
+   "Baú da ^0000CCThe Unspent Hour^000000. Hourglass Honeycake, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59707,
+  "nome": "Torn Standard",
+  "arte": "충절의증거",
+  "desc": [
+   "O brasão foi arrancado. O pano, não.",
+   "Baú da ^0000CCThe Ember Front^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59708,
+  "nome": "Ferryman's Catch",
+  "arte": "생선의꼬리",
+  "desc": [
+   "Pescado de um rio que ninguém atravessa duas vezes.",
+   "Baú da ^0000CCThe Ferryman's Toll^000000. Styx Bouillabaisse, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59709,
+  "nome": "Prism Shard",
+  "arte": "무지갯빛루비",
+  "desc": [
+   "Quatro cores, uma lasca só.",
+   "Baú da ^0000CCThe Fourfold Crown^000000. Prismatic Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59730,
+  "nome": "Night Watch's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem atirou por último.",
+   "Provação do ^0000CCNight Watch^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59731,
+  "nome": "Shinkiro & Shiranui's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem derrubou os dois no mesmo passo.",
+   "Provação do ^0000CCShinkiro / Shiranui^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59732,
+  "nome": "Biolo's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não alimentou o jardim.",
+   "Provação do ^0000CCBiolo^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59733,
+  "nome": "Troubadour & Trouvere's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não perdeu o compasso.",
+   "Provação do ^0000CCTroubadour / Trouvere^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59734,
+  "nome": "Shadow Cross's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem passou entre dois olhares.",
+   "Provação do ^0000CCShadow Cross^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59735,
+  "nome": "Inquisitor's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não deu um passo atrás.",
+   "Provação do ^0000CCInquisitor^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59736,
+  "nome": "Dragon Knight's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem esperou a carga de frente.",
+   "Provação do ^0000CCDragon Knight^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59737,
+  "nome": "Imperial Guard's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não saiu do caminho.",
+   "Provação do ^0000CCImperial Guard^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59738,
+  "nome": "Meister's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem desmontou sem manual.",
+   "Provação do ^0000CCMeister^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59739,
+  "nome": "Abyss Chaser's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem não se deixou enganar.",
+   "Provação do ^0000CCAbyss Chaser^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59740,
+  "nome": "Elemental Master's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem escolheu o terreno.",
+   "Provação do ^0000CCElemental Master^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59741,
+  "nome": "Soul Ascetic's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem levou as cem para casa.",
+   "Provação do ^0000CCSoul Ascetic^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59742,
+  "nome": "Spirit Handler's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem acordou os velhos com respeito.",
+   "Provação do ^0000CCSpirit Handler^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59743,
+  "nome": "Hyper Novice's Mark",
+  "arte": "골드코인",
+  "desc": [
+   "Ganha por quem respondeu a todas.",
+   "Provação do ^0000CCHyper Novice^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
   "id": 59970,
   "nome": "Umbral Ifrit Card",
   "arte": "이름없는카드",
@@ -241,6 +481,150 @@
   ]
  },
  {
+  "id": 59710,
+  "nome": "Nihil Card",
+  "arte": "이름없는카드",
+  "ilustra": "죽은자의주인카드",
+  "desc": [
+   "HP máximo +6%.",
+   "Dano Sombrio recebido -30%.",
+   "Dano físico e mágico contra Undead e Demon +15%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Armadura",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59711,
+  "nome": "The Nameless Card",
+  "arte": "이름없는카드",
+  "ilustra": "타나토스의기억카드",
+  "desc": [
+   "Todos os atributos +8.",
+   "Ao atacar, 2% de chance de dano físico e mágico +12% por 9 s.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Cabeça",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59712,
+  "nome": "Gorrock Card",
+  "arte": "이름없는카드",
+  "ilustra": "보스이그니젬카드",
+  "desc": [
+   "HP máximo +8%.",
+   "Dano recebido de todos os tamanhos -6%.",
+   "Dano de Terra recebido -25%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Escudo",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59713,
+  "nome": "Baldric Card",
+  "arte": "이름없는카드",
+  "ilustra": "폭풍의기사카드",
+  "desc": [
+   "ASPD +2.",
+   "Dano mágico de Vento +20%.",
+   "Dano físico contra alvos de Água +20%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Arma",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59714,
+  "nome": "Celestine Card",
+  "arte": "이름없는카드",
+  "ilustra": "셀린느키미카드",
+  "desc": [
+   "Pós-conjuração -6%.",
+   "Dano em alvo com menos de 35% da vida +6%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Acessório",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59715,
+  "nome": "Astraxis Card",
+  "arte": "이름없는카드",
+  "ilustra": "니드호그의그림자카드",
+  "desc": [
+   "Dano de perto, à distância e mágico +8%.",
+   "Dano de Fogo recebido -20%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Capa",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59716,
+  "nome": "Neferkhet Card",
+  "arte": "이름없는카드",
+  "ilustra": "엔트바이엔카드",
+  "desc": [
+   "HP máximo +8%, SP máximo +12%.",
+   "Conjuração variável -10%.",
+   "O golpe que mataria deixa com 20% do HP, uma vez a cada 5 min.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Botas",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59717,
+  "nome": "Hadrian Card",
+  "arte": "이름없는카드",
+  "ilustra": "팔라딘카드",
+  "desc": [
+   "Dano físico e mágico contra todos +8%.",
+   "Dano crítico +8%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Arma",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59718,
+  "nome": "Kharon Card",
+  "arte": "이름없는카드",
+  "ilustra": "무시무시한릭카드",
+  "desc": [
+   "Drops e prêmio de MVP +8%, chance de carta +8%.",
+   "Dano de Água recebido -15%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Acessório",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59719,
+  "nome": "Quadrion Card",
+  "arte": "이름없는카드",
+  "ilustra": "여왕스카라바카드",
+  "desc": [
+   "ATK e MATK +7%.",
+   "Dano de Água, Terra, Fogo e Vento recebido -15%.",
+   "Carta do chefe, só no Pesadelo.",
+   "^0000CCClasse:^000000 Carta",
+   "^0000CCEncaixa em:^000000 Armadura",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
   "id": 59894,
   "nome": "Windhawk Trial Suit",
   "arte": "Lycanthrope",
@@ -323,6 +707,602 @@
    "^0000CCNível necessário:^000000 100",
    "^0000CCQuem usa:^000000 Sky Emperor",
    "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59744,
+  "nome": "Document Ninja",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK e MATK +100.",
+   "Dano físico e mágico contra todos os monstros +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF e da MDEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Shinkiro / Shiranui",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59745,
+  "nome": "Document Gunslinger",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Night Watch",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59746,
+  "nome": "Document Novice",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK e MATK +100.",
+   "Dano físico e mágico contra todos os monstros +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF e da MDEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Hyper Novice",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59747,
+  "nome": "Document Summoner",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK e MATK +100.",
+   "Dano físico e mágico contra todos os monstros +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF e da MDEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Spirit Handler",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59771,
+  "nome": "Document Performer",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Troubadour / Trouvere",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59772,
+  "nome": "Document Fighter",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Inquisitor",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59773,
+  "nome": "Document Sorcerer",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "MATK +100.",
+   "Dano mágico contra todos os monstros e tamanhos +10%.",
+   "Conjuração variável -10%.",
+   "Ignora 40% da MDEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Elemental Master",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59774,
+  "nome": "Document Guard",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Imperial Guard",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59775,
+  "nome": "Document Chaser",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Abyss Chaser",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59776,
+  "nome": "Document Smith",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "ATK +100.",
+   "Dano físico contra todos os monstros e tamanhos +10%.",
+   "Pós-conjuração -10%.",
+   "Ignora 40% da DEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Meister",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59777,
+  "nome": "Document Soul Linker",
+  "arte": "Ep18_Docu_File",
+  "slots": 1,
+  "desc": [
+   "MATK +100.",
+   "Dano mágico contra todos os monstros e tamanhos +10%.",
+   "Conjuração variável -10%.",
+   "Ignora 40% da MDEF.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Acessório (direita)",
+   "^0000CCDefesa:^000000 7",
+   "^0000CCNível necessário:^000000 100",
+   "^0000CCQuem usa:^000000 Soul Ascetic",
+   "^0000CCPeso:^000000 10"
+  ]
+ },
+ {
+  "id": 59750,
+  "nome": "Night Watch Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano à distância +40%.",
+   "The Vigilante at Night e Only One Bullet +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Night Watch",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59751,
+  "nome": "Shinkiro & Shiranui Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano físico, de perto e à distância +40%.",
+   "Kunai Rotation e Huuma Shuriken: Grasp +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Shinkiro / Shiranui",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59752,
+  "nome": "Biolo Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano à distância +40%.",
+   "Explosive Powder e Mayhemic Thorns +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Biolo",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59753,
+  "nome": "Troubadour & Trouvere Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano à distância +40%.",
+   "Rhythm Shooting e Rose Blossom +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Troubadour / Trouvere",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59754,
+  "nome": "Shadow Cross Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano corpo a corpo +40%.",
+   "Eternal Slash e Impact Crater +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Shadow Cross",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59755,
+  "nome": "Inquisitor Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano corpo a corpo +40%.",
+   "Explosion Blaster e Third Punish +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Inquisitor",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59756,
+  "nome": "Dragon Knight Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano físico, de perto e à distância +40%.",
+   "Hack and Slasher e Dragonic Pierce +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Dragon Knight",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59757,
+  "nome": "Imperial Guard Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano físico, de perto e à distância +40%.",
+   "Overslash e Shield Shooting +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Imperial Guard",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59758,
+  "nome": "Meister Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano físico, de perto e à distância +40%.",
+   "Axe Stomp e Spark Blaster +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Meister",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59759,
+  "nome": "Abyss Chaser Trial Suit",
+  "arte": "Lycanthrope",
+  "slots": 1,
+  "desc": [
+   "Dano físico, de perto e à distância +40%.",
+   "Deft Stab e Frenzy Shot +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Abyss Chaser",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59760,
+  "nome": "Elemental Master Trial Robe",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano mágico, todos os elementos +40%.",
+   "Diamond Storm e Conflagration +15%.",
+   "Conjuração variável -15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Elemental Master",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59761,
+  "nome": "Soul Ascetic Trial Robe",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano mágico, todos os elementos +40%.",
+   "Talisman of Four Bearing God e Exorcism of Malicious Soul +15%.",
+   "Conjuração variável -15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Soul Ascetic",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59762,
+  "nome": "Spirit Handler Trial Suit",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano corpo a corpo e mágico +40%.",
+   "Chulho Sonic Claw e Hyunrok Cannon +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Spirit Handler",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59763,
+  "nome": "Hyper Novice Trial Suit",
+  "arte": "Striped_Holy_Robe",
+  "slots": 1,
+  "desc": [
+   "Dano corpo a corpo e mágico +40%.",
+   "Double Bowling Bash e Meteor Storm Buster +15%.",
+   "HP máximo +12%.",
+   "Peça das Provações, feita no Ferreiro.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 100",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCQuem usa:^000000 Hyper Novice",
+   "^0000CCPeso:^000000 100"
+  ]
+ },
+ {
+  "id": 59720,
+  "nome": "Last Light",
+  "arte": "랜턴",
+  "slots": 1,
+  "desc": [
+   "HP máximo +10%.",
+   "Dano físico e mágico contra Undead e Demon +12%.",
+   "O golpe que mataria deixa com 35% do HP, uma vez a cada 3 min.",
+   "Relíquia, feita no Ferreiro com 24 Lamplight Honey.",
+   "^0000CCClasse:^000000 Acessório",
+   "^0000CCDefesa:^000000 5",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59721,
+  "nome": "Face of the Ninth",
+  "arte": "도깨비가면",
+  "slots": 1,
+  "desc": [
+   "Todos os atributos +10.",
+   "Ao atacar, 3% de chance de vestir a nona máscara: dano físico e mágico +20% por 8 s.",
+   "Relíquia, feita no Ferreiro com 24 Cracked Mask.",
+   "^0000CCClasse:^000000 Meio da cabeça",
+   "^0000CCDefesa:^000000 10",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59722,
+  "nome": "Heart of Ore",
+  "arte": "미스릴광석",
+  "slots": 1,
+  "desc": [
+   "HP máximo +8%, DEF +150.",
+   "Caixas raras +20%.",
+   "MVP: 10% de chance de dar Dust.",
+   "Dust da Reciclagem +10%.",
+   "Relíquia, feita no Ferreiro com 24 Vein Heartore.",
+   "^0000CCClasse:^000000 Acessório",
+   "^0000CCDefesa:^000000 20",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59723,
+  "nome": "Stormcaller Mantle",
+  "arte": "스킨오브벤투스",
+  "slots": 1,
+  "desc": [
+   "Velocidade de ataque +10%, pós-conjuração -10%.",
+   "Dano de Vento recebido -25%.",
+   "Movimento +8%, somando com qualquer buff.",
+   "Relíquia, feita no Ferreiro com 24 Bottled Thunder.",
+   "^0000CCClasse:^000000 Capa",
+   "^0000CCDefesa:^000000 60",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59724,
+  "nome": "Severed Strings",
+  "arte": "줄",
+  "slots": 1,
+  "desc": [
+   "Dano crítico +12%, conjuração variável -10%.",
+   "Dano em alvo com menos de 35% da vida +15%.",
+   "Relíquia, feita no Ferreiro com 24 Marionette String.",
+   "^0000CCClasse:^000000 Acessório",
+   "^0000CCDefesa:^000000 5",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59725,
+  "nome": "Starfall Boots",
+  "arte": "Imperial_Attack_Boots",
+  "slots": 1,
+  "desc": [
+   "HP e SP máximos +12%.",
+   "Dano de perto, à distância e mágico +8%.",
+   "Movimento +10%, somando com qualquer buff.",
+   "Relíquia, feita no Ferreiro com 24 Fallen Stardust.",
+   "^0000CCClasse:^000000 Botas",
+   "^0000CCDefesa:^000000 45",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59726,
+  "nome": "Unspent Hour",
+  "arte": "크리스탈키",
+  "slots": 1,
+  "desc": [
+   "Pós-conjuração -12%, conjuração fixa -0,3 s.",
+   "Cozinha e Alquimia: 12% de chance de não gastar o material.",
+   "Golpe e onda das dungeons -5%.",
+   "Relíquia, feita no Ferreiro com 24 Hour Spice.",
+   "^0000CCClasse:^000000 Acessório",
+   "^0000CCDefesa:^000000 5",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59727,
+  "nome": "Crownless Helm",
+  "arte": "스컬캡",
+  "slots": 1,
+  "desc": [
+   "ATK e MATK +10%, e mais 1% a cada 2 refinos.",
+   "Dano físico e mágico contra chefes +12%.",
+   "Relíquia, feita no Ferreiro com 24 Torn Standard.",
+   "^0000CCClasse:^000000 Topo da cabeça",
+   "^0000CCDefesa:^000000 40",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59728,
+  "nome": "Kharon's Obol",
+  "arte": "은화",
+  "slots": 1,
+  "desc": [
+   "LUK +20.",
+   "Drops e prêmio de MVP +25%, chance de carta +20%.",
+   "Baús das dungeons: chance de peça e de visual multiplicada por 1,1.",
+   "Relíquia, feita no Ferreiro com 24 Ferryman's Catch.",
+   "^0000CCClasse:^000000 Acessório",
+   "^0000CCDefesa:^000000 5",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 20"
+  ]
+ },
+ {
+  "id": 59729,
+  "nome": "Fourfold Vestment",
+  "arte": "Noblesse_Crimson_Robe",
+  "slots": 1,
+  "desc": [
+   "HP máximo +15%.",
+   "Dano de Água, Terra, Fogo e Vento recebido -20%.",
+   "Dano físico e mágico contra os quatro elementos +12%.",
+   "Relíquia, feita no Ferreiro com 24 Prism Shard.",
+   "^0000CCClasse:^000000 Armadura",
+   "^0000CCDefesa:^000000 120",
+   "^0000CCNível necessário:^000000 200",
+   "^0000CCPeso:^000000 60"
   ]
  }
 ]

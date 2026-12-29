@@ -17,12 +17,12 @@ const BAU = [['mat', 'Material do ofício', 1], ['seal', 'Dungeon Seals', 1], ['
 	['carta1', 'Carta do Difícil, %', 10, 1], ['carta2', 'Carta do Pesadelo, %', 10, 2], ['propria', 'Carta própria do chefe, %', 10, 2]];
 const SOLTOS = [
 	['O resto do baú', [['rara', 0, 'Do visual do Pesadelo, quantos são o raro, %', 10], ['coracao', 0, 'Nightmare Heart por dia', 1], ['afixo', 0, 'Afixos da peça: tier 1 a 6, 0 = sem', 1]]],
-	['Loja', [['preco', 0, 'Peça Normal', 1], ['preco', 1, 'Peça Difícil', 1], ['preco', 2, 'Peça do Pesadelo', 1], ['preco_vis', 0, 'Visual', 1], ['preco_vis', 1, 'Visual raro', 1], ['preco_mat', 0, 'Material', 1], ['preco_passe', 0, 'Dungeon Pass', 1], ['loja_eq', 0, 'Equipamentos por semana', 1], ['loja_mat', 0, 'Materiais por semana', 1]]],
+	['Loja', [['preco', 0, 'Peça Normal', 1], ['preco', 1, 'Peça Difícil', 1], ['preco', 2, 'Peça do Pesadelo', 1], ['preco_vis', 0, 'Visual', 1], ['preco_vis', 1, 'Visual raro', 1], ['preco_vit', 0, 'Visual da vitrine', 1], ['oferta', 0, 'Desconto das peças da semana, %', 1], ['preco_mat', 0, 'Material', 1], ['preco_passe', 0, 'Dungeon Pass', 1], ['loja_eq', 0, 'Equipamentos por semana', 1], ['loja_mat', 0, 'Materiais por semana', 1]]],
 	['Baú da semana', [['semana', 0, 'Dungeons diferentes para vencer', 1], ['semana_mat', 0, 'Materiais, se escolher material', 1]]],
 	['Provações', [['p_dia', 0, 'Baús por dia, por personagem', 1], ['p_sem', 0, 'Baús por semana, por personagem', 1], ['p_vida', 0, 'Vida dos chefes, %', 1], ['mao', 0, 'Sem Auto Caça: Marcas a mais, %', 1], ['mao_vida', 0, 'Sem Auto Caça: vida do chefe, %', 1], ['mao_tempo', 0, 'Sem Auto Caça: tempo da luta, %', 1], ['mao_aviso', 0, 'Sem Auto Caça: tempo para sair dos golpes, %', 1]]],
 ];
 const LISTAS = [['eq', 0, 'Peças do Normal'], ['eq', 1, 'Peças do Difícil'], ['eq', 2, 'Peças do Pesadelo'], ['ca', 0, 'Cartas do Difícil'], ['ca', 1, 'Cartas do Pesadelo'], ['vis', -1, 'Visuais'], ['raro', -1, 'Visual raro, só no Pesadelo']];
-const ABAS = [['dias', 'Dias e limites'], ['bau', 'Chances'], ['resto', 'Loja e Provações'], ['itens', 'O que vem no baú']];
+const ABAS = [['dias', 'Dias e limites'], ['bau', 'Chances'], ['resto', 'Loja e Provações'], ['itens', 'O que vem no baú'], ['vida', 'Vida das Provações']];
 const NUM = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, useGrouping: false });
 const texto = b => `eq0=${b.eq[0]};eq1=${b.eq[1]};eq2=${b.eq[2]};ca0=${b.ca[0]};ca1=${b.ca[1]};vis=${b.vis};raro=${b.raro || ''}`;
 
@@ -49,6 +49,7 @@ export function montar(win, { call, nomes, salvo }) {
 			<p class="sm">Dungeon sem nenhum dia marcado fica fechada; o GM entra sempre. A vida, o tempo e o dano de cada uma ficam no Configurar das dungeons.</p>`,
 		bau: () => `<table class="dg-cf-t"><tr><th>O que vem no baú</th>${DIFS.map(d => `<th>${d}</th>`).join('')}<th></th></tr>${BAU.map(([k, n, peso, min = 0]) => `<tr><td><b>${n}</b></td>${DIFS.map((_d, i) => `<td>${campo(k, i, peso, i < min)}</td>`).join('')}<td></td></tr>`).join('')}</table>
 			<table class="dg-cf-t dg-pcf-g"><tr><th>Provações</th>${GRAUS.map(g => `<th>Grau ${g}</th>`).join('')}</tr><tr><td><b>Marcas por baú</b></td>${GRAUS.map((_g, i) => `<td>${campo('marcas', i, 1)}</td>`).join('')}</tr></table>`,
+		vida: () => `<p class="sm">Cada Provação tem a vida dela, por cima da "Vida dos chefes" de Loja e Provações, que vale para todas. 100% é o padrão; vale na próxima entrada.</p><div class="dgp-g3">${(cfg.v || []).map((v, r) => `<label class="dgp-it"><span class="tx"><b class="cut">${esc(v[1])}</b><span class="cut sm">${esc(nomes(v[0]))}</span></span><input class="ui-input ${ruins.has(`v.${r}`) ? 'bad' : v[2] !== 100 ? 'mod' : ''}" inputmode="numeric" autocomplete="off" data-vida="${r}" value="${esc(ruins.get(`v.${r}`) ?? v[2])}" title="Padrão: 100"></label>`).join('')}</div>`,
 		resto: () => SOLTOS.map(([t, l]) => `<h4 class="gap">${t}</h4><div class="dgp-g3">${l.map(([k, i, n, peso]) => `<label class="dgp-it"><span class="tx">${n}</span>${campo(k, i, peso)}</label>`).join('')}</div>`).join(''),
 		itens: () => { const id = cfg.d[sel][0], b = cfg.it[id];
 			return `<div class="dg-pcf-quem"><span class="ui-select"><select data-qual>${cfg.d.map((d, r) => `<option value="${r}" ${r === sel ? 'selected' : ''}>${esc(nomes(d[0]))}</option>`).join('')}</select></span><span class="sm">O material e a carta do chefe são fixos.</span></div>${LISTAS.map(([k, i, n]) => { const l = k === 'raro' ? (b.raro ? [b.raro] : []) : i < 0 ? b[k] : b[k][i];
@@ -57,7 +58,7 @@ export function montar(win, { call, nomes, salvo }) {
 	function rodape() {
 		const [ruim] = ruins.keys(), msg = $('.dg-cf-msg');
 		let t = mudou() ? 'Há mudanças para salvar.' : 'Nada mudou.';
-		if (ruim) { const [k, , peso] = ruim.split('.'), l = k === 'd' ? [0, 99] : cfg.l[k], w = k === 'd' ? 1 : +peso; t = `Este número vai de ${NUM.format(l[0] / w)} a ${NUM.format(l[1] / w)}.`; }
+		if (ruim) { const [k, , peso] = ruim.split('.'), l = k === 'd' ? [0, 99] : k === 'v' ? [10, 1000] : cfg.l[k], w = k === 'd' || k === 'v' ? 1 : +peso; t = `Este número vai de ${NUM.format(l[0] / w)} a ${NUM.format(l[1] / w)}.`; }
 		msg.textContent = t;
 		msg.classList.toggle('bad', !!ruim);
 		$('[data-x=ok]').disabled = !!ruim || busy || !mudou();
@@ -90,6 +91,7 @@ export function montar(win, { call, nomes, salvo }) {
 	async function salvar() {
 		const a = JSON.parse(antes), l = Object.keys(cfg.c).filter(k => `${cfg.c[k]}` !== `${a.c[k]}`).map(k => `${k}=${cfg.c[k]}`);
 		cfg.d.forEach((d, i) => { if (d[1] !== a.d[i][1]) l.push(`dia_${d[0]}=${d[1]}`); if (d[2] !== a.d[i][2] || d[3] !== a.d[i][3]) l.push(`lim_${d[0]}=${d[2]},${d[3]}`); });
+		(cfg.v || []).forEach((v, i) => { if (v[2] !== a.v[i][2]) l.push(`vida_${v[0]}=${v[2]}`); });
 		busy = true;
 		rodape();
 		try {
@@ -102,6 +104,7 @@ export function montar(win, { call, nomes, salvo }) {
 	}
 	function padrao() {
 		if (aba === 'itens') { const id = cfg.d[sel][0]; cfg.it[id] = structuredClone(cfg.ip[id]); }
+		else if (aba === 'vida') cfg.v?.forEach(v => { v[2] = 100; });
 		else if (aba === 'dias') cfg.d.forEach(d => { d[1] = d[4]; d[2] = 2; d[3] = d[4] === 127 ? 14 : 4; });
 		else for (const k of aba === 'bau' ? [...BAU.map(x => x[0]), 'marcas'] : SOLTOS.flatMap(x => x[1].map(y => y[0]))) cfg.c[k] = [...cfg.p[k]];
 		ruins.clear();
@@ -137,6 +140,7 @@ export function montar(win, { call, nomes, salvo }) {
 		if (t.dataset.dia) { const [r, k] = t.dataset.dia.split('.').map(Number); cfg.d[r][1] = t.checked ? cfg.d[r][1] | 1 << k : cfg.d[r][1] & ~(1 << k); }
 		else if ('qual' in t.dataset) { sel = +t.value; desenha(); return; }
 		else if (t.dataset.lim) { const [r, k] = t.dataset.lim.split('.').map(Number), ok = /^\d{1,2}$/.test(t.value.trim()); if (ok) { cfg.d[r][k] = +t.value; ruins.delete(`d.${r}.${k}`); } else ruins.set(`d.${r}.${k}`, t.value); t.classList.toggle('bad', !ok); }
+		else if (t.dataset.vida) { const r = +t.dataset.vida, n = /^\d{2,4}$/.test(t.value.trim()) ? +t.value.trim() : NaN, ok = n >= 10 && n <= 1000; if (ok) { cfg.v[r][2] = n; ruins.delete(`v.${r}`); } else ruins.set(`v.${r}`, t.value); t.className = `ui-input ${!ok ? 'bad' : n !== 100 ? 'mod' : ''}`; }
 		else if (t.dataset.n) {
 			const [k, i, peso] = t.dataset.n.split('.'), v = /^\d+([.,]\d)?$/.test(t.value.trim()) ? Math.round(Number(t.value.trim().replace(',', '.')) * peso) : NaN, ok = v >= cfg.l[k][0] && v <= cfg.l[k][1];
 			if (ok) { cfg.c[k][i] = v; ruins.delete(t.dataset.n); } else ruins.set(t.dataset.n, t.value);

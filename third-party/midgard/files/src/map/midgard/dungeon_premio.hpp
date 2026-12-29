@@ -10,11 +10,12 @@
 //                          {"mat","carta","eq":[[],[],[]],"ca":[[],[]],"vis":[],"raro"}],...],
 //                    "uso":[[item,n,peso,dif]],
 //                    "p":[[id,"classe",Marca,[hoje,por dia],[semana,por semana],graus vencidos,[ms com bot],[ms sem bot],a classe é a deste personagem 0|1,baú guardado 0|1,[[peça,Marcas]]],...],
-//                    "sem":{"v":[ids vencidas],"n":quantas pede,"pego":0|1},"loja":{"eq":compras da semana,"mat"},"arm":[visuais que o Armário já tem],"tem":{item:quantos}}
+//                    "sem":{"v":[ids vencidas],"n":quantas pede,"pego":0|1},"loja":{"eq":compras da semana,"mat"},"vit":[visuais da vitrine da semana],"of":[peças em oferta na semana],"ut":[[item,quantos,preço,por semana,comprados],...],"arm":[visuais que o Armário já tem],"tem":{item:quantos}}
 //   bau <id>                -> ok|{"it":[[item,quantos,brilho 0 a 2,"reg" se entrou no Armário],...],"cheio":0|1}   entrega o que está guardado
 //   compra <item> <senha>   -> ok|{"item"}        semana <item> <senha>   -> ok|{"item","n"}
 //   pcfg                    -> ok|{"c":{chave:[números]},"p":{padrão},"l":{chave:[mín,máx]},"d":[[id,dias,por dia,por semana,dias padrão]],"it":{id:"eq0=..;..."}}   (GM 99)
-//   pcfgset <chave>=<números por vírgula>;...   -> ok|1. Chaves: NUMEROS no .cpp, dia_<id>, lim_<id> e it_<id> (o baú inteiro; vazio volta ao padrão)
+//             "v":[[id da Provação,"classe",% da vida]]
+//   pcfgset <chave>=<números por vírgula>;...   -> ok|1. Chaves: NUMEROS no .cpp, dia_<id>, lim_<id>, vida_<id da Provação> e it_<id> (o baú inteiro; vazio volta ao padrão)
 // Chances em décimos de %: 125 = 12,5%.
 //
 // Na conta: #DG_S$ (dia, semana, contas e máscara das vencidas), #DG_R<n>$ (recordes), #DG_B<n>$ (baú guardado). No personagem: DGP_S$, DGP_R$, DGP_B$ e DGP_G (graus vencidos).
@@ -44,6 +45,8 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 int32 premio_grau(const map_session_data& sd);
 /// Número do Configurar (o primeiro da chave, ou o `k`-ésimo).
 int32 premio_cfg(const char* chave, int32 k = 0);
+/// Provação: % da vida só desta (#1571), por cima do `p_vida`, que vale para todas.
+int32 premio_vida(int32 id);
 
 /// O que sai dos baús, para o Banco de itens: (item, "de onde").
 std::vector<std::pair<uint32, std::string>> premio_origens();

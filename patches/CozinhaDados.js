@@ -85,6 +85,13 @@ export const EFFECT = {
 	23604: 'ATK e MATK +30 por 30 min',
 	23607: 'dano crítico, à distância e mágico +5%, HP e SP máximos +5%, conjuração não interrompe por 30 min',
 	23612: 'FLEE +30, HIT +30, ATK +20, MATK +20 por 5 min',
+	59764: 'custo de SP -20%, recupera 2% do HP e 3% do SP a cada 10 s, golpe e onda de calor das dungeons -5% por 60 min',
+	59765: 'dano físico e mágico contra chefes e MVPs +12%, HP máximo +25% por 60 min',
+	59766: 'chance de equipamento e de visual nos baús das dungeons multiplicada por 1,35 por 60 min',
+	59767: 'ASPD +2, pós-conjuração e conjuração variável -10% por 60 min',
+	59768: 'golpe e onda de calor das dungeons -25%, dano recebido de chefes -8% por 60 min',
+	59769: 'dano em alvo com menos de 35% da vida +15%, dano crítico +10% por 60 min',
+	59770: 'dano físico e mágico contra Água, Terra, Fogo e Vento +15%, dano desses elementos recebido -10% por 60 min',
 	59801: 'dano físico e mágico +25% por 60 min',
 	59802: 'HP máximo +12%, dano recebido -5% por 60 min',
 	59803: 'recupera 1% do HP a cada 10 s por 60 min',
@@ -145,6 +152,6 @@ export const EFFECT = {
 };
 export const HOUR = new Set([12250, 12251, 12252, 12253, 12254, 12255]);
 /** Espaço de buff de cada comida e poção própria: 1 prato principal, 2 bebida, 3 sobremesa, 4 poção, 5 lanche, 6 revestimento (mesa.hpp). */
-export const SLOT = { 59801: 1, 59802: 1, 59803: 5, 59804: 2, 59805: 3, 59806: 1, 59807: 3, 59808: 5, 59809: 1, 59810: 1, 59811: 3, 59812: 1, 59813: 3, 59814: 2, 59815: 5, 59816: 5, 59827: 6, 59828: 4, 59829: 6, 59830: 4, 59831: 6, 59834: 4, 59835: 4, 59836: 6, 59837: 6, 59839: 4, 59840: 6, 59841: 4, 59843: 4, 59880: 6, 59882: 4, 59883: 3, 59884: 1, 59950: 1, 59951: 1, 59952: 1, 59953: 1, 59954: 1, 59955: 1, 59956: 1, 59957: 1, 59958: 2, 59959: 2, 59960: 2, 59961: 3, 59962: 3, 59963: 3, 59964: 1, 59965: 4, 59966: 4, 59967: 4 };
+export const SLOT = { 59764: 2, 59765: 1, 59766: 3, 59767: 4, 59768: 6, 59769: 4, 59770: 4, 59801: 1, 59802: 1, 59803: 5, 59804: 2, 59805: 3, 59806: 1, 59807: 3, 59808: 5, 59809: 1, 59810: 1, 59811: 3, 59812: 1, 59813: 3, 59814: 2, 59815: 5, 59816: 5, 59827: 6, 59828: 4, 59829: 6, 59830: 4, 59831: 6, 59834: 4, 59835: 4, 59836: 6, 59837: 6, 59839: 4, 59840: 6, 59841: 4, 59843: 4, 59880: 6, 59882: 4, 59883: 3, 59884: 1, 59950: 1, 59951: 1, 59952: 1, 59953: 1, 59954: 1, 59955: 1, 59956: 1, 59957: 1, 59958: 2, 59959: 2, 59960: 2, 59961: 3, 59962: 3, 59963: 3, 59964: 1, 59965: 4, 59966: 4, 59967: 4 };
 /** Temperos raros e os mapas de cada um, para o guia. */
 export const SPICES = [[59940, ['iz_d05_i']], [59941, ['gw_fild01', 'gw_fild02']], [59942, ['sp_rudus2', 'sp_rudus3']], [59943, ['abyss_04']], [59944, ['jor_back1', 'jor_back2', 'jor_back3']], [59945, ['jor_dun01', 'jor_dun02']], [59946, ['jor_ab01', 'jor_ab02']], [59947, ['for_dun01', 'for_dun02']], [59948, ['amicitia1', 'amicitia2']], [59949, ['ein_d02_i']]];

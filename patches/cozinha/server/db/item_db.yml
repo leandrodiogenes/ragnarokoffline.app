@@ -3,6 +3,83 @@ Header:
   Type: ITEM_DB
   Version: 3
 Body:
+  - Id: 59764
+    AegisName: Coz_Lamplight_Mead
+    Name: "Lamplight Mead"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus bUseSPrate,-20; bonus2 bRegenPercentHP,2,10000; bonus2 bRegenPercentSP,3,10000; efeito \"guarda\",5; }";
+  - Id: 59765
+    AegisName: Coz_Styx_Bouillabaisse
+    Name: "Styx Bouillabaisse"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus2 bAddClass,Class_Boss,12; bonus2 bMagicAddClass,Class_Boss,12; bonus bMaxHPrate,25; }";
+  - Id: 59766
+    AegisName: Coz_Hourglass_Honeycake
+    Name: "Hourglass Honeycake"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ efeito \"bau\",35; }";
+  - Id: 59767
+    AegisName: Alq_Stormglass_Elixir
+    Name: "Stormglass Elixir"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus bAspd,2; bonus bDelayrate,-10; bonus bVariableCastrate,-10; }";
+  - Id: 59768
+    AegisName: Alq_Stardust_Coat
+    Name: "Stardust Coat"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 6,3600,"{ efeito \"guarda\",25; bonus2 bSubClass,Class_Boss,8; }";
+  - Id: 59769
+    AegisName: Alq_Puppeteers_Draught
+    Name: "Puppeteer's Draught"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ efeito \"executa\",15; bonus bCritAtkRate,10; }";
+  - Id: 59770
+    AegisName: Alq_Prismatic_Elixir
+    Name: "Prismatic Elixir"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,3600,"{ bonus2 bAddEle,Ele_Water,15; bonus2 bMagicAddEle,Ele_Water,15; bonus2 bSubEle,Ele_Water,10; bonus2 bAddEle,Ele_Earth,15; bonus2 bMagicAddEle,Ele_Earth,15; bonus2 bSubEle,Ele_Earth,10; bonus2 bAddEle,Ele_Fire,15; bonus2 bMagicAddEle,Ele_Fire,15; bonus2 bSubEle,Ele_Fire,10; bonus2 bAddEle,Ele_Wind,15; bonus2 bMagicAddEle,Ele_Wind,15; bonus2 bSubEle,Ele_Wind,10; }";
   - Id: 59801
     AegisName: Coz_Hunter_Skewer
     Name: "Hunter Skewer"

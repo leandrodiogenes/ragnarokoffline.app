@@ -61,7 +61,7 @@
   "desc": [
    "Ovas alaranjadas, salgadas e caras.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em jor_dun01, jor_dun02.",
-   "Ingrediente de: ^777777Rgan Canapes^000000.",
+   "Ingrediente de: ^777777Rgan Canapes, Styx Bouillabaisse^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -94,7 +94,7 @@
   "desc": [
    "Flor doce de Amicitia.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em amicitia1, amicitia2.",
-   "Ingrediente de: ^777777Amicitia Pear Cider, Maple Fruit Tart, Shining Crystal Pudding, Greater Treasure Potion^000000.",
+   "Ingrediente de: ^777777Amicitia Pear Cider, Maple Fruit Tart, Shining Crystal Pudding, Lamplight Mead, Greater Treasure Potion^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -105,7 +105,7 @@
   "desc": [
    "Calda escura, com cheiro de mel e de fábrica.",
    "Tempero raro: ^0000CC1 em 400^000000 abates em ein_d02_i.",
-   "Ingrediente de: ^777777Teddy Honey Cake, Explorer Ration^000000.",
+   "Ingrediente de: ^777777Teddy Honey Cake, Explorer Ration, Hourglass Honeycake^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -127,7 +127,7 @@
   "desc": [
    "Tinta dos selos do santuário de Rachel.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em ra_san04, ra_san05.",
-   "Ingrediente de: ^777777Kingslayer Potion, Grandmaster Potion, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Kingslayer Potion, Grandmaster Potion, Philosopher's Stone, Puppeteer's Draught^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -160,7 +160,7 @@
   "desc": [
    "Orvalho colhido pelas fadas.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em ecl_fild01, spl_fild02.",
-   "Ingrediente de: ^777777Master Coat, Philosopher Elixir, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Master Coat, Philosopher Elixir, Philosopher's Stone, Stardust Coat, Prismatic Elixir^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -171,7 +171,7 @@
   "desc": [
    "Cristal de sal ainda quente do vulcão.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em mag_dun02, mag_dun03.",
-   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone, Quenching Oil, Wildheart Elixir^000000.",
+   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone, Quenching Oil, Wildheart Elixir, Prismatic Elixir^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -193,7 +193,7 @@
   "desc": [
    "Mercúrio puro, guardado pelos sábios de Barmund.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em ba_lib, ba_pw01.",
-   "Ingrediente de: ^777777Twin Elixir, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Twin Elixir, Philosopher's Stone, Stormglass Elixir^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -549,7 +549,7 @@
   "desc": [
    "^0000CCCusto de SP -15%, recupera 2% do SP a cada 10 s por 60 min.^000000",
    "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
-   "Ingrediente de: ^777777Wind Leaf Smoothie^000000.",
+   "Ingrediente de: ^777777Wind Leaf Smoothie, Lamplight Mead^000000.",
    "Vale também para os seus personagens no mapa que estão com o espaço livre.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
@@ -587,6 +587,7 @@
   "desc": [
    "^0000CCChance de equipamento e de visual nos baús das dungeons multiplicada por 1,2 por 60 min.^000000",
    "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Ingrediente de: ^777777Hourglass Honeycake^000000.",
    "Vale também para os seus personagens no mapa que estão com o espaço livre.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
@@ -599,6 +600,42 @@
   "desc": [
    "^0000CCHP máximo +30%, golpe e onda de calor das dungeons -10% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Ingrediente de: ^777777Styx Bouillabaisse^000000.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59764,
+  "nome": "Lamplight Mead",
+  "arte": "인트요리03",
+  "desc": [
+   "^0000CCCusto de SP -20%, recupera 2% do HP e 3% do SP a cada 10 s, golpe e onda de calor das dungeons -5% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59765,
+  "nome": "Styx Bouillabaisse",
+  "arte": "바탈요리03",
+  "desc": [
+   "^0000CCDano físico e mágico contra chefes e MVPs +12%, HP máximo +25% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59766,
+  "nome": "Hourglass Honeycake",
+  "arte": "벌꿀팬케이크",
+  "desc": [
+   "^0000CCChance de equipamento e de visual nos baús das dungeons multiplicada por 1,35 por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
@@ -810,6 +847,7 @@
   "desc": [
    "^0000CCGolpe e onda de calor das dungeons -15% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Ingrediente de: ^777777Stardust Coat^000000.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",
    "^0000CCPeso:^000000 1"
   ]
@@ -820,6 +858,53 @@
   "arte": "농축샐러마인즙",
   "desc": [
    "^0000CCDano físico e mágico contra chefes e MVPs +15% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59767,
+  "nome": "Stormglass Elixir",
+  "arte": "마법의호리병",
+  "desc": [
+   "^0000CCASPD +2, pós-conjuração e conjuração variável -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59768,
+  "nome": "Stardust Coat",
+  "arte": "레지스트_지",
+  "desc": [
+   "^0000CCGolpe e onda de calor das dungeons -25%, dano recebido de chefes -8% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700revestimento^000000: um por vez.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59769,
+  "nome": "Puppeteer's Draught",
+  "arte": "비타타500",
+  "desc": [
+   "^0000CCDano em alvo com menos de 35% da vida +15%, dano crítico +10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "Vale também para os seus personagens no mapa que estão com o espaço livre.",
+   "Morrer tira 5 min do efeito. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59770,
+  "nome": "Prismatic Elixir",
+  "arte": "무지갯빛루비",
+  "desc": [
+   "^0000CCDano físico e mágico contra Água, Terra, Fogo e Vento +15%, dano desses elementos recebido -10% por 60 min.^000000",
    "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
    "Vale também para os seus personagens no mapa que estão com o espaço livre.",
    "Morrer tira 5 min do efeito. Sair do jogo não tira.",

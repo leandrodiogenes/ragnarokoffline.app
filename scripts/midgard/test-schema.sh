@@ -310,7 +310,18 @@ for f in "${extra[@]}"; do
   n="mgtx_$(basename "$f")"
   slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n && echo 'npc: npc/test/$n' >> /rathena/conf/import/map_conf.txt" < "$f"
 done
-slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
+# MGT_LUTAS="90008,91005": só estas lutas das dungeons próprias; o resto do autoteste roda igual
+# MGT_LAB="91005.0,91005.4": só o laboratório das Provações (a classe e o Auto Caça de verdade), com o relógio adiantado do relogio.c
+PRE=""
+if [ -n "${MGT_LAB:-}" ]; then
+  slim exec -i midgard-build sh -c 'cat > /tmp/relogio$0.c && gcc -shared -fPIC -O2 -o /tmp/relogio$0.so /tmp/relogio$0.c' "${MGT_SUFIXO:-}" < "$HERE/relogio.c"
+  SO=$(mktemp)
+  for _ in 1 2 3 4 5; do slim exec midgard-build cat "/tmp/relogio${MGT_SUFIXO:-}.so" > "$SO"; [ "$(stat -c %s "$SO")" -gt 8000 ] && break; sleep 1; done   # o exec às vezes volta vazio
+  for _ in 1 2 3 4 5; do slim exec -i "$MAPC" sh -c 'cat > /tmp/relogio.so' < "$SO"; slim exec "$MAPC" sh -c 'test $(stat -c %s /tmp/relogio.so) -gt 8000' && break; sleep 1; done
+  rm -f "$SO"
+  PRE="LD_PRELOAD=/tmp/relogio.so MGT_LAB='$MGT_LAB'"
+fi
+slim exec "$MAPC" sh -c "cd /rathena && MGT_LUTAS='${MGT_LUTAS:-}' $PRE timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo \"rc=\$?\"" | tail -1
 # O log inteiro vem para o PC e tudo é lido da cópia: o exec às vezes volta vazio, e vazio passava por "sem erros" (#1282).
 LOG="$(mktemp)"; RAW="$(mktemp)"
 pull /tmp/map.log "$RAW" && sed 's/\x1b\[[0-9;]*m//g' "$RAW" > "$LOG"; rm -f "$RAW"

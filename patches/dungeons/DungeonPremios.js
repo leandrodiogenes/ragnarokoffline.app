@@ -15,7 +15,8 @@ import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 export let pr = null;
 export const DIFS = ['Normal', 'Difícil', 'Pesadelo'], GRAUS = ['I', 'II', 'III', 'IV', 'V'], DIAS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const SEAL = 59878, PASSE = 59879, CORACAO = 59870, MINUTO = 59881;
-const OFICIO = { 59871: 'Ferreiro', 59872: 'Cozinha', 59873: 'Alquimia', 59874: 'Tecelão', 59875: 'Alquimia', 59876: 'Ferreiro', 59877: 'Cozinha' };
+const OFICIO = { 59871: 'Ferreiro', 59872: 'Cozinha', 59873: 'Alquimia', 59874: 'Tecelão', 59875: 'Alquimia', 59876: 'Ferreiro', 59877: 'Cozinha',
+	59700: 'Cozinha', 59701: 'Ferreiro', 59702: 'Ferreiro', 59703: 'Alquimia', 59704: 'Alquimia', 59705: 'Alquimia', 59706: 'Cozinha', 59707: 'Ferreiro', 59708: 'Cozinha', 59709: 'Alquimia' };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const pc = n => `${(n / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const dec = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -87,38 +88,76 @@ export function pecas(d) {
 
 // ---------------------------------------------------------------- loja e baú da semana
 const venceu = id => { const r = linha(id)?.[4] || []; return r[2] ? 2 : r[1] ? 1 : r[0] ? 0 : -1; };
-const ABAS = [['eq', 'Equipamento'], ['vis', 'Visuais'], ['mat', 'Materiais']];
-/** Tudo o que a loja e o baú da semana oferecem: [item, dungeon, nível que precisa vencer (-1 = nenhum), tipo]. */
+const ABAS = [['eq', 'Equipamento'], ['vis', 'Visuais'], ['mat', 'Materiais']], LOJA = [['vit', 'Vitrine'], ...ABAS, ['ut', 'Úteis']];
+/** Tudo o que a loja e o baú da semana oferecem: [item, dungeon, nível que precisa vencer (-1 = nenhum), pode, tipo, id da dungeon]. */
 function ofertas(tipo, nomes) {
 	const l = [];
 	for (const x of pr.d) {
 		const b = x[6];
-		if (tipo === 'eq') b.eq.forEach((ids, t) => ids.forEach(id => l.push([id, nomes(x[0]), t, venceu(x[0]) >= t, 'eq'])));
-		if (tipo === 'vis') { b.vis.forEach(id => l.push([id, nomes(x[0]), -1, true, 'vis'])); if (b.raro) l.push([b.raro, nomes(x[0]), 2, venceu(x[0]) >= 2, 'raro']); }
-		if (tipo === 'mat') l.push([b.mat, nomes(x[0]), -1, true, 'mat']);
+		if (tipo === 'eq') b.eq.forEach((ids, t) => ids.forEach(id => l.push([id, nomes(x[0]), t, venceu(x[0]) >= t, 'eq', x[0]])));
+		if (tipo === 'vis') { b.vis.forEach(id => l.push([id, nomes(x[0]), -1, true, 'vis', x[0]])); if (b.raro) l.push([b.raro, nomes(x[0]), 2, venceu(x[0]) >= 2, 'raro', x[0]]); }
+		if (tipo === 'mat') l.push([b.mat, nomes(x[0]), -1, true, 'mat', x[0]]);
 	}
 	return l;
 }
-const cartao = ([id, de, t, ok, tipo], botao, prefs) => (tipo === 'vis' || tipo === 'raro'
-	? `<div class="dgp-loja-vis">${visual(id, esc(de), { raro: tipo === 'raro', apagado: !ok })}${botao}</div>`
-	: `<div class="dgp-it dgp-buy ${ok ? '' : 'dim'}">${slot(id)}<span class="tx"><b class="cut">${esc(nome(id))}</b><span class="cut sm">${ok ? `${esc(de)}${t >= 0 ? `, peça ${DIFS[t]}` : ''} ${tenho(id)}` : `Vença ${esc(de)} no ${DIFS[t]}`}</span></span>${botao}</div>`);
-const topo = (titulo, sub, aba, prefs, extra) => `<div class="dgp-bar"><h4>${titulo}</h4><span class="ui-seg">${ABAS.map(([k, n]) => `<button data-aba="${k}" class="${k === aba ? 'on' : ''}">${n}</button>`).join('')}</span>${aba === 'vis' ? `<button class="ui-chip dgp-falta ${prefs.falta ? 'on' : ''}">Só os que não tenho</button>` : ''}<span class="sm cut">${sub}</span><span class="grow"></span>${extra}</div>`;
+const cartao = ([id, de, t, ok, tipo], botao) => (tipo === 'vis' || tipo === 'raro' || tipo === 'vit'
+	? `<div class="dgp-loja-vis">${visual(id, esc(de), { raro: tipo !== 'vis', apagado: !ok })}${botao}</div>`
+	: `<div class="dgp-it dgp-buy ${ok ? '' : 'dim'}">${slot(id)}<span class="tx"><b class="cut" title="${esc(nome(id))}">${esc(nome(id))}</b><span class="cut sm" title="${ok ? esc(de) : `Vença ${esc(de)} no ${DIFS[t]}`}">${ok ? tenho(id) || (tipo === 'mat' ? esc(de) : 'ainda não tem') : `vença no ${DIFS[t]}`}</span></span>${botao}</div>`);
+const topo = (titulo, sub, aba, prefs, extra, abas = ABAS) => `<div class="dgp-bar"><h4>${titulo}</h4><span class="ui-seg">${abas.map(([k, n]) => `<button data-aba="${k}" class="${k === aba ? 'on' : ''}">${n}</button>`).join('')}</span><span class="sm cut">${sub}</span><span class="grow"></span>${extra}</div>`;
+
+// ---- loja (#1659): vitrine da semana, equipamento e visuais por dungeon, materiais por ofício e os úteis
+/** O que cada útil faz, em poucas palavras. */
+const SERVE = { 59881: 'a primeira queda do grupo não gasta um reviver', 59880: 'golpes e ondas das dungeons -15%', 59882: 'dano contra chefes +15%', 59883: 'baús: peça e visual x 1,2', 59768: 'golpes e ondas das dungeons -25%', 59766: 'baús: peça e visual x 1,35',
+	7621: 'levanta quem caiu', 6635: 'protege a peça no refino', 55005: 'caixa de equipamento T6', 59922: 'peça de visual ou carta à sorte', 59870: 'peças da faixa Apelão, no Ferreiro', 59879: 'abre uma dungeon fechada, uma vez' };
+const oferta = id => pr.of?.includes(id);
+const precoDe = x => (x[4] === 'eq' ? (oferta(x[0]) ? Math.max(1, Math.floor(pr.c.preco[x[2]] * (100 - pr.c.oferta[0]) / 100)) : pr.c.preco[x[2]]) : x[4] === 'vit' ? pr.c.preco_vit[0] : x[4] === 'raro' ? pr.c.preco_vis[1] : x[4] === 'vis' ? pr.c.preco_vis[0] : pr.c.preco_mat[0]);
+const acabou = t => (t === 'eq' ? pr.loja.eq >= pr.c.loja_eq[0] : t === 'mat' ? pr.loja.mat >= pr.c.loja_mat[0] : false);
+/** O botão com o preço; desligado, o motivo fica no title. */
+function compra(id, preco, pode, porque, antes = 0) {
+	const falta = preco - pr.seals, off = !pode || falta > 0;
+	return `<button class="ui-btn sm dgl-preco ${off ? '' : 'pri'}" data-compra="${id}" ${off ? 'disabled' : ''} title="${!pode ? porque : falta > 0 ? `Custa ${preco} Seals; faltam ${falta}` : `Comprar por ${preco} Seals`}">${antes ? `<s>${antes}</s>` : ''}<b>${preco}</b><i></i></button>`;
+}
+const botao = x => { const p = precoDe(x), vis = /vis|raro|vit/.test(x[4]); return compra(x[0], p, x[3] && !acabou(x[4]) && !(vis && noArmario(x[0])), !x[3] ? `Vença ${x[1]} no ${DIFS[x[2]]} primeiro` : vis && noArmario(x[0]) ? 'Já está no seu Armário' : 'O limite desta semana acabou', x[4] === 'eq' && p < pr.c.preco[x[2]] ? pr.c.preco[x[2]] : 0); };
+const secao = (titulo, detalhe, corpo, id = 0) => `<section class="dgl-sec"><header>${id ? `<span class="dg-face" data-rosto="${id}"></span>` : ''}<b class="cut">${esc(titulo)}</b><small class="cut">${detalhe}</small></header>${corpo}</section>`;
+const prazo = () => { const d = Math.floor(pr.seg / 86400), h = Math.floor(pr.seg % 86400 / 3600); return d ? `${d} ${d > 1 ? 'dias' : 'dia'}` : `${h} h`; };
+const nivelTag = id => { const v = venceu(id); return v < 0 ? 'ainda não venceu' : `venceu no ${DIFS[v]}`; };
+const VER = {
+	vit(prefs, nomes) {
+		const eq = ofertas('eq', nomes).filter(x => oferta(x[0]));
+		return secao('Só nesta semana', `cinco visuais que não saem em baú nenhum; trocam em ${prazo()}`, `<div class="dgl-vit">${pr.vit.map(id => cartao([id, 'só na loja', -1, true, 'vit'], botao([id, '', -1, true, 'vit']))).join('')}</div>`)
+			+ secao(`Peças com ${pr.c.oferta[0]}% de desconto`, `${pr.loja.eq} de ${pr.c.loja_eq[0]} equipamentos comprados nesta semana`, `<div class="dgp-g3">${eq.map(x => cartao(x, botao(x))).join('')}</div>`)
+			+ secao('Para levar na próxima luta', 'os mais usados; a lista inteira está em Úteis', `<div class="dgp-g2">${pr.ut.slice(0, 6).map(util).join('')}</div>`);
+	},
+	eq(prefs, nomes) {
+		const l = ofertas('eq', nomes).filter(x => (!prefs.falta || !pr.tem[x[0]]) && (!prefs.posso || (x[3] && precoDe(x) <= pr.seals)));
+		return pr.d.map(d => { const m = l.filter(x => x[5] === d[0]); return m.length ? secao(nomes(d[0]), nivelTag(d[0]), `<div class="dgl-tres">${[0, 1, 2].map(t => `<div><small class="dgl-nv">${DIFS[t]}</small>${m.filter(x => x[2] === t).map(x => cartao(x, botao(x))).join('') || '<span class="dgl-nada"></span>'}</div>`).join('')}</div>`, d[0]) : ''; }).join('');
+	},
+	vis(prefs, nomes) {
+		const l = ofertas('vis', nomes).filter(x => (!prefs.falta || !noArmario(x[0])) && (!prefs.posso || (x[3] && precoDe(x) <= pr.seals)));
+		return pr.d.map(d => { const m = l.filter(x => x[5] === d[0]), todos = [...d[6].vis, d[6].raro].filter(Boolean); return m.length ? secao(nomes(d[0]), `${todos.filter(noArmario).length} de ${todos.length} no Armário`, `<div class="dgp-vg loja">${m.map(x => cartao(x, botao(x))).join('')}</div>`, d[0]) : ''; }).join('');
+	},
+	mat(prefs, nomes) {
+		const l = ofertas('mat', nomes).filter(x => !prefs.posso || precoDe(x) <= pr.seals);
+		return ['Ferreiro', 'Cozinha', 'Alquimia', 'Tecelão'].map(o => { const m = l.filter(x => OFICIO[x[0]] === o); return m.length ? secao(o, 'material dos baús', `<div class="dgp-g2">${m.map(x => cartao(x, botao(x))).join('')}</div>`) : ''; }).join('');
+	},
+	ut: prefs => secao('Úteis', `cada um tem o seu limite; zera em ${prazo()}`, `<div class="dgp-g2">${pr.ut.filter(x => !prefs.posso || x[2] <= pr.seals).map(util).join('')}</div>`),
+};
+function util([id, n, preco, limite, ja]) {
+	return `<div class="dgp-it dgp-buy dgl-util ${ja >= limite ? 'dim' : ''}">${slot(id, n)}<span class="tx"><b class="cut" title="${esc(nome(id))}">${esc(nome(id))}</b><span class="cut sm" title="${esc(SERVE[id] || '')}">${esc(SERVE[id] || '')}</span></span><small class="num" title="Compras nesta semana">${ja}/${limite}</small>${compra(id, preco, ja < limite, 'O limite desta semana acabou')}</div>`;
+}
 export function loja(prefs, nomes) {
-	const c = pr.c, aba = prefs.aba, sub = { eq: `${pr.loja.eq} de ${c.loja_eq[0]} nesta semana`, vis: 'sem limite', mat: `${pr.loja.mat} de ${c.loja_mat[0]} nesta semana` }[aba];
-	const preco = x => (x[4] === 'eq' ? c.preco[x[2]] : x[4] === 'raro' ? c.preco_vis[1] : x[4] === 'vis' ? c.preco_vis[0] : c.preco_mat[0]);
-	const fim = { eq: pr.loja.eq >= c.loja_eq[0], mat: pr.loja.mat >= c.loja_mat[0] };
-	const bt = (id, p, off, why) => `<button class="ui-btn sm" data-compra="${id}" data-preco="${p}" ${off ? 'disabled' : ''} title="${why}">${p} Seals</button>`;
-	const l = ofertas(aba, nomes).filter(x => aba !== 'vis' || !prefs.falta || !noArmario(x[0]));
-	const passe = aba === 'mat' ? cartao([PASSE, 'abre uma dungeon fechada, uma vez', -1, true, 'mat'], bt(PASSE, c.preco_passe[0], pr.seals < c.preco_passe[0], 'Gasto ao entrar'), prefs) : '';
-	return `<div class="dgp-pane">${topo('Loja', sub, aba, prefs, `<span class="dgp-seals num"><b>${pr.seals}</b> Seals</span>`)}<div class="scroll"><div class="${aba === 'vis' ? 'dgp-vg loja' : 'dgp-g2'}">${l.map(x => cartao(x, bt(x[0], preco(x), !x[3] || fim[x[4]] || pr.seals < preco(x) || (/vis|raro/.test(x[4]) && noArmario(x[0])),
-		!x[3] ? 'Vença essa dungeon nesta dificuldade primeiro' : fim[x[4]] ? 'O limite desta semana acabou' : pr.seals < preco(x) ? `Faltam ${preco(x) - pr.seals} Seals` : 'Comprar'), prefs)).join('')}${passe || (l.length ? '' : '<div class="ui-empty">Você já tem todos os visuais das dungeons.</div>')}</div></div></div>
-	<div class="dg-foot"><span class="dg-why">A peça da loja vem sem afixos; a do baú, com. Carta e Nightmare Heart não vendem aqui.</span><button class="ui-btn lg dg-go" data-lado="">Voltar para a dungeon</button></div>`;
+	const aba = VER[prefs.aba] && pr.vit ? prefs.aba : 'eq', sub = { vit: '', eq: `${pr.loja.eq} de ${pr.c.loja_eq[0]} nesta semana`, vis: 'sem limite', mat: `${pr.loja.mat} de ${pr.c.loja_mat[0]} nesta semana`, ut: '' }[aba], filtra = aba === 'eq' || aba === 'vis';
+	const corpo = VER[aba](prefs, nomes);
+	return `<div class="dgp-pane">${topo('Loja', sub, aba, prefs, `<span class="dgl-saldo" title="Dungeon Seals, na mochila e na Kafra">${slot(SEAL)}<span><b class="num">${pr.seals.toLocaleString('pt-BR')}</b><small>Seals</small></span></span>`, LOJA)}
+	<div class="dgl-filtros"><button class="ui-chip dgp-posso ${prefs.posso ? 'on' : ''}" ${aba === 'vit' ? 'disabled' : ''} title="Mostra só o que cabe nos seus Seals">Dá para comprar</button><button class="ui-chip dgp-falta ${prefs.falta ? 'on' : ''}" ${filtra ? '' : 'disabled'}>Só os que não tenho</button></div>
+	<div class="scroll">${corpo || `<div class="ui-empty">${prefs.posso ? 'Nada aqui cabe nos seus Seals com esse filtro.' : 'Você já tem tudo o que há aqui.'}</div>`}</div></div>
+	<div class="dg-foot"><span class="dg-why">A peça da loja vem sem afixos; a do baú, com. Carta não vende aqui.</span><button class="ui-btn lg dg-go" data-lado="">Voltar para a dungeon</button></div>`;
 }
 export function semana(prefs, nomes) {
-	const s = pr.sem, n = Math.min(s.n, s.v.length), ok = n >= s.n && !s.pego, aba = prefs.aba;
+	const s = pr.sem, n = Math.min(s.n, s.v.length), ok = n >= s.n && !s.pego, aba = ABAS.some(x => x[0] === prefs.aba) ? prefs.aba : 'eq';
 	const l = ofertas(aba, nomes).filter(x => x[4] !== 'raro' && (aba !== 'vis' || !prefs.falta || !noArmario(x[0])));
 	return `<div class="dgp-pane"><div class="dgp-sem">${Array.from({ length: s.n }, (_x, i) => (s.v[i] ? `<div class="ok"><b class="cut">${esc(nomes(s.v[i]))}</b><span class="sm">vencida</span></div>` : '<div>falta uma</div>')).join('')}</div>
-	${topo('Baú da semana', 'escolha um prêmio', aba, prefs, '')}<div class="scroll"><div class="${aba === 'vis' ? 'dgp-vg loja' : 'dgp-g2'}">${l.map(x => cartao(x, `<button class="ui-btn sm" data-escolhe="${x[0]}" ${ok && x[3] ? '' : 'disabled'}>Escolher${aba === 'mat' ? ` ${pr.c.semana_mat[0]}` : ''}</button>`, prefs)).join('') || '<div class="ui-empty">Você já tem todos os visuais das dungeons.</div>'}</div></div></div>
+	${topo('Baú da semana', 'escolha um prêmio', aba, prefs, `<button class="ui-chip dgp-falta ${prefs.falta ? 'on' : ''}" ${aba === 'vis' ? '' : 'disabled'}>Só os que não tenho</button>`)}<div class="scroll"><div class="${aba === 'vis' ? 'dgp-vg loja' : 'dgp-g2'}">${l.map(x => cartao(x, `<button class="ui-btn sm" data-escolhe="${x[0]}" ${ok && x[3] ? '' : 'disabled'}>Escolher${aba === 'mat' ? ` ${pr.c.semana_mat[0]}` : ''}</button>`)).join('') || '<div class="ui-empty">Você já tem todos os visuais das dungeons.</div>'}</div></div></div>
 	<div class="dg-foot"><span class="ui-tag dg-now ${s.pego ? '' : ok ? 'ok' : 'warn'}">${s.pego ? 'Já escolhido' : ok ? 'Pode escolher' : `${n} de ${s.n}`}</span><span class="dg-why">${s.pego ? 'O próximo abre na segunda.' : `Vença ${s.n} dungeons diferentes até domingo. Vem também 1 Dungeon Pass.`}</span><button class="ui-btn lg dg-go" data-lado="">Voltar para a dungeon</button></div>`;
 }
 

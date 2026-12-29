@@ -13,6 +13,7 @@
 #include <common/socket.hpp>
 extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include <iterator>
+#include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sstream>
@@ -96,6 +97,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "dungeon_premio.hpp"
 #include "dungeon_premio_dados.hpp"
 #include "dungeon_proprias.hpp"
+#include "dungeon_rank.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
 #include "lootfiltro.hpp"
@@ -145,7 +147,246 @@ int32 left() {
 
 }  // namespace
 
+/// Laboratório das Provações (#1570): a classe de verdade, com a árvore inteira, as peças da própria Provação e o Auto Caça de verdade (o que o "Sugerir pela classe" monta),
+/// jogando a luta de verdade. O relógio do processo é adiantado por um clock_gettime próprio (LD_PRELOAD, scripts/midgard/relogio.c): cinco minutos de luta em segundos.
+///   MGT_LAB="91005.0,91005.4" bash scripts/midgard/test-schema.sh      (Provação.grau, de 0 a 4; só isto roda)
+static void laboratorio(const char* quais) {
+	long long* rel = static_cast<long long*>(dlsym(RTLD_DEFAULT, "mgt_ms"));
+	if (rel == nullptr) {
+		ShowInfo("MGT lab: sem o relogio (LD_PRELOAD)\n");
+		return;
+	}
+	// arma na mão, atributos principais (dois em 130, dois traços em 100): 0 força, 1 agilidade, 2 vitalidade, 3 inteligência, 4 destreza, 5 sorte; traços: 0 pow 1 sta 2 wis 3 spl 4 con 5 crt
+	struct Cl { int32 id, job; int32 a, b, t, u; uint32 opt; };
+	static const Cl CL[] = { { 91001, JOB_WINDHAWK, 4, 1, 4, 0, OPTION_FALCON }, { 91002, JOB_SKY_EMPEROR, 0, 1, 0, 4, 0 }, { 91003, JOB_CARDINAL, 3, 4, 3, 4, 0 }, { 91004, JOB_ARCH_MAGE, 3, 4, 3, 4, 0 },
+		{ 91005, JOB_NIGHT_WATCH, 4, 1, 4, 0, 0 }, { 91006, JOB_SHINKIRO, 0, 4, 0, 4, 0 }, { 91007, JOB_BIOLO, 0, 4, 0, 4, 0 }, { 91008, JOB_TROUBADOUR, 4, 1, 4, 0, 0 }, { 91009, JOB_SHADOW_CROSS, 0, 1, 0, 5, 0 },
+		{ 91010, JOB_INQUISITOR, 0, 4, 0, 4, 0 }, { 91011, JOB_DRAGON_KNIGHT, 0, 4, 0, 4, OPTION_DRAGON1 }, { 91012, JOB_IMPERIAL_GUARD, 0, 4, 0, 4, OPTION_RIDING }, { 91013, JOB_MEISTER, 0, 4, 0, 4, OPTION_MADOGEAR },
+		{ 91014, JOB_ABYSS_CHASER, 4, 1, 4, 0, 0 }, { 91015, JOB_ELEMENTAL_MASTER, 3, 4, 3, 4, 0 }, { 91016, JOB_SOUL_ASCETIC, 3, 4, 3, 4, 0 }, { 91017, JOB_SPIRIT_HANDLER, 0, 4, 0, 4, 0 }, { 91018, JOB_HYPER_NOVICE, 3, 4, 3, 4, 0 } };
+	*rel = 1;   // liga também o rastro de queda do relogio.c
+	gettick_nocache();
+	int32 serie = 0;
+	for (const midgard::s_prova& pv : midgard::PROVAS)
+		for (int32 grau = 0; grau < 5; ++grau) {
+			if (strstr(quais, (std::to_string(pv.id) + "." + std::to_string(grau)).c_str()) == nullptr)
+				continue;
+			const Cl* cl = std::find_if(std::begin(CL), std::end(CL), [&](const Cl& c) { return c.id == pv.id; });
+			map_session_data* p = new map_session_data();
+			p->status.account_id = 2000100 + serie;
+			p->status.char_id = 151100 + serie++;
+			safestrncpy(p->status.name, "Laboratorio", NAME_LENGTH);
+			p->status.base_level = 260;
+			p->status.job_level = 55;
+			p->status.class_ = static_cast<int16>(cl->job);
+			p->class_ = pc_jobid2mapid(cl->job);
+			p->status.sex = SEX_MALE;
+			p->vars_ok = true;
+			p->group = player_group_db.find(0);
+			p->regs.vars = i64db_alloc(DB_OPT_BASE);
+			p->type = BL_PC;
+			p->id = p->status.account_id;
+			p->max_weight = 1000000;
+			p->status.inventory_slots = MAX_INVENTORY;
+			p->vd.look[LOOK_BASE] = cl->job;
+			std::fill(std::begin(p->equip_index), std::end(p->equip_index), static_cast<int16>(-1));
+			unit_dataset(p);
+			p->state.active = p->state.pc_loaded = true;
+			auto& st = p->status;
+			st.str = st.agi = st.vit = st.int_ = st.dex = st.luk = 100;
+			const auto sobe = [&](int32 k) { (k == 0 ? st.str : k == 1 ? st.agi : k == 2 ? st.vit : k == 3 ? st.int_ : k == 4 ? st.dex : st.luk) = 130; };
+			sobe(cl->a);
+			sobe(cl->b);
+			st.pow = st.sta = st.wis = st.spl = st.con = st.crt = 20;
+			const auto traco = [&](int32 k) { (k == 0 ? st.pow : k == 1 ? st.sta : k == 2 ? st.wis : k == 3 ? st.spl : k == 4 ? st.con : st.crt) = 100; };
+			traco(cl->t);
+			traco(cl->u);
+			if (const auto arv = skill_tree_db.find(static_cast<uint16>(cl->job)); arv != nullptr)
+				for (const auto& [id, e] : arv->skills)
+					if (const uint16 k = skill_get_index(id); k != 0) {
+						st.skill[k].id = id;
+						st.skill[k].lv = static_cast<uint8>(e->max_lv);
+						st.skill[k].flag = SKILL_FLAG_PERMANENT;
+					}
+			p->sc.option |= cl->opt;
+			ShowInfo("MGT lab %d.%d: montando %s\n", pv.id, grau, pv.classe);
+			p->regen.sregen = &p->sregen;   // o login faz isto e o que vem abaixo
+			p->regen.ssregen = &p->ssregen;
+			p->canlog_tick = gettick();
+			p->rental_timer = p->followtimer = p->invincible_timer = p->npc_timer_id = p->pvp_timer = p->expiration_tid = p->autotrade_tid = p->respawn_tid = p->tid_queue_active = INVALID_TIMER;
+			std::fill(std::begin(p->spirit_timer), std::end(p->spirit_timer), INVALID_TIMER);
+			std::fill(std::begin(p->eventtimer), std::end(p->eventtimer), INVALID_TIMER);
+			p->m = map_mapname2mapid("prontera");
+			p->x = p->y = 150;
+			map_addiddb(p);
+			int32 vaga = 0;
+			const auto poe = [&](uint32 id, int32 n, int32 refino) {
+				item& it = p->inventory.u.items_inventory[vaga];
+				it = {};
+				it.id = vaga + 1;
+				it.nameid = id;
+				it.amount = static_cast<int16>(n);
+				it.identify = 1;
+				it.refine = static_cast<char>(refino);
+				p->inventory_data[vaga] = item_db.find(id).get();
+				return vaga++;
+			};
+			// munição e gastos: o Auto Caça escolhe
+			for (const uint32 id : { 1750u, 1773u, 13200u, 13221u, 13203u, 13250u, 13255u, 18000u, 715u, 716u, 717u, 523u, 1010u, 7135u, 7136u, 7137u, 7139u, 6144u, 6128u, 6186u, 6146u, 6360u, 6361u, 6362u, 6363u, 7521u, 7522u, 7523u, 7524u, 678u, 12333u, 6210u, 6211u, 6212u, 25727u, 1061u, 1093u, 7940u, 1000202u, 1000203u, 1000204u, 1000205u, 1000206u, 1000278u, 1000563u })
+				if (item_db.exists(id))
+					poe(id, 5000, 0);
+			// conjunto: as peças da Provação (a primeira arma que servir), refino 10 na arma e 9 no resto
+			std::string veste;
+			bool arma = false;
+			for (const auto& [id, n] : pv.pecas) {
+				const auto d = item_db.find(id);
+				if (d == nullptr || (d->type == IT_WEAPON && (arma || id == 510038)))   // o Abyss Chaser do laboratório joga de arco
+					continue;
+				const int32 i = poe(id, 1, d->type == IT_WEAPON ? 10 : 9);
+				const bool ok = pc_equipitem(p, static_cast<int16>(i), d->equip);
+				arma = arma || (ok && d->type == IT_WEAPON);
+				veste += " " + std::to_string(id) + (ok ? "" : "(nao vestiu)");
+			}
+			for (int32 i = 0; i < vaga; ++i)   // a primeira munição que a arma aceita
+				if (const auto d = item_db.find(p->inventory.u.items_inventory[i].nameid); d != nullptr && d->type == IT_AMMO && pc_equipitem(p, static_cast<int16>(i), d->equip)) {
+					veste += " municao " + std::to_string(d->nameid);
+					break;
+				}
+			ShowInfo("MGT lab vestido%s\n", veste.c_str());
+			status_calc_pc(p, static_cast<uint8>(SCO_FIRST | SCO_FORCE));
+			ShowInfo("MGT lab atributos ok\n");
+			status_data& bs = p->battle_status;
+			const int16 m = midgard::motor_teste(*p, pv.id, grau);
+			int32 ex = 0, ey = 0;
+			for (const auto& d : midgard::DUNGEON_PROPRIAS)
+				if (d.id == pv.id)
+					sscanf(strstr(d.texto, "entra=") + 6, "%d,%d", &ex, &ey);
+			p->m = m;
+			p->x = static_cast<int16>(ex);
+			p->y = static_cast<int16>(ey);
+			map_addblock(p);
+			map_getmapdata(m)->users = 1;
+			instance_addusers(map_getmapdata(m)->instance_id);   // senão ela fecha por estar vazia
+			ShowInfo("MGT lab elemento do golpe %d, arma %d\n", bs.rhw.ele, p->status.weapon);
+			p->status.hp = bs.hp = bs.max_hp;
+			p->status.sp = bs.sp = bs.max_sp;
+			p->status.ap = bs.ap = 0;
+			p->weight = 20000;   // gastar munição tira peso
+			ShowInfo("MGT lab no mapa\n");
+			// o Sugerir pela classe vira a configuração do bot
+			const std::string sug = autocaca_test_sugerir(p, false, false);
+			const auto lista = [&](const char* k) {
+				std::string o;
+				size_t i = sug.find(std::string("\"") + k + "\":[");
+				if (i == std::string::npos)
+					return o;
+				for (i += strlen(k) + 4; i < sug.size() && sug[i] != ']'; ++i) {   // [[1,2],[3,4]] -> 1:2|3:4
+					for (; i < sug.size() && sug[i] != ']'; ++i)
+						if (sug[i] == ',')
+							o += o.empty() || o.back() == '|' ? "" : ":";
+						else if (sug[i] != '[')
+							o += sug[i];
+					o += "|";
+				}
+				if (!o.empty())
+					o.pop_back();
+				return o;
+			};
+			const std::string sk = lista("sk"), sup = lista("sup");
+			int32 rev = 0;   // cada gravação sobe a revisão
+			for (const std::string& t : { "modo=" + std::string(sug.compare(0, 9, "{\"modo\":2") == 0 ? "2" : "1"), "sk=" + sk, "sup=" + sup })
+				autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(rev++) + " " + t).c_str());
+			if (autocaca_rotation(p).empty())
+				ShowInfo("MGT lab: a configuracao nao entrou: %s\n", midgard::ui_last_reply.substr(0, 200).c_str());
+			autocaca_test_begin(p, 1002, {}, true);
+			autocaca_test_want(p, {});
+			const t_tick ini = gettick_nocache();
+			int64 agora = ini, poc = 0;
+			int32 mortes = 0, seg = 0;
+			bool caido = false;
+			uint32 antes_hp = bs.max_hp;
+			std::map<std::string, int32> faz;
+			std::string ultimo;
+			int32 mudou = 0;
+			std::string etapas;
+			int32 et = -1, estado = 0;
+			for (int32 n = 0; n < 1300 * 20; ++n) {
+				*rel += 50;
+				agora = gettick_nocache();
+				do_timer(agora);
+				if (n % 4 != 0)
+					continue;
+				midgard::motor_passo(m, agora);
+				const midgard::s_motor_visto v = midgard::motor_ver(m);
+				if (v.etapa != et) {
+					et = v.etapa;
+					etapas += std::to_string((agora - ini) / 1000) + " ";
+				}
+				estado = v.estado;
+				if (bs.hp + bs.max_hp / 5 < antes_hp || (pc_isdead(p) && !caido))   // golpe grande: o que era, e o que ele fazia
+					ShowInfo("MGT lab %d.%d golpe %d%% -> %d%% aos %d s, etapa %d, aviso %s, %d areas, em %d,%d: %s\n", pv.id, grau, static_cast<int32>(antes_hp * 100LL / bs.max_hp), static_cast<int32>(bs.hp * 100LL / bs.max_hp),
+						static_cast<int32>((agora - ini) / 1000), v.etapa, v.aviso.c_str(), v.areas, p->x, p->y, autocaca_test_placar(p).c_str());
+				antes_hp = bs.hp;
+				if (pc_isdead(p) != caido) {   // caiu ou foi levantado (a dungeon conta e levanta sozinha)
+					caido = !caido;
+					mortes += caido;
+				}
+				if (v.estado > 2)
+					break;
+				if (n % 8 == 0 && !caido && bs.hp < bs.max_hp / 100 * 85) {   // poção: 6% a cada meio segundo
+					poc += bs.max_hp / 100 * 6;
+					status_heal(p, bs.max_hp / 100 * 6, 0, 1);
+				}
+				bs.sp = bs.max_sp;
+				const std::string pl = autocaca_test_placar(p);
+				++faz[pl.substr(pl.rfind('|') + 1)];
+				if (pl != ultimo && mudou++ < 40)
+					ShowInfo("MGT lab passo %d ms em %d,%d hp %u de %u, mapa %d (%d), peso %d de %d, morto %d: %s\n", static_cast<int32>(agora - ini), p->x, p->y, bs.hp, bs.max_hp, p->m, m, p->weight, p->max_weight, pc_isdead(p), pl.c_str());
+				ultimo = pl;
+				if (pl.empty() && !caido) {   // caiu e foi levantado: no jogo, o grupo religa o bot
+					autocaca_test_begin(p, 1002, {}, true);
+					autocaca_test_want(p, {});
+				}
+				seg = static_cast<int32>((agora - ini) / 1000);
+				if (n % 1200 >= 400 && n % 1200 < 440 && grau == 0 && strstr(quais, "olha") != nullptr) {   // MGT_LAB="olha 91012.0": o passo a passo de dois segundos por minuto
+					const block_list* al = map_id2bl(std::atoi(pl.c_str() + pl.find('|') + 1));
+					ShowInfo("MGT lab olha %d,%d vai %d,%d anda %d canmove %d velocidade %d areas %d alvo %d,%d conjura %d: %s\n", p->x, p->y, p->ud.to_x, p->ud.to_y, p->ud.walktimer != INVALID_TIMER, static_cast<int32>(DIFF_TICK(p->ud.canmove_tick, agora)),
+						bs.speed, v.areas, al != nullptr ? al->x : 0, al != nullptr ? al->y : 0, p->ud.skilltimer != INVALID_TIMER, pl.c_str());
+				}
+				if (n % 1200 == 400 && !unit_can_move(p)) {   // preso no lugar: diz por qual efeito
+					std::string o;
+					for (const auto& [t, e] : p->sc)
+						if (const auto db = status_db.find(t); db != nullptr && (db->state[SCS_NOMOVE] || db->state[SCS_NOMOVECOND]))
+							o += " " + std::to_string(t) + "(habilidade " + std::to_string(db->skill_id) + ")";
+					ShowInfo("MGT lab %d.%d nao anda: canmove %d, efeitos%s\n", pv.id, grau, static_cast<int32>(DIFF_TICK(p->ud.canmove_tick, agora)), o.c_str());
+				}
+				if (n % 1200 == 0)
+					ShowInfo("MGT lab %d.%d %d s etapa %d em %d,%d hp %d%% ap %d chefe %lld: %s\n", pv.id, grau, seg, et, p->x, p->y, static_cast<int32>(bs.hp * 100LL / bs.max_hp), bs.ap, static_cast<long long>(v.total), pl.c_str());
+			}
+			std::vector<std::pair<int32, std::string>> top;
+			for (const auto& [k, q] : faz) top.emplace_back(q, k);
+			std::sort(top.rbegin(), top.rend());
+			std::string mais;
+			for (size_t i = 0; i < top.size() && i < 5; ++i) mais += top[i].second + " " + std::to_string(top[i].first * 100 / std::max<int32>(1, seg * 5)) + "%; ";
+			const midgard::s_motor_visto v = midgard::motor_ver(m);
+			ShowInfo("MGT lab fim %d %s grau %d: estado %d em %d s, etapa %d, resta %lld, mortes %d, pocao %lld%% da vida, etapas %s, hp %u, atk %d/%d matk %d patk %d smatk %d, veste%s, faz %s, sk %s, sup %s\n", pv.id, pv.classe, grau + 1, estado, seg, et,
+				static_cast<long long>(v.total), mortes, static_cast<long long>(poc * 100 / std::max<uint32>(1, bs.max_hp)), etapas.c_str(), bs.max_hp, bs.batk, bs.rhw.atk2, bs.matk_max, bs.patk, bs.smatk, veste.c_str(), mais.c_str(), sk.c_str(), sup.c_str());
+			autocaca_test_end(p);
+			unit_stop_walking(p, USW_NONE);
+			unit_stop_attack(p);
+			if (p->ud.skilltimer != INVALID_TIMER)
+				unit_skillcastcancel(p, 0);
+			skill_clear_unitgroup(p);
+			if (estado >= 0)   // a dungeon pode ter fechado sozinha
+				map_delblock(p);
+			map_deliddb(p);
+			midgard::motor_fecha(m);
+		}
+}
+
 void midgard_selftest() {
+	if (const char* l = std::getenv("MGT_LAB"); l != nullptr && *l != 0) {
+		laboratorio(l);
+		return;
+	}
 	sd = new map_session_data();
 	sd->status.account_id = 2000001;
 	sd->status.char_id = 150999;
@@ -1644,6 +1885,8 @@ void midgard_selftest() {
 			for (const item& it : sd->inventory.u.items_inventory)
 				com += (it.nameid == 490466 || it.nameid == 470306) && it.option[0].id != 0;
 			// Loja
+			midgard::set_config_str("dungeon", "pr_loja_eq", "1", "teste");
+			midgard::set_config_str("dungeon", "pr_oferta", "0", "teste");
 			fill({ { 59878, 100 } });
 			const bool sem_vencer = dg("compra", "490466 a1").rfind("err|Ven", 0) == 0 && bag(59878) == 100;
 			vence(90001, 1);
@@ -1656,6 +1899,54 @@ void midgard_selftest() {
 				sem += it.nameid == 420174 && it.option[0].id == 0;
 			ShowInfo("MGT premio loja: afixos %d sem vencer %d comprou %d uma so %d caro %d visual %d limpa %d\n", com, sem_vencer, comprou, uma, caro, visual, sem);
 			check("premio: a peca do bau vem com afixos, a da loja sem; a loja pede a dificuldade vencida e tem limite", com == 2 && sem_vencer && comprou && uma && caro && visual && sem == 1);
+			{   // Úteis com limite por semana, a vitrine que muda na segunda, as ofertas e a estreia (#1648, #1659)
+				pc_setregistry_str(sd, reg("#DG_U$"), "");
+				fill({ { 59878, 400 } });
+				const auto& u = midgard::UTEIS[0];
+				int32 deu = 0;
+				for (int32 k = 0; k <= u.semana; ++k)
+					deu += dg("compra", std::to_string(u.item) + " u" + std::to_string(k)).rfind("ok|", 0) == 0;
+				const bool limite = deu == u.semana && tem("err|") && bag(u.item) == u.semana * u.n && bag(59878) == 400 - u.semana * u.preco;
+				dg("premios", "");
+				const std::string vit = out.substr(out.find("\"vit\":["), 60), of = out.substr(out.find("\"of\":["), 40);
+				const bool conta = tem("\"ut\":[[" + std::to_string(u.item) + "," + std::to_string(u.n) + "," + std::to_string(u.preco) + "," + std::to_string(u.semana) + "," + std::to_string(u.semana) + "]");
+				const uint32 da_vez = static_cast<uint32>(std::atoi(vit.c_str() + 7));
+				const bool vitrine = dg("compra", std::to_string(da_vez) + " v1").rfind("ok|", 0) == 0 && tem("\"reg\":1");
+				midgard::premio_dia_teste(seg + 14);
+				dg("premios", "");
+				const bool outra = !tem(vit.substr(0, vit.find(']')));
+				const std::string r1 = dg("compra", std::to_string(da_vez) + " v2"), r2 = dg("compra", std::to_string(u.item) + " u9");
+				ShowInfo("MGT premio loja semana seguinte: outra %d %s %s\n", outra, r1.c_str(), r2.c_str());
+				const bool troca = outra && r1.rfind("err|", 0) == 0 && r2.rfind("ok|", 0) == 0;
+				const bool aberta = midgard::premio_fechada(90008).empty() && midgard::premio_fechada(90011).empty();
+				midgard::premio_dia_teste(midgard::ESTREIA_FIM + 1);
+				const bool acaba = !midgard::premio_fechada(90008).empty() || !midgard::premio_fechada(90011).empty() || !midgard::premio_fechada(90009).empty();
+				ShowInfo("MGT premio loja nova: limite %d conta %d vitrine %u %d troca %d estreia %d %d %s %s\n", limite, conta, da_vez, vitrine, troca, aberta, acaba, vit.c_str(), of.c_str());
+				check("premio: uteis tem limite por semana, a vitrine troca e a estreia abre as novas todos os dias", limite && conta && vitrine && troca && aberta && acaba);
+				midgard::premio_dia_teste(seg);
+				Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + std::to_string(da_vez)).c_str());
+				midgard::set_config_str("dungeon", "pr_loja_eq", "", "teste");
+				midgard::set_config_str("dungeon", "pr_oferta", "", "teste");
+				pc_setregistry_str(sd, reg("#DG_U$"), "");
+			}
+			{   // Ranking (#1647): grupo e solo separados, posição pelo tempo, e os totais de cada um
+				using P = midgard::s_rank_pj;
+				const std::vector<P> dupla = { P{ 11, "A'na", 4060, 260, 0, 1, 900, 50 }, P{ 12, "Beto", 4066, 250, 2, 3, 100, 20 } }, um_so = { P{ 11, "A'na", 4060, 261, 0, 0, 500, 70 } };
+				const auto r1 = midgard::rank_grava(90001, 1, false, false, 300000, dupla), r2 = midgard::rank_grava(90001, 1, false, false, 200000, dupla), r3 = midgard::rank_grava(90001, 1, false, false, 250000, dupla), r4 = midgard::rank_grava(90001, 1, false, false, 400000, um_so);
+				dg("rank", "quadro");
+				ShowInfo("MGT rank %d/%d %d/%d %d/%d %d/%d %s\n", r1.first, r1.second, r2.first, r2.second, r3.first, r3.second, r4.first, r4.second, out.c_str());
+				const bool quadro = out == "ok|{\"q\":[[90001,1,3,200000,\"A'na, Beto\",1,400000,\"A'na\"]],\"n\":4}";
+				dg("rank", "lista g 0 -1 tempo");
+				const bool grupo = tem("ok|{\"l\":[[2,90001,1,0,0,2,200000,1000,2,50,4,") && tem("[[\"A'na\",4060,260,900,0,50,1],[\"Beto\",4066,250,100,2,20,3]]]") && std::count(out.begin(), out.end(), '\'') == 3;
+				dg("rank", "lista s 90001 1 dps");
+				const bool solo = tem("[[4,90001,1,0,0,1,400000,500,0,70,0,") && std::count(out.begin(), out.end(), '\'') == 1;
+				dg("rank", "pessoas");
+				ShowInfo("MGT rank pessoas %s\n", out.c_str());
+				const bool pessoas = tem("[[11,\"A'na\",4060,261,4,1,3,3200,5,70,0,4],[12,\"Beto\",4066,250,3,0,0,300,1,20,6,0]]") || tem("[11,\"A'na\",4060,261,4,1,3,3200,");
+				check("rank: posicao, grupo e solo separados, quadro e totais por personagem", r1 == std::pair<int32, int32>{ 1, 1 } && r2 == std::pair<int32, int32>{ 1, 2 } && r3 == std::pair<int32, int32>{ 2, 3 } && r4 == std::pair<int32, int32>{ 1, 1 } && quadro && grupo && solo && pessoas && dg("rank", "lista x 0 0 tempo").rfind("err|", 0) == 0);
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_dungeon_vitoria`");
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_dungeon_vitoria_pj`");
+			}
 			// Baú da semana: 4 dungeons diferentes, uma escolha, e o passe
 			limpa();
 			fill({});
@@ -1722,6 +2013,8 @@ void midgard_selftest() {
 			midgard::tecelao_ui(0, sd, "652 fazer 480408 0 b2");
 			const bool lendario = has("ok|{\"item\":480408") && bag(480408) == 1 && bag(59885) == 0;
 			ShowInfo("MGT premio oficios: lista %d suit %u cardinal %u osso %d teceu %d lendario %d\n", na_lista, pede[59894], pede[490525], osso, teceu, lendario);
+			midgard::ferreiro_ui(0, sd, "653 catalogo");
+			check("premio: o Ferreiro tem as reliquias e as pecas das Provacoes novas", has("[59720,5,1,0,59700,\"Rel%C3%ADquias%20das%20dungeons\",24]") && has("[59750,4,1,0,59730,") && has("[59777,4,1,0,59741,"));
 			check("premio: Ferreiro e Tecelao usam o material das dungeons", na_lista && pede[59894] == 5989030 && pede[490525] == 5989208 && osso >= 10 && teceu && lendario);
 			// O Banco sabe de onde vem
 			int32 origens = 0;
@@ -7521,6 +7814,7 @@ void midgard_selftest() {
 		}
 		midgard::set_config_int("dungeon", "bot_ms", 600, "teste");
 		struct Fim { int32 estado = -1, etapa = -1, grandes = 0, mortes = 0, agua = 0, seg = 0, frio = 0, coracao = 0, longe = 0; std::map<std::string, int32> viu, feriu; std::vector<int32> etapas; };
+		const char* so = std::getenv("MGT_LUTAS");   // "90008,91005": só estas (o contêiner passa a variável)
 		const auto joga = [&](int32 id, int32 dif, bool bot, int64 dps, int32 limite) {
 			Fim r;
 			const int16 m = midgard::motor_teste(*sd, id, dif);
@@ -7563,7 +7857,7 @@ void midgard_selftest() {
 					}
 					r.agua += perdeu == 20000;   // água e barreira: 20% por segundo
 					if (perdeu >= 26000) {   // golpe grande: o aviso de antes do tique diz qual
-						r.grandes += v.aviso != "chegou";
+						r.grandes += v.aviso != "chegou" && v0.aviso != "cobrir";   // cobrir o portão dói mesmo: é o trabalho
 						++r.feriu[v0.aviso.empty() ? antes.empty() ? "chao" : antes : v0.aviso];
 					}
 					p->battle_status.hp = 100000;
@@ -7575,6 +7869,16 @@ void midgard_selftest() {
 					antes.clear();
 				if (v.estado != 2)
 					break;
+				if (so != nullptr && *so != 0 && n % 250 == 249) {   // rodada só de algumas lutas: mostra onde cada um está
+					std::string l;
+					for (map_session_data* p : gente) l += " p" + std::to_string(p->x) + "." + std::to_string(p->y);
+					s_mapiterator* i2 = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+					for (block_list* bl = mapit_first(i2); mapit_exists(i2); bl = mapit_next(i2))
+						if (bl->m == m && l.size() < 400)
+							l += " " + std::to_string(BL_CAST(BL_MOB, bl)->mob_id) + "@" + std::to_string(bl->x) + "." + std::to_string(bl->y) + (midgard::dungeon_alvo(*BL_CAST(BL_MOB, bl)) ? "" : "-") + (status_isdead(*bl) ? "+" : "");
+					mapit_free(i2);
+					ShowInfo("MGT passo %d dif %d %d s etapa %d %s:%s\n", id, dif, static_cast<int32>((t - ini) / 1000), v.etapa, v.aviso.c_str(), l.c_str());
+				}
 				std::vector<mob_data*> mobs;
 				s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
 				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
@@ -7582,6 +7886,14 @@ void midgard_selftest() {
 						mobs.push_back(BL_CAST(BL_MOB, bl));
 				mapit_free(it);
 				for (mob_data* md : mobs) {   // os temporizadores de andar não correm aqui: anda à mão
+					if (md->ud.walktimer == INVALID_TIMER && (md->status.mode & MD_CANMOVE) && (md->status.mode & MD_AGGRESSIVE) && id != 90007 && id != 90004) {   // a IA do monstro não corre aqui: vai até o mais perto
+						map_session_data* q = nullptr;
+						for (map_session_data* p : gente)
+							if (q == nullptr || distance_bl(p, md) < distance_bl(q, md))
+								q = p;
+						if (distance_bl(q, md) > 2 && distance_bl(q, md) <= 14)
+							unit_walktobl(md, q, 2, 0);
+					}
 					if (md->ud.walktimer == INVALID_TIMER)
 						continue;
 					float& f = folego[md->id];
@@ -7607,8 +7919,23 @@ void midgard_selftest() {
 						const int32 alcance = i == 1 ? 2 : 9;   // o segundo é corpo a corpo
 						if (midgard::dungeon_bot(*p, x, y, alvo, alcance, &cam) != midgard::DBOT_ANDAR) {
 							cam.clear();
-							if (alvo != nullptr)
-								midgard::dungeon_caminho(*p, alvo->x, alvo->y, alcance, cam);
+							if (alvo != nullptr && !midgard::dungeon_caminho(*p, alvo->x, alvo->y, alcance, cam) && distance_bl(p, alvo) > 14) {
+								cam.clear();   // longe demais para a busca do motor: no jogo, quem leva é a rota do Auto Caça
+								const auto perto = [](int32 d) { return std::clamp(d, -10, 10); };
+								walkpath_data w{};
+								int16 tx = static_cast<int16>(p->x + perto(alvo->x - p->x)), ty = static_cast<int16>(p->y + perto(alvo->y - p->y));
+								bool vai = path_search(&w, m, p->x, p->y, tx, ty, 0, CELL_CHKNOPASS);
+								for (int32 k = 0; k < 24 && !vai; ++k) {   // parede no meio: outro ponto por perto que chegue mais perto dele
+									tx = static_cast<int16>(p->x + rnd() % 21 - 10);
+									ty = static_cast<int16>(p->y + rnd() % 21 - 10);
+									vai = distance_xy(tx, ty, alvo->x, alvo->y) < distance_bl(p, alvo) && path_search(&w, m, p->x, p->y, tx, ty, 0, CELL_CHKNOPASS);
+								}
+								if (vai && midgard::dungeon_livre(*p, tx, ty)) {
+									int16 a = p->x, b = p->y;
+									for (int32 k = 0; k < w.path_len; ++k)
+										cam.emplace_back(a = static_cast<int16>(a + dirx[w.path[k]]), b = static_cast<int16>(b + diry[w.path[k]]));
+								}
+							}
 						}
 						float& f = folego[p->id];
 						f = std::min(f + 200.f / p->battle_status.speed, 3.f);
@@ -7634,9 +7961,14 @@ void midgard_selftest() {
 			return r;
 		};
 		const auto conta = [](const std::map<std::string, int32>& l) { std::string o; for (const auto& [k, n] : l) o += k + "=" + std::to_string(n) + " "; return o; };
-		const std::map<int32, std::vector<const char*>> MEC = { { 90002, { "grade" } }, { 90003, { "ponteiro", "hora", "grade" } }, { 90004, { "polar", "bomba", "juntas" } }, { 90005, { "partilha", "bomba" } }, { 90006, { "xadrez", "salvos" } }, { 90007, { "puxao", "salvos" } } };
+		const std::map<int32, std::vector<const char*>> MEC = { { 90002, { "grade" } }, { 90003, { "ponteiro", "hora", "grade" } }, { 90004, { "polar", "bomba", "juntas" } }, { 90005, { "partilha", "bomba" } }, { 90006, { "xadrez", "salvos" } }, { 90007, { "puxao", "salvos" } },
+			{ 90008, { "bomba" } }, { 90009, { "polar", "copias", "sequencia", "investida" } }, { 90010, {} }, { 90011, { "raio", "grade" } }, { 90012, { "sequencia", "salvos", "partilha" } },
+			{ 90013, { "chao", "puxao" } }, { 90014, { "ampulheta", "salvos", "ponteiro" } }, { 90015, { "partilha" } }, { 90016, { "muralha", "salvos" } }, { 90017, { "terreno", "puxao" } } };
+		const auto quer = [so](int32 id) { return so == nullptr || *so == 0 || strstr(so, std::to_string(id).c_str()) != nullptr; };
 		for (const auto& [id, mecs] : MEC)
 			for (const int32 dif : { 0, 2 }) {
+				if (!quer(id))
+					continue;
 				Fim f = joga(id, dif, true, dif == 0 ? 475000000 : 700000000, 1500);
 				for (int32 n = 0; n < 2 && id == 90005 && dif == 2 && f.estado == 4; ++n) {   // no Pesadelo a flor cai em 1 de cada 20 lutas, sem defeito (#1475)
 					ShowInfo("MGT motor: 90005 dif 2 perdida na etapa %d, de novo\n", f.etapa);
@@ -7656,8 +7988,11 @@ void midgard_selftest() {
 		{   // Provações (#1533): um personagem só, do grau I e do V, com o bot; o dano é o de um personagem fraco e o de um forte
 			const std::vector<map_session_data*> todos = gente;
 			gente = { sd };
-			for (const int32 id : { 91001, 91002, 91003, 91004 })
+			for (const auto& pv : midgard::PROVAS)
 				for (const int32 grau : { 0, 4 }) {
+					const int32 id = pv.id;
+					if (!quer(id))
+						continue;
 					const Fim f = joga(id, grau, true, grau == 0 ? 2500000 : id == 91003 ? 120000000 : 300000000, 1600);
 					std::string et;
 					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
@@ -7667,9 +8002,12 @@ void midgard_selftest() {
 			gente = todos;
 		}
 		for (const auto& [id, mecs] : MEC) {   // parados: as mecânicas acertam de verdade
+			if (!quer(id))
+				continue;
 			const Fim f = joga(id, 0, false, 475000000, 500);
 			ShowInfo("MGT motor: %d parados: estado %d etapa %d, agua %d, %s, viu %s\n", id, f.estado, f.etapa, f.agua, conta(f.feriu).c_str(), conta(f.viu).c_str());
-			check(("motor: " + std::to_string(id) + ", parado apanha").c_str(), id == 90007 ? f.etapa == 0 && f.agua >= 30 : f.grandes >= 6);   // na fuga, quem não corre fica na água e não passa
+			// parado, ninguém sai do lugar: na escolta e no domínio a etapa nem anda
+			check(("motor: " + std::to_string(id) + ", parado apanha").c_str(), id == 90007 ? f.etapa == 0 && f.agua >= 30 : id == 90008 || id == 90015 || id == 90010 ? f.estado != 3 : f.grandes >= 6);   // na fuga, quem não corre fica na água e não passa
 		}
 		for (map_session_data* p : gente)
 			map_deliddb(p);

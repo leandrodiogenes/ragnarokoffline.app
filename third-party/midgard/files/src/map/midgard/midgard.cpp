@@ -1145,6 +1145,20 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`principal`, `chave`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 64, "Dungeons proprias: ranking das vitorias", {   // dungeon_rank.hpp (#1647)
+			"CREATE TABLE IF NOT EXISTS `midgard_dungeon_vitoria` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `dungeon` int NOT NULL, `dif` tinyint NOT NULL, `prova` tinyint NOT NULL, `mao` tinyint NOT NULL, `gente` tinyint NOT NULL,"
+			" `ms` int NOT NULL, `dano` bigint NOT NULL, `mortes` int NOT NULL, `maior` bigint NOT NULL, `sofreu` int NOT NULL, `at` bigint NOT NULL,"
+			" PRIMARY KEY (`id`), KEY `lugar` (`dungeon`, `dif`, `ms`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_dungeon_vitoria_pj` ("
+			" `vitoria` int unsigned NOT NULL, `char_id` int unsigned NOT NULL,"
+			" `nome` varchar(30) NOT NULL, `classe` int NOT NULL, `nivel` int NOT NULL,"
+			" `dano` bigint NOT NULL, `mortes` int NOT NULL, `maior` bigint NOT NULL, `sofreu` int NOT NULL, `mvp` tinyint NOT NULL,"
+			" PRIMARY KEY (`vitoria`, `char_id`), KEY `char_id` (`char_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		} },
 	};
 	return steps;
 }

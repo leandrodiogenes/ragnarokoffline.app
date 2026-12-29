@@ -1,6 +1,6 @@
 /** Assuntos do "Como funciona" do Ferreiro (WinGuide). Os números vêm da configuração do servidor. */
 import G from 'UI/Components/UiTheme/WinGuide.js';
-import { APELAO, FAIXA, FORTE, MEDIO, PROVA } from './Ferreiro.js';
+import { APELAO, FAIXA, FORTE, MEDIO, PROVA, RELIQUIA } from './Ferreiro.js';
 import { fmt, horas, tag } from './FerreiroTela.js';
 
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;
@@ -28,7 +28,8 @@ export function topics(F) {
 			+ G.p('Você ganha EXP ao coletar lingote e ao fazer peça. Como regra, dois sets de uma faixa abrem a seguinte.')
 			+ G.p(`${FAIXA[FORTE]} e ${FAIXA[APELAO]} pedem também material das dungeons, e ${FAIXA[APELAO]} pede o raro do Pesadelo.`)
 			+ G.p('O material sai no baú das dungeons nossas: Ashen Throne para Yorscalp e Constelação, Bone Gambit para Gaebolg e Dim Glacier.')
-			+ G.p(`<b>${FAIXA[PROVA]}</b>: peças de uma classe só, feitas com a Marca que o personagem ganha na Provação dela. Não pedem nível de Ferreiro.`) },
+			+ G.p(`<b>${FAIXA[PROVA]}</b>: peças de uma classe só, feitas com a Marca que o personagem ganha na Provação dela. Não pedem nível de Ferreiro.`)
+			+ G.p(`<b>${FAIXA[RELIQUIA]}</b>: uma peça única para cada dungeon nova, feita com o material do baú dela. Servem em qualquer classe.`) },
 		{ id: 'visuais', icon: '👒', name: 'E os visuais?', html: () => G.lead('Chapéus e capas saíram daqui: agora são do <b>Tecelão</b>, com tecidos de fios raros.') + G.p('Ele fica perto do ferreiro, e a janela dele abre pelo ícone na tela.') },
 	];
 }

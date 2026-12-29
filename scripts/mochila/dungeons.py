@@ -11,7 +11,7 @@ import shutil
 from selo import add_after
 
 FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js',
-         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js', 'DungeonPremios.js', 'DungeonPremiosConfig.js')
+         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js', 'DungeonPremios.js', 'DungeonPremiosConfig.js', 'DungeonRank.js')
 # Monstros das dungeons próprias (mob_db_nativo.yml): o desenho de cada um. dg_* vem de patches/dungeons/client-data/sprite/monster.
 MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA',
         30910: 'dg_frost_queen', 30911: 'dg_frost_knight', 30912: 'dg_ice_shard', 30913: 'dg_frost_wraith',
@@ -20,7 +20,21 @@ MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904
         30940: 'dg_warlord', 30941: 'dg_flame_knight', 30942: 'dg_magma_wolf', 30943: 'dg_grove_heart',
         30950: 'dg_bone_lady', 30951: 'dg_bone_pawn', 30952: 'dg_bone_rook',
         30960: 'dg_siren', 30961: 'dg_drowned', 30962: 'dg_abyss_angler',
-        30970: 'GARM', 30971: 'RANDGRIS', 30972: 'FALLINGBISHOP', 30973: 'MAGALETA', 30974: 'WRAITH_DEAD', 30975: 'DEATHWORD', 30976: 'GARM_BABY', 30977: 'SKOGUL', 30978: 'RIDEWORD'}
+        30970: 'GARM', 30971: 'RANDGRIS', 30972: 'FALLINGBISHOP', 30973: 'MAGALETA', 30974: 'WRAITH_DEAD', 30975: 'DEATHWORD', 30976: 'GARM_BABY', 30977: 'SKOGUL', 30978: 'RIDEWORD',
+        30979: 'DRAKE', 30980: 'PIRATE_SKEL', 30981: 'MARIONETTE', 30982: 'INCANTATION_SAMURAI', 30983: 'INCANTATION_SAMURAI', 30984: 'KHALITZBURG',
+        30985: 'LADY_TANEE', 30986: 'PETAL', 30987: 'BACSOJIN', 30988: 'SOHEE', 30989: 'LORD_OF_DEATH', 30990: 'RAYDRIC',
+        30991: 'ATROCE', 30992: 'WOOTAN_FIGHTER', 30993: 'STONE_SHOOTER', 30994: 'DETALE', 30995: 'NIGHTMARE', 30996: 'KNIGHT_OF_WINDSTORM',
+        30997: 'BIGFOOT', 30998: 'BARRICADE', 30963: 'RSX_0806', 30964: 'DIMIK', 30965: 'VENATU', 30966: 'APOCALIPS',
+        30967: 'DIMIK', 30968: 'DOPPELGANGER', 30969: 'KHALITZBURG', 30953: 'AMON_RA', 30954: 'ANUBIS', 30955: 'MOONLIGHT',
+        30956: 'NINE_TAIL', 30957: 'EDDGA', 30958: 'TURTLE_GENERAL', 30959: 'TAO_GUNKA', 30944: 'WHISPER', 30945: 'BAPHOMET',
+        30946: 'DEVILING', 30947: 'STONE_SHOOTER', 30800: 'dg_unlit_king', 30801: 'dg_lamplighter', 30802: 'dg_hollow_flame', 30803: 'dg_chainbound',
+        30804: 'dg_umbra', 30810: 'dg_mask_fury', 30811: 'dg_mask_greed', 30812: 'dg_mask_patience', 30813: 'dg_mask_hunger', 30814: 'dg_mask_vanity',
+        30815: 'dg_mask_lies', 30816: 'dg_mask_grief', 30817: 'dg_mask_sloth', 30818: 'dg_mask_nameless', 30819: 'dg_clock_spider', 30820: 'dg_mine_heart',
+        30821: 'dg_buried_miner', 30822: 'dg_ore_golem', 30830: 'dg_living_storm', 30831: 'dg_thunder_sentry', 30832: 'dg_static_bat', 30840: 'dg_marionette',
+        30841: 'dg_living_card', 30842: 'MARIONETTE', 30850: 'dg_fallen_star', 30851: 'dg_void_orb', 30852: 'dg_umbra', 30860: 'dg_hour_keeper',
+        30861: 'dg_sand_serpent', 30862: 'dg_dune_warden', 30863: 'BIG_BEN', 30870: 'dg_deposed_king', 30871: 'dg_oathbound', 30872: 'dg_banneret',
+        30880: 'dg_ferryman', 30881: 'dg_deck_revenant', 30882: 'dg_frost_wraith', 30890: 'dg_serpent_fire', 30891: 'dg_serpent_water', 30892: 'dg_serpent_wind',
+        30893: 'dg_serpent_earth', 30894: 'dg_fourfold'}
 
 
 GUARD = 'Dungeons (#1418)'

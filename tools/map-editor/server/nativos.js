@@ -24,7 +24,9 @@ const MAX_COPIAS = 30;
 /** Mapas que outras partes do jogo usam pelo nome: podem ser editados e trocados, nunca removidos. */
 export const FIXOS = { arpg_hub: 'a cidade ARPG Hub e o Campo de Treino usam', cell_game: 'a Arena de MVPs das Caçadas usa', hw_town: 'o evento de Halloween usa', demonspace: 'a dungeon Ashen Throne usa',
 	dg_frost: 'a dungeon Frozen Requiem usa', dg_clock: 'a dungeon Clockwork Verdict usa', dg_twins: 'a dungeon Dawn and Dusk usa',
-	dg_grove: 'a dungeon Heart of the Grove usa', dg_chess: 'a dungeon Bone Gambit usa', dg_core: 'a dungeon The Drowned Core usa' };
+	dg_grove: 'a dungeon Heart of the Grove usa', dg_chess: 'a dungeon Bone Gambit usa', dg_core: 'a dungeon The Drowned Core usa',
+	dg_lantern: 'a dungeon The Last Lantern usa', dg_nine: 'a dungeon Nine Masks usa', dg_vein: 'a dungeon The Hollow Vein usa', dg_storm: 'a dungeon Vigil of Storms usa', dg_stage: 'a dungeon The Final Act usa',
+	dg_star: 'a dungeon Edge of the Fallen Star usa', dg_sand: 'a dungeon The Unspent Hour usa', dg_ember: 'a dungeon The Ember Front usa', dg_ferry: 'a dungeon The Ferryman\'s Toll usa', dg_prism: 'a dungeon The Fourfold Crown usa' };
 
 /** O mapa de um projeto jogo:<mapa>, ou null se é um mod. */
 export function mapaDe(mod) {

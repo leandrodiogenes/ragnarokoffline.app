@@ -30,6 +30,10 @@ export const EFFECT = {
 	59880: 'golpe e onda de calor das dungeons -15% por 60 min',
 	59881: 'na mochila: a primeira queda numa dungeon em grupo não gasta um reviver',
 	59882: 'dano físico e mágico contra chefes e MVPs +15% por 60 min',
+	59767: 'ASPD +2, pós-conjuração e conjuração variável -10% por 60 min',
+	59768: 'golpe e onda de calor das dungeons -25%, dano recebido de chefes -8% por 60 min',
+	59769: 'dano em alvo com menos de 35% da vida +15%, dano crítico +10% por 60 min',
+	59770: 'dano físico e mágico contra Água, Terra, Fogo e Vento +15%, dano desses elementos recebido -10% por 60 min',
 };
 export const HINT = {
 	59825: 'No lugar da White e da Condensed White: cresce com o seu HP.',
@@ -62,6 +66,10 @@ export const HINT = {
 	59880: 'Antes de subir de dificuldade numa dungeon nossa.',
 	59881: 'Um por luta, gasto sozinho.',
 	59882: 'Para o chefe cair antes de o tempo acabar.',
+	59767: 'Quem repete a mesma habilidade o tempo todo.',
+	59768: 'Para o Pesadelo.',
+	59769: 'Para a última parte do chefe.',
+	59770: 'Mapa ou chefe de um dos quatro elementos.',
 };
 /** Reagentes próprios da Alquimia e os mapas de cada um, para o guia. */
 export const REAGENTS = [[59817, ['lhz_dun02', 'lhz_dun03', 'lhz_dun04']], [59818, ['ra_san04', 'ra_san05']], [59819, ['c_tower2_', 'c_tower3_']], [59820, ['moc_fild21', 'moc_fild22']], [59821, ['ecl_fild01', 'spl_fild02']], [59822, ['mag_dun02', 'mag_dun03']], [59823, ['odin_tem02', 'odin_tem03']], [59824, ['ba_lib', 'ba_pw01']]];

@@ -177,7 +177,7 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 .dg-cf-msg.bad { color: var(--ui-bad); }
 
 /* prêmios das nossas (DungeonPremios.js) */
-.dg-lados { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dg-lados { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dg-lado { justify-content: center; height: 34px; font-variant-numeric: tabular-nums; }
 .dg-cab { height: 28px; display: flex; align-items: center; padding: 0 10px; background: var(--ui-tile); border-bottom: 1px solid var(--ui-line); color: var(--ui-tx-2); font-weight: 600; font-size: calc(var(--ui-fs) - 1px); }
 .dim { opacity: .42; }
@@ -213,6 +213,39 @@ h4 > small { font-weight: 400; color: var(--ui-tx-3); font-size: calc(var(--ui-f
 .dgp-loja-vis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; } .dgp-loja-vis .ui-btn { justify-content: center; }
 .dgp-buy .ui-btn { width: 96px; justify-content: center; flex: none; }
 .dgp-falta { width: 146px; justify-content: center; margin-left: 8px; } h4 .dgp-falta { height: 24px; font-weight: 400; vertical-align: middle; }
+/* loja (#1659): seções com cabeçalho; o preço fica sempre no mesmo lugar */
+.dgl-saldo { display: flex; align-items: center; gap: 8px; flex: none; } .dgl-saldo > span:last-child { min-width: 62px; line-height: 1.1; } .dgl-saldo b { display: block; font-size: calc(var(--ui-fs) + 4px); color: var(--ui-gold); } .dgl-saldo small { color: var(--ui-tx-3); }
+.dgl-filtros { flex: none; display: flex; gap: 8px; padding-bottom: 10px; } .dgl-filtros .ui-chip { width: 150px; margin: 0; justify-content: center; }
+.dgl-sec { margin-bottom: 18px; } .dgl-sec > header { display: flex; align-items: center; gap: 10px; height: 38px; margin-bottom: 8px; border-bottom: 1px solid var(--ui-line); } .dgl-sec > header b { font-size: calc(var(--ui-fs) + 1px); color: var(--ui-tx); } .dgl-sec > header small { color: var(--ui-tx-3); }
+.dgl-sec > header .dg-face { width: 34px; height: 34px; border-radius: 6px; }
+.dgl-tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; } .dgl-tres > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .dgl-nv { color: var(--ui-tx-3); } .dgl-nada { height: 60px; border: 1px dashed var(--ui-line); border-radius: 8px; }
+.dgl-vit { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+/* o preço: número e a moedinha dos Seals (o ponto dourado do saldo); nome do item em até duas linhas */
+.dgp-buy .dgl-preco, .dgl-preco { width: 76px; justify-content: center; flex: none; gap: 5px; padding: 0 4px; font-variant-numeric: tabular-nums; } .dgl-preco s { opacity: .6; font-weight: 400; } .dgl-preco i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; opacity: .75; }
+.dgl-sec .dgp-buy { height: 60px; } .dgl-sec .dgp-buy .tx b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; } .dgl-sec .dgp-buy .tx .sm { display: block; font-size: calc(var(--ui-fs) - 1px); }
+.dgl-sec .dgp-buy.dim { opacity: 1; } .dgl-sec .dgp-buy.dim > :not(.ui-btn) { opacity: .5; } .dgp-loja-vis .dgl-preco { width: 100%; }
+.dgl-util > small { width: 28px; text-align: right; color: var(--ui-tx-3); }
+/* ranking (#1647) */
+.dgr-filtro { flex: none; display: flex; gap: 8px; padding: 0 10px 10px 0; } .dgr-filtro .ui-select { width: 230px; }
+.dgr-filtro select:disabled, .dgl-filtros .ui-chip:disabled { opacity: .45; }
+.dgr-tudo { flex: 1; min-height: 0; } .dgr-tudo > .scroll { overflow-y: scroll; padding-bottom: 14px; }
+.dgr-espera { display: grid; gap: 8px; padding-right: 18px; } .dgr-espera .ui-sk { height: 48px; }
+.dgr-nota { margin: 0 0 10px; } .dgr small { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+.dgr-quadro { table-layout: fixed; width: 100%; margin-bottom: 18px; } .dgr-quadro th:first-child { width: 210px; } .dgr-quadro td { height: 48px; padding: 3px 4px; }
+.dgr-cel { display: block; width: 100%; height: 42px; padding: 3px 9px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); color: var(--ui-tx); font: inherit; text-align: left; line-height: 1.25; cursor: pointer; } .dgr-cel:hover { background: var(--ui-tile-h); border-color: var(--ui-ac-line); } .dgr-cel b { display: block; }
+.dgr-cel.vazia { background: none; border-style: dashed; cursor: default; color: var(--ui-tx-3); } .dgr-cel.vazia b { font-weight: 500; }
+.dgr-corpo { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 12px; } .dgr-corpo > .scroll { overflow-y: scroll; padding-bottom: 14px; }
+.dgr-linha { display: grid; grid-template-columns: 34px minmax(0, 1fr) 70px 76px 28px; gap: 8px; align-items: center; width: 100%; height: 54px; padding: 0 10px 0 4px; border: 0; border-bottom: 1px solid var(--ui-line); background: none; color: var(--ui-tx); font: inherit; text-align: left; cursor: pointer; }
+.dgr-linha:hover { background: var(--ui-tile-h); } .dgr-linha.on { background: var(--ui-sel); }
+.dgr-linha .pos { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: var(--ui-tx-2); background: var(--ui-well); font-variant-numeric: tabular-nums; } .dgr-linha .pos.p1 { background: var(--ui-gold); color: var(--ui-panel); } .dgr-linha .pos.p2 { box-shadow: inset 0 0 0 2px var(--ui-tx-2); } .dgr-linha .pos.p3 { box-shadow: inset 0 0 0 2px var(--ui-warn); }
+.dgr-linha .selos { text-align: right; } .dgr-linha .selos i { font-style: normal; color: var(--ui-gold); margin-left: 4px; } .dgr-linha .valor { text-align: right; font-weight: 700; }
+.nt { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font-weight: 800; color: var(--t); border: 1px solid var(--t); flex: none; } .nt.S { --t: var(--ui-gold); } .nt.A { --t: var(--ui-ok); } .nt.B { --t: var(--ui-info); } .nt.C { --t: var(--ui-tx-3); } .nt.g { width: 46px; height: 46px; font-size: calc(var(--ui-fs) + 10px); }
+.dgr-det { border-left: 1px solid var(--ui-line); padding-left: 14px; } .dgr-det .cab { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; } .dgr-det .cab .tx b { font-size: calc(var(--ui-fs) + 2px); }
+.dgr-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.dgr-pj { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 7px 0; border-bottom: 1px solid var(--ui-line); } .dgr-pj > .dgp-prog, .dgr-pj > small { grid-column: 1 / -1; } .dgr-pj > span.num { font-weight: 700; }
+.dgr-med { display: grid; gap: 6px; } .dgr-med > div { display: flex; gap: 10px; align-items: center; } .dgr-med i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ui-well); color: var(--ui-gold); font-style: normal; flex: none; }
+.dgr-destaques { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; } .dgr-destaques > div { height: 78px; padding: 9px 12px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); } .dgr-destaques b { font-size: calc(var(--ui-fs) + 3px); color: var(--ui-gold); } .dgr-destaques span { color: var(--ui-tx-2); }
+.dgr-pessoas { width: 100%; table-layout: fixed; } .dgr-pessoas th:first-child { width: 170px; } .dgr-pessoas th button { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; } .dgr-pessoas th button.on, .dgr-pessoas td.on { color: var(--ui-gold); font-weight: 700; } .dgr-pessoas td { height: 44px; }
 .dgp-sem { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; padding: 0 10px 14px 0; }
 .dgp-sem > div { height: 52px; display: grid; align-content: center; text-align: center; border: 1px dashed var(--ui-line-2); border-radius: 8px; color: var(--ui-tx-3); padding: 0 8px; } .dgp-sem > .ok { border: 1px solid var(--ui-ok); background: var(--ui-tile); color: var(--ui-tx); } .dgp-sem .ok .sm { color: var(--ui-ok); }
 .dg-dif.dgp-grau { position: relative; grid-template-columns: 70px minmax(0, 1fr); padding-right: 66px; height: 50px; } .dgp-grau:disabled { opacity: .45; cursor: default; }

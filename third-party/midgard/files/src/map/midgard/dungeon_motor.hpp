@@ -18,7 +18,15 @@
 //   etapa=fuga;ate=x.y;portoes=x.y.raio,...;mob;qtd;vida;folga=<ms até a maré sair>;passo=<ms a cada 7 células>;largura   chegou um, chegam todos
 //   Golpes grandes, um por vez (usa=): ponteiro (fatias que giram), grade (listras e depois os vãos), xadrez (movimento de uma peça; pede tab), polar (cada um no lado do Sol ou da Lua),
 //     partilha (meteoro que se divide entre quem está no círculo), bomba (leve para longe do grupo), puxao (redemoinho), salvos (uma rodada; mesmos campos da etapa). Também: linha (lanças), frio (pede fogo).
-//   Provações (#1533): classe=<Windhawk|Sky Emperor|Cardinal|Arch Mage> no alto do texto: solo, e toda lista de CINCO números é por grau (I a V). Golpes delas:
+//   As de 29/12 (#1572 a #1575, #1648 a #1657). Em qualquer etapa: sala=x.y (o grupo inteiro muda para lá, e o centro também) | novo=<monstro>;vida=<milésimos> (outro chefe) |
+//     chao=<raio>[;encolhe=<ms>] (a borda da sala cai e, com encolhe, continua caindo) | liga=<golpe>,... (nos selos livres: cada peça que cai desliga o golpe dela, na ordem de m=)
+//   etapa=escolta;por=x.y,...   a lanterna (lanterna=<monstro>) anda por ali, só com alguém dentro da luz (luz=<raio>)
+//   etapa=dominar;em=x.y,...;de=x.y,...;raio;precisa=<ms>   ficar nos pontos, um de cada vez, enquanto as ondas vêm de de=
+//   etapa=entrega;n   levar n minérios (minerio=x.y,...) até a forja (forja=x.y)          etapa=raios;n   levar o raio a um para-raios (pararaio=x.y,...)
+//   Golpes: luz (o chefe só apanha dentro dela), raio (persegue um), sequencia (placas=x.y,...: decorar e repetir), muralha (parede com um vão), terreno (terreno=x.y,...: fora do aceso, 1/5 do dano),
+//     ampulheta (ampulheta=x.y,...; relogio_mob; relogio_vida: se não quebrar, o chefe volta à vida que tinha), copias (quatro falsos), perto (só de até 3 células fere), investida (na parede, o dobro),
+//     cobrir (o golpe vai no coração; quem está na faixa segura por ele), almas (o que cai deixa uma luz: quem passa se cura; senão, volta ao chefe), couraca (só o minério entregue na forja a abre; pede minerio e forja)
+//   Provações (#1533): classe=<nome em inglês; com " / " serve para as duas> no alto do texto: solo, e toda lista de CINCO números é por grau (I a V). Golpes delas:
 //     salta (o chefe some e aparece longe), aura (círculo em volta dele), astros (astros=x.y,x.y,x.y: só de dentro do aceso o golpe vale), elementos (o escudo troca de elemento).
 //     coracao_cura=<ms>: quem fica a até 5 células do coração devolve 1 de vida a ele nesse tempo.
 //   Em toda etapa: fala=<texto do chefe>. O texto do guia mora no client (DungeonNossas.js), com as etapas na mesma ordem.
@@ -31,17 +39,19 @@
 //        "pv":[[id,"nome","mapa",nível,"classe",[vida em milhões por grau],[reviver],[tempo],[vida sem o bot],[tempo sem o bot]],...]   as Provações
 //   entrar <id> <dificuldade ou grau> [passe] [mao]  -> ok|1 (antes da troca de mapa) | err|motivo. passe: gasta um Dungeon Pass se estiver fechada; mao: Provação sem Auto Caça
 //   premios, bau, compra, semana, pcfg, pcfgset   prêmios, loja e dias da semana: dungeon_premio.hpp
+//   rank quadro | lista ... | pessoas              vitórias guardadas: dungeon_rank.hpp
 //   cfg                        -> ok|{"g":{"vida_pct":[padrão,agora],...},"k":{"chave":[mín,máx],...},"l":[[id,"nome",desligada,{"chave":[padrão x3,agora x3],...}],...]}   (GM 99)
 //   cfgset 0 vida_pct=100;...  | cfgset <id> [off=1;][<dificuldade>.<chave>=<valor>;...]   o texto inteiro da dungeon: o que faltar volta ao padrão. Chaves: AJUSTES no .cpp
 //   sair | repetir | vivo      vivo: manda de novo os avisos abaixo (client recarregado)
 // Avisos: @@event dungeon <JSON>, a quem está no mapa:
 //   {"k":"luta","id","d":dificuldade,"st":0 chegando|1 contagem|2 luta|3 venceu|4 perdeu,"e":etapa,"s":segundos,"lim":segundos que faltam,"v":reviver,
 //    "hp":‰ da vida ou -1,"piso":‰,"x":[feito,total],"pz":ms do prazo,"esc":‰ do escudo,"co":coroa 0|1 fuja|2 volte,"ca":segundos para o calor, nos 3 últimos (0 = não vem),"mk":[gid a derrubar agora: guardião aceso, ajudantes],"g":[["nome",% HP,morto],...]}
-//    "hp2":‰ da segunda chefe ou -1,"cor":[vida do coração,ao todo],"av":["mecânica",n,ms,"quem"]; em g, a 4ª posição: frio 1 a 10, 11 Sol, 12 Lua, 13 bomba
+//    "hp2":‰ da segunda chefe ou -1,"cor":[vida do coração,ao todo],"av":["mecânica",n,ms,"quem"]; em g, a 4ª posição: frio 1 a 10, 11 Sol, 12 Lua, 13 bomba, 14 minério, 15 raio. "ch": o id do chefe da vez
 //   {"k":"area","l":[[nº,tipo,x,y,raio,ms ao todo,ms que faltam,raio do miolo livre ou -1,forma 0 círculo|1 retângulo|2 fatia,graus,meia largura ou meia abertura,ms até sumir ou 0,gid que a carrega],...]}
-//     tipo: 0 perigo, 1 segura, 3 fogueira, 4 meteoro dividido, 5 bomba, 6 hora, 7 Sol, 8 Lua, 9 água, 10 barreira, 11 redemoinho. Fogueira, água e barreira duram 1 h (até o servidor tirar)
+//     tipo: 0 perigo, 1 segura, 3 fogueira, 4 meteoro dividido, 5 bomba, 6 hora, 7 Sol, 8 Lua, 9 água, 10 barreira, 11 redemoinho, 12 luz, 13 abismo, 14 ponto a dominar (meia largura = progresso, 0 a 1000), 15 minério ou alma, 16 forja, 17 para-raios (1 = já usado), 18 raio,
+//       19 placa, 20 mostra a ordem das placas, 21 a 24 terreno (água, terra, fogo, vento), 25 de perto, 26 cobrir. Fogueira, água e barreira duram 1 h (até o servidor tirar)
 //   {"k":"premio","id","p":{"bau":há baú para abrir 0|1,"novo":saiu agora 0|1,"rec":recorde 0|1,"antes":ms}}   {"k":"minuto","q":"quem usou o Borrowed Minute"}
-//   {"k":"fala","q":"quem","t":"texto"}   {"k":"fim","ok":0|1,"por":"motivo","id","d","ms","mortes","g":[["nome",mortes,dano],...]}   {"k":"saiu"}
+//   {"k":"fala","q":"quem","t":"texto"}   {"k":"fim","ok":0|1,"por":"motivo","id","d","ms","mortes","g":[["nome",mortes,dano,maior golpe,áreas levadas,classe],...],"pos":[lugar no ranking,de quantas]}   {"k":"saiu"}
 // Config (módulo `dungeon`): vida_pct (100), dano_pct (100), bot_ms (600, atraso do Auto Caça para sair da área) e aj_<id> (texto do cfgset, só o que saiu do padrão).
 //   vida_pct, dano_pct e bot_ms valem na hora (a vida, na próxima luta); aj_<id>, na próxima entrada ou no Tentar de novo: a corrida guarda uma cópia já ajustada.
 #ifndef MIDGARD_DUNGEON_MOTOR_HPP
@@ -72,7 +82,7 @@ bool dungeon_sem_bot(const map_session_data& sd);
 /// O mapa é de uma dungeon nossa? (nada ali conta em Bestiário, caixas e Observatório)
 bool dungeon_aqui(int16 m);
 /// Monstros só das dungeons: o Auto Caça sempre os aceita como alvo.
-constexpr bool dungeon_mob(int32 id) { return id >= 30900 && id <= 30999; }
+constexpr bool dungeon_mob(int32 id) { return id >= 30800 && id <= 30999; }
 /// status_damage: a vida de verdade é a do motor. Devolve o dano que segue no golpe.
 int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp);
 

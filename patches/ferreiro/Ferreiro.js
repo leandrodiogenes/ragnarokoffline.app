@@ -17,8 +17,8 @@ import { CLASSES, COMBOS, FORCA } from './FerreiroDados.js';
 export { CLASSES };
 export { DUST, ZENY };
 /** 0 era o visual, que foi para o Tecelão (DEC-75). */
-export const MEDIO = 1, FORTE = 2, APELAO = 3, PROVA = 4;   // PROVA: peças de uma classe, com a Marca das Provações (#1533)
-export const FAIXA = ['', 'Médio', 'Forte', 'Apelão', 'Provações'], FAIXA_CLS = ['', 'medio', 'forte', 'apelao', 'prova'];
+export const MEDIO = 1, FORTE = 2, APELAO = 3, PROVA = 4, RELIQUIA = 5;   // PROVA: peças de uma classe, com a Marca das Provações (#1533); RELIQUIA: uma por dungeon, com o material dela (#1658)
+export const FAIXA = ['', 'Médio', 'Forte', 'Apelão', 'Provações', 'Relíquias'], FAIXA_CLS = ['', 'medio', 'forte', 'apelao', 'prova', 'reliquia'];
 export const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Armadura', 'Arma', 'Escudo', 'Capa', 'Botas', 'Acessório D', 'Acessório E', 'Acessório'];
 const LOC = { Head_Top: 0, Head_Mid: 1, Head_Low: 2, Armor: 3, Right_Hand: 4, Both_Hand: 4, Left_Hand: 5, Garment: 6, Shoes: 7, Right_Accessory: 8, Left_Accessory: 9, Both_Accessory: 10 };
 /** Classe de cada nome de CLASSES (ids do JobConst). */
@@ -138,7 +138,9 @@ export function versao(s, c) {
 export const serve = (s, c) => c < 0 || s.vars.some(v => v.cls < 0 || v.cls === c);
 
 /** Materiais das dungeons próprias (docs/dungeons/premios.py). */
-const DUNGEON = { 59870: 'Dungeons, no Pesadelo', 59871: 'Baú da Ashen Throne', 59876: 'Baú da Bone Gambit', 59890: 'Provação do Windhawk', 59891: 'Provação do Sky Emperor', 59892: 'Provação do Cardinal', 59893: 'Provação do Arch Mage' };
+const DUNGEON = { 59870: 'Dungeons, no Pesadelo', 59871: 'Baú da Ashen Throne', 59876: 'Baú da Bone Gambit', 59890: 'Provação do Windhawk', 59891: 'Provação do Sky Emperor', 59892: 'Provação do Cardinal', 59893: 'Provação do Arch Mage',
+	59700: 'Baú da The Last Lantern', 59701: 'Baú da Nine Masks', 59702: 'Baú da The Hollow Vein', 59703: 'Baú da Vigil of Storms', 59704: 'Baú da The Final Act', 59705: 'Baú da Edge of the Fallen Star', 59706: 'Baú da The Unspent Hour', 59707: 'Baú da The Ember Front', 59708: "Baú da The Ferryman's Toll", 59709: 'Baú da The Fourfold Crown',
+	59730: 'Provação: Night Watch', 59731: 'Provação: Shinkiro / Shiranui', 59732: 'Provação: Biolo', 59733: 'Provação: Troubadour / Trouvere', 59734: 'Provação: Shadow Cross', 59735: 'Provação: Inquisitor', 59736: 'Provação: Dragon Knight', 59737: 'Provação: Imperial Guard', 59738: 'Provação: Meister', 59739: 'Provação: Abyss Chaser', 59740: 'Provação: Elemental Master', 59741: 'Provação: Soul Ascetic', 59742: 'Provação: Spirit Handler', 59743: 'Provação: Hyper Novice' };
 /** Onde se consegue um material: [texto, mapa para o Atlas ou '']. */
 export function onde(m) {
 	if (m === DUST) return ['Reciclagem', ''];

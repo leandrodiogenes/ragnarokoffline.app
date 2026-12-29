@@ -1,6 +1,6 @@
 /**
- * Áreas das mecânicas no chão (#1416, #1471): enchem e explodem quando enchem por completo. Círculo, anel (r0), retângulo e fatia; e as que ficam
- * (fogueira, água, barreira). Também a marca embaixo de quem precisa ser derrubado, que anda com ele. O tamanho vem da conta do servidor
+ * Áreas das mecânicas no chão (#1416, #1471, #1648): enchem e explodem quando enchem por completo. Círculo, anel (r0), retângulo e fatia; e as que ficam
+ * (fogueira, água, barreira, luz, vazio, ponto, forja, para-raios, terreno): a malha delas é guardada, porque a sala inteira pode ser refeita a cada passo da lanterna. Também a marca embaixo de quem precisa ser derrubado, que anda com ele. O tamanho vem da conta do servidor
  * (`cobre`, dungeon_motor.cpp): o que está pintado é o que fere (`areaRadius`, `inArea` em DungeonEstado.js; test-dungeons.mjs confere).
  *
  *   DungeonAreas.show([{ kind, x, y, r, r0, ms: duração, left: ms que faltam, form, ang, w, hide: ms até sumir, gid: quem carrega }]);   kind = o tipo do servidor
@@ -37,6 +37,7 @@ out vec4 fragColor;
 void main(void) {
 	float k = vInfo.w, len = length(vLocal), born = vInfo.y - vInfo.z;
 	if (uTime > vHide) discard;
+	if (uTime < born && ((k > 0.5 && k < 1.5) || (k > 19.5 && k < 20.5))) discard;   // casa segura e placa em sequência: cada uma na sua vez
 	float rim, d;   // rim: células até a borda; d: 0 no começo do enchimento, 1 na borda
 	if (vShape.y > 0.5 && vShape.y < 1.5) {
 		if (uTime < born) discard;
@@ -84,6 +85,38 @@ void main(void) {
 	} else if (k > 9.5 && k < 10.5) {  // barreira
 		float net = max(smoothstep(0.86, 1.0, abs(sin(vLocal.x * 1.57 + uTime))), smoothstep(0.86, 1.0, abs(sin(vLocal.y * 1.57 - uTime))));
 		fragColor = vec4(0.85, 0.30, 1.0, max(max(0.16, net * 0.5), edge * 0.95));
+	} else if (k > 25.5) {             // linha do portão: alguém precisa ficar nela
+		float ring = smoothstep(0.55, 0.95, fract(vLocal.x * 0.35 + vLocal.y * 0.35 - uTime * 0.9));
+		fragColor = vec4(0.35, 0.65, 1.0, max(max(0.22, ring * 0.45), edge * 0.95));
+	} else if (k > 24.5) {             // só vale golpe de dentro
+		fragColor = vec4(0.35, 0.75, 1.0, max(0.10 + 0.05 * wave, edge * 0.9));
+	} else if (k > 20.5) {             // terreno: água, terra, fogo, vento
+		vec3 c = k < 21.5 ? vec3(0.20, 0.55, 1.0) : k < 22.5 ? vec3(0.72, 0.52, 0.22) : k < 23.5 ? vec3(1.0, 0.40, 0.12) : vec3(0.45, 0.95, 0.45);
+		float ripple = 0.5 + 0.5 * sin(len * 2.2 - uTime * 3.0);
+		fragColor = vec4(c, max(0.24 + 0.14 * ripple, edge * 0.95));
+	} else if (k > 19.5) {             // placa que acende na ordem
+		fragColor = vec4(1.0, 0.93, 0.45, max(0.62, edge));
+	} else if (k > 18.5) {             // placa apagada
+		fragColor = vec4(0.80, 0.80, 0.90, max(0.10, edge * 0.70));
+	} else if (k > 17.5) {             // raio que alguém carrega
+		float inside = 1.0 - smoothstep(fill - 0.03, fill + 0.01, d), spark = smoothstep(0.80, 1.0, abs(sin(atan(vLocal.y, vLocal.x) * 5.0 + uTime * 11.0)));
+		fragColor = vec4(1.0, 0.95, 0.30, max(max(0.14 + 0.35 * spark, inside * 0.45), edge * 0.95));
+	} else if (k > 16.5) {             // para-raios; w = 1: já carregado
+		fragColor = vShape.w > 0.5 ? vec4(1.0, 0.92, 0.35, max(0.40, edge * 0.95)) : vec4(0.35, 0.95, 0.95, max(0.16 + 0.10 * wave, edge * 0.95));
+	} else if (k > 15.5) {             // forja: entregar aqui
+		float ring = smoothstep(0.60, 1.0, fract(d * 2.0 + uTime * 0.9));
+		fragColor = vec4(1.0, 0.60, 0.15, max(max(0.22, ring * 0.50), edge * 0.95));
+	} else if (k > 14.5) {             // minério ou alma no chão
+		fragColor = vec4(0.80, 0.55, 1.0, max((1.0 - d) * 0.85 + 0.10 * wave, edge * 0.95));
+	} else if (k > 13.5) {             // ponto a dominar; w = quanto já encheu, de 0 a 1000
+		float done = vShape.w / 1000.0, a = (atan(vLocal.x, vLocal.y) + 3.14159265) / 6.28318531;
+		fragColor = done > 0.999 ? vec4(0.35, 0.95, 0.45, max(0.30, edge * 0.95)) : a < done ? vec4(0.35, 0.95, 0.45, max(0.42, edge * 0.95)) : vec4(1.0, 0.85, 0.35, max(0.14 + 0.06 * wave, edge * 0.95));
+	} else if (k > 12.5) {             // o chão que caiu
+		float swirl = 0.5 + 0.5 * sin(vLocal.x * 0.7 + sin(vLocal.y * 0.5 + uTime) * 2.0 + uTime * 0.6);
+		fragColor = vec4(0.10 + 0.12 * swirl, 0.02, 0.22 + 0.16 * swirl, max(0.72, edge * 0.95));
+		if (edge > 0.05) fragColor.rgb = mix(fragColor.rgb, vec3(0.75, 0.30, 1.0), edge);
+	} else if (k > 11.5) {             // luz da lanterna
+		fragColor = vec4(1.0, 0.88, 0.52, max((1.0 - d) * 0.34 + 0.10, edge * (0.65 + 0.25 * wave)));
 	} else if (k > 10.5) {             // redemoinho
 		float arm = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(atan(vLocal.y, vLocal.x) * 3.0 + len * 1.7 + uTime * 6.0));
 		fragColor = vec4(mix(0.10, 0.9, fill * 0.6), 0.45 - 0.25 * fill, 0.95 - 0.5 * fill, max(0.24 + arm * 0.42, edge * 0.95));
@@ -95,9 +128,26 @@ void main(void) {
 const SIZE = 14, RAD = Math.PI / 180, t0 = performance.now(), clock = () => (performance.now() - t0) / 1000;
 let areas = [], marks = [], ask = null, where = null, program = null, buffer = null, count = 0, dirty = true, installed = false;
 
+/** Malhas das que ficam no chão: refazer o vazio inteiro a cada aviso custava caro (milhares de células). */
+const kept = new Map();
 function mesh(list) {
-	const out = [];
+	const parts = [], live = new Set();
 	for (const a of list) {
+		const key = a.fixa ? `${a.kind},${a.x},${a.y},${a.R},${a.R0},${a.form},${a.ang},${a.w},${Altitude.width}` : '';
+		let part = key && kept.get(key);
+		if (!part) part = new Float32Array(cells(a));
+		if (key) { kept.set(key, part); live.add(key); }
+		parts.push(part);
+	}
+	for (const key of kept.keys()) if (!live.has(key)) kept.delete(key);
+	const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+	let at = 0;
+	for (const p of parts) { all.set(p, at); at += p.length; }
+	return all;
+}
+function cells(a) {
+	const out = [];
+	{
 		const cx = a.x + .5, cy = a.y + .5, n = Math.ceil(a.form === 1 ? Math.hypot(a.R, a.w) + 1 : a.R), form = a.form || 0;
 		const x0 = Math.max(0, Math.floor(a.x - n)), x1 = Math.min(Altitude.width - 1, Math.ceil(a.x + n)), y0 = Math.max(0, Math.floor(a.y - n)), y1 = Math.min(Altitude.height - 1, Math.ceil(a.y + n));
 		const ang = (a.ang || 0) * RAD, w = form === 2 ? a.w * RAD : a.w || 0, hide = a.hide || 1e9;
@@ -107,7 +157,7 @@ function mesh(list) {
 			for (const i of [0, 1, 2, 2, 1, 3]) out.push(p[i][0], p[i][1], p[i][2], p[i][0] - cx, p[i][2] - cy, a.R, a.end, a.dur, a.kind, a.R0, form, ang, w, hide);
 		}
 	}
-	return new Float32Array(out);
+	return out;
 }
 const hook = {
 	name: 'áreas das dungeons',
@@ -152,7 +202,7 @@ const hook = {
 function install() { if (!installed) { installed = true; MapHooks.register(hook); } }
 export function show(list) {
 	const now = clock();
-	areas = list.map(a => ({ kind: a.kind, x: a.x, y: a.y, R: a.form === 1 ? a.r : areaRadius(a.r), R0: a.r0 >= 0 ? holeRadius(a.r0) : 0, dur: Math.max(.1, a.ms / 1000), end: now + a.left / 1000,
+	areas = list.map(a => ({ kind: a.kind, x: a.x, y: a.y, R: a.form === 1 ? a.r : areaRadius(a.r), R0: a.r0 >= 0 ? holeRadius(a.r0) : 0, fixa: a.ms >= 3600000, dur: a.ms >= 3600000 ? 1 : Math.max(.1, a.ms / 1000), end: a.ms >= 3600000 ? 1e9 : now + a.left / 1000,
 		form: a.form || 0, ang: a.ang || 0, w: a.w || 0, hide: a.hide > 0 ? now + (a.left - a.ms + a.hide) / 1000 : 0, gid: a.gid || 0 }));
 	dirty = true;
 	if (areas.length) install();

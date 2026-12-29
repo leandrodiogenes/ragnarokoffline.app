@@ -39,7 +39,7 @@ namespace {
 using namespace craft;
 
 constexpr const char* MODULE = "ferreiro";
-constexpr int32 ADMIN = 99, FAIXAS = 5, FORNOS_MAX = 5;
+constexpr int32 ADMIN = 99, FAIXAS = 6, FORNOS_MAX = 5;
 constexpr uint32 SO_CAIXAS = 2;
 constexpr const char* CAIXAS_DE[SO_CAIXAS] = { "relicario", "arsenal" };   ///< de onde "só no Ferreiro" tira a peça
 
@@ -53,7 +53,7 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "t_raro", 60, 0, 1440 },
 	{ "extra", 50, 0, 1000 },        // chance de um lingote a mais, em ‰
 	{ "extra_nv", 2, 0, 100 },       // e quanto ela cresce por nível
-	{ "nv1", 1, 1, 100 }, { "nv2", 40, 1, 100 }, { "nv3", 70, 1, 100 }, { "nv4", 1, 1, 100 },   // nível que cada faixa pede; a 4 é a das Provações (#1533)
+	{ "nv1", 1, 1, 100 }, { "nv2", 40, 1, 100 }, { "nv3", 70, 1, 100 }, { "nv4", 1, 1, 100 }, { "nv5", 20, 1, 100 },   // nível que cada faixa pede; a 4 é a das Provações (#1533) e a 5, a das Relíquias (#1658)
 	{ "titan", 4, 0, 1000 },         // 1 Titan Core em cada N MVPs; 0 = não cai
 	{ "titan_nv", 150, 1, 999 },     // nível mínimo do MVP
 	{ "dung", 59871, 0, 99999999 },  // material de dungeon de quem não tem um próprio (Ashen Throne)
@@ -80,9 +80,10 @@ constexpr int32 REC_PADRAO[FAIXAS][REC_N] = {
 	{ 0, 1, 1, 0, 0, 2, 0, 4, 3, 0, 1, 0, 0, 100, 1, 0, 1000, 15000000 },
 	{ 0, 0, 2, 0, 0, 0, 2, 8, 10, 2, 2, 0, 0, 200, 0, 1, 3000, 40000000 },
 	{ 1, 0, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 300, 3000000 },   // Provações: a Marca da classe; quantas, em cada peça (dungq)
+	{ 0, 2, 0, 0, 0, 0, 0, 2, 24, 0, 0, 0, 0, 0, 0, 0, 1500, 20000000 },   // Relíquias: só o material da dungeon delas
 };
 /// EXP: dois sets da faixa Médio abrem a Forte, e dois da Forte abrem a Apelão (docs/ferreiro/PLANO.md).
-constexpr int32 EXP_LINGOTE[3] = { 450, 1200, 6500 }, EXP_PECA[FAIXAS] = { 0, 850, 5000, 8000, 1500 };
+constexpr int32 EXP_LINGOTE[3] = { 450, 1200, 6500 }, EXP_PECA[FAIXAS] = { 0, 850, 5000, 8000, 1500, 6000 };
 
 t_rec g_rec[FAIXAS];
 uint32 g_seen = UINT32_MAX;
@@ -273,6 +274,30 @@ void semear_dungeons() {
 		g_pecas[id] = p;
 	set_config_int(MODULE, "dungeons", 1, MODULE);
 	ShowStatus("Midgard: ferreiro: %u pecas com material das dungeons.\n", static_cast<uint32>(novas.size()));
+}
+/// 29/12 (#1572 a #1575, #1658): as peças das 14 Provações novas e as dez relíquias. O que o admin já pôs ou mudou fica como está.
+void semear_reliquias() {
+	if (config_int(MODULE, "reliquias", 0) != 0)
+		return;
+	std::map<uint32, s_peca> novas;
+	for (const s_prova& x : PROVAS)
+		for (const auto& [id, n] : x.pecas)
+			if (gear(id) && g_pecas.count(id) == 0)
+				novas[id] = { 4, true, false, x.marca, n, enc(("Provação: " + std::string(x.classe)).c_str()) };
+	for (const s_reliquia& x : RELIQUIAS)
+		if (gear(x.item) && g_pecas.count(x.item) == 0)
+			novas[x.item] = { 5, true, false, x.material, x.n, enc("Relíquias das dungeons") };
+	bool ok = run("START TRANSACTION");
+	for (const auto& [id, p] : novas)
+		ok = ok && save_peca(id, p, MODULE);
+	if (!ok || !run("COMMIT")) {
+		run("ROLLBACK");
+		return;
+	}
+	for (const auto& [id, p] : novas)
+		g_pecas[id] = p;
+	set_config_int(MODULE, "reliquias", 1, MODULE);
+	ShowStatus("Midgard: ferreiro: %u pecas das Provacoes novas e reliquias.\n", static_cast<uint32>(novas.size()));
 }
 
 // ------------------------------------------------------------------ conta
@@ -790,6 +815,7 @@ void ferreiro_init() {
 	semear();
 	load_catalogo();
 	semear_dungeons();
+	semear_reliquias();
 	npcedit_garante(MODULE, "Mestre Ferreiro", JT_4_M_JOB_BLACKSMITH, "A fornalha está acesa. O que vamos fazer hoje?");
 }
 void ferreiro_final() {

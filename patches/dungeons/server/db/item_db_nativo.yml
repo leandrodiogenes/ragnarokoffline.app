@@ -139,6 +139,246 @@
       NoSell: true
       NoMail: true
       NoAuction: true
+  - Id: 59700
+    AegisName: Dg_Lamplight_Honey
+    Name: "Lamplight Honey"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59701
+    AegisName: Dg_Cracked_Mask
+    Name: "Cracked Mask"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59702
+    AegisName: Dg_Vein_Heartore
+    Name: "Vein Heartore"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59703
+    AegisName: Dg_Bottled_Thunder
+    Name: "Bottled Thunder"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59704
+    AegisName: Dg_Marionette_String
+    Name: "Marionette String"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59705
+    AegisName: Dg_Fallen_Stardust
+    Name: "Fallen Stardust"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59706
+    AegisName: Dg_Hour_Spice
+    Name: "Hour Spice"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59707
+    AegisName: Dg_Torn_Standard
+    Name: "Torn Standard"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59708
+    AegisName: Dg_Ferryman_Catch
+    Name: "Ferryman's Catch"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59709
+    AegisName: Dg_Prism_Shard
+    Name: "Prism Shard"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59730
+    AegisName: Dg_Mark_Night_Watch
+    Name: "Night Watch's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59731
+    AegisName: Dg_Mark_Shinkiro_Shiranui
+    Name: "Shinkiro & Shiranui's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59732
+    AegisName: Dg_Mark_Biolo
+    Name: "Biolo's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59733
+    AegisName: Dg_Mark_Troubadour_Trouvere
+    Name: "Troubadour & Trouvere's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59734
+    AegisName: Dg_Mark_Shadow_Cross
+    Name: "Shadow Cross's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59735
+    AegisName: Dg_Mark_Inquisitor
+    Name: "Inquisitor's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59736
+    AegisName: Dg_Mark_Dragon_Knight
+    Name: "Dragon Knight's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59737
+    AegisName: Dg_Mark_Imperial_Guard
+    Name: "Imperial Guard's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59738
+    AegisName: Dg_Mark_Meister
+    Name: "Meister's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59739
+    AegisName: Dg_Mark_Abyss_Chaser
+    Name: "Abyss Chaser's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59740
+    AegisName: Dg_Mark_Elemental_Master
+    Name: "Elemental Master's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59741
+    AegisName: Dg_Mark_Soul_Ascetic
+    Name: "Soul Ascetic's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59742
+    AegisName: Dg_Mark_Spirit_Handler
+    Name: "Spirit Handler's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59743
+    AegisName: Dg_Mark_Hyper_Novice
+    Name: "Hyper Novice's Mark"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
   - Id: 59970
     AegisName: Dg_Umbral_Ifrit_Card
     Name: "Umbral Ifrit Card"
@@ -254,6 +494,174 @@
       efeito "andar",8;
       bonus bLongAtkDef,10;
       bonus2 bSubEle,Ele_Water,20;
+  - Id: 59710
+    AegisName: Dg_Nihil_Card
+    Name: "Nihil Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Armor: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,6;
+      bonus2 bSubEle,Ele_Dark,30;
+      bonus2 bAddRace,RC_Undead,15;
+      bonus2 bAddRace,RC_Demon,15;
+      bonus2 bMagicAddRace,RC_Undead,15;
+      bonus2 bMagicAddRace,RC_Demon,15;
+  - Id: 59711
+    AegisName: Dg_Nameless_Card
+    Name: "The Nameless Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Head_Top: true
+      Head_Mid: true
+      Head_Low: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAllStats,8;
+      autobonus "{ bonus2 bAddClass,Class_All,12; bonus2 bMagicAddClass,Class_All,12; }",20,9000,BF_WEAPON|BF_MAGIC;
+  - Id: 59712
+    AegisName: Dg_Gorrock_Card
+    Name: "Gorrock Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Left_Hand: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,8;
+      bonus2 bSubSize,Size_All,6;
+      bonus2 bSubEle,Ele_Earth,25;
+  - Id: 59713
+    AegisName: Dg_Baldric_Card
+    Name: "Baldric Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Right_Hand: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAspd,2;
+      bonus2 bMagicAtkEle,Ele_Wind,20;
+      bonus2 bAddEle,Ele_Water,20;
+  - Id: 59714
+    AegisName: Dg_Celestine_Card
+    Name: "Celestine Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Both_Accessory: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bDelayrate,-6;
+      efeito "executa",6;
+  - Id: 59715
+    AegisName: Dg_Astraxis_Card
+    Name: "Astraxis Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Garment: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,8;
+      bonus bLongAtkRate,8;
+      bonus2 bMagicAtkEle,Ele_All,8;
+      bonus2 bSubEle,Ele_Fire,20;
+  - Id: 59716
+    AegisName: Dg_Neferkhet_Card
+    Name: "Neferkhet Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Shoes: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,8;
+      bonus bMaxSPrate,12;
+      bonus bVariableCastrate,-10;
+      efeito "fatal",300,20;
+  - Id: 59717
+    AegisName: Dg_Hadrian_Card
+    Name: "Hadrian Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Right_Hand: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bAddClass,Class_All,8;
+      bonus2 bMagicAddClass,Class_All,8;
+      bonus bCritAtkRate,8;
+  - Id: 59718
+    AegisName: Dg_Kharon_Card
+    Name: "Kharon Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Both_Accessory: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      efeito "mvp",8;
+      efeito "carta",8;
+      bonus2 bSubEle,Ele_Water,15;
+  - Id: 59719
+    AegisName: Dg_Quadrion_Card
+    Name: "Quadrion Card"
+    Type: Card
+    Weight: 10
+    Locations:
+      Armor: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAtkRate,7;
+      bonus bMatkRate,7;
+      bonus2 bSubEle,Ele_Water,15;
+      bonus2 bSubEle,Ele_Earth,15;
+      bonus2 bSubEle,Ele_Fire,15;
+      bonus2 bSubEle,Ele_Wind,15;
   - Id: 59894
     AegisName: Dg_Trial_Suit_Windhawk
     Name: "Windhawk Trial Suit"
@@ -382,6 +790,890 @@
       bonus2 bAddClass,Class_All,10;
       bonus bDelayrate,-10;
       bonus2 bAddSize,Size_All,10;
+  - Id: 59744
+    AegisName: Dg_Document_Ninja
+    Name: "Document Ninja"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      KagerouOboro: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus bMatk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus2 bMagicAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+      bonus2 bIgnoreMdefRaceRate,RC_All,40;
+  - Id: 59745
+    AegisName: Dg_Document_Gunslinger
+    Name: "Document Gunslinger"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Rebellion: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59746
+    AegisName: Dg_Document_Novice
+    Name: "Document Novice"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      SuperNovice: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus bMatk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus2 bMagicAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+      bonus2 bIgnoreMdefRaceRate,RC_All,40;
+  - Id: 59747
+    AegisName: Dg_Document_Summoner
+    Name: "Document Summoner"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Spirit_Handler: true
+      Summoner: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus bMatk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus2 bMagicAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+      bonus2 bIgnoreMdefRaceRate,RC_All,40;
+  - Id: 59771
+    AegisName: Dg_Document_Performer
+    Name: "Document Performer"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      BardDancer: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59772
+    AegisName: Dg_Document_Fighter
+    Name: "Document Fighter"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Monk: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59773
+    AegisName: Dg_Document_Sorcerer
+    Name: "Document Sorcerer"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Sage: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMatk,100;
+      bonus2 bMagicAddClass,Class_All,10;
+      bonus bVariableCastrate,-10;
+      bonus2 bMagicAddSize,Size_All,10;
+      bonus2 bIgnoreMdefRaceRate,RC_All,40;
+  - Id: 59774
+    AegisName: Dg_Document_Guard
+    Name: "Document Guard"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Crusader: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59775
+    AegisName: Dg_Document_Chaser
+    Name: "Document Chaser"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Rogue: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59776
+    AegisName: Dg_Document_Smith
+    Name: "Document Smith"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      Blacksmith: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bBaseAtk,100;
+      bonus2 bAddClass,Class_All,10;
+      bonus bDelayrate,-10;
+      bonus2 bAddSize,Size_All,10;
+      bonus2 bIgnoreDefRaceRate,RC_All,40;
+  - Id: 59777
+    AegisName: Dg_Document_Soul_Linker
+    Name: "Document Soul Linker"
+    Type: Armor
+    Weight: 100
+    Defense: 7
+    Slots: 1
+    Jobs:
+      SoulLinker: true
+    Classes:
+      All_Third: true
+      Fourth: true
+    Locations:
+      Right_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 100
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMatk,100;
+      bonus2 bMagicAddClass,Class_All,10;
+      bonus bVariableCastrate,-10;
+      bonus2 bMagicAddSize,Size_All,10;
+      bonus2 bIgnoreMdefRaceRate,RC_All,40;
+  - Id: 59750
+    AegisName: Dg_Trial_Suit_Night_Watch
+    Name: "Night Watch Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Rebellion: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"NW_THE_VIGILANTE_AT_NIGHT",15;
+      bonus2 bSkillAtk,"NW_ONLY_ONE_BULLET",15;
+      bonus bMaxHPrate,12;
+  - Id: 59751
+    AegisName: Dg_Trial_Suit_Shinkiro
+    Name: "Shinkiro & Shiranui Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      KagerouOboro: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"SS_KUNAIKAITEN",15;
+      bonus2 bSkillAtk,"SS_FUUMASHOUAKU",15;
+      bonus bMaxHPrate,12;
+  - Id: 59752
+    AegisName: Dg_Trial_Suit_Biolo
+    Name: "Biolo Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Alchemist: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"BO_EXPLOSIVE_POWDER",15;
+      bonus2 bSkillAtk,"BO_MAYHEMIC_THORNS",15;
+      bonus bMaxHPrate,12;
+  - Id: 59753
+    AegisName: Dg_Trial_Suit_Troubadour
+    Name: "Troubadour & Trouvere Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      BardDancer: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"TR_RHYTHMSHOOTING",15;
+      bonus2 bSkillAtk,"TR_ROSEBLOSSOM",15;
+      bonus bMaxHPrate,12;
+  - Id: 59754
+    AegisName: Dg_Trial_Suit_Shadow_Cross
+    Name: "Shadow Cross Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Assassin: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus2 bSkillAtk,"SHC_ETERNAL_SLASH",15;
+      bonus2 bSkillAtk,"SHC_IMPACT_CRATER",15;
+      bonus bMaxHPrate,12;
+  - Id: 59755
+    AegisName: Dg_Trial_Suit_Inquisitor
+    Name: "Inquisitor Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Monk: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus2 bSkillAtk,"IQ_EXPOSION_BLASTER",15;
+      bonus2 bSkillAtk,"IQ_THIRD_PUNISH",15;
+      bonus bMaxHPrate,12;
+  - Id: 59756
+    AegisName: Dg_Trial_Suit_Dragon_Knight
+    Name: "Dragon Knight Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Knight: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"DK_HACKANDSLASHER",15;
+      bonus2 bSkillAtk,"DK_DRAGONIC_PIERCE",15;
+      bonus bMaxHPrate,12;
+  - Id: 59757
+    AegisName: Dg_Trial_Suit_Imperial_Guard
+    Name: "Imperial Guard Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Crusader: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"IG_OVERSLASH",15;
+      bonus2 bSkillAtk,"IG_SHIELD_SHOOTING",15;
+      bonus bMaxHPrate,12;
+  - Id: 59758
+    AegisName: Dg_Trial_Suit_Meister
+    Name: "Meister Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Blacksmith: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"MT_AXE_STOMP",15;
+      bonus2 bSkillAtk,"MT_SPARK_BLASTER",15;
+      bonus bMaxHPrate,12;
+  - Id: 59759
+    AegisName: Dg_Trial_Suit_Abyss_Chaser
+    Name: "Abyss Chaser Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Rogue: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus bLongAtkRate,40;
+      bonus2 bSkillAtk,"ABC_DEFT_STAB",15;
+      bonus2 bSkillAtk,"ABC_FRENZY_SHOT",15;
+      bonus bMaxHPrate,12;
+  - Id: 59760
+    AegisName: Dg_Trial_Suit_Elemental_Master
+    Name: "Elemental Master Trial Robe"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Sage: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bMagicAtkEle,Ele_All,40;
+      bonus2 bSkillAtk,"EM_DIAMOND_STORM",15;
+      bonus2 bSkillAtk,"EM_CONFLAGRATION",15;
+      bonus bVariableCastrate,-15;
+      bonus bMaxHPrate,12;
+  - Id: 59761
+    AegisName: Dg_Trial_Suit_Soul_Ascetic
+    Name: "Soul Ascetic Trial Robe"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      SoulLinker: true
+    Classes:
+      Fourth: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus2 bMagicAtkEle,Ele_All,40;
+      bonus2 bSkillAtk,"SOA_TALISMAN_OF_FOUR_BEARING_GOD",15;
+      bonus2 bSkillAtk,"SOA_EXORCISM_OF_MALICIOUS_SOUL",15;
+      bonus bVariableCastrate,-15;
+      bonus bMaxHPrate,12;
+  - Id: 59762
+    AegisName: Dg_Trial_Suit_Spirit_Handler
+    Name: "Spirit Handler Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      Spirit_Handler: true
+      Summoner: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus2 bMagicAtkEle,Ele_All,40;
+      bonus2 bSkillAtk,"SH_CHUL_HO_SONIC_CLAW",15;
+      bonus2 bSkillAtk,"SH_HYUN_ROK_CANNON",15;
+      bonus bMaxHPrate,12;
+  - Id: 59763
+    AegisName: Dg_Trial_Suit_Hyper_Novice
+    Name: "Hyper Novice Trial Suit"
+    Type: Armor
+    Weight: 1000
+    Defense: 100
+    Slots: 1
+    Jobs:
+      SuperNovice: true
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bShortAtkRate,40;
+      bonus2 bMagicAtkEle,Ele_All,40;
+      bonus2 bSkillAtk,"HN_DOUBLEBOWLINGBASH",15;
+      bonus2 bSkillAtk,"HN_METEOR_STORM_BUSTER",15;
+      bonus bMaxHPrate,12;
+  - Id: 59720
+    AegisName: Dg_Relic_Last_Light
+    Name: "Last Light"
+    Type: Armor
+    Weight: 200
+    Defense: 5
+    Slots: 1
+    Locations:
+      Both_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,10;
+      bonus2 bAddRace,RC_Undead,12;
+      bonus2 bAddRace,RC_Demon,12;
+      bonus2 bMagicAddRace,RC_Undead,12;
+      bonus2 bMagicAddRace,RC_Demon,12;
+      efeito "fatal",180,35;
+  - Id: 59721
+    AegisName: Dg_Relic_Ninth_Face
+    Name: "Face of the Ninth"
+    Type: Armor
+    Weight: 200
+    Defense: 10
+    Slots: 1
+    Locations:
+      Head_Mid: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAllStats,10;
+      autobonus "{ bonus2 bAddClass,Class_All,20; bonus2 bMagicAddClass,Class_All,20; }",30,8000,BF_WEAPON|BF_MAGIC,"{ specialeffect2 EF_ENHANCE; }";
+  - Id: 59722
+    AegisName: Dg_Relic_Heart_of_Ore
+    Name: "Heart of Ore"
+    Type: Armor
+    Weight: 200
+    Defense: 20
+    Slots: 1
+    Locations:
+      Both_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,8;
+      bonus bDef,150;
+      efeito "caixas",20;
+      efeito "dust",10;
+      efeito "recicla",10;
+  - Id: 59723
+    AegisName: Dg_Relic_Stormcaller
+    Name: "Stormcaller Mantle"
+    Type: Armor
+    Weight: 200
+    Defense: 60
+    Slots: 1
+    Locations:
+      Garment: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bAspdRate,10;
+      bonus bDelayrate,-10;
+      bonus2 bSubEle,Ele_Wind,25;
+      efeito "andar",8;
+  - Id: 59724
+    AegisName: Dg_Relic_Severed_Strings
+    Name: "Severed Strings"
+    Type: Armor
+    Weight: 200
+    Defense: 5
+    Slots: 1
+    Locations:
+      Both_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bCritAtkRate,12;
+      bonus bVariableCastrate,-10;
+      efeito "executa",15;
+  - Id: 59725
+    AegisName: Dg_Relic_Starfall_Boots
+    Name: "Starfall Boots"
+    Type: Armor
+    Weight: 200
+    Defense: 45
+    Slots: 1
+    Locations:
+      Shoes: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,12;
+      bonus bMaxSPrate,12;
+      bonus bShortAtkRate,8;
+      bonus bLongAtkRate,8;
+      bonus2 bMagicAtkEle,Ele_All,8;
+      efeito "andar",10;
+  - Id: 59726
+    AegisName: Dg_Relic_Unspent_Hour
+    Name: "Unspent Hour"
+    Type: Armor
+    Weight: 200
+    Defense: 5
+    Slots: 1
+    Locations:
+      Both_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bDelayrate,-12;
+      bonus bFixedCast,-300;
+      efeito "poupa",12;
+      efeito "guarda",5;
+  - Id: 59727
+    AegisName: Dg_Relic_Crownless_Helm
+    Name: "Crownless Helm"
+    Type: Armor
+    Weight: 200
+    Defense: 40
+    Slots: 1
+    Locations:
+      Head_Top: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      .@r = getrefine();
+      bonus bAtkRate,10+.@r/2;
+      bonus bMatkRate,10+.@r/2;
+      bonus2 bAddClass,Class_Boss,12;
+      bonus2 bMagicAddClass,Class_Boss,12;
+  - Id: 59728
+    AegisName: Dg_Relic_Kharons_Obol
+    Name: "Kharon's Obol"
+    Type: Armor
+    Weight: 200
+    Defense: 5
+    Slots: 1
+    Locations:
+      Both_Accessory: true
+    ArmorLevel: 1
+    EquipLevelMin: 200
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bLuk,20;
+      efeito "mvp",25;
+      efeito "carta",20;
+      efeito "bau",10;
+  - Id: 59729
+    AegisName: Dg_Relic_Fourfold_Vestment
+    Name: "Fourfold Vestment"
+    Type: Armor
+    Weight: 600
+    Defense: 120
+    Slots: 1
+    Locations:
+      Armor: true
+    ArmorLevel: 2
+    EquipLevelMin: 200
+    Refineable: true
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bMaxHPrate,15;
+      bonus2 bSubEle,Ele_Water,20;
+      bonus2 bSubEle,Ele_Earth,20;
+      bonus2 bSubEle,Ele_Fire,20;
+      bonus2 bSubEle,Ele_Wind,20;
+      bonus2 bAddEle,Ele_Water,12;
+      bonus2 bAddEle,Ele_Earth,12;
+      bonus2 bAddEle,Ele_Fire,12;
+      bonus2 bAddEle,Ele_Wind,12;
+      bonus2 bMagicAddEle,Ele_Water,12;
+      bonus2 bMagicAddEle,Ele_Earth,12;
+      bonus2 bMagicAddEle,Ele_Fire,12;
+      bonus2 bMagicAddEle,Ele_Wind,12;
   # trava de classe das Provações
   - Id: 490525
     Jobs:
@@ -392,3 +1684,44 @@
     Jobs:
       All: false
       Wizard: true
+  # trava de classe das Provações
+  - Id: 490517
+    Jobs:
+      All: false
+      Sage: true
+  # trava de classe das Provações
+  - Id: 490534
+    Jobs:
+      All: false
+      Monk: true
+  # trava de classe das Provações
+  - Id: 490541
+    Jobs:
+      All: false
+      Assassin: true
+  # trava de classe das Provações
+  - Id: 490546
+    Jobs:
+      All: false
+      Blacksmith: true
+  # trava de classe das Provações
+  - Id: 490547
+    Jobs:
+      All: false
+      Alchemist: true
+  # trava de classe das Provações
+  - Id: 490548
+    Jobs:
+      All: false
+      Rogue: true
+  # trava de classe das Provações
+  - Id: 490573
+    Jobs:
+      All: false
+      KagerouOboro: true
+  # trava de classe das Provações
+  - Id: 490579
+    Jobs:
+      All: false
+      Spirit_Handler: true
+      Summoner: true

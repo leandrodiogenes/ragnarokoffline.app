@@ -68,7 +68,8 @@ function draw() {
 	stop.style.visibility = on && m.piso > 1 ? 'visible' : 'hidden';
 	stop.style.left = `${m.piso / 10}%`;
 	const guard = guide?.nomes?.coracao || '';
-	text('.bn', two ? `${d.b[0][1]} ${pct1(m.hp)}` : on ? d?.b[0][1] || '' : heart ? guard : m.st < 2 ? 'O chefe ainda dorme' : m.st === 2 ? 'O chefe ainda não apareceu' : '');
+	const chefe = d?.b.find(x => x[0] === m.ch)?.[1] || d?.b[0][1] || '';   // nas de vários chefes, o da vez
+	text('.bn', two ? `${d.b[0][1]} ${pct1(m.hp)}` : on ? chefe : heart ? guard : m.st < 2 ? 'O chefe ainda dorme' : m.st === 2 ? 'O chefe ainda não apareceu' : '');
 	text('.bp', m.esc ? `escudo ${Math.ceil(m.esc / 10)}%` : two ? `${d.b[1][1]} ${pct1(m.hp2)}` : on ? `${full ? `${guard} ${life}/${full} · ` : ''}${pct1(m.hp)}` : heart ? `${life}/${full}` : '');
 	const [tone, words, pct] = alertOf(m, guide), box = $('.alert');
 	box.className = `alert ${tone}`;
@@ -82,7 +83,7 @@ function draw() {
 		const c = who.children[i];
 		if (c.textContent !== name) c.textContent = name;
 		c.title = dead ? `${name}: caído` : `${name}: ${hp}% de vida`;
-		const [mark, tone, why] = dead || !tag ? ['', '', ''] : tag <= 10 ? [String(tag), tag >= 7 ? 'hot' : 'cold', `, frio ${tag} de 10`] : tag === 11 ? ['☀', 'sun', ', lado do Sol'] : tag === 12 ? ['☾', 'moon', ', lado da Lua'] : ['!', 'hot', ', carrega a marca'];
+		const [mark, tone, why] = dead || !tag ? ['', '', ''] : tag <= 10 ? [String(tag), tag >= 7 ? 'hot' : 'cold', `, frio ${tag} de 10`] : tag === 11 ? ['☀', 'sun', ', lado do Sol'] : tag === 12 ? ['☾', 'moon', ', lado da Lua'] : tag === 14 ? ['◆', 'sun', ', leva um minério'] : tag === 15 ? ['ϟ', 'sun', ', leva o raio'] : ['!', 'hot', ', carrega a marca'];
 		c.dataset.tag = mark;
 		c.dataset.k = tone;
 		c.title += why;
@@ -125,7 +126,7 @@ panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this
 // ---------------------------------------------------------------- resultado
 const result = new GUIComponent('DungeonFim', css);
 result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
-	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Mortes</th></tr></thead><tbody></tbody></table>
+	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Maior golpe</th><th>Mortes</th></tr></thead><tbody></tbody></table>
 	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div></div>
 	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
 let end = null, bau = null, aberto = null, avisar = () => {};   // bau: o que o servidor disse do baú; aberto: os itens que saíram
@@ -177,11 +178,11 @@ result.onAppend = function () {
 	const r = this.getRoot(), d = NOSSAS.find(x => x.id === end.id), n = end.g.length, sec = Math.max(1, end.ms / 1000), box = r.querySelector('.big');
 	box.textContent = end.ok ? 'Vitória' : 'Derrota';
 	box.className = `big ${end.ok ? 'ok' : 'bad'}`;
-	put(r, 'p', `${d?.n || 'Dungeon'}, ${nivelDe(end, d)}: ${mmss(sec)}, ${end.mortes} morte${end.mortes === 1 ? '' : 's'}.${end.ok ? '' : ` ${end.por} Parou na etapa ${end.e + 1}, ${GUIAS[end.id]?.etapas[end.e]?.t || ''}.`}`);
+	put(r, 'p', `${d?.n || 'Dungeon'}, ${nivelDe(end, d)}: ${mmss(sec)}, ${end.mortes} morte${end.mortes === 1 ? '' : 's'}.${end.ok ? (end.pos?.[0] ? ` ${end.pos[0]}º melhor tempo de ${end.pos[1]} no ranking.` : '') : ` ${end.por} Parou na etapa ${end.e + 1}, ${GUIAS[end.id]?.etapas[end.e]?.t || ''}.`}`);
 	const body = r.querySelector('tbody');
-	body.replaceChildren(...[...end.g].sort((a, b) => b[2] - a[2]).map(([name, dead, dmg]) => {
+	body.replaceChildren(...[...end.g].sort((a, b) => b[2] - a[2]).map(([name, dead, dmg, hit = 0]) => {
 		const tr = document.createElement('tr');
-		for (const v of [name, big(dmg), big(dmg / sec), String(dead)]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+		for (const v of [name, big(dmg), big(dmg / sec), big(hit), String(dead)]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
 		return tr;
 	}));
 	this._host.style.left = `${Math.max(0, (innerWidth - 560) / 2)}px`;
