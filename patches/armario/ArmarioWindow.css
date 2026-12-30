@@ -115,14 +115,18 @@ canvas { display: block; image-rendering: pixelated; }
 .am-info .bt .wide { grid-column: 1 / 3; }
 
 /* ---- Conjuntos */
-.am-pane[data-pane="conjuntos"], .am-pane[data-pane="grupo"] { grid-template-rows: auto minmax(0, 1fr); }
+.am-pane[data-pane="conjuntos"] { grid-template-rows: auto auto minmax(0, 1fr); }
+.am-pane[data-pane="grupo"] { grid-template-rows: auto minmax(0, 1fr); }
 .am-auto { display: flex; gap: 20px; align-items: center; padding: 10px 14px; }
 .am-auto label { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .am-auto select, .am-uniform { width: 150px; }
-.am-auto .ui-search { flex: 1; min-width: 0; }
+.am-auto .am-who { width: 260px; }
+.am-auto .am-who select { width: 100%; }
+.am-setview button { width: calc(var(--ui-fs) * 12.5); padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.am-setview .c { opacity: .7; margin-left: 4px; }
 .am-now { visibility: hidden; }
 .am-now.on { visibility: visible; }
-.am-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: 316px; gap: 12px; overflow: auto; align-content: start; }
+.am-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: 306px; gap: 12px; overflow: auto; align-content: start; }
 .am-set { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; }
 .am-set canvas { width: 150px; height: 150px; }
 .am-set b { width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -171,7 +175,9 @@ canvas { display: block; image-rendering: pixelated; }
 .am-owners.off { opacity: .45; }
 .am-owners label { display: flex; align-items: center; gap: 8px; height: 28px; }
 .am-owners small { margin-left: auto; color: var(--ui-tx-3); white-space: nowrap; }
-.am-owner { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-set .am-owner { width: 100%; height: 26px; min-height: 0; flex: none; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.am-owner span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-owner i { font-style: normal; opacity: .7; }
 .am-price { width: 130px; text-align: right; }
 .am-max { width: 130px; text-align: right; }
 .am-gotbox .box { width: min(700px, 92%); overflow: hidden; display: flex; flex-direction: column; }

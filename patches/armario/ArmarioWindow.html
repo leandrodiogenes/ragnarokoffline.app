@@ -31,10 +31,10 @@
 			</div>
 		</section>
 		<section class="am-pane" data-pane="conjuntos">
-			<div class="ui-card am-auto"><label class="ui-switch" title="Troca o visual quando você entra e sai da cidade"><input type="checkbox" class="am-on"><i></i>Trocar sozinho</label>
+			<div class="ui-card am-auto"><span class="ui-select am-who" title="De quem são os conjuntos e a troca sozinha mostrados aqui; não precisa trocar para ele"><select></select></span><label class="ui-switch" title="Troca o visual quando você entra e sai da cidade"><input type="checkbox" class="am-on"><i></i>Trocar sozinho</label>
 				<label>Na cidade <span class="ui-select"><select data-auto="city"></select></span><span class="ui-tag ok am-now" data-now="1">agora</span></label>
-				<label>Na caça <span class="ui-select"><select data-auto="hunt"></select></span><span class="ui-tag ok am-now" data-now="2">agora</span></label>
-				<input data-ui-search class="am-setsearch" type="search" placeholder="Buscar conjunto"></div>
+				<label>Na caça <span class="ui-select"><select data-auto="hunt"></select></span><span class="ui-tag ok am-now" data-now="2">agora</span></label></div>
+			<div class="am-bar"><span class="ui-seg am-setview"><button data-view="mine" class="on" title="Os conjuntos que este personagem pode usar">Deste personagem <span class="c">0</span></button><button data-view="others" title="Conjuntos dos outros e o visual que eles usam agora: experimente ou copie">De outros <span class="c">0</span></button></span><input data-ui-search class="am-setsearch" type="search" placeholder="Buscar conjunto"></div>
 			<div class="am-sets"></div>
 		</section>
 		<section class="am-pane" data-pane="grupo">
@@ -50,7 +50,7 @@
 	</div>
 	<div class="ui-win-foot am-foot"><span class="am-total"></span><div class="ui-progress am-totbar"><i></i></div><span class="grow"></span><label class="ui-switch am-onlybox" title="As miniaturas mostram só a peça, sem o personagem"><input type="checkbox" class="am-only"><i></i>Só a peça</label><span class="am-keys">Atalho: <button class="am-key"></button><button class="am-key-clear">Limpar</button></span><button class="ui-btn ghost am-opts">Opções</button></div>
 
-	<div class="ui-dialog am-savebox" hidden><div class="box"><h3>Salvar conjunto</h3><p><input class="ui-input am-name" maxlength="24" placeholder="Nome do conjunto"></p><div class="am-for"><span class="ui-seg"><button data-for="all" class="on">Toda a conta</button><button data-for="some">Só os marcados</button></span><div class="am-owners"></div></div><p class="am-savenote"></p>
+	<div class="ui-dialog am-savebox" hidden><div class="box"><h3>Salvar conjunto</h3><p><input class="ui-input am-name" maxlength="24" placeholder="Nome do conjunto"></p><div class="am-for"><span class="ui-seg"><button data-for="some" class="on">Só os marcados</button><button data-for="all">Toda a conta</button></span><div class="am-owners"></div></div><p class="am-savenote"></p>
 		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri am-save">Salvar</button></div></div></div>
 	<div class="ui-dialog am-helpbox" hidden><div class="box"><h3>Como funciona</h3>
 		<p>Registrar guarda só o <b>desenho</b>. O item continua seu, com refino, cartas e afixos, e pode ser vendido depois. Em <b>Opções</b>, <b>Registrar sozinho</b> faz isso assim que um item com visual novo cai ou é identificado.</p>
@@ -58,7 +58,8 @@
 		<p>Itens com o mesmo desenho contam uma vez só. A coleção vale para todos os personagens da conta, de qualquer classe ou sexo.</p>
 		<p><b>Novo</b> marca o visual registrado em que você ainda não clicou. O filtro <b>Novos</b> mostra só eles, e o ponto diz em que lugar estão.</p>
 		<p><b>Camadas:</b> o que está em cima na lista aparece na frente. Clicar num visual troca; o <b>+</b> empilha. Abaixo do Cabelo, a peça fica atrás dele; abaixo do Corpo, atrás do personagem, e de costas ela passa para a frente. <b>Esconder equipamento</b> deixa só as peças escolhidas e fica salvo no conjunto.</p>
-		<p><b>Conjuntos:</b> escolha um no seletor da aba Vestir, mude as peças e clique em <b>Salvar conjunto</b>. Quem está usando muda junto. <b>Salvar como novo</b> cria outro, da conta ou só dos personagens que você marcar; o ✎ muda isso depois.</p>
+		<p><b>Conjuntos:</b> escolha um no seletor da aba Vestir, mude as peças e clique em <b>Salvar conjunto</b>. Quem está usando muda junto. <b>Salvar como novo</b> cria outro, só daquele personagem, a não ser que você marque mais. Na aba Conjuntos, o botão com o nome dos donos muda isso depois.</p>
+		<p><b>De outros:</b> experimente ou copie o conjunto de outro personagem, ou o visual que ele usa agora. A cópia é sua: mudar uma não muda a outra.</p>
 		<p><b>Trocar sozinho</b> usa um conjunto na cidade e outro na caça. Cada personagem tem o seu, e os membros do grupo trocam sem você precisar controlar cada um.</p>
 		<p>Em mapas que proíbem costumes, aparece o equipamento.</p>
 		<div class="acts"><button class="ui-btn pri" data-close>Entendi</button></div></div></div>

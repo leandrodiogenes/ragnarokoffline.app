@@ -6,6 +6,8 @@
  * - Conjuntos e troca sozinha (cidade e caça) são do servidor: os membros do grupo trocam sem client.
  * - Camadas (#1296, prévia docs/armario/camadas.html): o painel do meio é a pilha, da frente para trás; o + de um visual empilha. Desenho: Camadas.js.
  * - Conjunto aberto (#1306): o seletor da aba Vestir. "Salvar conjunto" grava nele sem pedir nome; só "Salvar como novo" e o ✎ pedem.
+ * - De quem é o conjunto (#1307, #1721): novo nasce só do personagem que está sendo vestido; o botão com os donos no cartão troca depois. A aba Conjuntos
+ *   é de um personagem por vez. "De outros" (loans) é o que dá para experimentar ou copiar: conjuntos que ele não usa e o visual de cada um agora.
  * - Onde conseguir (#1308): grupo e texto vêm do Banco de itens (Banco.js); o botão abre o Banco no visual, com todos os itens daquele desenho.
  * - Novo (#1470): visual registrado fica com o selo até o primeiro clique (Armario.markSeen); "Registrar…" mostra num quadro o que entrou.
  * - As miniaturas são o personagem do jogo (ItemVisual.thumb), desenhadas quando o cartão aparece; os cartões entram de 90 em 90.
@@ -78,6 +80,8 @@ let cat = null;              // visuais com desenho no client
 let tab = 'vestir', place = 0, show = 'have', way = -1, query = '', setQuery = '', sel = null, editing = 0, dir = 0;
 let who = 0, cur = model(NONE), saved = model(NONE);   // personagem sendo vestido; o que está provando e o que está gravado
 let start = model(NONE);     // ver "o conjunto aberto na aba Vestir"
+let loan = null;             // visual de outro personagem que está sendo experimentado (um dos loans()); nunca junto com um conjunto aberto
+let setView = 'mine';        // aba Conjuntos: 'mine' = os que o personagem usa, 'others' = loans()
 let layer = 0, hot = 0;      // linha das Camadas escolhida (o clique num visual troca ela) e a que está com o mouse em cima
 let wanted = null;           // pedido de "Provar" que chegou antes de a janela ter os dados
 let failed = '';
@@ -118,7 +122,7 @@ async function loadPeople() {
 	const p = target(), clean = same(cur, saved);
 	saved = p ? model(p.look, p.pile) : model(NONE);
 	if (clean && !same(cur, saved)) { cur = copy(saved); layer = 0; }   // igual: fica a linha escolhida e o visual que está escondido
-	if (clean) { start = copy(cur); editing = baseOf(p); }
+	if (clean) { start = copy(cur); editing = baseOf(p); loan = null; }
 }
 async function refresh() {
 	const mineNow = ++epoch;
@@ -223,8 +227,10 @@ function slotHtml(id) { return `<span class="am-ico">${id ? `<span class="islot"
 const fillSlots = box => box.querySelectorAll('[data-slot]').forEach(s => { if (!s.__done) { s.__done = true; ItemSlot.fill(s, { ITID: +s.dataset.slot, IsIdentified: 1 }, { count: 0 }); } });
 function drawLeft() {
 	const p = target();
-	put($('.am-who select'), people.map(x => `<option value="${x.cid}">${esc(x.name)}${x.on === 2 ? ' (você)' : ''} · ${esc(jobName(x.job))} ${x.lv}</option>`).join(''));
-	$('.am-who select').value = String(p?.cid || '');
+	for (const s of $$('.am-who select')) {   // o mesmo personagem nas abas Vestir e Conjuntos
+		put(s, people.map(x => `<option value="${x.cid}">${esc(x.name)}${x.on === 2 ? ' (você)' : ''} · ${esc(jobName(x.job))} ${x.lv}</option>`).join(''));
+		s.value = String(p?.cid || '');
+	}
 	drawSetRow();
 	drawLayers();
 	const dirty = !same(cur, saved), miss = visuals(cur).some(k => !has(k));
@@ -235,7 +241,7 @@ function drawLeft() {
 	$('.am-undo').disabled = !dirty && same(cur, start);
 	const s = openSet(), differs = setDiffers();
 	$('.am-keep').disabled = !p || miss || !differs;
-	$('.am-keep').title = miss ? 'Você está provando um visual que ainda não está no Armário' : !s ? 'Escolha um conjunto acima, ou use Salvar como novo' : differs ? `Grava as mudanças em "${s.name}"` : `"${s.name}" já está assim`;
+	$('.am-keep').title = miss ? 'Você está provando um visual que ainda não está no Armário' : loan ? 'Este visual é de outro personagem. Salvar como novo faz um conjunto para este' : !s ? 'Escolha um conjunto acima, ou use Salvar como novo' : differs ? `Grava as mudanças em "${s.name}"` : `"${s.name}" já está assim`;
 	$('.am-keepnew').disabled = !p || miss;
 	drawMe();
 }
@@ -517,25 +523,49 @@ function pick(key, id = 0) {
 const options = (value, first, cid) => [...first, ...(D()?.sets || []).filter(s => usable(s, cid)).map(s => [s.id, s.name])].map(([v, t]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const autoOptions = (value, cid) => options(value, [[0, 'Não trocar'], [ONLY_GEAR, 'Só o equipamento']], cid);
 const ownersOf = s => (s.who.length ? `Só ${s.who.map(c => person(c)?.name || 'personagem excluído').join(', ')}` : 'Da conta');
-/** Em quem o cartão do conjunto veste e aparece: você, ou o primeiro marcado. */
-const wearerOf = s => { const p = me(); return p && usable(s, p.cid) ? p : s.who.map(person).find(Boolean) || null; };
-const setCards = new Map();   // id -> { node, control, sig }
-function setCard(s) {
-	let c = setCards.get(s.id);
-	const n = countPile(s.pile), owners = ownersOf(s), sig = `${s.name}|${s.look}|${s.pile}|${owners}`;
+const namesOfOwners = s => (s.who.length > 2 ? `${s.who.length} personagens` : s.who.map(c => person(c)?.name || 'excluído').join(' e '));
+const byName = (a, b) => collator.compare(a.name, b.name);
+/** Aparência completa de um personagem, para outro vestir: escolha por cima do equipamento, e lugar sem nada fica escondido. Peça do equipamento sem registro não entra. */
+const wornBy = x => x.look.map((v, i) => (v || (x.eq[i] > 0 && has(keyOf(i, x.eq[i])) ? x.eq[i] : HIDDEN)));
+const leftOut = x => x.look.filter((v, i) => !v && x.eq[i] > 0 && !has(keyOf(i, x.eq[i]))).length;
+/** O que o personagem pode pegar dos outros (#1721): os conjuntos que ele não usa e o visual de cada um agora (se não for um conjunto, que já está na lista). */
+function loans() {
+	const p = target(), d = D();
+	if (!p || !d) return [];
+	const now = people.filter(x => x !== p && !d.sets.some(s => s.id === x.set)).map(x => ({ key: `p${x.cid}`, id: 0, name: `${x.name} agora`, base: x.name, from: 'Visual em uso', look: wornBy(x), pile: x.pile, by: x, lost: leftOut(x) }));
+	return [...d.sets.filter(s => !usable(s, p.cid)).sort(byName).map(s => ({ key: `s${s.id}`, id: s.id, name: s.name, base: s.name, from: ownersOf(s), look: s.look, pile: s.pile, by: s.who.map(person).find(Boolean) || p, lost: 0 })),
+		...now.filter(l => l.look.some(v => v > 0) || countPile(l.pile)).sort(byName)];
+}
+const setCards = new Map();   // 'm<id>' = conjunto do personagem, 's<id>' e 'p<cid>' = de outros (chave do loan) -> { node, control, sig }
+function setCard(key, s, sig, markup) {
+	let c = setCards.get(key);
 	if (c?.sig === sig) return c;
 	c?.control?.cancel?.();
 	const node = document.createElement('div');
 	node.className = 'ui-card am-set';
-	node.innerHTML = `<canvas width="150" height="150"></canvas><b title="${esc(s.name)}">${esc(s.name)}</b><small class="ui-muted am-owner" title="${esc(owners)}">${n ? `+${n} ${n === 1 ? 'camada' : 'camadas'} · ` : ''}${esc(owners)}</small><div class="r"><button class="am-setkey wide" title="Tecla para vestir este conjunto"></button><button class="am-setkeyclear">Limpar</button></div>
-<div class="r"><button class="ui-btn wide" data-wear="${s.id}"></button><button class="ui-iconbtn" data-edit="${s.id}" title="Mudar este conjunto na aba Vestir">✎</button><button class="ui-iconbtn" data-del="${s.id}" title="Excluir">×</button></div>`;
-	const h = keysOf.get(s.id);
-	c = { node, sig, name: norm(`${s.name} ${owners}`), control: h ? mountHotkeyControl({ root: root(), record: node.querySelector('.am-setkey'), clear: node.querySelector('.am-setkeyclear'), theme: 'dark', get: h.key, set: h.set, emptyLabel: 'sem tecla' }) : null };
-	setCards.set(s.id, c);
+	node.innerHTML = markup();
+	const h = key[0] === 'm' && keysOf.get(s.id);
+	c = { node, sig, control: h ? mountHotkeyControl({ root: root(), record: node.querySelector('.am-setkey'), clear: node.querySelector('.am-setkeyclear'), theme: 'dark', get: h.key, set: h.set, emptyLabel: 'sem tecla' }) : null };
+	setCards.set(key, c);
 	return c;
 }
+const cardTop = (s, owner) => `<canvas width="150" height="150"></canvas><b title="${esc(s.name)}">${esc(s.name)}</b>${owner}`;
+const layersOf = s => { const n = countPile(s.pile); return n ? `+${n} · ` : ''; };
+/** O botão com os donos: abre nome e personagens do conjunto. */
+const ownerButton = (s, text) => `<button class="ui-btn sm am-owner" data-own="${s.id}" title="${esc(text)}. Clique para mudar o nome ou de quem ele é"><span>${esc(layersOf(s) + text)}</span><i>▾</i></button>`;
+function mineCard(s) {
+	const owners = ownersOf(s);
+	return setCard(`m${s.id}`, s, `${s.name}|${s.look}|${s.pile}|${owners}`, () => `${cardTop(s, ownerButton(s, owners))}<div class="r"><button class="am-setkey wide" title="Tecla para vestir este conjunto"></button><button class="am-setkeyclear">Limpar</button></div>
+<div class="r"><button class="ui-btn wide" data-wear="${s.id}"></button><button class="ui-iconbtn" data-edit="${s.id}" title="Mudar as peças na aba Vestir">✎</button><button class="ui-iconbtn" data-del="${s.id}" title="Excluir">×</button></div>`);
+}
+function loanCard(l, p) {
+	const lost = l.lost ? `${l.lost === 1 ? '1 peça do equipamento não está' : `${l.lost} peças do equipamento não estão`} no Armário e não vem junto` : 'O visual que aparece agora';
+	return setCard(l.key, l, `${l.name}|${l.look}|${l.pile}|${l.from}|${l.lost}|${p.name}`, () => `${cardTop(l, l.id ? ownerButton(l, l.from) : `<small class="ui-muted am-owner" title="${lost}"><span>${esc(layersOf(l) + l.from)}${l.lost ? ` (falta ${l.lost})` : ''}</span></small>`)}
+<div class="r"><button class="ui-btn wide" data-copy="${l.key}" title="Faz um conjunto igual, só de ${esc(p.name)}. O original não muda">Copiar para ${esc(p.name)}</button></div>
+<div class="r"><button class="ui-btn wide pri" data-loan="${l.key}" title="Prova em ${esc(p.name)}, na aba Vestir; só você vê">Experimentar</button>${l.id ? `<button class="ui-iconbtn" data-del="${l.id}" title="Excluir">×</button>` : ''}</div>`);
+}
 function drawSets() {
-	const d = D(), p = me(), box = $('.am-sets');
+	const d = D(), p = target(), box = $('.am-sets'), mineView = setView === 'mine';
 	if (!d) return;
 	$('.am-on').checked = !!p?.auto;
 	$('.am-on').disabled = !p;
@@ -544,26 +574,32 @@ function drawSets() {
 		put(s, autoOptions(0, p?.cid)); s.value = String(p?.[field] || 0); s.disabled = !p;
 		$(`[data-now="${where}"]`).classList.toggle('on', !!p?.auto && p.where === where);
 	}
-	for (const [id, c] of setCards) if (!d.sets.some(s => s.id === id)) { c.control?.cancel?.(); setCards.delete(id); }
-	const q = norm(setQuery.trim()), nodes = [];
-	for (const s of [...d.sets].sort((a, b) => collator.compare(a.name, b.name))) {
-		const c = setCard(s);
-		if (q && !c.name.includes(q)) continue;
+	const own = p ? d.sets.filter(s => usable(s, p.cid)).sort(byName) : [], other = loans(), q = norm(setQuery.trim());
+	$$('.am-setview button').forEach(b => { b.classList.toggle('on', b.dataset.view === setView); set(b.querySelector('.c'), String((b.dataset.view === 'mine' ? own : other).length)); });
+	const all = mineView ? own.map(s => ({ s, c: mineCard(s), text: `${s.name} ${ownersOf(s)}` })) : other.map(l => ({ s: l, c: loanCard(l, p), text: `${l.name} ${l.from}` }));
+	const live = new Set(all.map(x => x.c));
+	for (const [key, c] of setCards) if (!live.has(c)) { c.control?.cancel?.(); setCards.delete(key); }
+	const nodes = [];
+	for (const { s, c, text } of all) {
+		if (q && !norm(text).includes(q)) continue;
 		nodes.push(c.node);
-		const by = wearerOf(s), using = by && wears(by, s), wear = c.node.querySelector('[data-wear]');
-		set(wear, using ? 'Em uso' : 'Usar');
-		wear.disabled = !!using || !by;
-		wear.title = !by ? 'Nenhum dos personagens marcados existe mais' : by === p ? '' : `Veste em ${by.name}`;
-		wear.classList.toggle('pri', !using);
-		if (by || p) figure(c.node.querySelector('canvas'), by || p, seen(by || p, s.look), s.pile);
+		if (mineView) {
+			const using = wears(p, s), wear = c.node.querySelector('[data-wear]');
+			set(wear, using ? 'Em uso' : 'Usar');
+			wear.disabled = using;
+			wear.classList.toggle('pri', !using);
+		}
+		const by = mineView ? p : s.by;   // o dos outros aparece em quem é o dono
+		figure(c.node.querySelector('canvas'), by, seen(by, s.look), s.pile);
 	}
 	if (!addCard) {
 		addCard = document.createElement('div');
 		addCard.className = 'ui-card am-set add';
 		addCard.innerHTML = '<span></span><button class="ui-btn" data-act="vestir">Ir para Vestir</button>';
 	}
-	put(addCard.firstChild, q && !nodes.length ? 'Nenhum conjunto com esse nome.' : 'Monte um visual na aba Vestir<br>e salve como conjunto.');
-	nodes.push(addCard);
+	addCard.lastChild.hidden = !mineView;
+	put(addCard.firstChild, q && !nodes.length ? 'Nenhum conjunto com esse nome.' : mineView ? 'Monte um visual na aba Vestir<br>e salve como conjunto.' : 'Nenhum outro personagem tem<br>um visual para pegar.');
+	if (mineView || !nodes.length) nodes.push(addCard);
 	if (nodes.length !== box.children.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes);
 }
 let addCard = null;
@@ -616,7 +652,7 @@ function drawTeam() {
 	if (!D()) return;
 	$$('.am-scope button').forEach(b => b.classList.toggle('on', b.dataset.scope === prefs.scope));
 	const s = $('.am-uniform'), was = s.value;
-	put(s, options(0, [[ONLY_GEAR, 'Só o equipamento']], 0));
+	put(s, [[ONLY_GEAR, 'Só o equipamento'], ...[...D().sets].sort(byName).map(x => [x.id, x.who.length ? `${x.name} (${namesOfOwners(x)})` : x.name])].map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join(''));
 	s.value = [...s.options].some(o => o.value === was) ? was : String(D().sets.find(x => !x.who.length)?.id || ONLY_GEAR);
 	const box = $('.am-team'), nodes = members().map(memberCard);
 	$('.am-dress').disabled = $('.am-copy').disabled = !nodes.length;
@@ -720,12 +756,22 @@ async function use() {
 async function wearSet(id, cids, text) {
 	if (cids.length && await act(() => Armario.ask(`vestir ${cids.join(',')} conj ${id}`), text)) await afterWear().catch(() => {});
 }
+/** Uniforme: quem pode usar passa a acompanhar o conjunto; os outros recebem só a aparência. */
+async function dressAll(id) {
+	const s = setById(id), all = members(), own = all.filter(p => usable(s, p.cid)).map(p => p.cid), rest = all.filter(p => !usable(s, p.cid)).map(p => p.cid);
+	if (!s || !all.length) return;
+	if (await act(async () => {
+		if (own.length) await Armario.ask(`vestir ${own.join(',')} conj ${id}`);
+		if (rest.length) await Armario.ask(`vestir ${rest.join(',')} ${s.look.join(' ')} ${s.pile || '-'}`);
+	}, `Todos com "${s.name}".${rest.length ? ' Quem não é dono do conjunto não acompanha as mudanças dele.' : ''}`)) await afterWear().catch(() => {});
+}
 async function setAuto(cids, p, text) {
 	if (cids.length && await act(() => Armario.ask(`auto ${cids.join(',')} ${p.auto ? 1 : 0} ${p.city || 0} ${p.hunt || 0}`), text)) await afterWear().catch(() => {});
 	else drawSets(), drawTeam();
 }
 // ---- o conjunto aberto na aba Vestir (#1306): `editing` é o do seletor; `start` é como o visual estava quando foi aberto (Desfazer volta para ele)
-const existing = name => D().sets.find(s => norm(s.name) === norm(name.trim()) && usable(s, target()?.cid));
+/** Conjunto com este nome e exatamente os mesmos donos: só ele é trocado. O de mesmo nome da conta, ou de outro personagem, não é tocado (#1721). */
+const existing = (name, who) => D().sets.find(s => norm(s.name) === norm(name.trim()) && s.who.length === who.length && who.every(c => s.who.includes(c)));
 const openSet = () => (editing ? D()?.sets.find(s => s.id === editing) : null);
 /** O que está sendo provado é diferente do conjunto aberto? */
 const setDiffers = () => { const s = openSet(); return !!s && !same(cur, model(s.look, s.pile)); };
@@ -736,11 +782,45 @@ function baseOf(p) {
 }
 function keepBase(p, id) { prefs.base = { ...prefs.base, [p.cid]: id }; if (!id) delete prefs.base[p.cid]; save(); }
 /** Volta a mostrar o que o personagem usa. */
-function showWorn() { const p = target(); saved = p ? model(p.look, p.pile) : model(NONE); cur = copy(saved); start = copy(cur); layer = 0; editing = baseOf(p); }
+function showWorn() { const p = target(); saved = p ? model(p.look, p.pile) : model(NONE); cur = copy(saved); start = copy(cur); layer = 0; editing = baseOf(p); loan = null; }
+/** Vai abrir outro conjunto ou visual: pergunta antes de perder o que mudou no que está aberto. */
+async function leaveSet() {
+	const s = openSet();
+	if (!s || !setDiffers() || same(cur, start) || await UiTheme.winConfirm(win, { title: `Descartar o que você mudou em "${s.name}"?`, text: 'As mudanças ainda não foram salvas no conjunto.', ok: 'Descartar' })) return true;
+	drawLeft();
+	return false;
+}
+/** Experimenta no personagem escolhido o visual de outro (#1721). Não abre o conjunto do outro: nada aqui muda o original. */
+async function borrow(key) {
+	const l = loans().find(x => x.key === key), p = target();
+	if (!l || !await leaveSet()) return;
+	loan = l; editing = 0; cur = model(l.look, l.pile); start = copy(cur); layer = 0; tab = 'vestir';
+	draw(true);
+	toast(`Provando em ${p.name}. Só você vê.${l.lost ? ` ${l.lost === 1 ? '1 peça do equipamento ficou' : `${l.lost} peças do equipamento ficaram`} de fora: não está no Armário.` : ''}`, l.lost ? 'warn' : 'info');
+}
+/** Faz um conjunto igual, só do personagem escolhido. */
+async function copyLoan(key) {
+	const l = loans().find(x => x.key === key), p = target();
+	if (!l) return;
+	const used = new Set(D().sets.filter(s => usable(s, p.cid)).map(s => norm(s.name))), base = l.base.slice(0, 21).trim();
+	let name = base;
+	for (let i = 2; used.has(norm(name)); i++) name = `${base} ${i}`;
+	if (!await act(() => Armario.ask(`salvar 0 ${enc(name)} ${l.look.join(' ')} ${l.pile || '-'} ${p.cid}`), `"${name}" agora também é um conjunto de ${p.name}. O original não muda.`)) return;
+	await Armario.load().catch(() => {});
+	draw(true);
+}
+/** Salvar conjunto: se mais alguém usa, avisa quem muda junto. */
+async function keepSet() {
+	const s = openSet(), p = target();
+	if (!s) return;
+	const others = people.filter(x => x !== p && (x.set === s.id || (x.auto && (x.city === s.id || x.hunt === s.id)))).map(x => x.name);
+	if (others.length && !await UiTheme.winConfirm(win, { title: `Mudar "${s.name}" para todos que usam?`, text: [`${others.join(', ')} ${others.length === 1 ? 'também usa este conjunto e muda' : 'também usam este conjunto e mudam'} junto.`, `Para mudar só ${p.name}, cancele e use Salvar como novo.`], ok: 'Mudar para todos' })) return;
+	writeSet(s.id, s.name);
+}
 /** Escolher no seletor só prova; "Usar este visual" aplica. */
 async function pickSet(id) {
-	const s = openSet();
-	if (s && setDiffers() && !same(cur, start) && !await UiTheme.winConfirm(win, { title: `Descartar o que você mudou em "${s.name}"?`, text: 'As mudanças ainda não foram salvas no conjunto.', ok: 'Descartar' })) { drawLeft(); return false; }
+	if (!await leaveSet()) return false;
+	loan = null;
 	const next = D()?.sets.find(x => x.id === id), p = target();
 	editing = next ? id : 0;
 	if (next) { cur = model(next.look, next.pile); start = copy(cur); layer = 0; } else if (p && !p.set) keepBase(p, 0);
@@ -750,39 +830,43 @@ async function pickSet(id) {
 function drawSetRow() {
 	const s = $('.am-setsel select'), sets = [...(D()?.sets || [])].sort((a, b) => collator.compare(a.name, b.name));
 	const p = target(), group = (title, list) => (list.length ? `<optgroup label="${title}">${list.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</optgroup>` : '');
-	const mineSets = sets.filter(x => p && usable(x, p.cid));
-	put(s, `<option value="0">Nenhum conjunto</option>${group('Da conta', mineSets.filter(x => !x.who.length))}${group('De personagens marcados', mineSets.filter(x => x.who.length))}`);
+	const mineSets = sets.filter(x => p && usable(x, p.cid)), other = loans();
+	const names = (list, f) => list.map(x => ({ id: x.id, name: f(x) }));
+	const lent = other.length ? `<optgroup label="Experimentar de outros">${other.map(l => `<option value="${l.key}">${esc(l.id ? `${l.name} (${namesOfOwners(setById(l.id))})` : l.name)}</option>`).join('')}</optgroup>` : '';
+	put(s, `<option value="0">Nenhum conjunto</option>${group('Deste personagem', names(mineSets.filter(x => x.who.length), x => (x.who.length > 1 ? `${x.name} · ${x.who.length} personagens` : x.name)))}${group('De toda a conta', names(mineSets.filter(x => !x.who.length), x => `${x.name} · da conta`))}${lent}`);
 	if (editing && !mineSets.some(x => x.id === editing)) editing = 0;
-	s.value = String(editing);
+	if (loan && !other.some(l => l.key === loan.key)) loan = null;
+	s.value = loan ? loan.key : String(editing);
 	s.disabled = !target();
 	$('.am-changed').classList.toggle('on', setDiffers());
 	$('.am-rename').disabled = !editing;
 }
+let renaming = 0;            // conjunto do quadro de nome e personagens: o aberto na aba Vestir ou o do cartão
 let naming = 'new';          // para que o quadro está aberto: conjunto novo, ou nome e personagens do que está aberto
 let scope = 'all';           // 'all' = toda a conta, 'some' = os marcados
 const owners = new Set();    // cid marcado
 const scopeLine = () => (scope === 'all' ? '0' : [...owners].join(','));
 function saveNote() {
-	const name = $('.am-name').value, old = existing(name), rename = naming === 'rename', taken = rename && old && old.id !== editing, none = scope === 'some' && !owners.size;
-	const id = rename ? editing : old?.id, left = id && scope === 'some' ? people.filter(p => [p.set, p.city, p.hunt].includes(id) && !owners.has(p.cid)) : [];
+	const name = $('.am-name').value, old = existing(name, scope === 'all' ? [] : [...owners]), rename = naming === 'rename', taken = rename && old && old.id !== renaming, none = scope === 'some' && !owners.size;
+	const id = rename ? renaming : old?.id, left = id && scope === 'some' ? people.filter(p => [p.set, p.city, p.hunt].includes(id) && !owners.has(p.cid)) : [];
 	$$('[data-for]').forEach(b => b.classList.toggle('on', b.dataset.for === scope));
 	$('.am-owners').classList.toggle('off', scope === 'all');
 	$$('.am-owners input').forEach(i => { i.disabled = scope === 'all'; i.checked = owners.has(+i.value); });
-	set($('.am-savenote'), taken ? `Já existe um conjunto "${old.name}". Escolha outro nome.` : none ? 'Marque pelo menos um personagem.'
+	set($('.am-savenote'), taken ? `Já existe um conjunto "${old.name}" ${scope === 'all' ? 'da conta' : 'destes personagens'}. Escolha outro nome.` : none ? 'Marque pelo menos um personagem.'
 		: left.length ? `${left.length === 1 ? `${left[0].name} usa e vai parar` : `${left.length} personagens usam e vão parar`} de acompanhar. A aparência não muda.`
-			: rename ? 'As peças continuam como estão salvas.' : old ? `Já existe um conjunto "${old.name}": ele será trocado por este.` : 'Cria um conjunto novo com estas peças.');
+			: rename ? 'As peças continuam como estão salvas.' : old ? `Já existe um conjunto "${old.name}": ele será trocado por este.` : `Cria um conjunto ${scope === 'all' ? 'que todos os personagens usam' : `só de ${owners.size > 2 ? `${owners.size} personagens` : [...owners].map(c => person(c)?.name).join(' e ')}`}. Dá para mudar depois.`);
 	$('.am-save').disabled = !name.trim() || !!taken || none;
 }
-function openName(mode) {
-	naming = mode;
+function openName(mode, id = editing) {
+	naming = mode; renaming = id;
 	set($('.am-savebox h3'), mode === 'rename' ? 'Nome e personagens do conjunto' : 'Salvar como conjunto novo');
-	const s = mode === 'rename' ? openSet() : null, p = target();
-	scope = s?.who.length ? 'some' : 'all';
+	const s = mode === 'rename' ? setById(id) : null, p = target();
+	scope = s && !s.who.length ? 'all' : 'some';   // novo nasce só do personagem que está sendo vestido (#1721)
 	owners.clear();
 	for (const c of s?.who.length ? s.who : [p?.cid]) if (person(c)) owners.add(c);
 	put($('.am-owners'), people.map(x => `<label class="ui-check"><input type="checkbox" value="${x.cid}"><i></i><span>${esc(x.name)}</span><small>${esc(jobName(x.job))} ${x.lv}</small></label>`).join(''));
 	$('.am-owners').scrollTop = 0;
-	$('.am-name').value = mode === 'rename' ? openSet()?.name || '' : '';
+	$('.am-name').value = s?.name || (loan ? loan.base.slice(0, 24) : '');
 	$('.am-savebox').hidden = false;
 	saveNote();
 	$('.am-name').focus({ preventScroll: true });
@@ -794,7 +878,7 @@ async function writeSet(id, name, who = '') {
 	const p = target();
 	// o personagem já aparece assim, mas tinha sido vestido à mão: passa a usar o conjunto, para a próxima mudança chegar nele
 	if (p && p.set !== made && same(cur, saved) && (who === '' || who === '0' || owners.has(p.cid))) await Armario.ask(`vestir ${p.cid} conj ${made}`).catch(() => {});
-	editing = made;
+	editing = made; loan = null;
 	start = copy(cur);
 	$('.am-savebox').hidden = true;
 	await Armario.load().catch(() => {});
@@ -805,9 +889,9 @@ async function writeSet(id, name, who = '') {
 	toast(`Conjunto "${name}" salvo. ${n ? 'Quem está usando já mudou.' : 'Para vestir, clique em Usar este visual.'}`);
 }
 async function saveName() {
-	const name = $('.am-name').value.trim(), s = openSet();
+	const name = $('.am-name').value.trim(), s = setById(renaming);
 	if (!name) return;
-	if (naming === 'new') return writeSet(existing(name)?.id || 0, name, scopeLine());
+	if (naming === 'new') return writeSet(existing(name, scope === 'all' ? [] : [...owners])?.id || 0, name, scopeLine());
 	if (!s || !await act(() => Armario.ask(`salvar ${s.id} ${enc(name)} ${s.look.join(' ')} ${s.pile || '-'} ${scopeLine()}`), `Conjunto "${name}": ${scope === 'all' ? 'vale para toda a conta' : owners.size === 1 ? `só de ${person([...owners][0])?.name}` : `de ${owners.size} personagens`}.`)) return;
 	$('.am-savebox').hidden = true;
 	await Armario.load().catch(() => {});
@@ -896,15 +980,19 @@ function onClick(event) {
 	else if (d.market) globalThis.__mercadoRapido?.openFor?.(+d.market);
 	else if (d.try) { $('.am-gotbox').hidden = true; pick(d.try); draw(); }
 	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; Armario.markSeen([d.key]); swap(p, v); drawInfo(); }
-	else if (d.wear) { const s = setById(+d.wear), p = s && wearerOf(s); if (p) wearSet(s.id, [p.cid], p.on === 2 ? `Usando "${s.name}".` : `${p.name}: "${s.name}".`); }
+	else if (d.wear) { const s = setById(+d.wear), p = target(); if (s && p) wearSet(s.id, [p.cid], p.on === 2 ? `Usando "${s.name}".` : `${p.name}: "${s.name}".`); }
 	else if (d.for) { scope = d.for; saveNote(); }
-	else if (d.edit) { const s = setById(+d.edit), p = s && wearerOf(s); if (s && p) { tab = 'vestir'; if (who !== p.cid) { who = p.cid; showWorn(); } draw(); pickSet(s.id).then(ok => { if (ok) toast(`Mude as peças de "${s.name}" e clique em Salvar conjunto.`, 'info'); }); } }
+	else if (d.own) openName('rename', +d.own);
+	else if (d.view) { setView = d.view; drawSets(); $('.am-sets').scrollTop = 0; }
+	else if (d.loan) borrow(d.loan);
+	else if (d.copy) copyLoan(d.copy);
+	else if (d.edit) { const s = setById(+d.edit); if (s) { tab = 'vestir'; draw(true); pickSet(s.id).then(ok => { if (ok) toast(`Mude as peças de "${s.name}" e clique em Salvar conjunto.`, 'info'); }); } }
 	else if (d.del) delSet(+d.del);
 	else if (d.scope) { prefs.scope = d.scope; save(); drawTeam(); }
 	else if (d.close !== undefined) b.closest('.ui-dialog').hidden = true;
 	else if (b.classList.contains('am-use')) use();
 	else if (b.classList.contains('am-undo')) { if (same(cur, start)) showWorn(); else { cur = copy(start); layer = 0; } drawLeft(); markGrid(); }
-	else if (b.classList.contains('am-keep')) { const s = openSet(); if (s) writeSet(s.id, s.name); }
+	else if (b.classList.contains('am-keep')) keepSet();
 	else if (b.classList.contains('am-keepnew')) openName('new');
 	else if (b.classList.contains('am-rename')) openName('rename');
 	else if (b.classList.contains('am-save')) saveName();
@@ -913,13 +1001,13 @@ function onClick(event) {
 	else if (b.classList.contains('am-seenall')) { Armario.markSeen(); drawUnseen(); markGrid(); }
 	else if (b.classList.contains('am-help')) $('.am-helpbox').hidden = false;
 	else if (b.classList.contains('am-close')) win.close();
-	else if (b.classList.contains('am-dress')) { const id = +$('.am-uniform').value; wearSet(id, members().map(p => p.cid), `Todos com "${setById(id)?.name}".`); }
-	else if (b.classList.contains('am-copy')) { const p = me(), own = p && [p.city, p.hunt].map(setById).find(s => s && members().some(x => !usable(s, x.cid))); if (own) toast(`"${own.name}" não vale para todos os mostrados. Marque eles no ✎ do conjunto.`, 'warn'); else if (p) setAuto(members().map(x => x.cid), { auto: true, city: p.city, hunt: p.hunt }, 'Todos trocam sozinhos como você.'); }
+	else if (b.classList.contains('am-dress')) dressAll(+$('.am-uniform').value);
+	else if (b.classList.contains('am-copy')) { const p = me(), own = p && [p.city, p.hunt].map(setById).find(s => s && members().some(x => !usable(s, x.cid))); if (own) toast(`"${own.name}" não vale para todos os mostrados. Marque eles no botão dos donos, na aba Conjuntos.`, 'warn'); else if (p) setAuto(members().map(x => x.cid), { auto: true, city: p.city, hunt: p.hunt }, 'Todos trocam sozinhos como você.'); }
 }
 function onChange(event) {
-	const n = event.target, p = me();
+	const n = event.target, p = target();
 	if (n.closest('.am-who')) { who = +n.value; showWorn(); draw(); }
-	else if (n.closest('.am-setsel')) pickSet(+n.value);
+	else if (n.closest('.am-setsel')) { if (/^[sp]/.test(n.value)) borrow(n.value); else pickSet(+n.value); }
 	else if (n.closest('.am-owners')) { if (n.checked) owners.add(+n.value); else owners.delete(+n.value); saveNote(); }
 	else if (n.classList.contains('am-gear')) drawMe();
 	else if (n.classList.contains('am-bare')) setBare(n.checked);
@@ -1017,7 +1105,7 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; save();
 };
 /** Troca de personagem do grupo (#801): a coleção é a mesma; muda quem é "você". */
-win.onTrocaPersonagem = function () { who = 0; cur = model(NONE); saved = model(NONE); start = model(NONE); layer = 0; editing = 0; if (this.__active) refresh(); };
+win.onTrocaPersonagem = function () { who = 0; cur = model(NONE); saved = model(NONE); start = model(NONE); layer = 0; editing = 0; loan = null; if (this.__active) refresh(); };
 
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
