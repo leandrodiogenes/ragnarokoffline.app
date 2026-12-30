@@ -154,6 +154,8 @@ export function dpsNow(meOnly = false) {
 	let s = 0; for (const [, a, me] of recent) if (!meOnly || me) s += a;
 	return s / Math.min(3, Math.max(1, (t - fight.start) / 1000));
 }
+/** O DPS do widget: o dos últimos 3 s na luta; parado, a média da última. O placar dos números de dano mostra o mesmo (#1692). */
+export function dpsShown() { return active() ? dpsNow() : fight ? fight.dmg / fightSecs() : 0; }
 /** Ataque básico de uma fonte: golpes/s, média, crítico, duplo, erros, fatia. */
 export function basicStats(src, secs) {
 	if (!src) return null;
@@ -337,7 +339,7 @@ const DpsMeter = {
 	on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 	get fight() { return fight; },
 	get totals() { return totals; },
-	feed, armTest, cancelTest, testState, reset, history, renameFight, equipNow, setServer, serverData, addRotation, isOn, setPower,
+	feed, armTest, cancelTest, testState, reset, history, renameFight, equipNow, setServer, serverData, addRotation, isOn, setPower, dpsShown,
 };
 globalThis.__dpsMeter = DpsMeter;
 export default DpsMeter;

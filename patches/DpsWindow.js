@@ -20,7 +20,7 @@ import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { createTip, section, footer } from 'UI/Components/Tooltips/HoverCard.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
-import DpsMeter, { prefs, isOn, active, fightSecs, dpsNow, basicStats, costRows, topSkill, skillName, equipNow } from './DpsMeter.js';
+import DpsMeter, { prefs, isOn, active, fightSecs, dpsNow, dpsShown, basicStats, costRows, topSkill, skillName, equipNow } from './DpsMeter.js';
 import { basicIcon } from './DpsIcons.js';
 import html from './DpsWindow.html?raw';
 import css from './DpsWindow.css?raw';
@@ -189,7 +189,7 @@ function drawStrip() {
 	const f = DpsMeter.fight, s = fightSecs(), act = active(), test = DpsMeter.testState();
 	const box = r.querySelector('.ds');
 	box.classList.toggle('idle', !act);
-	r.querySelector('.v').innerHTML = `${short(act ? dpsNow() : f ? f.dmg / s : 0)}<small>DPS</small>`;
+	r.querySelector('.v').innerHTML = `${short(dpsShown())}<small>DPS</small>`;
 	const t = r.querySelector('.t');
 	t.textContent = test && !test.armed ? `Teste ${clock(test.left)}` : test?.armed ? 'Teste armado' : clock(f ? s : 0);
 	t.className = 't' + (test ? ' test' : '');
