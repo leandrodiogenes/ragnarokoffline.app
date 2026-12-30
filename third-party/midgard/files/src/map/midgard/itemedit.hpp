@@ -73,6 +73,8 @@
 //   drops ou dos dois; reset volta os dois ao jogo; o since do GM traz "dd":[ids com drop editado].
 //   @@event itemedit <id> <versão> drops   os drops do item mudaram: os clients refazem o que guardam deles
 //   usados <id>             (GM 99) nomes ro_<id>_* em uso (itens, histórico, rascunhos, Views) -> ok|{"m":["ro_..",...]}
+// Tipo da carta (#1699): o campo ct dos Dados (x), 0 automático | 1 normal | 2 chefe | 3 MVP, manda no tier do Álbum. O original é 0, ou 3 nas
+// cartas de cartas_mvp.hpp. get traz "tier": como ela conta no Álbum agora (0 = fora dele).
 // Mercado (#1072): o campo mk dos Dados (x) é o preço de referência; só vale em item criado, ativo e negociável. Cópia nasce sem ele.
 //   mercado <id>            (GM 99) sugestão de preço e como o item está no Mercado (mercado_ficha, mercado.hpp); aceita rascunho
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
@@ -105,6 +107,8 @@ void itemedit_created();
 /// (sem preço, desativado ou com "não pode negociar").
 struct s_market_item { uint32 id; int64 price; };
 std::vector<s_market_item> itemedit_market();
+/// Tipo da carta escolhido no editor (#1699, campo ct dos Dados): 0 automático, 1 normal, 2 chefe, 3 MVP.
+int32 itemedit_card_type(uint32 id);
 /// Item criado e desativado (#942): não cai de monstro nenhum.
 bool itemedit_off(uint32 id);
 /// Caixas com lista no módulo `caixas`: as criadas no editor (#943, tipo `caixa`) e as do jogo assumidas (#1163, `game`): item cujo Script,

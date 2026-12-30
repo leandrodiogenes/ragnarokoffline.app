@@ -37,6 +37,7 @@
 #include "grupo.hpp"
 #include "midgard.hpp"
 #include "mobnovo.hpp"
+#include "itemedit.hpp"
 #include "mobedit.hpp"
 #include "observatory.hpp"
 
@@ -221,9 +222,17 @@ std::set<uint32> spawned_mobs() {
 
 std::string migrate(bool write);
 
+/// Sem monstro que a derrube, só o nome diz se é de MVP.
+int32 tier_of_name(t_itemid id) {
+	const std::shared_ptr<item_data> item = item_db.find(id);
+	return item != nullptr && item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
+}
+
 /// Tier de cada carta pelo monstro de mapa de menor tier que a derruba (sem monstro de mapa: entre todos). Refeito também quando a
 /// base de chefes muda (#411): chefe indicado pelo jogador baixa a carta para o tier 2, chefe tirado sobe para o 1.
 void retier() {
+	for (auto& [id, c] : g_catalog)
+		c.tier = tier_of_name(id);
 	const std::set<uint32> spawned = spawned_mobs();
 	std::map<t_itemid, int32> best;
 	std::map<t_itemid, bool> best_map;
@@ -258,6 +267,10 @@ void retier() {
 	for (const auto& list : { best, own })
 		for (const auto& [id, tier] : list)
 			g_catalog[id].tier = tier;
+	// #1699: o Tipo da carta escolhido no Editor de itens vale por cima de tudo.
+	for (auto& [id, c] : g_catalog)
+		if (const int32 type = itemedit_card_type(static_cast<uint32>(id)); type > 0)
+			c.tier = type;
 }
 
 /// Cartas feitas no editor (#1052): entram no Álbum quando um monstro criado que conta nele as derruba, e saem quando nenhum derruba.
@@ -301,7 +314,6 @@ void build() {
 		if (item != nullptr && !own_card(id) && is_album_card(*item)) {
 			s_card& c = g_catalog[id];
 			c.where = where_of(*item);
-			c.tier = item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
 		}
 	resource();
 	retier();  // menor tier entre os monstros de mapa (ou entre todos, se nenhum é de mapa)

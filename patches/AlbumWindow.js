@@ -196,6 +196,7 @@ function hookInventory() {
 
 // Carta própria entrou ou saiu do Álbum (#1052, #1139): catálogo e "quem derruba" de novo.
 let stale = false;
+window.addEventListener('ro-itemedit', () => { stale = true; });   // Tipo da carta mudou no Editor de itens (#1699): relê na próxima vez
 window.addEventListener('ro-mobcriado', () => { stale = true; mobsDe.clear(); if (win.__active) refresh(true); });
 /** Catálogo, configuração e combos: lidos uma vez (o ↻ e o salvar da configuração limpam). */
 async function loadBase() {

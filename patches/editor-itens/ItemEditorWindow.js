@@ -16,6 +16,7 @@
  * - Ponte de rascunhos (#1084): `PonteRascunho` cria aqui o rascunho que outro programa mandou ao launcher; começa no primeiro mapa.
  * - Sprite Studio (#1300, #1301): `StudioPack` envia o item ao Studio (botão da ficha e menu do item); o desenho que volta para um item
  *   que já existe entra por `offer` no rascunho da ficha, como o "Usar este desenho", e só vale depois do Salvar.
+ * - Montar carta (#1697): `CartaMonta` põe moldura, nome e selo do elemento numa arte colada; entra no rascunho como ilustração.
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
  * Instalado por scripts/mochila/editor_itens.py.
  */
@@ -51,6 +52,7 @@ import ComboPane from './ComboPane.js';
 import OndeCaiPane from './OndeCaiPane.js';
 import CaixasPane from './CaixasPane.js';
 import ColarImagem from './ColarImagem.js';
+import CartaMonta from './CartaMonta.js';
 import DropRate from './DropRate.js';
 import ConferirPane from './ConferirPane.js';
 import PonteRascunho from './PonteRascunho.js';
@@ -287,7 +289,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + CaixasPane.CSS + ColarImagem.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + CaixasPane.CSS + ColarImagem.CSS + CartaMonta.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
@@ -339,7 +341,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 					<div class="ui-card ie-cillu" hidden><h3 class="ui-sec">Ilustração da carta</h3><div class="ui-card-body">
 						<div class="pics">
 							<div class="pic"><div class="box illu ie-illu"></div><span class="lbl">ilustração</span></div>
-							<div class="acts"><button class="ui-btn sm ie-millu" title="Só para cartas">Trocar a ilustração ▾</button></div>
+							<div class="acts"><button class="ui-btn sm ie-mcard" title="Moldura, nome e selo do elemento numa arte sua, sem Photoshop">Montar carta…</button><button class="ui-btn sm ie-millu" title="Só para cartas">Trocar a ilustração ▾</button></div>
 						</div>
 						<div class="res ie-illres">&nbsp;</div></div></div>
 					<div class="ui-card ie-cvis"><h3 class="ui-sec">Visual no personagem</h3><div class="ui-card-body">
@@ -488,6 +490,7 @@ let bonus = null;   // aba Bônus (BonusPane, #934)
 let dados = null;   // aba Dados (DadosPane, #936)
 let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
 let combos = null;   // modo Combos (ComboPane, #938)
+let carta = null;   // montar a carta (CartaMonta, #1697)
 let colar = null;   // colar imagem da área de transferência (ColarImagem, #1169)
 let caixas = null;   // aba Caixas (CaixasPane, #943)
 let onde = null;   // aba Onde cai (OndeCaiPane, #942)
@@ -1077,7 +1080,7 @@ function paintPics() {
 	const illu = $('.ie-illu');
 	illu.classList.toggle('pending', !!files?.card);
 	put(illu, card ? files?.card : null, card && draft?.a ? `${DB.INTERFACE_PATH}cardbmp/${draft.a}.bmp` : '');
-	$('.ie-millu').disabled = !card;
+	$('.ie-millu').disabled = $('.ie-mcard').disabled = !card;
 	$('.ie-illres').textContent = !sel ? '\u00a0' : !card ? 'Só para cartas.' : files?.card ? 'Ilustração nova: vai para o jogo ao Salvar.'
 		: `Ilustração: ${draft?.a ? uni(draft.a) : '(nenhuma)'}${saved && draft?.a !== saved.a ? ' · muda ao Salvar' : ''}`;
 	$('.ie-res').textContent = !sel ? ' ' : files?.icon || files?.art || files?.ground ? 'Imagem nova: vai para o jogo ao Salvar (o launcher grava com um nome novo).'
@@ -2411,6 +2414,14 @@ async function fromPc(kind, given) {
 		toast(error.message || String(error), 'bad');
 	}
 }
+/** A carta montada (#1697) entra no rascunho; a arte e a carta grande vão com os originais. */
+function useCard(canvas, originais) {
+	files = files || { originais: [] };
+	files.card = cardCanvas(canvas);
+	files.originais = [...(files.originais || []).filter(o => !o.nome.startsWith('ilustracao-')), ...originais];
+	paintFicha();
+	toast('Carta montada; Salve para valer.', 'ok');
+}
 async function fromCard(id) {
 	const name = DB.getItemInfo(id).illustResourcesName;
 	const bytes = name && (await ItemImage.fetchBytes(`${DB.INTERFACE_PATH}cardbmp/${name}.bmp`));
@@ -2760,6 +2771,9 @@ win.init = function () {
 	$('.ie-paste').addEventListener('click', () => colar.open());
 	$('.ie-mart').addEventListener('click', e => picMenu('art', e));
 	$('.ie-millu').addEventListener('click', e => illuMenu(e));
+	carta = CartaMonta.create({ dialog, closeDialog, toast, esc, prefs, call: (line, timeout) => ItemEditLive.call(line, timeout), id: () => sel, name: () => draft?.n || nameOf(sel),
+		type: () => ItemEditLive.dataOf(draft?.x || '').ct ?? ficha?.dt0?.ct ?? 0, use: useCard });
+	$('.ie-mcard').addEventListener('click', () => carta.open());
 	// arrastar uma imagem do PC até o quadro (#926): o mesmo caminho do "Do meu PC…"; o jogo e o navegador não recebem o arquivo
 	for (const [cls, kind] of [['.ie-icon', 'icon'], ['.ie-art', 'art'], ['.ie-illu', 'card']]) {
 		const box = $(cls);

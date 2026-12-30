@@ -20,7 +20,7 @@ import shutil
 
 from selo import add_after, add_before
 
-FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'CaixasPane.js', 'ColarImagem.js', 'DropRate.js', 'MobPicker.js', 'ItemPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js', 'StudioPack.js', 'StudioSend.js')
+FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'CaixasPane.js', 'ColarImagem.js', 'DropRate.js', 'MobPicker.js', 'ItemPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js', 'StudioPack.js', 'StudioSend.js', 'CartaArte.js', 'CartaMoldes.js', 'CartaMonta.js')
 
 KIT = ('SpriteFile.js', 'SpriteIntake.js', 'SpriteColor.js', 'SpritePreview.js', 'SpriteMake.js')
 
@@ -74,6 +74,21 @@ def used_effects(root: Path) -> dict:
     return out
 
 
+def long_mob_names(root: Path) -> dict:
+    """Nomes de monstro com mais de 24 letras (#1697): o servidor corta em NAME_LENGTH, e a carta montada usa o nome inteiro."""
+    out = {}
+    for f in [*sorted((root / 'vendor/rathena/db/re').glob('mob_db*.yml')), *sorted((root / 'patches').glob('*/server/db/mob_db_nativo.yml'))]:
+        cur = 0
+        for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
+            if m := re.match(r'\s*- Id:\s*(\d+)', line):
+                cur = int(m.group(1))
+            elif cur and (m := re.match(r'    Name:\s*(.+?)\s*$', line)):
+                name = m.group(1).strip('"')
+                if len(name) > 24:
+                    out[cur] = name
+    return out
+
+
 GEAR = "\nimport OwnGear from 'DB/Items/OwnGear.js'; // editor de itens (#1044)"
 
 
@@ -100,6 +115,8 @@ def apply(root: Path, rb: Path):
                                            f'export default {json.dumps(special_effects(root))};\n', encoding='utf-8', newline='\n')
     (dst / 'UsedEffects.js').write_text('// GERADO por scripts/mochila/editor_itens.py do item_db do rAthena (#1040): nome -> [total, ids...]\n'
                                         f'export default {json.dumps(used_effects(root), sort_keys=True)};\n', encoding='utf-8', newline='\n')
+    (dst / 'MobNames.js').write_text('// GERADO por scripts/mochila/editor_itens.py do mob_db (#1697): nomes com mais de 24 letras, que o servidor corta\n'
+                                     f'export default {json.dumps(long_mob_names(root), ensure_ascii=False, sort_keys=True)};\n', encoding='utf-8', newline='\n')
     fx = hat_effects(root)
     (dst / 'HatEffects.js').write_text('// GERADO por scripts/mochila/editor_itens.py do enum HAT_EF_* do rAthena (#937): [id, nome]\n'
                                        f'export default {json.dumps(fx)};\n', encoding='utf-8', newline='\n')

@@ -4091,6 +4091,20 @@ void midgard_selftest() {
 		ie("95 reset 2220");
 		const bool d_back = itemdb_search(2220)->weight == w0 && itemdb_search(2220)->slots == sl0;
 		check("itemedit: dados do item_db (aplicar, recusar, voltar)", d_ok && d_bad && d_range && d_back);
+		{	// Tipo da carta (#1699): 4001 Poring Card (normal, de monstro), 59717 Hadrian Card (só do baú, MVP no cartas_mvp.hpp)
+			const bool c_base = midgard::album_tier(4001) == 1 && midgard::itemedit_card_type(4001) == 0 && midgard::itemedit_card_type(59717) == 3
+				&& (midgard::album_source(59717) == -1 || midgard::album_tier(59717) == 3)
+				&& midgard::album_tier(4480) == 3 && midgard::album_tier(4590) == 3 && midgard::album_tier(4547) == 1;   // selada e caveira com selo; sem selo fica normal
+			ie("95 set 4001 x=ct.3");
+			const bool c_set = has("\"x\":\"ct.3\"") && has("\"tier\":3") && midgard::album_tier(4001) == 3;
+			midgard::itemedit_reapply();   // @reloaditemdb: o editado não pode virar o original
+			const bool c_reload = midgard::album_tier(4001) == 3 && (ie("96 get 4001"), has("\"tier\":3"));
+			ie("97 set 4001 x=ct.4");
+			const bool c_bad = has("err|");
+			ie("98 reset 4001");
+			const bool c_back = has("\"tier\":1") && midgard::album_tier(4001) == 1 && midgard::itemedit_card_type(4001) == 0;
+			check("itemedit: Tipo da carta (aplicar no Álbum, recarregar, recusar, voltar)", c_base && c_set && c_reload && c_bad && c_back);
+		}
 		// #938: combos. Lista, criar (liga nas peças), recusar peça inexistente e script com erro, editar um nativo e voltar.
 		auto combos_of = [](t_itemid id) { return itemdb_search(id)->combos.size(); };
 		const size_t c0 = combos_of(2220);

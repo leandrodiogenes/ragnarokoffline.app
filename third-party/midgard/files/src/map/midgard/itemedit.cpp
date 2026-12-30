@@ -27,10 +27,12 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
+#include "album.hpp"
 #include "armario.hpp"
 #include "banco.hpp"
 #include "caixas.hpp"
 #include "caixas_jogo.hpp"
+#include "cartas_mvp.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "mobedit.hpp"
@@ -397,6 +399,13 @@ void set_trade(item_data& d, int64 m) {
 }
 /// Preço de referência no Mercado (#1072): o item_data não tem onde guardar; só vale para item criado no editor.
 std::unordered_map<uint32, int64> g_market;
+/// Tipo da carta no Álbum (#1699): 0 automático (pelo monstro que derruba), 1 normal, 2 chefe, 3 MVP. Só guarda o que difere do original.
+std::unordered_map<uint32, int64> g_card_type;
+int64 card_type0(uint32 id) { return std::find(std::begin(CARTAS_MVP), std::end(CARTAS_MVP), id) != std::end(CARTAS_MVP) ? 3 : 0; }
+int64 card_type(uint32 id) {
+	const auto it = g_card_type.find(id);
+	return it != g_card_type.end() ? it->second : card_type0(id);
+}
 const s_dfield DFIELDS[] = {
 	{ "t", 0, 18, [](const item_data& d) -> int64 { return d.type; }, [](item_data& d, int64 v) { d.type = static_cast<item_types>(v); } },
 	{ "st", 0, 255, [](const item_data& d) -> int64 { return d.subtype; }, [](item_data& d, int64 v) { d.subtype = static_cast<uint8>(v); } },
@@ -425,6 +434,8 @@ const s_dfield DFIELDS[] = {
 	{ "cu", 0, 0xFFFF, [](const item_data& d) -> int64 { return d.class_upper; }, [](item_data& d, int64 v) { d.class_upper = static_cast<uint16>(v); } },
 	{ "mk", 0, 2000000000, [](const item_data& d) -> int64 { const auto it = g_market.find(d.nameid); return it != g_market.end() ? it->second : 0; },
 		[](item_data& d, int64 v) { if (v > 0) g_market[d.nameid] = v; else g_market.erase(d.nameid); } },
+	{ "ct", 0, 3, [](const item_data& d) -> int64 { return card_type(d.nameid); },
+		[](item_data& d, int64 v) { if (v != card_type0(d.nameid)) g_card_type[d.nameid] = v; else g_card_type.erase(d.nameid); } },
 };
 constexpr size_t ND = sizeof(DFIELDS) / sizeof(DFIELDS[0]);
 using s_dvals = std::array<int64, ND>;
@@ -481,6 +492,7 @@ bool apply_data(uint32 id, const s_row* r) {
 	if (data == nullptr)
 		return false;
 	const s_dvals before = read_data(*data);
+	const int64 type = card_type(id);
 	auto orig = g_data0.find(id);
 	std::vector<std::pair<size_t, int64>> list;
 	if (r != nullptr && r->has[K_DATA] && parse_data(r->v[K_DATA], list) && !list.empty()) {
@@ -494,6 +506,8 @@ bool apply_data(uint32 id, const s_row* r) {
 		write_data(*data, orig->second);
 		g_data0.erase(orig);
 	}
+	if (card_type(id) != type)
+		album_chefes_changed();   // #1699: o tipo das cartas de novo, para todos
 	return read_data(*data) != before;
 }
 
@@ -779,7 +793,8 @@ bool opens_own_list(uint32 id) {
 /// item_data novo do modelo: a base como veio do item_db (sem as correções do editor nem os scripts) ou o modelo do tipo.
 std::shared_ptr<item_data> make_item(uint32 id, const s_novo& n) {
 	auto d = std::make_shared<item_data>();
-	g_market.erase(id);   // refeito: o preço volta pelos Dados do item
+	g_market.erase(id);   // refeito: o preço e o tipo da carta voltam pelos Dados do item
+	g_card_type.erase(id);
 	const std::shared_ptr<item_data> b = n.base ? item_db.find(n.base) : nullptr;
 	if (b != nullptr) {
 		*d = *b;
@@ -1300,6 +1315,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 	g_look0.erase(id);
 	g_data0.erase(id);
 	g_market.erase(id);
+	g_card_type.erase(id);
 	g_code0.erase(id);
 	n.st = NV_FORA;
 	if (!save_novo(id, n, sd))
@@ -1327,7 +1343,7 @@ std::string ficha(uint32 id) {
 		+ ",\"ed\":" + (it != g_rows.end() ? fields_json(it->second) : "{}") + ",\"h\":" + std::to_string(hist)
 		+ ",\"src\":" + src_json(id) + ",\"cb\":" + combos_of(id)
 		+ ",\"dt\":" + data_json(read_data(*data)) + ",\"dt0\":" + data_json(g_data0.count(id) ? g_data0[id] : read_data(*data))
-		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0);
+		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0) + ",\"tier\":" + std::to_string(album_tier(id));   // tier: como conta no Álbum (0 = fora dele)
 	if (it != g_rows.end())
 		o += ",\"at\":" + jstr(it->second.at) + ",\"por\":" + jstr(it->second.por);
 	// #942: dr = drops editados, ds = os do jogo, dm = os do mapa (só leitura), dh = salvamentos de drops no histórico,
@@ -1795,6 +1811,7 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 					v[k] = val;
 			write_data(*d, v);
 			g_market.erase(id);   // rascunho não tem preço no jogo
+			g_card_type.erase(id);
 		} else if (created(id) == nullptr)
 			return "err|Só item criado no editor escolhe se vai ao Mercado.";
 		return d == nullptr ? "err|Item desconhecido." : "ok|" + mercado_ficha(*d);
@@ -2068,6 +2085,7 @@ void itemedit_init() {
 void itemedit_final() {
 	g_groups.clear();
 	g_data0.clear();
+	g_card_type.clear();
 	g_rows.clear();
 	g_look0.clear();
 	g_novos.clear();
@@ -2143,6 +2161,8 @@ void itemedit_reapply() {
 		it = created(it->first) != nullptr ? std::next(it) : g_look0.erase(it);
 	for (auto it = g_data0.begin(); it != g_data0.end();)
 		it = created(it->first) != nullptr ? std::next(it) : g_data0.erase(it);
+	for (auto it = g_card_type.begin(); it != g_card_type.end();)   // não mora no item_data: sem isto, o editado viraria o original
+		it = created(it->first) != nullptr ? std::next(it) : g_card_type.erase(it);
 	for (const auto& [id, r] : g_rows) {
 		if (created(id) != nullptr)
 			continue;
@@ -2197,6 +2217,8 @@ void itemedit_parse_error(const char* src, const char* msg, const char* pos) {
 	if (g_err_text.size() > 200)
 		g_err_text.resize(200);
 }
+
+int32 itemedit_card_type(uint32 id) { return static_cast<int32>(card_type(id)); }
 
 std::vector<s_market_item> itemedit_market() {
 	std::vector<s_market_item> out;

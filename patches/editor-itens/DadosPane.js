@@ -11,6 +11,8 @@
  * - Mercado (#1072), só item criado no editor: ligar grava o preço de referência no campo `mk`; a sugestão e quantos aparecem por dia vêm
  *   do servidor (`mercado <id>`), com os drops já salvos.
  *
+ * - Tipo da carta (#1699): campo `ct` (0 automático, 1 normal, 2 chefe, 3 MVP), que manda no Álbum; `tier` da ficha = como ela conta agora.
+ *
  *   const pane = DadosPane.create(ctx);   pane.paint();
  */
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -47,7 +49,7 @@ const TRADE = [[1, 'jogar no chão'], [2, 'negociar'], [4, 'negociar com parceir
 	[32, 'guardar na Kafra'], [64, 'guardar no armazém do clã'], [128, 'enviar por correio'], [256, 'leiloar']];
 const UPPER = [[1, 'Normais'], [2, 'Transcendentais'], [4, 'Bebês'], [8, '3ª classe'], [16, '3ª trans.'], [32, '3ª bebê'], [64, '4ª classe']];
 // ordem do campo `x` (a mesma do servidor)
-const ORDER = ['t', 'st', 'l', 'w', 'b', 's', 'a', 'm', 'd', 'r', 'sl', 'el', 'ex', 'wl', 'al', 'sx', 'rf', 'gr', 'tr', 'j0', 'j1', 'j2', 'cu', 'mk'];
+const ORDER = ['t', 'st', 'l', 'w', 'b', 's', 'a', 'm', 'd', 'r', 'sl', 'el', 'ex', 'wl', 'al', 'sx', 'rf', 'gr', 'tr', 'j0', 'j1', 'j2', 'cu', 'mk', 'ct'];
 const MK_MAX = 2e9, fmt = n => Number(n).toLocaleString('pt-BR');
 const perDay = n => (n >= 1 ? `cerca de ${fmt(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)} por dia` : `um a cada ${fmt(Math.round(1 / n))} dias`);
 
@@ -59,6 +61,8 @@ export const HTML = `<div class="pane dpane" data-p="dados" hidden>
 			<div class="ui-card"><h3 class="ui-sec">Tipo e posição</h3><div class="ui-card-body dform">
 				<div class="df" data-k="t"><label>Tipo</label><span class="ui-select"><select class="ie-d" data-k="t">${TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></span><button class="dr" title="Voltar ao original">↺</button></div>
 				<div class="df" data-k="st"><label>Subtipo</label><span class="ui-select"><select class="ie-d" data-k="st"></select></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="df" data-k="ct"><label title="Como a carta conta no Álbum e nos combos">Tipo da carta</label><span class="ui-select"><select class="ie-d" data-k="ct"><option value="0">Automático</option><option value="1">Normal</option><option value="2">Chefe</option><option value="3">MVP</option></select></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="hint ie-ctn">&nbsp;</div>
 				<div class="df" data-k="sx"><label>Sexo</label><span class="ui-select"><select class="ie-d" data-k="sx"><option value="2">Ambos</option><option value="0">Só feminino</option><option value="1">Só masculino</option></select></span><button class="dr" title="Voltar ao original">↺</button></div>
 				<div class="dloc" data-k="l"><div class="dlh"><label>Posição</label><span class="grow"></span>
 					<button class="ui-btn sm ghost ie-dcos" title="Cabeça e capa viram as posições de visual (costume)">Virar visual</button>
@@ -129,6 +133,7 @@ export const CSS = `
 .dmk .df>input{text-align:right;font-variant-numeric:tabular-nums}.dmk .df .ui-btn{flex:none}
 .dmk .df{margin:6px 0}.dmk .df>label{width:auto}
 .ie-mkn{height:4.3em;overflow:hidden}
+.ie-ctn{height:2.8em;overflow:hidden}
 .ie-mkn.w{color:var(--ui-warn)}
 `;
 
@@ -217,6 +222,12 @@ export function create(ctx) {
 		if (sub.dataset.for !== String(t)) { sub.innerHTML = want; sub.dataset.for = String(t); }
 		sub.value = String(val('st'));
 		sub.disabled = !subs;
+		const card = t === 6 && Number(val('st')) !== 1 && 'ct' in base, ct = Number(val('ct')) || 0, tier = ctx.ficha().tier, KIND = ['', 'normal', 'de chefe', 'de MVP'];
+		$('.ie-d[data-k="ct"]').value = String(ct);
+		$('.ie-d[data-k="ct"]').disabled = !card;
+		$('.ie-ctn').textContent = !('ct' in base) ? 'Tipo da carta: o servidor ainda não tem esta opção.' : !card ? 'Só para cartas.'
+			: ct !== Number(ctx.ficha().dt?.ct) ? 'Muda no Álbum e nos combos ao Salvar.'
+				: `${tier ? `No Álbum conta como carta ${KIND[tier]}.` : 'Ainda não está no Álbum.'}${ct ? '' : ' Automático: pelo monstro que a derruba; sem monstro, normal.'}`;
 		$('.ie-d[data-k="sx"]').value = String(val('sx'));
 		for (const [k, , , step] of NUMS) {
 			const el = $(`.ie-d[data-k="${k}"]`);
