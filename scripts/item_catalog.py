@@ -12,6 +12,8 @@ arquivos que existem nos GRFs, e escreve:
   client-assets/System/itemInfo_server.lua  itens sem cadastro nenhum (carregado por último)
   client-assets/data/num2cardillustnametable.txt   ilustração das cartas
   client-assets/data/sprite/item/ro_*.spr|act      sprite de chão das artes de client-assets/item-art/
+  client-assets/data/luafiles514/lua files/hateffectinfo/   efeitos de costume e pegadas: a tabela do client principal
+                                            mais as entradas que só o client reserva tem (#1685)
 
 Arte que não existe em GRF nenhum: ponha um PNG de 75x100 em client-assets/item-art/<id>.png e o ícone
 de 24x24 em client-assets/item-art/<id>.icon.png; a próxima execução converte e liga ao item.
@@ -302,6 +304,46 @@ def look_names(grfs: list[Grf]) -> tuple[dict[int, str], dict[int, str]]:
                     found.setdefault(view, korean(decode(name, "cp949")).lstrip("_"))
         out.append(found)
     return out[0], out[1]
+
+
+EFFECT_DIR = "data/luafiles514/lua files/hateffectinfo/"
+
+
+def effect_tables(grfs: list[Grf], names: set[str]) -> dict[str, tuple[bytes, list[int]]]:
+    """Efeitos de costume e pegadas (#1685): arquivo -> (tabela completa, números acrescentados).
+
+    O client lê um arquivo só, o do primeiro GRF. Vale a entrada do primeiro GRF que tem o número; os seguintes só
+    preenchem o que falta, e só se os arquivos do efeito existirem. As funções (hateffect_f.lub) ficam as do client."""
+    out = {}
+    for file, table in (("hateffectinfo.lub", b"hatEffectTable"), ("footprinteffectinfo.lub", b"FootPrintEffectTable")):
+        merged: dict[int, dict[str, object]] = {}
+        added: list[int] = []
+        first = True
+        for g in grfs:
+            code = [g.read(EFFECT_DIR + f) if EFFECT_DIR + f in g.files else None for f in ("hateffectids.lub", file)]
+            if not all(code):
+                continue
+            lua = LuaRuntime(encoding=None, register_eval=False, attribute_filter=lambda o, n, s: (_ for _ in ()).throw(AttributeError()))
+            lua.execute(b"python=nil os=nil io=nil package=nil require=nil dofile=nil loadfile=nil debug=nil")
+            for raw in code:
+                lua.execute(lua_bytecode_64(raw))
+            for number, entry in (lua.globals()[table] or {}).items():
+                fields = {k.decode(): decode(v, "cp949") if isinstance(v, bytes) else v for k, v in entry.items()}
+                if not fields or number in merged:
+                    continue
+                files = [v for v in fields.values() if isinstance(v, str) and v]
+                if not first:
+                    if any("data/texture/effect/" + f.replace("\\", "/").lower() not in names for f in files):
+                        continue
+                    added.append(number)
+                merged[number] = fields
+            first = False
+        if added:
+            def value(v): return quote(v) if isinstance(v, str) else str(v).lower() if isinstance(v, bool) else repr(v)
+            rows = (f"\t[{n}] = {{ " + ", ".join(f"{k} = {value(v)}" for k, v in sorted(e.items())) + " }," for n, e in sorted(merged.items()))
+            text = f"-- Gerado por scripts/item_catalog.py (nao editar).\n{table.decode()} = {{\n" + "\n".join(rows) + "\n}\n"
+            out[file] = (text.encode("cp949"), sorted(added))
+    return out
 
 
 # ---------------------------------------------------------------- servidor
@@ -864,9 +906,19 @@ def main() -> int:
     own_table.parent.mkdir(parents=True, exist_ok=True)
     own_table.write_bytes("".join(f"{k}#{v}#\r\n" for k, v in sorted(table.items())).encode("cp949", "replace"))
 
+    effects = effect_tables(grfs, names)
+    for file in ("hateffectinfo.lub", "footprinteffectinfo.lub"):
+        dest = OUT / EFFECT_DIR / file
+        if file in effects:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(effects[file][0])
+        else:
+            dest.unlink(missing_ok=True)
+
     print(f"\ngerado: {len(fix)} consertados, {len(missing)} cadastrados, {len(cards) - len(lost)}/{len(cards)} cartas com ilustração")
     print("  arte:", dict(used))
     print("  descrição:", dict(told))
+    print("  efeitos de costume acrescentados:", {file: added for file, (_, added) in effects.items()})
     if partial and args.list:
         print("  descrição incompleta (o script tem comandos sem tradução):", ", ".join(map(str, partial)))
     if borrowed and args.list:

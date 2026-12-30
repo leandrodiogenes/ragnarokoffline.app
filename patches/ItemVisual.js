@@ -53,7 +53,7 @@ import EffectManager from 'Renderer/EffectManager.js';
 // ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
 import { equipmentEffect } from 'Renderer/Effects/RagEffect/StatusChange.js';
 import { bindRagEffects } from 'Renderer/Effects/RagEffect/RagEffectEngine.js';
-import { whenHatScriptLoaded, isHatEffect } from 'DB/Effects/HatEffectLoader.js';
+import { whenHatScriptLoaded, isHatEffect, callHatScript } from 'DB/Effects/HatEffectLoader.js';
 import Renderer from 'Renderer/Renderer.js';
 import JobConst from 'DB/Jobs/JobConst.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
@@ -198,11 +198,13 @@ export function playOnce(efId) {
 	EffectManager.spam({ effectId: Number(efId), ownerAID: e.GID });
 	return '';
 }
+/** Pegada (tipo 3 = PNG, 4 = STR): mora na FootPrintEffectTable, que o isHatEffect não olha (#1685). */
+const isFootprint = fx => [3, 4].includes(callHatScript('GetEffectType', 'd>d', [Number(fx)])?.[0]);
 export function tryOn(fx) {
 	const e = Session.Entity;
 	if (!fx || !e) return 'Sem personagem no mapa.';
 	if (trying.has(fx)) return '';
-	if (!isHatEffect(fx)) return 'O client não conhece este efeito (hateffectinfo).';
+	if (!isHatEffect(fx) && !isFootprint(fx)) return 'O client não conhece este efeito (hateffectinfo).';
 	trying.add(fx);
 	bindRagEffects(EffectManager);
 	// o mesmo que o pacote de efeito de equipamento faz: pegadas (tipo 3/4) aparecem ao andar
