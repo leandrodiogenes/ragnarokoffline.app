@@ -1316,6 +1316,9 @@ for name, edits in {
         ('midgard::efeito_carta(', '\t\t\t// attempt to drop the item\n\t\t\tif (rnd() % 10000 >= drop_rate)\n',
          '\t\t\t// attempt to drop the item\n\t\t\tif (rnd() % 10000 >= drop_rate && !midgard::efeito_carta(src, entry->nameid, drop_rate)) // Midgard: combo do Album (#1490)\n'),
         ('midgard::efeito_drop(', '\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +=', '\t\t\tdrop_rate_bonus += midgard::efeito_drop(*sd, *mob); // Midgard: drop de MVP (#1401)\n\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +='),
+        # Olho de fio, do Tecelão (#1711): a chance do fio para quem matou, no sorteio dos drops de monstro por mapa (5 tabs; o do mapa inteiro tem 4).
+        ('#include "midgard/tecelao.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/tecelao.hpp" // Midgard\n'),
+        ('midgard::tecelao_fio(', '\n\t\t\t\t\tif( rnd_chance( final_rate, 100000u ) ){\n', '\n\t\t\t\t\tfinal_rate = midgard::tecelao_fio(first_sd, it.second->nameid, final_rate); // Midgard: Olho de fio (#1711)\n\t\t\t\t\tif( rnd_chance( final_rate, 100000u ) ){\n'),
         # Drops editados no jogo (#942): o mob_reload relê o mob_db; as edições voltam antes de os monstros vivos apontarem para ele.
         ('#include "midgard/mobedit.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
         # Fases por HP do Editor de monstros (#1051): no fim do mob_damage, com o HP já descido, venha o dano de onde vier.

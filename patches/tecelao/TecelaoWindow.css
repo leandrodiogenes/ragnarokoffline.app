@@ -36,3 +36,19 @@
 .te-xl { display: grid; grid-template-columns: minmax(0, 1fr) 90px 90px; gap: 10px; align-items: center; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--ui-line); }
 .te-xl > span:not(:first-child) { text-align: right; }
 .te-xh > span { color: var(--ui-tx-3); }
+.te-exp { flex: none; }
+.te-exp .te-xl { height: 34px; }
+.te-exp .te-xl:last-child { border-bottom: 0; }
+.pill.te-ch { padding: 0 12px; color: var(--ui-tx-2); }
+/* Troca de fios e Desfiar: sempre no lugar, com a mesma altura */
+.te-ofi { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; height: 138px; }
+.te-ofi > * { min-width: 0; padding: 10px 12px; display: grid; grid-template-rows: 20px 40px 34px; gap: 9px; align-content: start; }
+.te-oh { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.te-ol { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.te-ol .ui-select { flex: 1; min-width: 0; width: auto; }
+.te-ol .ui-select select { width: 100%; }
+.te-ol .ui-num, .te-ol .ui-btn { flex: none; }
+.te-copias { overflow-x: auto; overflow-y: hidden; }
+.te-copias .ar { flex: none; display: inline-flex; border-radius: 8px; cursor: pointer; }
+.te-copias .ar.on { box-shadow: 0 0 0 2px var(--ui-ac); }
+.te-panos .te-bola { display: inline-block; }

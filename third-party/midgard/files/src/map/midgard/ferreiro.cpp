@@ -618,12 +618,7 @@ std::string refundir(map_session_data* sd, std::istringstream& in) {
 		const item& x = sd->inventory.u.items_inventory[i];
 		if (x.nameid != id || x.amount < 1)
 			continue;
-		const char* no = x.equip != 0 || x.equipSwitch != 0 ? "está equipada" : x.refine != 0 ? "tem refino" : x.enchantgrade != 0 ? "tem grau" : x.favorite != 0 ? "está nos favoritos" : x.bound != 0 ? "está vinculada"
-			: x.expire_time != 0 ? "tem prazo" : x.attribute != 0 ? "está quebrada" : nullptr;
-		for (int32 k = 0; k < MAX_SLOTS && no == nullptr; ++k)
-			no = x.card[k] != 0 ? "tem carta" : nullptr;
-		for (int32 k = 0; k < MAX_ITEM_RDM_OPT && no == nullptr; ++k)
-			no = x.option[k].id != 0 ? "tem afixo" : nullptr;
+		const char* no = nao_limpa(x);
 		if (no == nullptr)
 			at = i;
 		else

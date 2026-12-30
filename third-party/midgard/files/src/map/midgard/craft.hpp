@@ -102,6 +102,8 @@ int64 oficio_round(int64 cents);
 bool number(const std::string& v, int32 low, int32 high, int32& out);
 std::string pairs(const t_amounts& list);
 std::string json_esc(const char* in);
+/// Por que este equipamento não é uma cópia limpa, para desmanchar (Refundir e Desfiar): "tem refino", "está equipada"... nullptr = limpa.
+const char* nao_limpa(const item& it);
 /// Item que empilha: serve de material.
 bool plain_mat(t_itemid id);
 /// Manda um aviso a todos os jogadores com client.

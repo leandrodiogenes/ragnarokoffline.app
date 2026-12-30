@@ -2176,6 +2176,52 @@ void midgard_selftest() {
 			const bool three = has("ok|{") && bag(alvo) == 1 && bag(59936) == 0;
 			ShowInfo("MGT tecelao visual: pobre %d fez %d uma vez %d faltou %d raro %d\n", poor, made, once, two, three);
 			check("tecelao: visual comum e raro gastam o certo, uma vez so", poor && made && once && two && three);
+			{   // Técnicas (#1711): preço, Troca de fios, Retalhos, Olho de fio e Desfiar. O `alvo` já está no Armário e foi feito duas vezes
+				const std::string feito = "#TEC_R" + who;
+				const int64 exp_was = pc_readaccountreg(sd, reg("#TEC_EXP"));
+				te("616 muda raro 0 " + who);
+				pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
+				fill({ { 59928, 7 } });
+				te("630 trocar 59928 59932 2 0 w1");
+				const bool cedo = has("err|A Troca de fios") && bag(59928) == 7 && midgard::tecelao_fio(sd, 59928, 1000) == 1000;
+				te("631 desfiar 1 " + who + "," + who + " w2");
+				const bool cedo2 = has("err|Desfiar");
+				pc_setaccountreg(sd, reg("#TEC_EXP"), 2000000);
+				te("632 trocar 59928 59932 2 0 w3");
+				const bool troca = has("ok|{\"item\":59932,\"n\":2,\"gastou\":6}") && bag(59928) == 1 && bag(59932) == 2;
+				te("633 trocar 59932 59874 1 0 w4");
+				const bool eclipse = has("err|Escolha") && bag(59932) == 2 && midgard::tecelao_fio(sd, 59874, 1000) == 1000;
+				const bool olho = midgard::tecelao_fio(sd, 59928, 1000) == 1250 && midgard::tecelao_fio(sd, 501, 1000) == 1000 && midgard::tecelao_fio(nullptr, 59928, 1000) == 1000;
+				tc("retalho", 100);
+				fill({ { 59928, 2 }, { 59929, 2 } });
+				pc_setaccountreg(sd, reg("#MG_DUST"), 25);
+				te("634 tecer 0 1 0 w5");
+				const bool linha = has("ok|{") && bag(59934) == 1 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0;
+				fill({ { 59934, 2 } });
+				pc_setaccountreg(sd, reg("#MG_DUST"), 75);
+				sd->status.zeny = 375000;
+				te("635 fazer " + who + " 0 w6");
+				const bool retalho = has("\"volta\":59934}") && bag(alvo) == 1 && bag(59934) == 1 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg(feito)) == 3;
+				fill({ { alvo, 1 }, { alvo, 1 }, { alvo, 1 } });
+				sd->inventory.u.items_inventory[0].refine = 5;
+				te("636 estado 0");
+				const bool lista = has(("\"desfia\":{\"" + who + "\":2}").c_str());
+				te("637 desfiar 1 " + who + " w7");
+				const bool impar = has("err|Marque de 2 em 2") && bag(alvo) == 3;
+				te("638 desfiar 1 " + who + "," + who + " w8");
+				const bool desfez = has("ok|{\"item\":59935,\"n\":1}") && bag(59935) == 1 && bag(alvo) == 1 && sd->inventory.u.items_inventory[0].refine == 5 && pc_readaccountreg(sd, reg(feito)) == 1;
+				te("639 desfiar 1 " + who + "," + who + " w8");
+				const bool uma = has("ok|{") && bag(59935) == 1;
+				fill({ { alvo, 1 }, { alvo, 1 } });
+				te("640 desfiar 1 " + who + "," + who + " w9");
+				const bool alheio = has("err|S") && bag(alvo) == 2;   // só um dos dois saiu daqui
+				ShowInfo("MGT tecelao tecnicas: cedo %d%d troca %d eclipse %d olho %d linha %d retalho %d lista %d impar %d desfez %d uma %d alheio %d | %s\n", cedo, cedo2, troca, eclipse, olho, linha, retalho, lista, impar, desfez, uma, alheio, midgard::ui_last_reply.c_str());
+				check("tecelao: as seis tecnicas, cada uma no nivel dela, e nada se gasta na recusa", cedo && cedo2 && troca && eclipse && olho && linha && retalho && lista && impar && desfez && uma && alheio);
+				tc("retalho", 20);
+				pc_setaccountreg(sd, reg(feito), 0);
+				pc_setaccountreg(sd, reg("#TEC_EXP"), exp_was);
+				fill({});
+			}
 			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + who).c_str());   // o Armário tem os testes dele, com a mesma conta
 			midgard::armario_final();
 			midgard::armario_init();

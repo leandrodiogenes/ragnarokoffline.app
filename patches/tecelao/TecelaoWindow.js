@@ -21,7 +21,7 @@ import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import T from './Tecelao.js';
-import { topics } from './TecelaoGuia.js';
+import { tecnicas, topics } from './TecelaoGuia.js';
 import html from './TecelaoWindow.html?raw';
 import base from 'UI/Components/CraftKit/OficioTela.css?raw';
 import css from './TecelaoWindow.css?raw';
@@ -38,7 +38,7 @@ const prefs = Preferences.get('TecelaoWindow', { x: 240, y: 80, w: 0, h: 0, max:
 const save = () => prefs.save?.();
 prefs.group ??= 'raro';   // preferência salva antes de existir
 T.prefs.kafra = prefs.kafra;
-const S = { q: '', lug: '', tec: '', vis: 0, t: 0, n: 1 };
+const S = { q: '', lug: '', tec: '', vis: 0, t: 0, n: 1, de: 0, para: 0, tn: 1, df: new Set(), pano: 0 };
 let keepOpen = false, busy = false, failed = '', resizer = null, maxer = null, guide = null, keyControl = null, vlist = null;
 
 const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Capa'];
@@ -90,8 +90,31 @@ function drawVis(keep = false) {
 function drawTear() {
 	const nomes = k => (k === 3 ? T.pedeTec(3).filter(([m]) => m !== DUST).map(([m]) => m) : T.fios.filter(f => f.tec === k).map(f => f.id)).map(m => esc(T.nome(m))).join(' + ');
 	setHTML($('.te-tecs'), T.tecidos.map((t, k) => `<div class="tc c${k === 3 ? 4 : k} ${k === S.t ? 'on' : ''}" data-tec="${k}"><div class="te-h">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">${nomes(k)}</small></span></div><div class="f"><small>dá para ${fmt(T.dapara(k))}</small><span class="num">você tem ${fmt(T.have(t))}</span></div></div>`).join(''));
-	setHTML($('.te-fios'), `<div class="te-grid">${T.tecidos.map((_t, k) => `<div class="te-par">${T.fios.filter(f => f.tec === k).map(f => `<div class="fio c${k === 3 ? 4 : k}"><div class="te-h">${slot(f.id)}<span><b class="cut">${esc(T.nome(f.id))}</b><small class="cut">você tem ${fmt(T.have(f.id))}</small></span></div><div class="te-kv">${f.mobs.length ? `<span>Cai de</span><b class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</b><span>Onde</span><span class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</span><span>Chance</span><span>1 em ${fmt(T.v('chance'))}</span>` : '<span>Vem de</span><b>Dawn and Dusk</b><span>Onde</span><span>Baú da vitória</span><span>Quantos</span><span>1, 2 ou 4</span>'}</div>${f.mobs.length ? `<button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button>` : '<button class="ui-btn sm" data-dungeon="90004">Ver a dungeon</button>'}</div>`).join('')}</div>`).join('')}</div>`);
+	setHTML($('.te-fios'), `<div class="te-grid">${T.tecidos.map((_t, k) => `<div class="te-par">${T.fios.filter(f => f.tec === k).map(f => `<div class="fio c${k === 3 ? 4 : k}"><div class="te-h">${slot(f.id)}<span><b class="cut">${esc(T.nome(f.id))}</b><small class="cut">você tem ${fmt(T.have(f.id))}</small></span></div><div class="te-kv">${f.mobs.length ? `<span>Cai de</span><b class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</b><span>Onde</span><span class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</span><span>Chance</span><span>1 em ${fmt(T.chanceFio())}</span>` : '<span>Vem de</span><b>Dawn and Dusk</b><span>Onde</span><span>Baú da vitória</span><span>Quantos</span><span>1, 2 ou 4</span>'}</div>${f.mobs.length ? `<button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button>` : '<button class="ui-btn sm" data-dungeon="90004">Ver a dungeon</button>'}</div>`).join('')}</div>`).join('')}</div>`);
+	drawTroca();
+	drawDesfia();
 	drawTrec();
+}
+/** Troca de fios (técnica do 30): o quadro fica sempre no lugar, desligado até o nível dela. */
+const comuns = () => T.fios.filter(f => f.tec !== 3);
+function drawTroca() {
+	const l = comuns(), cada = T.tec('troca') || T.v('troca'), sabe = !!T.tec('troca');
+	if (!l.some(f => f.id === S.de)) S.de = l[0]?.id || 0;
+	if (!l.some(f => f.id === S.para) || S.para === S.de) S.para = l.find(f => f.id !== S.de)?.id || 0;
+	const max = cada ? Math.floor(T.have(S.de) / cada) : 0, n = S.tn = Math.max(1, Math.min(999, S.tn)), opt = (now, fora) => l.map(f => `<option value="${f.id}" ${f.id === now ? 'selected' : ''} ${f.id === fora ? 'disabled' : ''}>${esc(T.nome(f.id))} (${fmt(T.have(f.id))})</option>`).join('');
+	const why = !sabe ? `Técnica do nível ${T.nvTec('troca')} de Tecelão.` : T.longe() ? 'Só dá para trocar perto do tecelão.' : max < n ? `Falta fio: gasta ${fmt(cada * n)}.` : `Gasta ${fmt(cada * n)} ${T.nome(S.de)}.`;
+	setHTML($('.te-troca'), `<div class="te-oh"><b>Troca de fios</b><small>${fmt(cada)} iguais por 1 de outro</small></div>
+		<div class="te-ol">${slot(S.de, 'sm')}<span class="ui-select"><select data-tr="de" ${sabe ? '' : 'disabled'}>${opt(S.de)}</select></span><span>→</span>${slot(S.para, 'sm')}<span class="ui-select"><select data-tr="para" ${sabe ? '' : 'disabled'}>${opt(S.para, S.de)}</select></span></div>
+		<div class="te-ol"><span class="ui-num"><button data-tn="-1" ${sabe ? '' : 'disabled'}>−</button><input class="te-tn" inputmode="numeric" value="${n}" ${sabe ? '' : 'disabled'}><button data-tn="1" ${sabe ? '' : 'disabled'}>+</button></span><small class="cut grow" title="${esc(why)}">${esc(why)}</small><button class="ui-btn pri" data-trocar ${sabe && !T.longe() && max >= n && !busy ? '' : 'disabled'}>Trocar</button></div>`);
+}
+/** Desfiar (técnica do 80): cada cópia da mochila é um ícone para marcar. */
+function drawDesfia() {
+	const cada = T.tec('desfia') || T.v('desfia') || 2, sabe = !!T.tec('desfia'), copias = Object.entries(T.st.desfia || {}).flatMap(([id, n]) => Array.from({ length: n }, (_x, i) => `${id}:${i}`));
+	S.df = new Set([...S.df].filter(k => copias.includes(k)));
+	const n = S.df.size, da = Math.floor(n / cada), why = !sabe ? `Técnica do nível ${T.nvTec('desfia')} de Tecelão.` : T.longe() ? 'Só dá para desfiar perto do tecelão.' : !copias.length ? 'Nada na mochila que você tenha feito aqui.' : !n ? `Marque de ${cada} em ${cada}.` : n % cada ? `Marque mais ${cada - n % cada}.` : `Vira ${fmt(da)} ${T.nome(T.tecidos[S.pano])}.`;
+	setHTML($('.te-desf'), `<div class="te-oh"><b>Desfiar visuais</b><small>${fmt(cada)} que já estão no Armário viram 1 tecido</small></div>
+		<div class="te-ol te-copias">${copias.map(k => `<span class="ar ${S.df.has(k) ? 'on' : ''}" data-df="${k}">${slot(+k.split(':')[0], 'sm')}</span>`).join('')}</div>
+		<div class="te-ol"><span class="ui-seg te-panos">${T.tecidos.slice(0, 3).map((t, k) => `<button data-pano="${k}" class="${k === S.pano ? 'on' : ''}" title="${esc(T.nome(t))}" ${sabe ? '' : 'disabled'}><i class="te-bola c${k}"></i></button>`).join('')}</span><small class="cut grow" title="${esc(why)}">${esc(why)}</small><button class="ui-btn pri" data-desfiar ${sabe && !T.longe() && n && n % cada === 0 && !busy ? '' : 'disabled'}>Desfiar</button></div>`);
 }
 function drawTrec() {
 	const k = S.t, t = T.tecidos[k], max = T.dapara(k), n = S.n = Math.max(1, Math.min(999, S.n)), a = T.abatesTec() * (k === 3 ? 2 : 1), uso = [...T.visuais.values()].filter(x => x.on && !T.tem(x.id) && (k === 3 ? x.raro === 2 : x.raro === 1 || (!x.raro && T.tecDe(x.id) === k))).length;
@@ -111,7 +134,7 @@ function drawMeta() {
 	const broc = T.tecidos[3] ? Math.max(0, (total.get(T.tecidos[3]) || 0) - T.have(T.tecidos[3])) : 0;
 	if (broc) for (const [m, n] of T.pedeTec(3, broc)) if (T.tecidos.includes(m)) total.set(m, (total.get(m) || 0) + n);   // o brocado também pede tecido
 	const falta = T.tecidos.map(t => Math.max(0, (total.get(t) || 0) - T.have(t))), nt = falta.reduce((a, b) => a + b, 0);
-	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v(f.tec === 3 ? 'bfio' : 'fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + (x.f.mobs.length ? Math.max(0, x.q - x.h) : 0), 0) * T.v('chance');
+	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v(f.tec === 3 ? 'bfio' : 'fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + (x.f.mobs.length ? Math.max(0, x.q - x.h) : 0), 0) * T.chanceFio();
 	const st = (t, v) => `<div class="ui-stat"><span>${t}</span><b>${v}</b></div>`;
 	$('.te-stats').innerHTML = st('Visuais na meta', fmt(meta.length)) + st('Tecidos que faltam', fmt(nt)) + st('Mortes do monstro certo', fmt(a)) + st('Horas (com gum)', `${horas(a)} (${horas(a / 3)})`) + st('Dust e zeny', `${fmt((total.get(DUST) || 0) + nt * T.v('tdust'))} e ${zen(total.get(ZENY) || 0)}`);
 	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${esc(pedeTxt(id))}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
@@ -125,10 +148,10 @@ const pct = n => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 /** Chance de um tecido a mais num nível, em %: a conta do servidor. */
 const chance = lv => Math.min(1000, T.v('extra') + T.v('extra_nv') * lv) / 10;
 function drawNivel() {
-	const s = T.st, marcos = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], prox = marcos.find(n => n > s.lv), falta = n => Math.max(0, xpDe(n) - s.exp), alvo = prox || s.max, st = (t, v) => `<div class="ui-stat"><span>${t}</span><b class="num">${v}</b></div>`;
+	const s = T.st, tecs = tecnicas(T), marcos = [...new Set([1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...tecs.map(t => t[0])])].sort((a, b) => a - b), prox = marcos.find(n => n > s.lv), falta = n => Math.max(0, xpDe(n) - s.exp), alvo = prox || s.max, st = (t, v) => `<div class="ui-stat"><span>${t}</span><b class="num">${v}</b></div>`;
 	$('.fe-nst').innerHTML = st('Próximo nível', s.lv < s.max ? `${fmt(s.next[1] - s.next[0])} de EXP` : 'nível máximo') + st('Tecido a mais', pct(s.extra / 10)) + st('No nível 100', pct(chance(100))) + st('Tecidos feitos', fmt(s.feitos[0])) + st('Visuais feitos', fmt(s.feitos[1]));
-	setHTML($('.fe-linha'), linhaNivel(marcos.map(n => [n, `<span class="pill tq">${pct(chance(n))} de um tecido a mais</span><small>em 100 tecidos, uns ${fmt(chance(n))} de graça</small>${n === prox ? `<small class="num">· faltam ${fmt(falta(n))} de EXP</small>` : ''}`]), s.lv));
-	$('.te-rende').innerHTML = `<b>O que o nível faz</b><small>Aumenta ${pct(T.v('extra_nv') / 10)} por nível a chance de o tear dar um tecido a mais. Todo visual já abre no nível 1.<br>Cada tecido de graça poupa ${fmt(T.abatesTec())} mortes do monstro certo.</small>`;
+	setHTML($('.fe-linha'), linhaNivel(marcos.map(n => [n, `${tecs.filter(t => t[0] === n).map(t => `<span class="pill tq" title="${esc(t[2])}">${esc(t[1])}</span>`).join('')}<span class="pill te-ch">${pct(chance(n))} de um tecido a mais</span>${n === prox ? `<small class="num">· faltam ${fmt(falta(n))} de EXP</small>` : ''}`]), s.lv));
+	setHTML($('.fe-tecs'), OficioKit.tecnicas(tecs, s.lv));
 	$('.te-exp').innerHTML = `<div class="te-xl te-xh"><b>De onde vem a EXP</b><span>EXP</span><span>${s.lv < s.max ? `até o ${alvo}` : ''}</span></div>${FEITOS.map(([nome, xp]) => { const x = Math.floor(xp * T.v('exp') / 100); return `<div class="te-xl"><span>${nome}</span><span class="num">${fmt(x)}</span><span class="num">${s.lv < s.max && x ? fmt(Math.ceil(falta(alvo) / x)) : '–'}</span></div>`; }).join('')}`;
 }
 
@@ -136,7 +159,9 @@ function drawNivel() {
 const DRAW = { vis: () => drawVis(true), tear: drawTear, nivel: drawNivel, meta: drawMeta };
 function drawTop() {
 	const s = T.st, near = $('.te-near'), n = OficioKit.npc(s.npc, { quem: 'tecelão', fazer: 'tecer e fazer visuais', admin: s.admin }), l = s.npc.l?.[0];
-	OficioKit.nivel(root(), { ...s, titulo: 'Tecelão' });
+	const px = tecnicas(T).find(t => t[0] > s.lv);
+	OficioKit.nivel(root(), { ...s, titulo: px ? `Nível ${px[0]}: ${px[1]}` : 'Tecelão' });
+	root().querySelector('.ck-name').title = px ? `No nível ${px[0]} você aprende ${px[1]}. ${px[2]}` : '';
 	near.disabled = !n || !l;
 	near.textContent = !n ? 'Perto do tecelão' : l ? 'Ver onde está o tecelão' : 'Nenhum tecelão no mundo';
 	near.title = n ? n.texto.replace(/<[^>]+>/g, '') : s.npc.on ? 'Dá para tecer e fazer visuais' : 'O servidor não pede um tecelão por perto';
@@ -188,7 +213,7 @@ async function fazer(id) {
 		const r = await T.gastar(`fazer ${id} ${origem()}`);
 		if (prefs.meta.includes(id)) { prefs.meta = prefs.meta.filter(x => x !== id); save(); }
 		if (r.reg) await Armario.load().catch(() => {});
-		say(`${T.nome(id)} feito.${r.reg ? ' Já está no Armário, e o item, na mochila.' : ' O item está na mochila.'}${subiu(r.lv)}`);
+		say(`${T.nome(id)} feito.${r.reg ? ' Já está no Armário, e o item, na mochila.' : ' O item está na mochila.'}${r.volta ? ` Sobrou 1 ${T.nome(r.volta)}.` : ''}${subiu(r.lv)}`);
 	});
 }
 const tecer = () => act(async () => {
@@ -196,6 +221,12 @@ const tecer = () => act(async () => {
 	S.n = 1;
 	say(`${fmt(r.n)} ${T.nome(r.item)} na mochila${r.extra ? `, ${fmt(r.extra)} a mais` : ''}, +${fmt(r.xp)} EXP.${subiu(r.lv)}`);
 });
+const trocar = () => act(async () => { const r = await T.gastar(`trocar ${S.de} ${S.para} ${S.tn} ${origem()}`); S.tn = 1; say(`${fmt(r.gastou)} ${T.nome(S.de)} viraram ${fmt(r.n)} ${T.nome(r.item)}.`); });
+async function desfiar() {
+	const ids = [...S.df].map(k => +k.split(':')[0]), da = ids.length / (T.tec('desfia') || 2), pano = T.nome(T.tecidos[S.pano]);
+	if (!await UiTheme.winConfirm(win, { title: `Desfiar ${fmt(ids.length)} visuais?`, text: `${ids.map(T.nome).join(', ')} saem da mochila e viram ${fmt(da)} ${pano}. O desenho continua no Armário. Não tem volta.`, ok: 'Desfiar' })) return;
+	await act(async () => { const r = await T.gastar(`desfiar ${S.pano} ${ids.join(',')}`); S.df.clear(); say(`${fmt(r.n)} ${T.nome(r.item)} na mochila.`); });
+}
 function goal(id) {
 	const on = !prefs.meta.includes(id);
 	prefs.meta = on ? [...prefs.meta, id] : prefs.meta.filter(x => x !== id);
@@ -232,6 +263,11 @@ function onClick(event) {
 	else if ((x = t('[data-make]'))) fazer(+x.dataset.make);
 	else if ((x = t('[data-goal]'))) goal(+x.dataset.goal);
 	else if (t('[data-tecer]')) tecer();
+	else if (t('[data-trocar]')) trocar();
+	else if (t('[data-desfiar]')) desfiar();
+	else if ((x = t('[data-tn]'))) { S.tn += +x.dataset.tn; drawTroca(); }
+	else if ((x = t('[data-df]'))) { const k = x.dataset.df; if (S.df.has(k)) S.df.delete(k); else S.df.add(k); drawDesfia(); }
+	else if ((x = t('[data-pano]'))) { S.pano = +x.dataset.pano; drawDesfia(); }
 	else if ((x = t('[data-ver]'))) { S.tec = x.dataset.ver === '3' ? '4' : x.dataset.ver; $('[data-f="tec"]').value = S.tec; prefs.tab = 'vis'; save(); draw(); }
 	else if ((x = t('[data-n]'))) { S.n = x.dataset.n === 'max' ? T.dapara(S.t) : S.n + +x.dataset.n; drawTrec(); }
 	else if ((x = t('[data-map]'))) { if (x.dataset.map) WorldData.actions?.open?.(x.dataset.map); }
@@ -245,6 +281,8 @@ function onChange(event) {
 	if (n.classList.contains('te-kafra')) { prefs.kafra = T.prefs.kafra = n.checked; save(); T.load().catch(e => say(e.message, 'bad')); }
 	else if (n.classList.contains('te-n')) { S.n = Number(n.value.replace(/\D/g, '')) || 1; drawTrec(); }
 	else if (!T.st) return;
+	else if (n.classList.contains('te-tn')) { S.tn = Number(n.value.replace(/\D/g, '')) || 1; drawTroca(); }
+	else if (n.dataset.tr) { S[n.dataset.tr] = +n.value; drawTroca(); }
 	else if (f === 'lug' || f === 'tec') { S[f] = n.value; drawVis(); }
 	else if (f === 'group') { prefs.group = n.value; save(); drawVis(); }
 	else if (f === 'falta') { prefs.falta = n.checked; save(); drawVis(); }
@@ -268,7 +306,7 @@ win.init = function () {
 	r.addEventListener('input', event => { if (event.target.dataset.f !== 'q') return; S.q = event.target.value; clearTimeout(typing); typing = setTimeout(() => { if (win.__active && T.st) drawVis(); }, 150); });
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') { event.stopPropagation(); if (event.key === 'Enter') event.target.blur(); } });
 	const box = () => r.querySelector('#TecelaoWindow');
-	resizer = WinResize.attach(this, { box, prefs, min: { w: 1120, h: 680 }, onResize: () => vlist.paint() });
+	resizer = WinResize.attach(this, { box, prefs, min: { w: 1180, h: 740 }, onResize: () => vlist.paint() });
 	maxer = WinMax.attach(this, { box, prefs, restore: () => resizer.apply(), onChange: () => vlist.paint() });
 	keyControl = mountHotkeyControl({ root: r, record: r.querySelector('.te-key'), clear: r.querySelector('.te-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
 };
@@ -286,7 +324,7 @@ win.onRemove = function () {
 	save();
 };
 /** Troca de personagem do grupo: a mochila é de outro; nível, Kafra e Armário são da conta. */
-win.onTrocaPersonagem = function () { T.forget(); if (this.__active) { draw(); refresh(); } };
+win.onTrocaPersonagem = function () { T.forget(); S.df.clear(); if (this.__active) { draw(); refresh(); } };
 
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');

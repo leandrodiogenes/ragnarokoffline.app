@@ -110,6 +110,19 @@ bool fits(map_session_data* sd, const t_amounts& items, int64 freed) {
 	return (slots == 0 || pc_inventoryblank(sd) >= slots) && weight <= static_cast<int64>(sd->max_weight);
 }
 
+const char* nao_limpa(const item& x) {
+	if (const char* no = x.equip != 0 || x.equipSwitch != 0 ? "está equipada" : x.refine != 0 ? "tem refino" : x.enchantgrade != 0 ? "tem grau" : x.favorite != 0 ? "está nos favoritos" : x.bound != 0 ? "está vinculada"
+		: x.expire_time != 0 ? "tem prazo" : x.attribute != 0 ? "está quebrada" : nullptr; no != nullptr)
+		return no;
+	for (int32 k = 0; k < MAX_SLOTS; ++k)
+		if (x.card[k] != 0)
+			return "tem carta";
+	for (int32 k = 0; k < MAX_ITEM_RDM_OPT; ++k)
+		if (x.option[k].id != 0)
+			return "tem afixo";
+	return nullptr;
+}
+
 void deliver(map_session_data* sd, const std::vector<item>& made, const char* module) {
 	for (item it : made)
 		if (pc_additem(sd, &it, it.amount, LOG_TYPE_PRODUCE) != ADDITEM_SUCCESS) {

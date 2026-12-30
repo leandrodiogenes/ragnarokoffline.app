@@ -4,6 +4,7 @@
  *
  *   T.load()   T.onChange(fn)   T.ask(linha)   T.gastar(linha) = com senha
  *   T.visuais Map id -> { id, raro: 0 comum | 1 raro | 2 lendário, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }] (sem mobs = vem de dungeon)   T.tecidos [id, id, id, brocado]   T.v(chave) = configuração de agora
+ *   T.tec(chave) = valor da técnica no nível de agora, 0 = não aprendeu; T.nvTec(chave) = o nível dela   T.st.desfia = { visual: quantos dá para desfiar }
  *   T.pede(id, raro?) e T.pedeTec(k, n) -> [[material, qtd]], com DUST e ZENY no lugar do id   T.falta(lista)   T.tem(id) = já está no Armário
  */
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
@@ -59,15 +60,21 @@ export function forget() { st = null; stock = null; }
 
 // ---------------------------------------------------------------- contas (as mesmas do servidor)
 export const v = k => cat?.cfg[k]?.[0] ?? 0;
+/** Quanto vale uma técnica (#1711) no nível de agora; 0 = ainda não aprendeu. */
+export const tec = k => { const t = cat?.tec?.find(x => x[1] === k); return t && st && st.lv >= t[0] ? t[2] : 0; };
+export const nvTec = k => cat?.tec?.find(x => x[1] === k)?.[0] || 0;
+/** O fio cai 1 em N mortes, já com o Olho de fio. */
+export const chanceFio = () => Math.round(v('chance') * 100 / (100 + tec('olho')));
+const menos = (n, k) => Math.floor(n * (100 - tec(k)) / 100);
 export const nome = m => (m === DUST ? 'Essence Dust' : m === ZENY ? 'Zeny' : Banco.name(m));
 export const tecDe = id => id % 3;
 const list = l => l.filter(([, n]) => n > 0);
 export function pede(id, raro = visuais.get(id)?.raro || 0) {
-	if (raro === 2) return list([[tecidos[3], v('lend')], [DUST, v('ldust')], [ZENY, v('lzeny')]]);
+	if (raro === 2) return list([[tecidos[3], v('lend')], [DUST, menos(v('ldust'), 'fregues')], [ZENY, menos(v('lzeny'), 'fregues')]]);
 	const n = v(raro ? 'raro' : 'comum');
-	return list([...tecidos.slice(0, 3).map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, v(raro ? 'rdust' : 'cdust')], [ZENY, v(raro ? 'rzeny' : 'czeny')]]);
+	return list([...tecidos.slice(0, 3).map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, menos(v(raro ? 'rdust' : 'cdust'), 'fregues')], [ZENY, menos(v(raro ? 'rzeny' : 'czeny'), 'fregues')]]);
 }
-export const pedeTec = (k, n = 1) => (k === 3 ? list([...cat.b[1].map(([m, q]) => [m, q * n]), [DUST, v('bdust') * n]]) : list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, v('tdust') * n]]));
+export const pedeTec = (k, n = 1) => (k === 3 ? list([...cat.b[1].map(([m, q]) => [m, q * n]), [DUST, v('bdust') * n]]) : list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, menos(v('tdust'), 'linha') * n]]));
 export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?.have(m)) || 0;
 export const falta = l => l.filter(([m, n]) => have(m) < n);
 export const dapara = k => Math.max(0, Math.min(...pedeTec(k).map(([m, n]) => Math.floor(have(m) / n))));
@@ -75,7 +82,7 @@ export const tem = id => { const l = Armario.look(id); return !!l && !!Armario.d
 /** 2 já tem, 1 dá para fazer agora, 0 falta tecido. */
 export const marca = id => (tem(id) ? 2 : falta(pede(id)).length ? 0 : 1);
 /** Mortes do monstro certo, do zero. */
-export const abatesTec = () => fios.filter(f => f.tec === 0).length * v('fio') * v('chance');
+export const abatesTec = () => fios.filter(f => f.tec === 0).length * v('fio') * chanceFio();
 export const abates = id => pede(id).reduce((n, [m, q]) => n + (m === tecidos[3] ? q * 2 : tecidos.includes(m) ? q : 0), 0) * abatesTec();
 export const longe = () => !!st?.npc.on && !st.npc.ok;
 
@@ -85,11 +92,11 @@ export const onde = f => [...new Set(f.mobs.map(([, m]) => mapLabel(m)))].join('
 export function origem(m) {
 	const f = fios.find(x => x.id === m);
 	if (m === ECLIPSE) return 'baú da Dawn and Dusk';
-	return f ? `${mobs(f)}, 1 em ${v('chance').toLocaleString('pt-BR')}` : tecidos.includes(m) ? 'aba Tear' : m === DUST ? 'Reciclagem' : '';
+	return f ? `${mobs(f)}, 1 em ${chanceFio().toLocaleString('pt-BR')}` : tecidos.includes(m) ? 'aba Tear' : m === DUST ? 'Reciclagem' : '';
 }
 
 const T = {
 	get cat() { return cat; }, get st() { return st; }, get visuais() { return visuais; }, get fios() { return fios; }, get tecidos() { return tecidos; }, get error() { return error; },
-	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, nome, tecDe, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
+	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, tec, nvTec, chanceFio, nome, tecDe, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
 };
 export default T;

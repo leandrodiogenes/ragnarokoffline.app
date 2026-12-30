@@ -330,8 +330,10 @@ pull /tmp/map.log "$RAW" && sed 's/\x1b\[[0-9;]*m//g' "$RAW" > "$LOG"; rm -f "$R
 [ "$(grep -c MGT "$LOG")" -gt 100 ] || echo "FALHA: o log do caso 5 veio sem as checagens do selftest"
 cac=$(grep -A8 -E 'script error on.*npc/test/cacadas|cacadas_(ctrl|mvp).*rror|Source.*cacadas_|script:.*rror' "$LOG" | head -40)
 [ -z "$cac" ] && echo "  Caçadas: NPCs sem erro" || echo "FALHA: erro de script nas Caçadas: $cac"
-out="$(grep -aE 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' "$LOG" | grep -v '^Midgard ui: ok|{"map"' | cut -c1-9000 | head -4000)"
+out="$(grep -aE 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' "$LOG" | grep -v '^Midgard ui: ok|{"map"' | cut -c1-9000)"
 printf '%s\n' "$out" | sed 's/^/  [5] /'
+# Sem corte: com o antigo `head -4000`, o fim do autoteste (as últimas Provações) sumia do relatório, com falha ou não (30/12).
+echo "  checagens do caso 5: $(printf '%s\n' "$out" | grep -c ': OK$') certas, $(printf '%s\n' "$out" | grep -c ': FALHA') com falha"
 bad=$(grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' "$LOG" | grep -vE 'MGT' | head -15)
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
 [ ${#extra[@]} -gt 0 ] && echo "  NPCs de mods com erro: $(grep -A8 -E 'script error on.*mgtx_|npc/test/mgtx_.*(not found|rror)' "$LOG" | head -40)"
