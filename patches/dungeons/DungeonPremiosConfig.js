@@ -13,7 +13,7 @@ import { DIFS, GRAUS, nome } from './DungeonPremios.js';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 /** [chave, nome, casas usadas (null = "não sai")]. As de chance têm peso 10. */
-const BAU = [['mat', 'Material do ofício', 1], ['seal', 'Dungeon Seals', 1], ['uso', 'Consumíveis sorteados', 1], ['vis', 'Visual, %', 10], ['eq0', 'Peça Normal, %', 10], ['eq1', 'Peça Difícil, %', 10, 1], ['eq2', 'Peça do Pesadelo, %', 10, 2],
+const BAU = [['mat', 'Material do ofício', 1], ['seal', 'Dungeon Seals', 1], ['estrela', 'Starfall Ore (só nas dez dungeons novas)', 1], ['uso', 'Consumíveis sorteados', 1], ['vis', 'Visual, %', 10], ['eq0', 'Peça Normal, %', 10], ['eq1', 'Peça Difícil, %', 10, 1], ['eq2', 'Peça do Pesadelo, %', 10, 2],
 	['carta1', 'Carta do Difícil, %', 10, 1], ['carta2', 'Carta do Pesadelo, %', 10, 2], ['propria', 'Carta própria do chefe, %', 10, 2]];
 const SOLTOS = [
 	['O resto do baú', [['rara', 0, 'Do visual do Pesadelo, quantos são o raro, %', 10], ['coracao', 0, 'Nightmare Heart por dia', 1], ['afixo', 0, 'Afixos da peça: tier 1 a 6, 0 = sem', 1]]],

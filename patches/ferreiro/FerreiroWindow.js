@@ -24,8 +24,8 @@ import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import F, { APELAO, CLASSES, DUST, FAIXA, FORTE, JOBS, LUGAR, MEDIO, PROVA, RELIQUIA, ZENY } from './Ferreiro.js';
 import { MEDIDO } from './FerreiroDados.js';
-import { achou, apaga as semVisual, descricao, esc, fillSlots, fmt, fold, gira, horas, ing, lugar, lugarIgual, marca, optLugar, quanto, slot, tag } from './FerreiroTela.js';
-import { topics } from './FerreiroGuia.js';
+import { achou, apaga as semVisual, descricao, esc, fillSlots, fmt, fold, gira, horas, ing, lugar, lugarIgual, marca, quanto, seloNivel, situacao, slot, tag } from './FerreiroTela.js';
+import { tecnicas, topics } from './FerreiroGuia.js';
 import html from './FerreiroWindow.html?raw';
 import base from 'UI/Components/CraftKit/OficioTela.css?raw';
 import css from './FerreiroWindow.css?raw';
@@ -43,7 +43,7 @@ const save = () => prefs.save?.();
 F.prefs.kafra = prefs.kafra;
 if (prefs.tab === 'vis') prefs.tab = 'sets';   // a aba foi para o Tecelão
 /** Filtros e escolhas desta sessão. sel = peça à mostra por aba. */
-const S = { set: '', va: {}, sel: { sets: 0, pecas: 0 }, sfx: '', q: '', lug: '', fx: '', cls: false, ling: 0, n: 1, forno: 1 };
+const S = { set: '', va: {}, arma: {}, sel: { sets: 0, pecas: 0 }, ssit: 'todos', q: '', lug: '', fx: '', cls: true, por: 'nivel', sit: '', ling: 0, n: 1, forno: 1 };
 let keepOpen = false, busy = false, failed = '', resizer = null, maxer = null, guide = null, keyControl = null, plist = null, tick = 0;
 
 const root = () => win.getRoot();
@@ -57,13 +57,20 @@ const vazio = t => `<div class="ui-empty">${t}</div>`;
 // ---------------------------------------------------------------- painel da receita
 function recusa(id) {
 	const p = F.pecas.get(id), s = F.st;
-	if (!p) return F.info(id).arma ? 'Esta arma vem do Arsenal, que dá arma da classe de quem abre.' : 'O Ferreiro não faz esta peça.';
+	if (!p) return F.deBau(id) ? `Prêmio de dungeon: ${F.deBau(id)}.` : F.info(id).arma ? 'Esta arma vem do Arsenal, que dá arma da classe de quem abre.' : 'O Ferreiro não faz esta peça.';
 	if (!p.on) return 'Desligada pelo administrador.';
-	if (s.lv < F.nivelDe(p.f)) return `Pede nível ${F.nivelDe(p.f)} de Ferreiro. O seu é ${s.lv}.`;
+	if (s.lv < F.nivelPeca(id)) return `Pede nível ${F.nivelPeca(id)} de Ferreiro. O seu é ${s.lv}.`;
 	const ft = F.falta(F.receita(id));
 	if (ft.some(([m]) => F.semItem(m))) return 'Ainda não dá: pede material das dungeons, que chega com os prêmios delas.';
 	if (ft.length) return `Falta: ${ft.slice(0, 3).map(([m]) => F.nome(m)).join(', ')}${ft.length > 3 ? ` e mais ${ft.length - 3}` : ''}.`;
 	return s.npc.on && !s.npc.ok ? 'Só dá para fazer perto do ferreiro.' : '';
+}
+/** O quadro que diz se o nível já faz a peça. Sempre do mesmo tamanho. */
+function porta(id) {
+	const p = F.pecas.get(id), nv = F.nivelPeca(id), lv = F.st.lv, falta = F.xpAte(nv), has = F.tem(id) ? `você tem ${fmt(F.tem(id))}` : 'você não tem', de = F.origem(id);
+	if (!p) return `<div class="fe-gate"><b class="cut">${F.deBau(id) ? 'Prêmio de baú de dungeon' : F.info(id).arma ? 'Esta arma vem do Arsenal' : 'O Ferreiro não faz esta peça'}</b><small class="cut" title="${esc(F.deBau(id) || de)}">${esc([has, F.deBau(id) || de].filter(Boolean).join(' · '))}</small></div>`;
+	if (nv > lv) return `<div class="fe-gate no"><b class="cut">Abre no nível ${nv} de Ferreiro</b><div class="ui-progress exp" style="--v:${Math.min(100, F.st.exp / F.xpDe(nv) * 100)}%"><i></i></div><small class="cut">Falta${nv - lv === 1 ? '' : 'm'} ${nv - lv} ${nv - lv === 1 ? 'nível' : 'níveis'}: ${fmt(falta)} de EXP, uns ${fmt(Math.ceil(falta / 1200))} lingotes finos</small></div>`;
+	return `<div class="fe-gate ok"><b class="cut">Liberada: pede nível ${nv}, o seu é ${lv}</b><small class="cut" title="${esc(de)}">${esc([has, de].filter(Boolean).join(' · '))}</small></div>`;
 }
 function painel(onde) {
 	const box = $(`[data-rec="${onde}"]`), id = S.sel[onde], p = F.pecas.get(id);
@@ -71,34 +78,46 @@ function painel(onde) {
 	const why = recusa(id), m = p ? F.receita(id) : [], goal = prefs.meta.includes(id);
 	const canUse = CLASSES.filter((_c, c) => F.cabe(id, c)), quem = canUse.length === CLASSES.length ? 'todas as classes' : canUse.join(', ') || 'outra classe';
 	setHTML(box, `<div class="fe-rh">${slot(id)}<span><b class="cut">${esc(F.nome(id))}</b><small class="cut" title="${esc(quem)}">${lugar(id)} · nível ${F.info(id).nv || 1} · ${esc(quem)}</small></span>${p ? tag(p.f) : ''}</div>
-		<div class="fe-src"><span class="cut" title="${esc(F.origem(id))}"><b>De onde vem:</b> ${esc(F.origem(id))}</span><span class="cut"><b>Você:</b> ${F.tem(id) ? `tem ${fmt(F.tem(id))}` : 'não tem'}</span></div><div class="ui-panel fe-lines">${descricao(id)}</div>
+		${porta(id)}<div class="ui-panel fe-lines">${descricao(id)}</div>
 		<div class="ui-panel fe-scroll">${m.map(([x, n]) => ing(x, n)).join('') || vazio('Sem receita.')}</div>
 		<div class="fe-why" title="${esc(why)}">${esc(why) || 'Tudo pronto. A peça nunca falha.'}</div>
-		<div class="fe-acts"><button class="ui-btn pri" data-make="${id}" ${why || busy ? 'disabled' : ''}>Fazer</button><button class="ui-btn ${goal ? 'on' : ''}" data-goal="${id}" ${p?.on ? '' : 'disabled'}>${goal ? 'Na meta ✓' : 'Pôr na meta'}</button></div>`);
+		<div class="fe-acts"><button class="ui-btn pri" data-make="${id}" ${why || busy ? 'disabled' : ''}>Fazer</button><button class="ui-btn ${goal ? 'on' : ''}" data-goal="${id}" ${p?.on ? '' : 'disabled'}>${goal ? 'Na meta ✓' : 'Pôr na meta'}</button><button class="ui-btn" data-refunde="${id}" title="${F.tec('refundir') ? 'Desmancha uma cópia limpa que você fez aqui e devolve parte dos lingotes' : `Técnica do nível ${nvTec('refundir')} de Ferreiro`}" ${F.st.feitas?.[id] && !busy && !longe() ? '' : 'disabled'}>Refundir</button></div>`);
 }
+const nvTec = k => F.cat.tec?.find(t => t[1] === k)?.[0] || 0;
 
 // ---------------------------------------------------------------- Sets
-const setsNow = () => F.sets.filter(s => s.on && (S.sfx === '' || s.f === +S.sfx));
+const setsNow = () => { const lv = F.st.lv, c = classe(); return F.sets.filter(s => s.on && F.serve(s, c) && (S.ssit === 'todos' || (S.ssit === 'aberto') === (F.nivelSet(s) <= lv))).map(s => [F.nivelSet(s), s]).sort((a, b) => a[0] - b[0]).map(x => x[1]); };
 const versaoDe = s => s.vars[S.va[s.id]] || F.versao(s, classe());
+/** A versão escolhida com a arma escolhida: { ids, arma, armas }. */
+const montado = s => F.monta(s, versaoDe(s), classe(), S.arma[s.id]);
+/** Título de grupo por nível de Ferreiro. */
+const tituloNivel = n => `${seloNivel(n)}<small>${n > F.st.lv ? `falta${n - F.st.lv === 1 ? '' : 'm'} ${n - F.st.lv}, ${fmt(F.xpAte(n))} de EXP` : 'liberado'}</small>`;
 function drawSets() {
 	const list = setsNow(), c = classe();
-	if (!list.some(s => s.id === S.set)) S.set = (list.find(s => F.serve(s, c)) || list[0])?.id || '';
+	if (!list.some(s => s.id === S.set)) S.set = list[0]?.id || '';
+	for (const b of $$('.fe-ssit button')) b.classList.toggle('on', b.dataset.ssit === S.ssit);
+	let nivel = 0;
 	setHTML($('.fe-sets'), list.map(s => {
-		const v = versaoDe(s), h = v.ids.filter(F.tem).length, ok = F.serve(s, c);
-		return `<div class="sr ${s.id === S.set ? 'on' : ''} ${ok ? '' : 'outra'}" data-set="${s.id}"><b class="cut">${esc(s.nome)}</b>${tag(s.f)}<small><span>nível ${s.nv}</span><span class="num">${ok ? `${h} de ${v.ids.length} peças` : 'outra classe'}</span></small><div class="ui-progress ok" style="--v:${h / v.ids.length * 100}%"><i></i></div></div>`;
-	}).join('') || vazio('Nenhum set nesta faixa.'));
+		const { ids } = montado(s), h = ids.filter(F.tem).length, n = F.nivelSet(s), head = n !== nivel ? `<div class="fe-gh">${tituloNivel(n)}</div>` : '';
+		nivel = n;
+		return `${head}<div class="sr ${s.id === S.set ? 'on' : ''} ${n > F.st.lv ? 'preso' : ''}" data-set="${s.id}"><b class="cut">${esc(s.nome)}</b>${tag(s.f)}<div class="d"><span class="minis">${ids.slice(0, 6).map(id => slot(id, `sm ${F.tem(id) ? 'has' : ''}`)).join('')}</span><small class="num">${h} de ${ids.length}</small></div></div>`;
+	}).join('') || vazio('Nenhum set com esse filtro.'));
+	$('.fe-sn').textContent = `${fmt(list.length)} sets para ${c < 0 ? 'todas as classes' : CLASSES[c]}`;
 	const s = F.sets.find(x => x.id === S.set);
 	$('.fe-var').disabled = !s;
-	if (!s) { for (const x of ['.fe-sname', '.fe-stag', '.fe-stext', '.fe-left', '.fe-right', '.fe-bon', '.fe-sum']) $(x).innerHTML = ''; S.sel.sets = 0; painel('sets'); return; }
-	const v = versaoDe(s), at = k => v.ids.find(id => F.info(id).lugar === k), acc = v.ids.filter(id => F.info(id).lugar >= 8);
+	if (!s) { for (const x of ['.fe-sname', '.fe-stag', '.fe-snv', '.fe-armas', '.fe-stext', '.fe-left', '.fe-right', '.fe-bon', '.fe-sum']) $(x).innerHTML = ''; S.sel.sets = 0; painel('sets'); return; }
+	const ver = versaoDe(s), v = montado(s), at = k => v.ids.find(id => F.info(id).lugar === k), acc = v.ids.filter(id => F.info(id).lugar >= 8);
 	if (!v.ids.includes(S.sel.sets)) S.sel.sets = v.ids.find(id => !F.tem(id) && F.pecas.has(id)) || v.ids[0];
 	$('.fe-sname').textContent = s.nome;
 	$('.fe-stag').innerHTML = tag(s.f);
-	$('.fe-var').innerHTML = s.vars.map((x, n) => `<option value="${n}" ${x === v ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('');
+	$('.fe-snv').innerHTML = seloNivel(F.nivelSet(s));
+	$('.fe-var').innerHTML = s.vars.map((x, n) => (c >= 0 && x.cls >= 0 && x.cls !== c ? '' : `<option value="${n}" ${x === ver ? 'selected' : ''}>${esc(x.rotulo)}</option>`)).join('');
 	const md = MEDIDO[s.id], dano = md && Object.keys(md).filter(k => +k >= 0 && +k === c).map(k => `${md.conta ? 'Pela conta' : 'Medido'}: ${String(md[k]).replace('.', ',')} vezes o dano de antes.`)[0];
 	$('.fe-stext').innerHTML = `${esc(s.texto)} ${dano ? `<b>${dano}</b>` : ''}`;
 	const cel = id => `<div class="pc ${id === S.sel.sets ? 'on' : ''}" data-pc="${id}">${slot(id)}<span style="min-width:0"><span class="cut">${esc(F.nome(id))}</span><small class="cut">${lugar(id)}</small></span>${marca(id)}</div>`;
-	const off = k => `<div class="pc off"><span class="islot"></span><span style="min-width:0"><span class="cut">Livre</span><small class="cut">${LUGAR[k]}</small></span><span></span></div>`;
+	const semArma = s.armas.length || s.vars.some(x => x.ids.some(id => F.info(id).arma)) ? 'Este set não tem arma para a classe' : 'O jogo não tem arma deste set';
+	const off = k => `<div class="pc off" ${k === 4 ? `title="${semArma}"` : ''}><span class="islot"></span><span style="min-width:0"><span class="cut">${k === 4 ? 'Arma livre' : 'Livre'}</span><small class="cut">${k === 4 ? semArma : LUGAR[k]}</small></span><span></span></div>`;
+	setHTML($('.fe-armas'), `<small>${v.armas.length > 1 ? 'Trocar a arma' : v.armas.length ? 'Só há esta arma' : semArma}</small>${v.armas.slice(0, 11).map(id => `<span class="ar ${id === v.arma ? 'on' : ''}" data-arma="${id}">${slot(id, F.tem(id) ? 'has' : '')}</span>`).join('')}`);
 	setHTML($('.fe-left'), [0, 1, 2, 3, 6].map(k => (at(k) ? cel(at(k)) : off(k))).join(''));
 	setHTML($('.fe-right'), [4, 5, 7].map(k => (at(k) ? cel(at(k)) : off(k))).join('') + [0, 1].map(n => (acc[n] ? cel(acc[n]) : off(8 + n))).join(''));
 	setHTML($('.fe-bon'), F.bonus(v.ids).map(([ids, l]) => { const full = ids.every(F.tem); return `<div class="g ${full ? 'full' : ''}"><span class="is">${ids.map(k => slot(k, `sm ${F.tem(k) ? 'has' : ''}`)).join('')}</span><span>${l.map(esc).join(' · ')}</span></div>`; }).join('') || vazio('Sem bônus de conjunto: a força está nas peças.'));
@@ -124,14 +143,25 @@ function drawLook(ids) {
 const pick = (el, id, onde) => el.classList.toggle('on', id === S.sel[onde]);
 function drawPecas(keep = false) {
 	const c = classe(), q = fold(S.q.trim()), f = id => { const [a, b] = F.forca(id); return Math.max(a, b); };
-	const list = [...F.pecas.values()].filter(p => p.on && p.f >= MEDIO && p.f <= APELAO && (S.fx === '' || p.f === +S.fx) && achou(p.id, q) && lugarIgual(p.id, S.lug) && (!S.cls || F.cabe(p.id, c))).map(p => p.id).sort((a, b) => f(b) - f(a) || a - b);
-	if (!S.sel.pecas) S.sel.pecas = list[0] || 0;
-	plist.set(list, keep);
-	$('.fe-pn').textContent = `${fmt(list.length)} peças, da mais forte para a mais fraca (força estimada, não é dano medido).`;
+	const base = [...F.pecas.values()].filter(p => p.on && (S.fx === '' || p.f === +S.fx) && (achou(p.id, q) || fold(p.g).includes(q)) && (!S.cls || F.cabe(p.id, c)) && (!S.sit || situacao(p.id)[0] === S.sit)).map(p => p.id), lv = F.st.lv, nv = F.nivelPeca;
+	const list = base.filter(id => lugarIgual(id, S.lug)).sort((a, b) => (S.por === 'forca' ? 0 : nv(a) - nv(b)) || f(b) - f(a) || a - b);
+	for (const b of $$('.fe-por button')) b.classList.toggle('on', b.dataset.por === S.por);
+	for (const b of $$('.fe-sit button')) b.classList.toggle('on', b.dataset.sit === S.sit);
+	$('.fe-nav').innerHTML = ['', 0, 1, 2, 3, 4, 5, 6, 7, 10].map(k => { const l = base.filter(id => lugarIgual(id, k === '' ? '' : k)); return `<button data-lug="${k}" class="${String(k) === S.lug ? 'on' : ''}">${k === '' ? 'Todas' : k === 10 ? 'Acessórios' : LUGAR[k]}<span class="num">${fmt(l.filter(id => nv(id) <= lv).length)} / ${fmt(l.length)}</span></button>`; }).join('');
+	let grupos = null;
+	if (S.por !== 'forca') {
+		const g = new Map();
+		for (const id of list) { const k = S.por === 'nivel' ? nv(id) : F.pecas.get(id).g || 'Peças soltas'; if (!g.has(k)) g.set(k, []); g.get(k).push(id); }
+		grupos = [...g].map(([k, items]) => ({ key: `${S.por}${k}`, items, title: S.por === 'nivel' ? tituloNivel(k) : `${seloNivel(nv(items[0]))}<span class="cut">${esc(k)}</span>` }));
+	}
+	if (!list.includes(S.sel.pecas) && !keep || !S.sel.pecas) S.sel.pecas = list[0] || 0;
+	plist.set(list, keep, grupos);
+	$('.fe-pn').textContent = `${fmt(list.length)} peças. Dentro de cada grupo, da mais forte para a mais fraca: força estimada, não é dano medido.`;
 	painel('pecas');
 }
 
 // ---------------------------------------------------------------- Fornalha
+const paraQue = id => { const l = F.sets.filter(s => s.on && s.vars.some(v => v.ids.some(x => F.pecas.get(x)?.ling === id))).map(s => s.nome); return l.length ? `Para: ${l.join(', ')}` : 'Para: vários sets e peças soltas'; };
 const TIPO = ['Comuns: um minério e loot da Kafra', 'Finos: pedem um comum e 1 Forge Flux', 'Raros: pedem um fino e 2 Forge Flux'], TIPO1 = ['comum', 'fino', 'raro'];
 const dapara = l => Math.min(...l.mats.map(([m, n]) => Math.floor(F.have(m) / n)));
 const longe = () => F.st.npc.on && !F.st.npc.ok;
@@ -153,7 +183,7 @@ function drawLing() {
 	const list = [...F.lingotes.values()];
 	if (!F.lingotes.has(S.ling)) S.ling = list[0]?.id || 0;
 	drawFornos();
-	setHTML($('.fe-lings'), `<div class="fe-lg">${TIPO.map((h, t) => `<h3>${h}, ${F.relogio(F.st.tempo[t])} cada</h3>${list.filter(l => l.tipo === t).map(l => `<div class="lc ${l.id === S.ling ? 'on' : ''}" data-ling="${l.id}"><div class="h">${slot(l.id)}<span><b class="cut">${esc(F.nome(l.id))}</b><small class="cut">${esc(F.onde(l.mats[0][0])[0])}</small></span></div><div class="f"><small>dá para ${fmt(dapara(l))}</small><span class="num">você tem ${fmt(F.have(l.id))}</span></div></div>`).join('')}`).join('')}</div>`);
+	setHTML($('.fe-lings'), `<div class="fe-lg">${TIPO.map((h, t) => `<h3>${h}, ${F.relogio(F.st.tempo[t])} cada</h3>${list.filter(l => l.tipo === t).map(l => `<div class="lc ${l.id === S.ling ? 'on' : ''}" data-ling="${l.id}"><div class="h">${slot(l.id)}<span><b class="cut">${esc(F.nome(l.id))}</b><small class="cut" title="${esc(F.onde(l.mats[0][0])[0])}">${esc(F.onde(l.mats[0][0])[0])}</small></span></div><small class="cut" title="${esc(paraQue(l.id))}">${esc(paraQue(l.id))}</small><div class="f"><small>dá para ${fmt(dapara(l))}</small><span class="num">você tem ${fmt(F.have(l.id))}</span></div></div>`).join('')}`).join('')}</div>`);
 	drawLrec();
 }
 function drawLrec() {
@@ -182,11 +212,34 @@ function drawMeta() {
 	setHTML($('.fe-need'), total.sort((x, y) => parte(x) - parte(y)).map(([m, q]) => { const h = F.have(m), go = typeof m === 'number'; return `<div class="need" ${go ? `data-where="${m}"` : ''}>${slot(m, 'sm')}<span class="cut">${esc(F.nome(m))}</span><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${quanto(m, h)} / ${quanto(m, q)}</span><small class="cut" title="${esc(F.onde(m)[0])}">${esc(F.onde(m)[0])}</small></div>`; }).join('') || vazio('A soma do que falta aparece aqui.'));
 }
 
+// ---------------------------------------------------------------- Nível (#1700)
+/** O que abre em cada nível: técnicas e sets, do 1 ao 100. */
+function drawNivel() {
+	const s = F.st, tecs = tecnicas(F), sets = F.sets.filter(x => x.on), porNivel = new Map();
+	for (const x of sets) { const n = F.nivelSet(x); if (!porNivel.has(n)) porNivel.set(n, []); porNivel.get(n).push(x); }
+	const marcos = [...new Set([...porNivel.keys(), ...tecs.map(t => t[0])])].sort((a, b) => a - b), prox = marcos.find(n => n > s.lv), st = (t, v) => `<div class="ui-stat"><span>${t}</span><b class="num">${v}</b></div>`;
+	$('.fe-nst').innerHTML = st('Próximo nível', s.lv < s.max ? `${fmt(F.xpAte(s.lv + 1))} de EXP` : 'nível máximo') + st('Lingote a mais', `${(s.extra / 10).toLocaleString('pt-BR')}%`) + st('Tempo da fornalha', `−${(s.lv / 4).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`) + st('Fornalhas', `${s.fornos}, com ${s.fila} lingotes cada`) + st('Sets liberados', `${sets.filter(x => F.nivelSet(x) <= s.lv).length} de ${sets.length}`);
+	const icone = x => { const ids = montado(x).ids; return slot(ids.find(id => F.info(id).lugar === 0) || ids[0], 'sm'); };
+	setHTML($('.fe-linha'), marcos.map(n => `<div class="st ${n <= s.lv ? 'on' : n === prox ? 'prox' : 'off'}"><b class="num">${n}</b><span class="t"><i></i></span><div class="b">${tecs.filter(t => t[0] === n).map(t => `<span class="pill tq" title="${esc(t[2])}">${esc(t[1])}</span>`).join('')}${(porNivel.get(n) || []).map(x => `<button class="pill" data-ir="${x.id}" title="Abrir o set">${icone(x)}<span class="cut">${esc(x.nome)}</span></button>`).join('')}${n === prox ? `<small>faltam ${fmt(F.xpAte(n))} de EXP</small>` : ''}</div></div>`).join(''));
+	setHTML($('.fe-tecs'), OficioKit.tecnicas(tecs, s.lv));
+	$('.fe-xp').innerHTML = `<b>De onde vem a EXP</b><small>Lingote coletado: comum 450, fino 1.200, raro 6.500.<br>Peça feita: Médio 850, Provações 1.500, Forte 5.000, Relíquias 6.000, Apelão 8.000.</small>`;
+}
+
 // ---------------------------------------------------------------- desenho geral
-const DRAW = { sets: drawSets, pecas: () => drawPecas(true), ling: drawLing, meta: drawMeta };
+const DRAW = { sets: drawSets, pecas: () => drawPecas(true), ling: drawLing, nivel: drawNivel, meta: drawMeta };
+/** "no nível 30 abre: Quarta fornalha, Gray Wolf". */
+function proximo() {
+	const lv = F.st.lv, tecs = tecnicas(F), l = [...tecs.map(t => t[0]), ...F.sets.filter(s => s.on).map(F.nivelSet)].filter(n => n > lv);
+	if (!l.length) return ['Tudo aberto', 'Você já abriu todos os sets e técnicas'];
+	const n = Math.min(...l);
+	const nomes = [...tecs.filter(t => t[0] === n).map(t => t[1]), ...F.sets.filter(s => s.on && F.nivelSet(s) === n).map(s => s.nome)];
+	return [`Nível ${n}: ${nomes[0]}${nomes.length > 1 ? ` +${nomes.length - 1}` : ''}`, `No nível ${n} abre: ${nomes.join(', ')}`];
+}
 function drawTop() {
 	const s = F.st, adm = $('.fe-goadm'), near = $('.fe-near');
-	OficioKit.nivel(root(), { ...s, titulo: s.lv < F.nivelDe(FORTE) ? `Forte abre no ${F.nivelDe(FORTE)}` : s.lv < F.nivelDe(APELAO) ? `Apelão abre no ${F.nivelDe(APELAO)}` : 'Todas as faixas abertas' });
+	const [curto, texto] = proximo();
+	OficioKit.nivel(root(), { ...s, titulo: curto });
+	root().querySelector('.ck-name').title = texto;
 	const n = OficioKit.npc(s.npc, { quem: 'ferreiro', fazer: 'usar a fornalha e fazer peças', admin: s.admin }), l = s.npc.l?.[0];
 	near.disabled = !n || !l;
 	near.textContent = !n ? 'Perto do ferreiro' : l ? 'Ver onde está o ferreiro' : 'Nenhum ferreiro no mundo';
@@ -231,8 +284,14 @@ async function fazer(id) {
 	await act(async () => {
 		const r = await F.gastar(`fazer ${id} ${prefs.kafra ? 1 : 0}`);
 		if (prefs.meta.includes(id)) { prefs.meta = prefs.meta.filter(x => x !== id); save(); }
-		say(`${F.nome(id)} feita. Está na mochila, sem afixo.${subiu(r.lv)}`);
+		const volta = Object.entries(r.volta || {}).map(([m, n]) => `${fmt(n)} ${F.nome(+m)}`).join(' e ');
+		say(`${F.nome(id)} feita. Está na mochila, sem afixo.${volta ? ` Voltou ${volta}.` : ''}${subiu(r.lv)}`);
 	});
+}
+async function refunde(id) {
+	const ling = F.receita(id).flatMap(([m, n]) => (F.lingotes.has(m) ? Array(n).fill(m) : [])).sort((a, b) => F.lingotes.get(b).tipo - F.lingotes.get(a).tipo).slice(0, Math.floor(F.receita(id).reduce((n, [m, q]) => n + (F.lingotes.has(m) ? q : 0), 0) * F.tec('refundir') / 100));
+	if (!await UiTheme.winConfirm(win, { title: `Refundir ${F.nome(id)}?`, text: `Desmancha uma cópia da mochila, sem refino, carta nem afixo, e devolve ${ling.map(F.nome).join(', ') || 'nenhum lingote'}. O resto do material não volta. Não tem volta.`, ok: 'Refundir' })) return;
+	await act(async () => { const r = await F.gastar(`refundir ${id}`); say(`${F.nome(id)} virou ${Object.entries(r.volta).map(([m, n]) => `${fmt(n)} ${F.nome(+m)}`).join(' e ')}.`); });
 }
 const coleta = k => act(async () => {
 	const r = await F.gastar(`coleta ${k}`), n = Object.values(r.made).reduce((a, b) => a + b, 0);
@@ -278,7 +337,9 @@ win.open = function () { keepOpen = true; if (!this.__active) this.append(); ref
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 /** Abre direto numa peça (menu, Banco, admin). */
-win.openAt = function (id) { this.open(); prefs.tab = 'pecas'; S.sel.pecas = Number(id); draw(); };
+win.openAt = function (id) { this.open(); prefs.tab = 'pecas'; Object.assign(S, { sit: '', lug: '', fx: '', q: '', cls: false }); $('[data-f="q"]').value = ''; $('[data-f="fx"]').value = ''; $('[data-f="cls"]').checked = false; S.sel.pecas = Number(id); draw(); };
+/** Rola só a caixa (nunca scrollIntoView: ele rola a página do jogo). */
+const rolaAte = (box, el) => { box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 40; };
 function onClick(event) {
 	const t = s => event.target.closest(s);
 	let x;
@@ -294,9 +355,16 @@ function onClick(event) {
 	else if ((x = t('[data-forno]'))) { S.forno = +x.dataset.forno; const f = F.fornos().find(k => k.k === S.forno); if (f) S.ling = f.item; drawLing(); }
 	else if ((x = t('[data-n]'))) { const l = F.lingotes.get(S.ling); S.n = x.dataset.n === 'max' ? Math.max(1, Math.min(F.st.fila, dapara(l))) : S.n + +x.dataset.n; drawLrec(); }
 	else if ((x = t('[data-ling]'))) { S.ling = +x.dataset.ling; drawLing(); }
+	else if ((x = t('[data-ssit]'))) { S.ssit = x.dataset.ssit; drawSets(); }
+	else if ((x = t('[data-arma]'))) { S.arma[S.set] = +x.dataset.arma; S.sel.sets = +x.dataset.arma; drawSets(); }
+	else if ((x = t('[data-ir]'))) { S.set = x.dataset.ir; S.ssit = 'todos'; S.sel.sets = 0; prefs.tab = 'sets'; save(); draw(); $('.sr.on')?.offsetParent && rolaAte($('.fe-sets'), $('.sr.on')); }
+	else if ((x = t('[data-lug]'))) { S.lug = x.dataset.lug; drawPecas(); }
+	else if ((x = t('[data-por]'))) { S.por = x.dataset.por; drawPecas(); }
+	else if ((x = t('[data-sit]'))) { S.sit = x.dataset.sit; drawPecas(); }
+	else if ((x = t('[data-refunde]'))) refunde(+x.dataset.refunde);
 	else if ((x = t('[data-set]'))) { S.set = x.dataset.set; S.sel.sets = 0; drawSets(); }
 	else if ((x = t('[data-pc]'))) { S.sel.sets = +x.dataset.pc; for (const n of $$('.pc')) n.classList.toggle('on', n === x); painel('sets'); }
-	else if (t('[data-goalset]')) { const s = F.sets.find(k => k.id === S.set); goal(versaoDe(s).ids.filter(id => !F.tem(id) && F.pecas.get(id)?.on && !prefs.meta.includes(id))); }
+	else if (t('[data-goalset]')) { const s = F.sets.find(k => k.id === S.set); goal(montado(s).ids.filter(id => !F.tem(id) && F.pecas.get(id)?.on && !prefs.meta.includes(id))); }
 	else if ((x = t('[data-goal]'))) goal([+x.dataset.goal]);
 	else if ((x = t('[data-make]'))) fazer(+x.dataset.make);
 	else if ((x = t('[data-map]'))) { if (x.dataset.map) WorldData.actions?.open?.(x.dataset.map); }
@@ -307,12 +375,11 @@ function onClick(event) {
 function onChange(event) {
 	const n = event.target, f = n.dataset.f;
 	if (n.classList.contains('fe-kafra')) { prefs.kafra = F.prefs.kafra = n.checked; save(); F.load(false).catch(e => say(e.message, 'bad')); }
-	else if (n.closest('.fe-cls')) { prefs.cls = +n.value; S.va = {}; S.sel.sets = 0; save(); draw(); }
+	else if (n.closest('.fe-cls')) { prefs.cls = +n.value; S.va = {}; S.arma = {}; S.sel.sets = 0; S.sel.pecas = 0; save(); draw(); }
 	else if (n.classList.contains('fe-var')) { S.va[S.set] = +n.value; S.sel.sets = 0; drawSets(); }
 	else if (n.classList.contains('fe-n')) { S.n = Number(n.value.replace(/\D/g, '')) || 1; drawLrec(); }
 	else if (!F.st) return;
-	else if (f === 'sfx') { S.sfx = n.value; drawSets(); }
-	else if (f === 'lug' || f === 'fx') { S[f] = n.value; drawPecas(); }
+	else if (f === 'fx') { S.fx = n.value; drawPecas(); }
 	else if (f === 'cls') { S.cls = n.checked; drawPecas(); }
 }
 win.init = function () {
@@ -322,14 +389,14 @@ win.init = function () {
 	r.querySelector('.fe-cls select').innerHTML = opt(-2, 'A do personagem') + opt(-1, 'Toda classe') + CLASSES.map((c, n) => opt(n, c)).join('');
 	r.querySelector('.fe-cls select').value = prefs.cls;
 	r.querySelector('.fe-kafra').checked = prefs.kafra;
-	f('sfx').innerHTML = opt('', 'Todas as faixas') + faixas;
 	f('fx').innerHTML = opt('', 'Toda faixa') + faixas + opt(PROVA, FAIXA[PROVA]) + opt(RELIQUIA, FAIXA[RELIQUIA]);
-	f('lug').innerHTML = optLugar();
+	f('cls').checked = S.cls;
 	plist = VirtualList.attach(r.querySelector('.fe-plist'), { h: 44, empty: 'Nenhuma peça com esses filtros.', sync: (el, id) => pick(el, id, 'pecas'), make: id => {
 		const el = document.createElement('div'), p = F.pecas.get(id);
 		el.className = 'fe-row r-pec';
 		el.dataset.id = id;
-		el.innerHTML = `${slot(id)}<span class="cut">${esc(F.nome(id))}</span><small>${lugar(id)}</small><small class="num">nv ${F.info(id).nv || 1}</small>${tag(p.f)}<small class="cut">${esc(p.g)}</small>${marca(id)}`;
+		const [k, texto, sinal] = situacao(id);
+		el.innerHTML = `${slot(id, F.tem(id) ? 'has' : '')}<span style="min-width:0"><span class="cut">${esc(F.nome(id))}</span><small class="cut">${lugar(id)} · nível ${F.info(id).nv || 1}</small></span><small class="cut">${esc(p.g) || 'Peça solta'}</small>${tag(p.f)}${seloNivel(F.nivelPeca(id))}<span class="sit"><span class="mk ${k}">${sinal}</span><small class="cut">${texto}</small></span>`;
 		fillSlots(el);
 		return el;
 	} });
@@ -340,7 +407,7 @@ win.init = function () {
 	r.addEventListener('input', event => { const k = event.target.dataset.f; if (k !== 'q') return; S[k] = event.target.value; clearTimeout(typing); typing = setTimeout(() => { if (win.__active && F.st) drawPecas(); }, 150); });
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') { event.stopPropagation(); if (event.key === 'Enter') event.target.blur(); } });
 	const box = () => r.querySelector('#FerreiroWindow'), lists = () => plist.paint();
-	resizer = WinResize.attach(this, { box, prefs, min: { w: 1140, h: 700 }, onResize: lists });
+	resizer = WinResize.attach(this, { box, prefs, min: { w: 1240, h: 780 }, onResize: lists });
 	maxer = WinMax.attach(this, { box, prefs, restore: () => resizer.apply(), onChange: lists });
 	keyControl = mountHotkeyControl({ root: r, record: r.querySelector('.fe-key'), clear: r.querySelector('.fe-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
 };
@@ -359,7 +426,7 @@ win.onRemove = function () {
 	save();
 };
 /** Troca de personagem do grupo: a mochila e a classe são de outro; nível, fornalhas e Kafra são da conta. */
-win.onTrocaPersonagem = function () { F.forget(); S.va = {}; S.sel.sets = 0; if (this.__active) { draw(); refresh(); } };
+win.onTrocaPersonagem = function () { F.forget(); S.va = {}; S.arma = {}; S.sel.sets = 0; if (this.__active) { draw(); refresh(); } };
 
 let conta = 0;
 icon.init = function () {

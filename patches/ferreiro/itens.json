@@ -88,6 +88,105 @@
   ]
  },
  {
+  "id": 59983,
+  "nome": "Scarab Ore",
+  "arte": "감람석",
+  "desc": [
+   "Os escaravelhos roem a pedra e deixam o metal.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em dic_dun01, dic_dun02.",
+   "Vira ^777777Scarab Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59984,
+  "nome": "Rustplate Scrap",
+  "arte": "낡은철판",
+  "desc": [
+   "Já foi parte de uma máquina, ou de várias.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em un_bunker, verus03.",
+   "Vira ^777777Rustplate Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59985,
+  "nome": "Emberslag Ore",
+  "arte": "굳어버린용암",
+  "desc": [
+   "Lava que endureceu por fora e não por dentro.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em moro_vol, thor_v02.",
+   "Vira ^777777Emberslag Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59986,
+  "nome": "Frostvein Ore",
+  "arte": "빛나는수정",
+  "desc": [
+   "O frio desceu pela rocha e ficou.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em iz_d04_i, ice_d03_i.",
+   "Vira ^777777Frostvein Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59987,
+  "nome": "Chaos Ore",
+  "arte": "흑운모",
+  "desc": [
+   "Nunca tem a mesma forma duas vezes.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em prt_mz03_i.",
+   "Vira ^777777Chaos Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59988,
+  "nome": "Wolfsteel Ore",
+  "arte": "백운모",
+  "desc": [
+   "Os lobos das cinzas dormem em cima dele.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ra_fild10, ra_fild11.",
+   "Vira ^777777Wolfsteel Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59989,
+  "nome": "Prism Ore",
+  "arte": "장미석영",
+  "desc": [
+   "A luz entra branca e sai de sete jeitos.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ba_lost.",
+   "Vira ^777777Prism Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59990,
+  "nome": "Spellbound Ore",
+  "arte": "터키석",
+  "desc": [
+   "Alguém enfeitiçou a pedra e esqueceu de desfazer.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ba_pw03.",
+   "Vira ^777777Spellbound Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59991,
+  "nome": "Starfall Ore",
+  "arte": "원석",
+  "desc": [
+   "Caiu do céu e foi parar no fundo de um baú.",
+   "Sai no baú das ^0000CCdez dungeons novas^000000: 1 no Normal, 2 no Difícil, 3 no Pesadelo.",
+   "Vira ^777777Starfall Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
   "id": 59852,
   "nome": "Raydric Ingot",
   "arte": "철",
@@ -175,6 +274,110 @@
   "arte": "미스틱프로즌",
   "desc": [
    "Reflete uma lua que não está no céu.",
+   "Lingote raro, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59992,
+  "nome": "Scarab Ingot",
+  "arte": "윈드오브버듀어",
+  "desc": [
+   "Leve e duro como uma carapaça.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Chaos Ingot, Wolfsteel Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59993,
+  "nome": "Rustplate Ingot",
+  "arte": "프라콘",
+  "desc": [
+   "Ainda range quando ninguém está olhando.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Frostvein Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59994,
+  "nome": "Emberslag Ingot",
+  "arte": "레드블러드",
+  "desc": [
+   "Vermelho no escuro.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Prism Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59995,
+  "nome": "Frostvein Ingot",
+  "arte": "옐로우라이브",
+  "desc": [
+   "Queima a mão de tão frio.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Starfall Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59996,
+  "nome": "Chaos Ingot",
+  "arte": "브라디움",
+  "desc": [
+   "O ferreiro jura que ele se mexe.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59997,
+  "nome": "Wolfsteel Ingot",
+  "arte": "엠베르타콘",
+  "desc": [
+   "Cinza como o pelo de um lobo velho.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59998,
+  "nome": "Prism Ingot",
+  "arte": "황수정",
+  "desc": [
+   "Muda de cor conforme o lado.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Spellbound Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59980,
+  "nome": "Spellbound Ingot",
+  "arte": "정제한브라디움",
+  "desc": [
+   "Zumbe baixinho perto de um mago.",
+   "Lingote raro, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59981,
+  "nome": "Starfall Ingot",
+  "arte": "축에르",
+  "desc": [
+   "Pesa menos do que devia.",
    "Lingote raro, feito na fornalha do Ferreiro.",
    "Material das peças do Ferreiro.",
    "^0000CCPeso:^000000 1"

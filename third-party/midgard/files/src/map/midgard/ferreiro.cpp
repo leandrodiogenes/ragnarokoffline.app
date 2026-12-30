@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <ctime>
 #include <map>
 #include <set>
@@ -58,11 +59,25 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "titan_nv", 150, 1, 999 },     // nível mínimo do MVP
 	{ "dung", 59871, 0, 99999999 },  // material de dungeon de quem não tem um próprio (Ashen Throne)
 	{ "pes", 59870, 0, 99999999 },   // raro do Pesadelo
+	// técnicas (#1700), cada uma no nível de TEC; 0 = desligada
+	{ "funda", 10, 0, 79 },          // lingotes a mais por fornalha
+	{ "leve", 15, 0, 100 },          // % de chance de cada matéria-prima da Alquimia voltar ao fazer uma peça
+	{ "desconto", 25, 0, 90 },       // % a menos de Dust e zeny nas peças
+	{ "refundir", 50, 0, 100 },      // % dos lingotes que voltam ao refundir
+	{ "obra", 25, 0, 100 },          // % de chance de os Titan Cores voltarem
 };
+constexpr struct { const char* key; int32 nv; } TEC[] = { { "funda", 10 }, { "leve", 50 }, { "desconto", 80 }, { "refundir", 90 }, { "obra", 100 } };
 int32 cfg(const std::string& key) {
 	for (const auto& k : KEYS)
 		if (key == k.key)
 			return static_cast<int32>(std::clamp<int64>(config_int(MODULE, k.key, k.fallback), k.low, k.high));
+	return 0;
+}
+/// Quanto vale a técnica neste nível; 0 = ainda não aprendeu.
+int32 tec(const char* key, int32 lv) {
+	for (const auto& t : TEC)
+		if (std::strcmp(t.key, key) == 0)
+			return lv >= t.nv ? cfg(key) : 0;
 	return 0;
 }
 bool active() { return ready() && config_int(MODULE, "enabled", 1) != 0; }
@@ -125,11 +140,15 @@ struct s_peca {
 	uint32 dung = 0;
 	int32 dungq = 0;     ///< quantos do material de dungeon; 0 = o da receita
 	std::string grupo;   ///< em encodeURIComponent
+	int32 nivel = 0;     ///< nível de Ferreiro que esta peça pede; 0 = o da faixa
+	uint32 ling = 0;     ///< lingote de família, no lugar do lingote do mesmo tipo; 0 = o rodízio
+	bool merc = false;   ///< o Mercado Central continua negociando (já caía de caixa ou monstro antes de o Ferreiro fazer)
 };
 struct s_set {
 	std::string nome, texto, vars;   ///< em encodeURIComponent
 	int32 faixa = 1, nivel = 1, ordem = 0;
 	bool on = true;
+	std::string armas;   ///< as que combinam com o set, "id.id.id" (#1702)
 };
 std::map<uint32, s_peca> g_pecas;
 std::map<std::string, s_set> g_sets;
@@ -183,15 +202,17 @@ const s_peca* peca_of(uint32 id) {
 	const auto it = g_pecas.find(id);
 	return it != g_pecas.end() && it->second.on && gear(id) && !itemedit_off(id) ? &it->second : nullptr;
 }
+/// Nível de Ferreiro que a peça pede.
+int32 pede_de(const s_peca& p) { return p.nivel > 0 ? p.nivel : cfg("nv" + std::to_string(p.faixa)); }
 bool save_peca(uint32 id, const s_peca& p, const std::string& by) {
-	return run("INSERT INTO `midgard_ferreiro_item` (`item_id`, `faixa`, `ativo`, `so`, `dung`, `dungq`, `grupo`, `por`, `at`) VALUES (" + std::to_string(id) + "," + std::to_string(p.faixa) + "," + (p.on ? "1" : "0") + ","
-		+ (p.so ? "1" : "0") + "," + std::to_string(p.dung) + "," + std::to_string(p.dungq) + ",'" + p.grupo + "','" + by + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `faixa` = VALUES(`faixa`), `ativo` = VALUES(`ativo`), `so` = VALUES(`so`), "
-		"`dung` = VALUES(`dung`), `dungq` = VALUES(`dungq`), `grupo` = VALUES(`grupo`), `por` = VALUES(`por`), `at` = VALUES(`at`)");
+	return run("INSERT INTO `midgard_ferreiro_item` (`item_id`, `faixa`, `ativo`, `so`, `dung`, `dungq`, `nivel`, `ling`, `merc`, `grupo`, `por`, `at`) VALUES (" + std::to_string(id) + "," + std::to_string(p.faixa) + "," + (p.on ? "1" : "0") + ","
+		+ (p.so ? "1" : "0") + "," + std::to_string(p.dung) + "," + std::to_string(p.dungq) + "," + std::to_string(p.nivel) + "," + std::to_string(p.ling) + "," + (p.merc ? "1" : "0") + ",'" + p.grupo + "','" + by + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `faixa` = VALUES(`faixa`), `ativo` = VALUES(`ativo`), `so` = VALUES(`so`), "
+		"`dung` = VALUES(`dung`), `dungq` = VALUES(`dungq`), `nivel` = VALUES(`nivel`), `ling` = VALUES(`ling`), `merc` = VALUES(`merc`), `grupo` = VALUES(`grupo`), `por` = VALUES(`por`), `at` = VALUES(`at`)");
 }
 bool save_set(const std::string& id, const s_set& s, const std::string& by) {
-	return run("INSERT INTO `midgard_ferreiro_set` (`id`, `nome`, `faixa`, `nivel`, `texto`, `vars`, `ativo`, `ordem`, `por`, `at`) VALUES ('" + id + "','" + s.nome + "'," + std::to_string(s.faixa) + ","
-		+ std::to_string(s.nivel) + ",'" + s.texto + "','" + s.vars + "'," + (s.on ? "1" : "0") + "," + std::to_string(s.ordem) + ",'" + by + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `nome` = VALUES(`nome`), "
-		"`faixa` = VALUES(`faixa`), `nivel` = VALUES(`nivel`), `texto` = VALUES(`texto`), `vars` = VALUES(`vars`), `ativo` = VALUES(`ativo`), `ordem` = VALUES(`ordem`), `por` = VALUES(`por`), `at` = VALUES(`at`)");
+	return run("INSERT INTO `midgard_ferreiro_set` (`id`, `nome`, `faixa`, `nivel`, `texto`, `vars`, `armas`, `ativo`, `ordem`, `por`, `at`) VALUES ('" + id + "','" + s.nome + "'," + std::to_string(s.faixa) + ","
+		+ std::to_string(s.nivel) + ",'" + s.texto + "','" + s.vars + "','" + s.armas + "'," + (s.on ? "1" : "0") + "," + std::to_string(s.ordem) + ",'" + by + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `nome` = VALUES(`nome`), "
+		"`faixa` = VALUES(`faixa`), `nivel` = VALUES(`nivel`), `texto` = VALUES(`texto`), `vars` = VALUES(`vars`), `armas` = VALUES(`armas`), `ativo` = VALUES(`ativo`), `ordem` = VALUES(`ordem`), `por` = VALUES(`por`), `at` = VALUES(`at`)");
 }
 /// "Só no Ferreiro": a peça sai do sorteio das caixas; ao desligar, volta.
 void nas_caixas(uint32 id, bool on) {
@@ -206,10 +227,11 @@ void changed() {
 void load_catalogo() {
 	g_pecas.clear();
 	g_sets.clear();
-	for (const auto& r : rows_of("SELECT `item_id`, `faixa`, `ativo`, `so`, `dung`, `grupo`, `dungq` FROM `midgard_ferreiro_item`", 7))
-		g_pecas[static_cast<uint32>(std::strtoul(r[0].c_str(), nullptr, 10))] = { std::clamp(num(r[1]), 1, FAIXAS - 1), r[2] == "1", r[3] == "1", static_cast<uint32>(std::strtoul(r[4].c_str(), nullptr, 10)), num(r[6]), r[5] };
-	for (const auto& r : rows_of("SELECT `id`, `nome`, `texto`, `vars`, `faixa`, `nivel`, `ordem`, `ativo` FROM `midgard_ferreiro_set`", 8))
-		g_sets[r[0]] = { r[1], r[2], r[3], std::clamp(num(r[4]), 1, FAIXAS - 1), num(r[5]), num(r[6]), r[7] == "1" };
+	for (const auto& r : rows_of("SELECT `item_id`, `faixa`, `ativo`, `so`, `dung`, `grupo`, `dungq`, `nivel`, `ling`, `merc` FROM `midgard_ferreiro_item`", 10))
+		g_pecas[static_cast<uint32>(std::strtoul(r[0].c_str(), nullptr, 10))] = { std::clamp(num(r[1]), 1, FAIXAS - 1), r[2] == "1", r[3] == "1", static_cast<uint32>(std::strtoul(r[4].c_str(), nullptr, 10)), num(r[6]), r[5],
+			std::clamp(num(r[7]), 0, 100), static_cast<uint32>(std::strtoul(r[8].c_str(), nullptr, 10)), r[9] == "1" };
+	for (const auto& r : rows_of("SELECT `id`, `nome`, `texto`, `vars`, `faixa`, `nivel`, `ordem`, `ativo`, `armas` FROM `midgard_ferreiro_set`", 9))
+		g_sets[r[0]] = { r[1], r[2], r[3], std::clamp(num(r[4]), 1, FAIXAS - 1), num(r[5]), num(r[6]), r[7] == "1", r[8] };
 }
 /// A primeira seleção entra uma vez só; depois a lista é do admin.
 void semear() {
@@ -300,6 +322,51 @@ void semear_reliquias() {
 	ShowStatus("Midgard: ferreiro: %u pecas das Provacoes novas e reliquias.\n", static_cast<uint32>(novas.size()));
 }
 
+/// 30/12 (#1702): a segunda seleção de sets e peças, as armas dos sets antigos e as versões que faltavam. O que já está nas tabelas fica como está.
+void semear_sets() {
+	if (config_int(MODULE, "sets2", 0) != 0)
+		return;
+	std::map<uint32, s_peca> novas;
+	int32 fora = 0;
+	for (const s_seed_item2& x : SEED_ITENS2)
+		if (!gear(x.item))
+			++fora;
+		else if (g_pecas.count(x.item) == 0)
+			novas[x.item] = { x.faixa, true, false, x.dung, 0, enc(SEED_GRUPOS2[x.set]), x.nivel, x.ling, true };
+	std::map<std::string, s_set> sets;
+	int32 ordem = 0;
+	for (const auto& [id, x] : g_sets)
+		ordem = std::max(ordem, x.ordem);
+	for (const s_seed_mais& x : SEED_MAIS)
+		if (const auto it = g_sets.find(x.id); it != g_sets.end()) {
+			s_set now = it->second;
+			if (now.armas.empty())
+				now.armas = x.armas;
+			if (now.vars == x.antes)
+				now.vars = x.vars;
+			sets[x.id] = now;
+		}
+	for (const s_seed_set2& x : SEED_SETS2)
+		if (g_sets.count(x.id) == 0)
+			sets[x.id] = { enc(x.nome), enc(x.texto), x.vars, x.faixa, x.nivel, ++ordem, true, x.armas };
+	bool ok = run("START TRANSACTION");
+	for (const auto& [id, p] : novas)
+		ok = ok && save_peca(id, p, MODULE);
+	for (const auto& [id, x] : sets)
+		ok = ok && save_set(id, x, MODULE);
+	if (!ok || !run("COMMIT")) {
+		run("ROLLBACK");
+		ShowError("Midgard: ferreiro: nao consegui gravar a segunda selecao; tento de novo na proxima subida.\n");
+		return;
+	}
+	for (const auto& [id, p] : novas)
+		g_pecas[id] = p;
+	for (const auto& [id, x] : sets)
+		g_sets[id] = x;
+	set_config_int(MODULE, "sets2", 1, MODULE);
+	ShowStatus("Midgard: ferreiro: segunda selecao com %u pecas e %u sets (%d itens que este servidor nao tem).\n", static_cast<uint32>(novas.size()), static_cast<uint32>(sets.size()), fora);
+}
+
 // ------------------------------------------------------------------ conta
 
 int64 reg_of(const std::string& name) { return reference_uid(add_str(name.c_str()), 0); }
@@ -320,13 +387,14 @@ const s_lingote* lingote_of(uint32 id) {
 std::vector<uint32> por_tipo(int32 tipo) {
 	std::vector<uint32> out;
 	for (const s_lingote& l : LINGOTES)
-		if (l.tipo == tipo)
+		if (l.tipo == tipo && !l.familia)
 			out.push_back(l.item);
 	return out;
 }
 int32 fornos_de(int32 lv) { return std::min(FORNOS_MAX, cfg("fornos") + (lv >= 30 ? 1 : 0) + (lv >= 60 ? 1 : 0)); }
 /// Segundos por lingote: o nível tira até 25%.
 int32 segundos(int32 tipo, int32 lv) { return cfg(tipo == 0 ? "t_comum" : tipo == 1 ? "t_fino" : "t_raro") * 60 * (400 - lv) / 400; }
+int32 fila_de(int32 lv) { return cfg("fila") + tec("funda", lv); }
 int32 chance_extra(int32 lv) { return std::min(1000, cfg("extra") + cfg("extra_nv") * lv); }
 
 struct s_custo {
@@ -334,8 +402,10 @@ struct s_custo {
 	int64 dust = 0, zeny = 0;
 	uint32 falta = 0;   ///< material que este servidor não tem (a dungeon dele ainda não existe)
 };
-s_custo custo_de(uint32 id, const s_peca& p) {
+/// `lv` só muda o Dust e o zeny (técnica do 80); 0 = o preço cheio.
+s_custo custo_de(uint32 id, const s_peca& p, int32 lv) {
 	const t_rec& r = g_rec[p.faixa];
+	const s_lingote* da_familia = p.ling != 0 ? lingote_of(p.ling) : nullptr;
 	s_custo c;
 	auto add = [&](uint32 item, int32 n) {
 		if (n <= 0)
@@ -345,14 +415,19 @@ s_custo custo_de(uint32 id, const s_peca& p) {
 		c.mats[item] += n;
 	};
 	for (int32 t = 0; t < 3; ++t) {
+		if (da_familia != nullptr && da_familia->tipo == t) {
+			add(da_familia->item, r[t]);
+			continue;
+		}
 		const std::vector<uint32> list = por_tipo(t);
 		for (int32 k = 0; k < r[t]; ++k)
 			add(list[(id + k) % list.size()], 1);
 	}
 	for (int32 k = R_FLUX; k < R_DUST; ++k)
 		add(k == R_DUNG ? (p.dung != 0 ? p.dung : static_cast<uint32>(cfg("dung"))) : k == R_PES ? static_cast<uint32>(cfg("pes")) : REC_ITEM[k], k == R_DUNG && r[k] > 0 && p.dungq > 0 ? p.dungq : r[k]);
-	c.dust = r[R_DUST];
-	c.zeny = r[R_ZENY];
+	const int32 menos = tec("desconto", lv);
+	c.dust = static_cast<int64>(r[R_DUST]) * (100 - menos) / 100;
+	c.zeny = static_cast<int64>(r[R_ZENY]) * (100 - menos) / 100;
 	return c;
 }
 
@@ -421,8 +496,8 @@ std::string acende(map_session_data* sd, std::istringstream& in) {
 		return "err|Essa fornalha está com outro lingote. Colete ou apague antes.";
 	if (f.item != 0 && f.restam(agora) == 0)
 		return "err|Colete o que está pronto antes de pôr mais.";
-	if (f.item != 0 ? f.restam(agora) + n > cfg("fila") : n > cfg("fila"))
-		return "err|Cabem até " + std::to_string(cfg("fila")) + " lingotes por fornalha.";
+	if (f.item != 0 ? f.restam(agora) + n > fila_de(lv) : n > fila_de(lv))
+		return "err|Cabem até " + std::to_string(fila_de(lv)) + " lingotes por fornalha.";
 	t_amounts mats;
 	for (const auto& [m, q] : l->mats) {
 		if (!plain_mat(m))
@@ -511,6 +586,67 @@ std::string apaga(map_session_data* sd, std::istringstream& in) {
 
 int64 dust_reg() { return reference_uid(add_str("#MG_DUST"), 0); }
 
+/// Quantas desta peça a conta fez e ainda não refundiu: só o que saiu daqui volta para a fornalha.
+std::string feita_reg(uint32 id) { return "#FER_R" + std::to_string(id); }
+/// Os lingotes que voltam: a parte da técnica, do mais raro para o mais comum.
+t_amounts lingotes_de_volta(uint32 id, const s_peca& p, int32 pct) {
+	std::vector<const s_lingote*> todos;
+	for (const auto& [m, n] : custo_de(id, p, 0).mats)
+		if (const s_lingote* l = lingote_of(static_cast<uint32>(m)); l != nullptr)
+			todos.insert(todos.end(), static_cast<size_t>(n), l);
+	std::stable_sort(todos.begin(), todos.end(), [](const s_lingote* a, const s_lingote* b) { return a->tipo > b->tipo; });
+	t_amounts out;
+	for (size_t i = 0; i < todos.size() * static_cast<size_t>(pct) / 100; ++i)
+		++out[todos[i]->item];
+	return out;
+}
+/// Desmancha uma cópia limpa, feita por esta conta: sem refino, carta, afixo, grau ou vínculo, e fora dos favoritos.
+std::string refundir(map_session_data* sd, std::istringstream& in) {
+	uint32 id = 0;
+	in >> id;
+	const auto it = g_pecas.find(id);
+	const int32 lv = level_of(sd), pct = tec("refundir", lv);
+	if (in.fail() || it == g_pecas.end())
+		return "err|O Ferreiro não faz esta peça.";
+	if (pct <= 0)
+		return "err|Refundir é a técnica do nível 90 de Ferreiro.";
+	if (get(sd, feita_reg(id)) <= 0)
+		return "err|Só dá para refundir peça que você fez aqui.";
+	int32 at = -1;
+	std::string why;   // a última cópia que não serviu
+	for (int32 i = 0; i < MAX_INVENTORY && at < 0; ++i) {
+		const item& x = sd->inventory.u.items_inventory[i];
+		if (x.nameid != id || x.amount < 1)
+			continue;
+		const char* no = x.equip != 0 || x.equipSwitch != 0 ? "está equipada" : x.refine != 0 ? "tem refino" : x.enchantgrade != 0 ? "tem grau" : x.favorite != 0 ? "está nos favoritos" : x.bound != 0 ? "está vinculada"
+			: x.expire_time != 0 ? "tem prazo" : x.attribute != 0 ? "está quebrada" : nullptr;
+		for (int32 k = 0; k < MAX_SLOTS && no == nullptr; ++k)
+			no = x.card[k] != 0 ? "tem carta" : nullptr;
+		for (int32 k = 0; k < MAX_ITEM_RDM_OPT && no == nullptr; ++k)
+			no = x.option[k].id != 0 ? "tem afixo" : nullptr;
+		if (no == nullptr)
+			at = i;
+		else
+			why = no;
+	}
+	if (at < 0)
+		return why.empty() ? "err|Você não tem esta peça na mochila." : "err|A sua cópia " + why + ". Só dá para refundir peça limpa.";
+	const t_amounts volta = lingotes_de_volta(id, it->second, pct);
+	if (volta.empty())
+		return "err|Esta peça não devolveria nenhum lingote. Nada foi desmanchado.";
+	if (!fits(sd, volta, 0))
+		return "err|Sem espaço ou peso livre na mochila. Nada foi desmanchado.";
+	if (pc_delitem(sd, at, 1, 0, 0, LOG_TYPE_CONSUME) != 0)
+		return "err|Não consegui tirar a peça da mochila. Nada foi desmanchado.";
+	put(sd, feita_reg(id), get(sd, feita_reg(id)) - 1);
+	std::vector<item> list;
+	for (const auto& [m, n] : volta)
+		list.push_back(novo(static_cast<uint32>(m), n));
+	deliver(sd, list, MODULE);
+	journal(sd, "ferreiro.refundir", "{\"item\":" + std::to_string(id) + ",\"volta\":" + pairs(volta) + "}");
+	return "ok|{\"item\":" + std::to_string(id) + ",\"volta\":" + pairs(volta) + "}";
+}
+
 std::string fazer(map_session_data* sd, std::istringstream& in) {
 	uint32 id = 0;
 	int32 src = SRC_BAG;
@@ -518,13 +654,21 @@ std::string fazer(map_session_data* sd, std::istringstream& in) {
 	const s_peca* p = in.fail() ? nullptr : peca_of(id);
 	if (p == nullptr)
 		return "err|O Ferreiro não faz esta peça.";
-	const int32 was = level_of(sd), pede = cfg("nv" + std::to_string(p->faixa));
+	const int32 was = level_of(sd), pede = pede_de(*p);
 	if (was < pede)
 		return "err|Precisa do nível " + std::to_string(pede) + " de Ferreiro.";
-	const s_custo c = custo_de(id, *p);
+	const s_custo c = custo_de(id, *p, was);
+	const t_rec& r = g_rec[p->faixa];
+	const int32 leve = tec("leve", was), obra = tec("obra", was);
 	if (c.falta != 0)
 		return "err|Um dos materiais ainda não existe neste servidor (" + std::to_string(c.falta) + "). Nada foi gasto.";
-	if (!fits(sd, { { id, 1 } }, 0))
+	t_amounts cabe{ { id, 1 } };   // com o que pode voltar pelas técnicas
+	for (int32 k = R_FLUX; k <= R_OLEO; ++k)
+		if (leve > 0 && r[k] > 0)
+			cabe[REC_ITEM[k]] += r[k];
+	if (obra > 0 && r[R_TITAN] > 0)
+		cabe[FER_TITAN] += r[R_TITAN];
+	if (!fits(sd, cabe, 0))
 		return "err|Sem espaço ou peso livre na mochila. Nada foi gasto.";
 	const int64 dust = pc_readaccountreg(sd, dust_reg());
 	if (dust < c.dust)
@@ -542,12 +686,23 @@ std::string fazer(map_session_data* sd, std::istringstream& in) {
 		const zeny_source_scope source(MODULE);
 		pc_payzeny(sd, static_cast<int32>(c.zeny), LOG_TYPE_CONSUME);
 	}
-	deliver(sd, { novo(id, 1) }, MODULE);
+	t_amounts volta;
+	for (int32 k = R_FLUX; k <= R_OLEO; ++k)
+		for (int32 i = 0; i < r[k]; ++i)
+			if (static_cast<int32>(rnd() % 100) < leve)
+				++volta[REC_ITEM[k]];
+	if (r[R_TITAN] > 0 && static_cast<int32>(rnd() % 100) < obra)
+		volta[FER_TITAN] += r[R_TITAN];
+	std::vector<item> sai{ novo(id, 1) };
+	for (const auto& [m, n] : volta)
+		sai.push_back(novo(static_cast<uint32>(m), n));
+	deliver(sd, sai, MODULE);
+	put(sd, feita_reg(id), get(sd, feita_reg(id)) + 1);
 	const int64 xp = give_exp(sd, EXP_PECA[p->faixa]);
 	put(sd, "#FER_PEC", get(sd, "#FER_PEC") + 1);
 	obs_workshop(*sd, "workshop", MODULE, std::to_string(id), 1, 1);
-	journal(sd, "ferreiro.fazer", "{\"item\":" + std::to_string(id) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + ",\"zeny\":" + std::to_string(c.zeny) + "}");
-	return "ok|{\"item\":" + std::to_string(id) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "]}";
+	journal(sd, "ferreiro.fazer", "{\"item\":" + std::to_string(id) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + ",\"zeny\":" + std::to_string(c.zeny) + ",\"volta\":" + pairs(volta) + "}");
+	return "ok|{\"item\":" + std::to_string(id) + ",\"volta\":" + pairs(volta) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "]}";
 }
 
 // ------------------------------------------------------------------ respostas
@@ -581,12 +736,17 @@ std::string estado(map_session_data* sd, int32 src) {
 	for (int32 k = 1; k <= FORNOS_MAX; ++k)
 		if (const s_forno f = forno_of(sd, k); f.item != 0)
 			fornos += (fornos.empty() ? "[" : ",[") + std::to_string(k) + "," + std::to_string(f.item) + "," + std::to_string(f.n) + "," + std::to_string(f.inicio) + "," + std::to_string(f.cada) + "," + std::to_string(f.tirados) + "]";
+	t_amounts feitas;   // só quando dá para refundir
+	if (tec("refundir", lv) > 0)
+		for (const auto& [id, p] : g_pecas)
+			if (const int64 n = get(sd, feita_reg(id)); n > 0)
+				feitas[id] = n;
 	return "ok|{\"exp\":" + std::to_string(exp) + ",\"lv\":" + std::to_string(lv) + ",\"next\":[" + std::to_string(exp - oficio_total(lv)) + "," + std::to_string(lv < OFICIO_MAX ? oficio_need(lv) : 0) + "],\"max\":"
 		+ std::to_string(OFICIO_MAX) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg()))
 		+ ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0)
-		+ ",\"agora\":" + std::to_string(time(nullptr)) + ",\"fornos\":" + std::to_string(fornos_de(lv)) + ",\"fila\":" + std::to_string(cfg("fila")) + ",\"tempo\":[" + std::to_string(segundos(0, lv)) + ","
+		+ ",\"agora\":" + std::to_string(time(nullptr)) + ",\"fornos\":" + std::to_string(fornos_de(lv)) + ",\"fila\":" + std::to_string(fila_de(lv)) + ",\"tempo\":[" + std::to_string(segundos(0, lv)) + ","
 		+ std::to_string(segundos(1, lv)) + "," + std::to_string(segundos(2, lv)) + "],\"extra\":" + std::to_string(chance_extra(lv)) + ",\"f\":[" + fornos + "],\"cat\":" + std::to_string(g_cat) + ",\"feitos\":["
-		+ std::to_string(get(sd, "#FER_LIN")) + "," + std::to_string(get(sd, "#FER_PEC")) + "],\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
+		+ std::to_string(get(sd, "#FER_LIN")) + "," + std::to_string(get(sd, "#FER_PEC")) + "],\"feitas\":" + pairs(feitas) + ",\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
 }
 std::string catalogo() {
 	std::string l, rec, nv, conf, i, s;
@@ -594,7 +754,7 @@ std::string catalogo() {
 		std::string m;
 		for (const auto& [id, n] : x.mats)
 			m += (m.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
-		l += (l.empty() ? "[" : ",[") + std::to_string(x.item) + "," + std::to_string(x.tipo) + "," + std::to_string(x.abates) + ",[" + m + "]]";
+		l += (l.empty() ? "[" : ",[") + std::to_string(x.item) + "," + std::to_string(x.tipo) + "," + std::to_string(x.abates) + ",[" + m + "]," + (x.familia ? "1" : "0") + "]";
 	}
 	for (int32 f = 0; f < FAIXAS; ++f) {
 		rec += (f > 0 ? ",[" : "[") + rec_text(g_rec[f]) + "]";
@@ -604,30 +764,36 @@ std::string catalogo() {
 		conf += std::string(conf.empty() ? "\"" : ",\"") + k.key + "\":[" + std::to_string(cfg(k.key)) + "," + std::to_string(k.fallback) + "," + std::to_string(k.low) + "," + std::to_string(k.high) + "]";
 	for (const auto& [id, p] : g_pecas)
 		if (gear(id))
-			i += (i.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(p.faixa) + "," + (p.on && !itemedit_off(id) ? "1" : "0") + "," + (p.so ? "1" : "0") + "," + std::to_string(p.dung) + ",\"" + p.grupo + "\"," + std::to_string(p.dungq) + "]";
+			i += (i.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(p.faixa) + "," + (p.on && !itemedit_off(id) ? "1" : "0") + "," + (p.so ? "1" : "0") + "," + std::to_string(p.dung) + ",\"" + p.grupo + "\"," + std::to_string(p.dungq)
+				+ "," + std::to_string(p.nivel) + "," + std::to_string(p.ling) + "," + (p.merc ? "1" : "0") + "]";
 	std::vector<std::pair<int32, std::string>> ordem;
 	for (const auto& [id, x] : g_sets)
 		ordem.emplace_back(x.ordem, id);
 	std::sort(ordem.begin(), ordem.end());
 	for (const auto& [n, id] : ordem) {
 		const s_set& x = g_sets[id];
-		s += (s.empty() ? "[\"" : ",[\"") + id + "\",\"" + x.nome + "\"," + std::to_string(x.faixa) + "," + std::to_string(x.nivel) + ",\"" + x.texto + "\",\"" + x.vars + "\"," + (x.on ? "1" : "0") + "]";
+		s += (s.empty() ? "[\"" : ",[\"") + id + "\",\"" + x.nome + "\"," + std::to_string(x.faixa) + "," + std::to_string(x.nivel) + ",\"" + x.texto + "\",\"" + x.vars + "\"," + (x.on ? "1" : "0") + ",\"" + x.armas + "\"]";
 	}
+	std::string t;
+	for (const auto& x : TEC)
+		t += (t.empty() ? "[" : ",[") + std::to_string(x.nv) + ",\"" + x.key + "\"," + std::to_string(cfg(x.key)) + "]";
 	return "ok|{\"v\":" + std::to_string(g_cat) + ",\"l\":[" + l + "],\"rec\":[" + rec + "],\"nv\":[" + nv + "],\"cfg\":{" + conf + "},\"dung\":" + std::to_string(cfg("dung")) + ",\"pes\":" + std::to_string(cfg("pes"))
-		+ ",\"i\":[" + i + "],\"s\":[" + s + "]}";
+		+ ",\"tec\":[" + t + "],\"i\":[" + i + "],\"s\":[" + s + "]}";
 }
 std::string tenho(map_session_data* sd) {
 	t_stock stock;
 	for (const auto& [id, p] : g_pecas)
 		stock[id];
-	for (const auto& [id, x] : g_sets)   // as armas de set vêm do Arsenal, mas contam como peça do set
-		for (const char* c = x.vars.c_str(); *c != 0;) {
+	for (const auto& [id, x] : g_sets) {   // as armas de set podem vir do Arsenal, mas contam como peça do set
+		const std::string text = x.vars + "." + x.armas;
+		for (const char* c = text.c_str(); *c != 0;) {
 			char* end = nullptr;
 			const unsigned long n = std::strtoul(c, &end, 10);
 			if (end != c && n > 1000 && gear(static_cast<uint32>(n)))
 				stock[static_cast<t_itemid>(n)];
 			c = end != c ? end : c + 1;
 		}
+	}
 	read_stock(sd, stock, true);
 	t_amounts out;
 	for (const auto& [id, s] : stock)
@@ -673,13 +839,18 @@ std::string incluir(std::istringstream& in, const std::string& by) {
 	return "ok|" + std::to_string(n);
 }
 std::string muda(std::istringstream& in, const std::string& by) {
+	static const std::set<std::string> CAMPOS = { "faixa", "on", "so", "dung", "dungq", "nivel", "ling", "merc" };
 	std::string field, ids;
 	uint32 v = 0;
 	in >> field >> v >> ids;
-	if (in.fail() || (field != "faixa" && field != "on" && field != "so" && field != "dung" && field != "dungq") || (field == "faixa" && (v < 1 || v >= FAIXAS)))
+	if (in.fail() || !CAMPOS.count(field) || (field == "faixa" && (v < 1 || v >= FAIXAS)))
 		return "err|Pedido inválido.";
 	if (field == "dungq" && v > 999)
 		return "err|Use de 0 a 999.";
+	if (field == "nivel" && v > OFICIO_MAX)
+		return "err|Use de 0 (o da faixa) a " + std::to_string(OFICIO_MAX) + ".";
+	if (const s_lingote* l = lingote_of(v); field == "ling" && v != 0 && (l == nullptr || !l->familia))
+		return "err|Escolha um lingote de família, ou 0 para o rodízio.";
 	if (field == "dung" && v != 0 && !plain_mat(v))
 		return "err|Esse material não existe ou não empilha.";
 	int32 n = 0;
@@ -692,6 +863,9 @@ std::string muda(std::istringstream& in, const std::string& by) {
 		else if (field == "on") p.on = v != 0;
 		else if (field == "so") p.so = v != 0;
 		else if (field == "dungq") p.dungq = static_cast<int32>(v);
+		else if (field == "nivel") p.nivel = static_cast<int32>(v);
+		else if (field == "ling") p.ling = v;
+		else if (field == "merc") p.merc = v != 0;
 		else p.dung = v;
 		if (!save_peca(id, p, by))
 			return "err|Não consegui gravar; veja o log do servidor.";
@@ -816,6 +990,7 @@ void ferreiro_init() {
 	load_catalogo();
 	semear_dungeons();
 	semear_reliquias();
+	semear_sets();
 	npcedit_garante(MODULE, "Mestre Ferreiro", JT_4_M_JOB_BLACKSMITH, "A fornalha está acesa. O que vamos fazer hoje?");
 }
 void ferreiro_final() {
@@ -836,7 +1011,10 @@ void ferreiro_kill(const mob_data& md, map_session_data* sd) {
 		map_addflooritem(&it, 1, sd->m, sd->x, sd->y, sd->status.char_id, 0, 0, 4, 0);
 }
 
-bool ferreiro_faz(uint32 id) { return active() && (lingote_of(id) != nullptr || peca_of(id) != nullptr); }
+bool ferreiro_faz(uint32 id) {
+	const s_peca* p = active() ? peca_of(id) : nullptr;
+	return p != nullptr ? !p->merc : active() && lingote_of(id) != nullptr;
+}
 
 std::vector<s_prato> ferreiro_pratos() {
 	std::vector<s_prato> out;
@@ -859,7 +1037,7 @@ std::vector<s_prato> ferreiro_pratos() {
 	}
 	for (const auto& [id, p] : g_pecas)
 		if (peca_of(id) != nullptr)
-			if (const s_custo c = custo_de(id, p); c.falta == 0)
+			if (const s_custo c = custo_de(id, p, 0); c.falta == 0)
 				of(id, c.mats);
 	return out;
 }
@@ -873,7 +1051,7 @@ int32 ferreiro_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
 	load_rec();
-	static const std::set<std::string> ADM = { "incluir", "muda", "tira", "setnovo", "setmuda", "settira", "rec", "cfgset", "nivel" }, FAZ = { "acende", "coleta", "apaga", "fazer" };
+	static const std::set<std::string> ADM = { "incluir", "muda", "tira", "setnovo", "setmuda", "settira", "rec", "cfgset", "nivel" }, FAZ = { "acende", "coleta", "apaga", "fazer", "refundir" };
 	if (!active())
 		out = "err|O Ferreiro está desligado. Ligue com @midgard enable ferreiro.";
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
@@ -902,7 +1080,7 @@ int32 ferreiro_ui(const int32 fd, map_session_data* sd, const char* message) {
 		else if (const std::string far = oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
 			out = "err|" + far + " Nada foi gasto.";
 		else {
-			out = verb == "acende" ? acende(sd, in) : verb == "coleta" ? coleta(sd, in) : verb == "apaga" ? apaga(sd, in) : fazer(sd, in);
+			out = verb == "acende" ? acende(sd, in) : verb == "coleta" ? coleta(sd, in) : verb == "apaga" ? apaga(sd, in) : verb == "refundir" ? refundir(sd, in) : fazer(sd, in);
 			if (out.rfind("ok", 0) == 0)
 				last = { key, out };
 		}

@@ -1159,6 +1159,11 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`vitoria`, `char_id`), KEY `char_id` (`char_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
+		{ 65, "Ferreiro: nivel e lingote por peca, Mercado e armas dos sets", {   // ferreiro.hpp (#1700 a #1703)
+			"ALTER TABLE `midgard_ferreiro_item` ADD COLUMN IF NOT EXISTS `nivel` tinyint unsigned NOT NULL DEFAULT 0 AFTER `dungq`,"
+			" ADD COLUMN IF NOT EXISTS `ling` int unsigned NOT NULL DEFAULT 0 AFTER `nivel`, ADD COLUMN IF NOT EXISTS `merc` tinyint unsigned NOT NULL DEFAULT 0 AFTER `ling`",
+			"ALTER TABLE `midgard_ferreiro_set` ADD COLUMN IF NOT EXISTS `armas` text NOT NULL DEFAULT '' AFTER `vars`",
+		} },
 	};
 	return steps;
 }

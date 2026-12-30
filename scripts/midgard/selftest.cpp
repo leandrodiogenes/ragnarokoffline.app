@@ -1666,9 +1666,11 @@ void midgard_selftest() {
 			for (int32 k = 1; k <= 5; ++k)
 				forno(k, "");
 			pc_setaccountreg(sd, reg("#FER_EXP"), 0);
-			check("ferreiro: a primeira selecao entrou na tabela", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` < 4") == static_cast<int32>(std::size(midgard::SEED_ITENS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`") == static_cast<int32>(std::size(midgard::SEED_SETS)));
+			check("ferreiro: a primeira selecao entrou na tabela", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` < 4") == static_cast<int32>(std::size(midgard::SEED_ITENS) + std::size(midgard::SEED_ITENS2)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`") == static_cast<int32>(std::size(midgard::SEED_SETS) + std::size(midgard::SEED_SETS2)));
+			ShowInfo("MGT ferreiro semente: %d pecas (esperava %d + %d), %d sets, %d com armas\n", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` < 4"), static_cast<int32>(std::size(midgard::SEED_ITENS)), static_cast<int32>(std::size(midgard::SEED_ITENS2)), conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`"), conta("SELECT COUNT(*) FROM `midgard_ferreiro_set` WHERE `armas` <> ''"));
+			check("ferreiro: os sets antigos ganharam armas e versoes", conta("SELECT COUNT(*) FROM `midgard_ferreiro_set` WHERE `id` = 'heroic' AND `armas` <> ''") == 1 && conta("SELECT LENGTH(`vars`) - LENGTH(REPLACE(`vars`, '|', '')) FROM `midgard_ferreiro_set` WHERE `id` = 'constelacao'") == 3);
 			fe("500 catalogo");
-			check("ferreiro: catalogo com lingotes, receitas, pecas e sets", has("\"l\":[[59852,0,1200,[[59844,3],") && has("\"rec\":[[0,0,0,") && has("[400724,2,1,1,0,\"Yorscalp\",0]") && has("[\"yorscalp\",\"Yorscalp\",2,250,"));
+			check("ferreiro: catalogo com lingotes, receitas, pecas e sets", has("\"l\":[[59852,0,1200,[[59844,3],") && has("\"rec\":[[0,0,0,") && has("[400724,2,1,1,0,\"Yorscalp\",0,0,0,0]") && has("[450177,1,1,0,0,\"Gray%20Wolf\",0,30,59997,1]") && has("\"tec\":[[10,\"funda\",10],") && has("[\"yorscalp\",\"Yorscalp\",2,250,"));
 			fill({ { 59844, 30 }, { 7054, 1000 }, { 999, 200 } });
 			fe("501 estado 0");
 			check("ferreiro: conta nova com 3 fornalhas vazias e lingote comum de 10 min", has("\"lv\":1,") && has("\"fornos\":3,\"fila\":20,\"tempo\":[598,") && has("\"f\":[]") && has("\"59844\":30"));
@@ -1744,7 +1746,7 @@ void midgard_selftest() {
 			const bool inc = has("ok|1");
 			fe("543 muda faixa 3 450441");
 			fe("544 catalogo");
-			const bool moved = has("[450441,3,1,1,0,\"Teste%20A\",0]");
+			const bool moved = has("[450441,3,1,1,0,\"Teste%20A\",0,0,0,0]");
 			fe("545 muda dung 607 450441");
 			fe("546 muda on 0 450441");
 			fe("547 fazer 450441 0 h3");
@@ -1768,6 +1770,57 @@ void midgard_selftest() {
 			const bool who = has("err|S") && has("administradores");
 			ShowInfo("MGT ferreiro admin: dung %d topo %d tira %d%d inclui %d faixa %d desliga %d set %d%d receita %d%d aspas %d gm %d\n", nodung, top, gone, gone2, inc, moved, off, newset, delset, rec, bad, quote, who);
 			check("ferreiro: admin inclui, muda, tira, cria set e receita; so GM", nodung && top && gone && gone2 && inc && moved && off && newset && delset && rec && bad && quote && who);
+			// Nível por peça, lingote de família, técnicas e refundir (#1700 a #1703). 450177 Gray Wolf Suit: nível 30, com o Wolfsteel Ingot
+			{
+				const uint32 lobo = 59997, giro = midgard::LINGOTES[450177 % 3].item;
+				auto tudo = [&](int32 vezes) { fill({ { giro, vezes }, { lobo, vezes }, { midgard::FER_ACID, vezes }, { midgard::FER_TITAN, 2 * vezes }, { 55003, 60 * vezes } }); };
+				fc("leve", 0);
+				fc("obra", 0);
+				pc_setaccountreg(sd, reg("#FER_EXP"), 9964);   // um ponto antes do 30
+				tudo(1);
+				sd->status.zeny = 5000000;
+				pc_setaccountreg(sd, reg("#MG_DUST"), 400);
+				fe("560 fazer 450177 0 t1");
+				const bool cedo = has("err|Precisa do n") && has(" 30 de Ferreiro") && bag(lobo) == 1;
+				pc_setaccountreg(sd, reg("#FER_EXP"), 9965);
+				fe("561 fazer 450177 0 t2");
+				const bool fez = has("ok|{\"item\":450177,\"volta\":{},") && bag(450177) == 1 && bag(lobo) == 0 && bag(giro) == 0 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg("#FER_R450177")) == 1;
+				fe("562 refundir 450177 t3");
+				const bool sem = has("err|Refundir") && bag(450177) == 1;
+				fe("563 estado 0");
+				const bool f30 = has("\"fila\":30,") && has("\"fornos\":4,") && has("\"feitas\":{}");
+				pc_setaccountreg(sd, reg("#FER_EXP"), 2000000);   // 100: Bom negociante, Mão leve e Obra-prima
+				fc("leve", 100);
+				fc("obra", 100);
+				tudo(1);
+				sd->status.zeny = 3750000;
+				pc_setaccountreg(sd, reg("#MG_DUST"), 300);
+				fe("564 fazer 450177 0 t4");
+				const bool mestre = has("ok|{\"item\":450177,") && bag(midgard::FER_ACID) == 1 && bag(midgard::FER_TITAN) == 2 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg("#FER_R450177")) == 2;
+				for (int32 i = 0; i < MAX_INVENTORY; ++i)
+					if (sd->inventory.u.items_inventory[i].nameid == 450177)
+						sd->inventory.u.items_inventory[i].refine = 7;
+				fe("565 refundir 450177 t5");
+				const bool refinada = has("tem refino") && bag(450177) == 1;
+				for (int32 i = 0; i < MAX_INVENTORY; ++i)
+					if (sd->inventory.u.items_inventory[i].nameid == 450177)
+						sd->inventory.u.items_inventory[i].refine = 0;
+				fe("566 estado 0");
+				const bool lista = has("\"feitas\":{\"450177\":2");
+				fe("567 refundir 450177 t6");
+				const bool volta = has("ok|{\"item\":450177,\"volta\":{\"59997\":1}}") && bag(450177) == 0 && bag(lobo) == 1 && pc_readaccountreg(sd, reg("#FER_R450177")) == 1;
+				fe("568 refundir 450177 t6");
+				const bool uma = has("ok|{\"item\":450177") && bag(lobo) == 1;
+				fe("569 refundir 450441 t7");
+				const bool alheia = has("err|") && !has("ok|");
+				const bool negocia = !midgard::ferreiro_faz(450177) && midgard::ferreiro_faz(400724) && midgard::ferreiro_faz(lobo);
+				ShowInfo("MGT ferreiro tecnicas: cedo %d fez %d sem %d fila %d mestre %d refinada %d lista %d volta %d uma %d alheia %d mercado %d | %s\n", cedo, fez, sem, f30, mestre, refinada, lista, volta, uma, alheia, negocia, midgard::ui_last_reply.c_str());
+				check("ferreiro: nivel por peca, lingote do set, tecnicas e refundir", cedo && fez && sem && f30 && mestre && refinada && lista && volta && uma && alheia && negocia);
+				fc("leve", 15);
+				fc("obra", 25);
+				pc_setaccountreg(sd, reg("#FER_R450177"), 0);
+				pc_setaccountreg(sd, reg("#FER_R450441"), 0);
+			}
 			// Titan Core: só de MVP de nível alto
 			fc("titan", 1);
 			fc("titan_nv", 1);
@@ -1851,6 +1904,9 @@ void midgard_selftest() {
 			const bool abriu = tem("ok|{\"it\":[[59871,1,") && tem("[59878,1,") && bag(59871) == 1 && bag(59878) == 1;
 			ShowInfo("MGT premio bau: guardado %d %s\n", guardado, out.c_str());
 			check("premio: o bau fica guardado ate abrir, e sai uma vez so", guardado && abriu && dg("bau", "90001").rfind("err|", 0) == 0 && bag(59871) == 1);
+			// Starfall Ore, do Ferreiro (#1703): 1, 2 ou 3, só nas dungeons a partir da 90008
+			const auto da_estrela = [&](int32 d, int32 k) { return (" " + midgard::premio_sorteio(*sd, d, k) + " ").find(" 59991." + std::to_string(k + 1) + " ") != std::string::npos; };
+			check("premio: o Starfall Ore sai so nas dungeons novas", da_estrela(90008, 0) && da_estrela(90013, 1) && da_estrela(90017, 2) && midgard::premio_sorteio(*sd, 90007, 2).find("59991.") == std::string::npos);
 			// Chances: 20 mil baús por dificuldade
 			struct Conta { int32 eq[3] = {}, vis = 0, raro = 0, ca[2] = {}, propria = 0, coracao = 0; };
 			std::array<Conta, 3> soma{};
@@ -1992,7 +2048,7 @@ void midgard_selftest() {
 			midgard::set_config_int("ferreiro", "npc", 0, "teste");
 			midgard::set_config_int("tecelao", "npc", 0, "teste");
 			midgard::ferreiro_ui(0, sd, "650 catalogo");
-			const bool na_lista = has("[59894,4,1,0,59890,\"Prova%C3%A7%C3%A3o%3A%20Windhawk\",30]") && has("[490609,4,1,0,59890,");
+			const bool na_lista = has("[59894,4,1,0,59890,\"Prova%C3%A7%C3%A3o%3A%20Windhawk\",30,0,0,0]") && has("[490609,4,1,0,59890,");
 			std::map<uint32, uint32> pede;
 			for (const auto& p : midgard::ferreiro_pratos())
 				if (p.item == 59894 || p.item == 490525)
@@ -2014,7 +2070,7 @@ void midgard_selftest() {
 			const bool lendario = has("ok|{\"item\":480408") && bag(480408) == 1 && bag(59885) == 0;
 			ShowInfo("MGT premio oficios: lista %d suit %u cardinal %u osso %d teceu %d lendario %d\n", na_lista, pede[59894], pede[490525], osso, teceu, lendario);
 			midgard::ferreiro_ui(0, sd, "653 catalogo");
-			check("premio: o Ferreiro tem as reliquias e as pecas das Provacoes novas", has("[59720,5,1,0,59700,\"Rel%C3%ADquias%20das%20dungeons\",24]") && has("[59750,4,1,0,59730,") && has("[59777,4,1,0,59741,"));
+			check("premio: o Ferreiro tem as reliquias e as pecas das Provacoes novas", has("[59720,5,1,0,59700,\"Rel%C3%ADquias%20das%20dungeons\",24,0,0,0]") && has("[59750,4,1,0,59730,") && has("[59777,4,1,0,59741,"));
 			check("premio: Ferreiro e Tecelao usam o material das dungeons", na_lista && pede[59894] == 5989030 && pede[490525] == 5989208 && osso >= 10 && teceu && lendario);
 			// O Banco sabe de onde vem
 			int32 origens = 0;

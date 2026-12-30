@@ -10,7 +10,7 @@
 .fa-in { width: 200px; text-align: right; }
 .r-sug { grid-template-columns: 18px 34px minmax(0, 1.4fr) 104px 40px 92px minmax(0, 1fr); }
 .r-sset { grid-template-columns: 18px minmax(0, 1.5fr) 74px 86px minmax(0, 1fr); }
-.r-inc { grid-template-columns: 34px minmax(0, 1.3fr) 100px 46px 118px 128px 150px 44px 70px; cursor: default; }
+.r-inc { grid-template-columns: 34px minmax(0, 1fr) 84px 42px 112px 92px 120px 62px 158px 92px 40px 58px; cursor: default; }
 .r-set { grid-template-columns: minmax(0, 1fr) 60px 118px 60px 44px 70px; cursor: default; }
 .minis { display: flex; gap: 3px; overflow: hidden; }
 .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 10px; flex: none; }

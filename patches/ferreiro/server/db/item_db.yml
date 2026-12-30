@@ -83,6 +83,96 @@ Body:
       NoSell: true
       NoMail: true
       NoAuction: true
+  - Id: 59983
+    AegisName: Fer_Scarab_Ore
+    Name: "Scarab Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59984
+    AegisName: Fer_Rustplate_Scrap
+    Name: "Rustplate Scrap"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59985
+    AegisName: Fer_Emberslag_Ore
+    Name: "Emberslag Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59986
+    AegisName: Fer_Frostvein_Ore
+    Name: "Frostvein Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59987
+    AegisName: Fer_Chaos_Ore
+    Name: "Chaos Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59988
+    AegisName: Fer_Wolfsteel_Ore
+    Name: "Wolfsteel Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59989
+    AegisName: Fer_Prism_Ore
+    Name: "Prism Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59990
+    AegisName: Fer_Spellbound_Ore
+    Name: "Spellbound Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59991
+    AegisName: Fer_Starfall_Ore
+    Name: "Starfall Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
   - Id: 59852
     AegisName: Fer_Raydric_Ingot
     Name: "Raydric Ingot"
@@ -156,6 +246,96 @@ Body:
   - Id: 59859
     AegisName: Fer_Blue_Moon_Ingot
     Name: "Blue Moon Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59992
+    AegisName: Fer_Scarab_Ingot
+    Name: "Scarab Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59993
+    AegisName: Fer_Rustplate_Ingot
+    Name: "Rustplate Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59994
+    AegisName: Fer_Emberslag_Ingot
+    Name: "Emberslag Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59995
+    AegisName: Fer_Frostvein_Ingot
+    Name: "Frostvein Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59996
+    AegisName: Fer_Chaos_Ingot
+    Name: "Chaos Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59997
+    AegisName: Fer_Wolfsteel_Ingot
+    Name: "Wolfsteel Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59998
+    AegisName: Fer_Prism_Ingot
+    Name: "Prism Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59980
+    AegisName: Fer_Spellbound_Ingot
+    Name: "Spellbound Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59981
+    AegisName: Fer_Starfall_Ingot
+    Name: "Starfall Ingot"
     Type: Etc
     Weight: 10
     Trade:

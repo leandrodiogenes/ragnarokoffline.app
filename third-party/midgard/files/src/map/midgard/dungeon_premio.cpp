@@ -23,6 +23,7 @@
 #include "dungeon_motor.hpp"
 #include "dungeon_premio_dados.hpp"
 #include "efeitos.hpp"
+#include "ferreiro_dados.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -39,6 +40,7 @@ using t_nums = std::vector<int32>;
 struct s_numero { const char* chave; t_nums padrao; int32 min, max; };
 const std::vector<s_numero> NUMEROS = {
 	{ "mat", { 1, 2, 4 }, 0, 99 }, { "seal", { 1, 2, 4 }, 0, 99 }, { "uso", { 1, 2, 3 }, 0, 10 },
+	{ "estrela", { 1, 2, 3 }, 0, 99 },   // Starfall Ore, do Ferreiro (#1703): só nas dungeons a partir da 90008
 	{ "vis", { 100, 150, 200 }, 0, 1000 }, { "rara", { 200 }, 0, 1000 },          // rara: do visual do Pesadelo, quantos são o raro
 	{ "eq0", { 120, 100, 70 }, 0, 1000 }, { "eq1", { 0, 80, 80 }, 0, 1000 }, { "eq2", { 0, 0, 100 }, 0, 1000 },   // a peça de cada nível, por dificuldade
 	{ "carta1", { 0, 20, 20 }, 0, 1000 }, { "carta2", { 0, 0, 20 }, 0, 1000 }, { "propria", { 0, 0, 20 }, 0, 1000 },
@@ -288,6 +290,8 @@ t_loot sorteia(const map_session_data& sd, const s_bau_padrao& b, int32 dif, s_c
 	};
 	poe(b.material, um("mat", dif));
 	poe(DG_SEAL, um("seal", dif));
+	if (b.id >= 90008)
+		poe(FER_ESTRELA, um("estrela", dif));
 	if (dif == 2 && c.coracao < um("coracao")) {
 		++c.coracao;
 		poe(DG_CORACAO, 1);

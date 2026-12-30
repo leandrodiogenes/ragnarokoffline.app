@@ -8,7 +8,7 @@ import shutil
 from selo import add_after, add_before
 
 GUARD = 'Ferreiro (#1446)'
-FILES = ('Ferreiro.js', 'FerreiroTela.js', 'FerreiroDados.js', 'FerreiroGuia.js', 'FerreiroWindow.js', 'FerreiroWindow.html', 'FerreiroWindow.css', 'FerreiroAdmin.js', 'FerreiroAdmin.html', 'FerreiroAdmin.css')
+FILES = ('Ferreiro.js', 'FerreiroTela.js', 'FerreiroDados.js', 'FerreiroSets.js', 'FerreiroGuia.js', 'FerreiroWindow.js', 'FerreiroWindow.html', 'FerreiroWindow.css', 'FerreiroAdmin.js', 'FerreiroAdmin.html', 'FerreiroAdmin.css')
 
 
 def items(root: Path, rb: Path):

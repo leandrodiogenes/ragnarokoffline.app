@@ -2,9 +2,12 @@
 import MATS from './nomes.json';
 import SEED from 'DOCS/ferreiro/semente.json';
 import '../../../../docs/ferreiro/dados.js';
+import '../../../../docs/ferreiro/dados-progresso.js';
+import SEED2 from 'DOCS/ferreiro/semente2.json';
 import LING from './lingotes.json';
 const FE = window.FE, P = FE.P, byName = Object.fromEntries(Object.entries(FE.mats));
 export const LUGARES = ['Head_Top', 'Head_Mid', 'Head_Low', 'Armor', 'Right_Hand', 'Left_Hand', 'Garment', 'Shoes', 'Right_Accessory', 'Left_Accessory'];
+for (const [k, p] of Object.entries(window.PG.P)) P[k] ||= [p.n, p.ic, -1, p.lug, p.nv, 0, p.o === 'nova' && !p.box.length ? 2 : 0, p.box, 0, p.have, p.f[0], p.f[1], p.c, 'none', p.l, ''];   // as peças da segunda seleção
 const V = new Map(FE.vis.map(v => [v[2], v]));
 export const nome = id => P[id]?.[0] || V.get(id)?.[4] || MATS[id] || `Item #${id}`;
 const icon = id => { const n = P[id]?.[1] ?? byName[nome(id)]?.[0] ?? -1; return n < 0 ? '' : `background:url(/docs/banco-itens/icones.webp) -${n % 100 * 24}px -${Math.floor(n / 100) * 24}px`; };
@@ -47,13 +50,20 @@ export const mapLabel = m => ({ gl_cas01_: 'Glast Heim Castle', ein_dun03: 'Einb
 export const WorldData = { actions: { open: m => window.LOG.push(`atlas ${m}`) } };
 
 // ------------------------------------------------------------------ servidor de mentira, com as regras do ferreiro.cpp
+const FAM = { verde: 59992, maquina: 59993, brasa: 59994, gelo: 59995, caos: 59996, lobo: 59997, prisma: 59998, tempestade: 59980, estrela: 59981 };
 const REC = [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 100, 5e5], [1, 1, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0, 60, 0, 0, 0, 400, 5e6], [0, 1, 1, 0, 0, 2, 0, 4, 3, 0, 1, 0, 0, 100, 1, 0, 1000, 15e6], [0, 0, 2, 0, 0, 0, 2, 8, 10, 2, 2, 0, 0, 200, 0, 1, 3000, 4e7], [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 200, 1e6]];
-const cfg = { npc: [1, 1, 0, 1], exp: [100, 100, 10, 2000], fornos: [3, 3, 1, 5], fila: [20, 20, 1, 99], t_comum: [10, 10, 0, 1440], t_fino: [30, 30, 0, 1440], t_raro: [60, 60, 0, 1440], extra: [50, 50, 0, 1000], extra_nv: [2, 2, 0, 100], titan: [4, 4, 0, 1000], titan_nv: [150, 150, 1, 999], dung: [59871, 59871, 0, 99999999], pes: [59870, 59870, 0, 99999999] };
-export const SV = window.SV = { lv: 42, v: 1, npc: { on: 1, ok: 1, l: [['Mestre Ferreiro', 'arpg_hub', 165, 123]] }, zeny: 657e6, dust: 3724, f: [[1, 59852, 5, Date.now() / 1000 - 1500, 540, 0], [2, 59855, 2, Date.now() / 1000 - 30, 1620, 0]], bag: {}, kafra: {}, tenho: { 450413: 1, 490623: 1 }, slow: 60, fail: '', rec: REC, nv: [1, 1, 40, 70, 1],
+const cfg = { npc: [1, 1, 0, 1], exp: [100, 100, 10, 2000], fornos: [3, 3, 1, 5], fila: [20, 20, 1, 99], t_comum: [10, 10, 0, 1440], t_fino: [30, 30, 0, 1440], t_raro: [60, 60, 0, 1440], extra: [50, 50, 0, 1000], extra_nv: [2, 2, 0, 100], titan: [4, 4, 0, 1000], titan_nv: [150, 150, 1, 999], dung: [59871, 59871, 0, 99999999], pes: [59870, 59870, 0, 99999999], funda: [10, 10, 0, 79], leve: [15, 15, 0, 100], desconto: [25, 25, 0, 90], refundir: [50, 50, 0, 100], obra: [25, 25, 0, 100] };
+export const SV = window.SV = { lv: 27, v: 1, npc: { on: 1, ok: 1, l: [['Mestre Ferreiro', 'arpg_hub', 165, 123]] }, zeny: 657e6, dust: 3724, f: [[1, 59852, 5, Date.now() / 1000 - 1500, 540, 0], [2, 59855, 2, Date.now() / 1000 - 30, 1620, 0]], bag: {}, kafra: {}, tenho: { 450413: 1, 490623: 1 }, slow: 60, fail: '', rec: REC, nv: [1, 1, 40, 70, 1, 20],
 	itens: new Map(SEED.itens.map(([id, f]) => [+id, [+id, f, 1, SEED.so.includes(+id) ? 1 : 0, 0, '']])), sets: SEED.sets.map(s => [s.id, encodeURIComponent(s.nome), s.faixa, s.nv, encodeURIComponent(s.texto), s.vars, 1]) };
 for (const s of SV.sets) for (const v of s[5].split('|')) for (const id of v.split(':')[2].split('.')) { const it = SV.itens.get(+id); if (it && !it[5]) it[5] = s[1]; }
+for (const x of SEED2.mais) { const s = SV.sets.find(k => k[0] === x.id); s[5] = x.vars; s[7] = x.armas; }
+for (const s of SEED2.sets) SV.sets.push([s.id, encodeURIComponent(s.nome), s.faixa, s.nv, encodeURIComponent(s.texto), s.vars, 1, s.armas]);
+for (const [id, f, nivel, ling, dung, g] of SEED2.itens) SV.itens.set(id, [id, f, 1, 0, dung, encodeURIComponent(SEED2.grupos[g]), 0, nivel, FAM[ling] || 0, 1]);
+for (const [k, p] of Object.entries(window.PG.P)) if (p.faixa > 3 && p.o === 'ferreiro') SV.itens.set(+k, [+k, p.faixa, 1, 0, p.dung, encodeURIComponent(p.g), 10, 0, 0, 0]);
+SV.feitas = { 450177: 1 };
 for (const l of LING) { for (const [m] of l[3]) SV.kafra[m] = [[1, 40000]]; SV.bag[l[0]] = 3; }
 for (const m of [59860, 59861, 59862, 59863, 59864, 59922, 55002, 55003, 55004]) SV.kafra[m] = [[1, 150]];
+const TOT = lv => { let t = 0; for (let i = 1; i < lv; i++) t += Math.round((5 + .6 * i) * 10 * 1.05 ** (i - 1)); return t; };
 const pares = o => Object.fromEntries(Object.entries(o).filter(([, n]) => n > 0));
 export async function servidor(cmd, line) {
 	window.LOG.push(`${cmd} ${line}`);
@@ -63,15 +73,16 @@ export async function servidor(cmd, line) {
 	const tira = l => { for (const [m, n] of l) { let left = n; const b = Math.min(left, SV.bag[m] || 0); SV.bag[m] = (SV.bag[m] || 0) - b; left -= b; if (left) SV.kafra[m] = [[1, (SV.kafra[m]?.[0][1] || 0) - left]]; } };
 	const L = Object.fromEntries(LING.map(l => [l[0], l])), ok = x => `ok|${JSON.stringify(x)}`;
 	switch (verb) {
-		case 'estado': return ok({ exp: 27000, lv: SV.lv, next: [1605, 3900], max: 100, admin: 1, zeny: SV.zeny, dust: SV.dust, weight: [1, 2], free: 50, npc: SV.npc, agora: now, fornos: 3 + (SV.lv >= 30) + (SV.lv >= 60), fila: cfg.fila[0], tempo: ['t_comum', 't_fino', 't_raro'].map(k => Math.floor(cfg[k][0] * 60 * (400 - SV.lv) / 400)), extra: 50 + 2 * SV.lv, f: SV.f, cat: SV.v, feitos: [1, 2], bag: pares(SV.bag), kafra: SV.kafra });
-		case 'catalogo': return ok({ v: SV.v, l: LING, rec: SV.rec, nv: SV.nv, cfg, dung: cfg.dung[0], pes: cfg.pes[0], i: [...SV.itens.values()], s: SV.sets });
+		case 'estado': return ok({ exp: SV.exp ?? Math.round(TOT(SV.lv) + 200), lv: SV.lv, next: [1605, 3900], max: 100, admin: 1, zeny: SV.zeny, dust: SV.dust, weight: [1, 2], free: 50, npc: SV.npc, agora: now, fornos: 3 + (SV.lv >= 30) + (SV.lv >= 60), fila: cfg.fila[0] + (SV.lv >= 10 ? cfg.funda[0] : 0), tempo: ['t_comum', 't_fino', 't_raro'].map(k => Math.floor(cfg[k][0] * 60 * (400 - SV.lv) / 400)), extra: 50 + 2 * SV.lv, f: SV.f, cat: SV.v, feitos: [1, 2], feitas: SV.lv >= 90 ? SV.feitas : {}, bag: pares(SV.bag), kafra: SV.kafra });
+		case 'refundir': SV.feitas[a[0]]--; SV.tenho[a[0]]--; return ok({ item: +a[0], volta: { 59997: 1 } });
+		case 'catalogo': return ok({ tec: [[10, 'funda', cfg.funda[0]], [50, 'leve', cfg.leve[0]], [80, 'desconto', cfg.desconto[0]], [90, 'refundir', cfg.refundir[0]], [100, 'obra', cfg.obra[0]]], v: SV.v, l: LING, rec: SV.rec, nv: SV.nv, cfg, dung: cfg.dung[0], pes: cfg.pes[0], i: [...SV.itens.values()], s: SV.sets });
 		case 'tenho': return ok(SV.tenho);
 		case 'acende': { const [k, id, n] = a.map(Number), f = SV.f.find(x => x[0] === k); tira(L[id][3].map(([m, q]) => [m, q * n])); if (f) f[2] += n; else SV.f.push([k, id, n, now, 600, 0]); return ok(1); }
 		case 'coleta': { const made = {}; for (const f of SV.f) { if (+a[0] && f[0] !== +a[0]) continue; const d = Math.min(f[2], Math.floor((now - f[3]) / f[4])) - f[5]; if (d > 0) { made[f[1]] = d; f[5] += d; SV.bag[f[1]] = (SV.bag[f[1]] || 0) + d; } } SV.f = SV.f.filter(f => f[5] < f[2]); return ok({ made, extra: 0, xp: 1350, lv: [42, 43], stop: '' }); }
 		case 'apaga': SV.f = SV.f.filter(f => f[0] !== +a[0]); return ok({ volta: {} });
-		case 'fazer': SV.tenho[a[0]] = (SV.tenho[a[0]] || 0) + 1; return ok({ item: +a[0], xp: 800, lv: [42, 42] });
+		case 'fazer': SV.tenho[a[0]] = (SV.tenho[a[0]] || 0) + 1; return ok({ item: +a[0], volta: SV.lv >= 50 ? { 59863: 1 } : {}, xp: 800, lv: [SV.lv, SV.lv] });
 		case 'incluir': for (const id of a[4].split(',')) SV.itens.set(+id, [+id, +a[0], 1, +a[1], +a[2], a[3] === '-' ? '' : a[3]]); changed(); return ok(a[4].split(',').length);
-		case 'muda': for (const id of a[2].split(',')) SV.itens.get(+id)[{ faixa: 1, on: 2, so: 3, dung: 4 }[a[0]]] = +a[1]; changed(); return ok(1);
+		case 'muda': for (const id of a[2].split(',')) SV.itens.get(+id)[{ faixa: 1, on: 2, so: 3, dung: 4, nivel: 7, ling: 8, merc: 9 }[a[0]]] = +a[1]; changed(); return ok(1);
 		case 'tira': for (const id of a[0].split(',')) SV.itens.delete(+id); changed(); return ok(1);
 		case 'setnovo': SV.sets.push([`x${SV.sets.length}`, a[2], +a[0], +a[1], '', a[3], 1]); changed(); return ok('x1');
 		case 'setmuda': SV.sets.find(s => s[0] === a[0])[a[1] === 'on' ? 6 : 2] = +a[2]; changed(); return ok(1);
