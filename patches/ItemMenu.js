@@ -13,6 +13,9 @@
  *
  * `open(evento, item, lugar, { antes: [entradas] })`: entradas da janela que chamou, logo depois do Ver detalhe (Tudo que eu tenho, épico 97).
  *
+ * Vários itens marcados (#1693): o clique direito num deles abre o menu da SELEÇÃO, só com as opções que declararam `varios` no
+ * registro (ver "Menu da seleção" abaixo). Fora da seleção, ou com um marcado só, é o menu normal do item clicado.
+ *
  * Opções que dependem de algo (Kafra aberta, item travado...) aparecem
  * esmaecidas com o motivo no title, para o menu não mudar de forma.
  *
@@ -386,8 +389,10 @@ function cartEntries(item) {
 // Registro único de entradas extras (#1022): módulos que põem opções no clique direito de QUALQUER item
 // (Mochila, Kafra, Equipamento, Carrinho, toda janela com ItemSlot, Álbum) se registram aqui uma vez:
 //
-//   ItemMenu.registrar((item, where) => [entradas do PopupMenu], { lugar: 'meio' | 'fim', ordem: 50 });
+//   ItemMenu.registrar((item, where) => [entradas do PopupMenu], { lugar: 'meio' | 'fim', ordem: 50, varios });
 //
+//   varios (sel, where) => [entradas]: a opção para VÁRIOS itens marcados (#1693). Sem ela, a opção não aparece no menu da
+//          seleção. Só para a seleção: `registrar(null, { varios })`.
 //   where  'inventory' | 'storage' | 'equipment' | 'cart' | 'slot' (janela nossa) | 'slot-inerte' (ItemSlot sem
 //          clique direito próprio: info false e sem menu) | 'album' ...; devolva [] onde a opção não cabe.
 //   lugar  'meio': junto das ações do item (antes da Kafra/regras); 'fim': no fim do menu (Editor de itens).
@@ -395,22 +400,82 @@ function cartEntries(item) {
 // quem não importa este arquivo (ItemSlot) ler a mesma lista.
 // ---------------------------------------------------------------------------
 const REGISTRO = (globalThis.__itemMenuExtras ??= []);
-export function registrar(fn, { lugar = 'fim', ordem = 50 } = {}) {
-	REGISTRO.push({ fn, lugar, ordem });
+export function registrar(fn, { lugar = 'fim', ordem = 50, varios = null } = {}) {
+	REGISTRO.push({ fn, lugar, ordem, varios });
 }
-/** As entradas extras de um item, de um lugar ('meio' / 'fim') ou de todos. */
-export function extras(item, where, lugar) {
+function doRegistro(campo, alvo, where, lugar) {
 	const out = [];
 	for (const r of [...REGISTRO].sort((a, b) => a.ordem - b.ordem)) {
-		if (lugar && r.lugar !== lugar) continue;
-		try { out.push(...(r.fn(item, where) || [])); } catch (e) { console.error('[ItemMenu] extra', e); }
+		if (!r[campo] || (lugar && r.lugar !== lugar)) continue;
+		try { out.push(...(r[campo](alvo, where) || [])); } catch (e) { console.error('[ItemMenu] extra', e); }
 	}
 	return out;
 }
+/** As entradas extras de um item, de um lugar ('meio' / 'fim') ou de todos. */
+export const extras = (item, where, lugar) => doRegistro('fn', item, where, lugar);
+
+// ---------------------------------------------------------------------------
+// Menu da seleção (#1693): o clique direito num item que está entre os marcados.
+//
+//   ItemMenu.openMany(event, sel, where, { antes })
+//     sel  { items: [itens marcados], host: janela do aviso, fora: marcados que não estão na tela,
+//            vivos: () => os que ainda valem na hora do clique, depois: () => redesenha as marcas }
+//          chega às opções (`varios`) com mais: n (quantos), ids (sem repetir), quantos ("12 itens (8 tipos)").
+//
+// Janela com o menu nativo (Mochila, Kafra) só diz qual é a seleção dela; o `open` descobre sozinho:
+//   (globalThis.__itemMenuSelecao ??= {}).inventory = (item, event) => sel | null;    // null = não é clique na seleção
+//
+// Regras: só entra opção que vale para todos e que dá para desfazer ou refazer. Nada que tire o item do jogador
+// (descartar, reciclar, vender) sem confirmação própria. O resultado vai por `sel.host` (UiTheme.winToast).
+// ---------------------------------------------------------------------------
+const SELECAO = (globalThis.__itemMenuSelecao ??= {});
+const muitos = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+export function openMany(event, sel, where, { antes = null } = {}) {
+	if (!event || event.altKey || event.shiftKey || !(sel?.items?.length > 1)) return false;
+	const ids = [...new Set(sel.items.map(i => Number(i.ITID)))], n = sel.items.length;
+	const s = { fora: 0, vivos: () => sel.items, depois: null, ...sel, n, ids, quantos: muitos(n, 'item', 'itens') + (ids.length < n ? ` (${muitos(ids.length, 'tipo', 'tipos')})` : '') };
+	const entries = [
+		{ title: muitos(n, 'marcado', 'marcados') + (s.fora ? ` · ${s.fora.toLocaleString('pt-BR')} fora da tela` : '') },
+		...(antes || []), '-', ...doRegistro('varios', s, where, 'meio'), '-', ...doRegistro('varios', s, where, 'fim'),
+	];
+	event.preventDefault?.();
+	event.stopImmediatePropagation?.();
+	return PopupMenu.open(event.clientX, event.clientY, entries);
+}
+
+/** Travar / lixo em todos (Mochila): item já com marca não entra na seleção, então aqui só se põe; quem tira é o Desfazer. */
+function markMany(sel, where) {
+	if (where !== 'inventory' || !marks()?.setMany) return [];
+	const put = (kind, um, varios) => () => {
+		const done = marks().setMany(sel.vivos(), kind, true), left = sel.n - done.length;
+		repaintInventory();
+		sel.depois?.();
+		UiTheme.winToast(sel.host, done.length ? `${muitos(done.length, 'item', 'itens')} ${done.length === 1 ? um : varios}.${left ? ` ${left} já não ${left === 1 ? 'estava' : 'estavam'} aqui.` : ''}` : 'Esses itens já não estão na Mochila.',
+			done.length ? 'ok' : 'warn', 0, done.length ? { label: 'Desfazer', run: () => { marks().setMany(done, kind, false); repaintInventory(); sel.depois?.(); } } : null);
+	};
+	return [
+		{ label: 'Travar todos', icon: '🔒', hint: 'Item travado não vai para o chão, loja, Mercado nem Auto Sell. Sai da seleção', action: put('lock', 'travado', 'travados') },
+		{ label: 'Marcar todos como lixo', icon: '🗑', hint: 'Entram no "Marcar lixo" da loja. Saem da seleção', action: put('trash', 'marcado como lixo', 'marcados como lixo') },
+	];
+}
+registrar(null, { lugar: 'meio', ordem: 10, varios: markMany });
 // Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
 const editorEntries = item => globalThis.__itemEditor?.menuEntries?.(item) || [];
 registrar(editorEntries, { lugar: 'fim', ordem: 90 });
 
+const copy = (text, say = text) => () => UiTheme.copyText(text).then(ok => NotifyCenter.aviso(ok
+	? { icon: '📋', title: 'Copiado', text: say }
+	: { icon: '⚠', title: 'Não deu para copiar', text: say }));
+/** Vários marcados (#1693): um ID ou nome por tipo de item; os nomes, um por linha. */
+function copyMany(sel) {
+	const names = sel.ids.map(id => String(DB.getItemInfo(id)?.identifiedDisplayName || '').trim()).filter(Boolean);
+	return ['-', {
+		label: 'Copiar', icon: '📋', submenu: [
+			{ label: 'Copiar os IDs', action: copy(sel.ids.join(', '), muitos(sel.ids.length, 'ID', 'IDs')) },
+			{ label: 'Copiar os nomes', disabled: !names.length, action: copy(names.join('\n'), muitos(names.length, 'nome', 'nomes')) },
+		],
+	}];
+}
 /**
  * "Copiar ▸ Copiar ID / Copiar Nome" em todo menu de item (#1159). O nome é o que o jogador vê, sem refino, cartas nem slots.
  * No 'slot-inerte' só entra se já houver menu ali (GM): sozinho ele tomaria o lugar do clique direito da janela.
@@ -421,9 +486,6 @@ function copyEntries(item, where) {
 	const info = DB.getItemInfo(id) || {};
 	const unknown = typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified;
 	const name = String((unknown && info.unidentifiedDisplayName) || info.identifiedDisplayName || '').trim();
-	const copy = text => () => UiTheme.copyText(text).then(ok => NotifyCenter.aviso(ok
-		? { icon: '📋', title: 'Copiado', text }
-		: { icon: '⚠', title: 'Não deu para copiar', text }));
 	return ['-', {
 		label: 'Copiar', icon: '📋', submenu: [
 			{ label: 'Copiar ID', note: String(id), action: copy(String(id)) },
@@ -431,7 +493,7 @@ function copyEntries(item, where) {
 		],
 	}];
 }
-registrar(copyEntries, { lugar: 'fim', ordem: 80 });
+registrar(copyEntries, { lugar: 'fim', ordem: 80, varios: copyMany });
 
 const BUILDERS = { inventory: inventoryEntries, storage: storageEntries, equipment: equipmentEntries, cart: cartEntries };
 
@@ -443,6 +505,8 @@ export function open(event, item, where, { antes = null } = {}) {
 	if (!item || !event || event.altKey || event.shiftKey) return false;
 	const build = BUILDERS[where];
 	if (!build) return false;
+	const sel = SELECAO[where]?.(item, event);   // #1693: clicou num dos marcados
+	if (sel) return openMany(event, sel, where, { antes: sel.antes });
 	let entries;
 	try { entries = build(item); } catch (e) { console.error('[ItemMenu]', e); return false; }
 	if (antes?.length) entries.splice(2, 0, ...antes, '-');   // depois do título e do Ver detalhe
@@ -452,6 +516,6 @@ export function open(event, item, where, { antes = null } = {}) {
 	return PopupMenu.open(event.clientX, event.clientY, entries);
 }
 
-const ItemMenu = { open, showInfo, registrar, extras, askCount };
+const ItemMenu = { open, openMany, showInfo, registrar, extras, askCount };
 globalThis.__itemMenu = ItemMenu;
 export default ItemMenu;

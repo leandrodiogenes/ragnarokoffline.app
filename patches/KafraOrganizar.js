@@ -202,7 +202,7 @@ const loadRecipe = async () => takeRecipe(await request('receita'));
 const modo = a => (recipe ? (recipe.modos >>> (2 * a)) & 3 : 0);
 async function saveRecipe(modos, opcoes) { takeRecipe(await request(`receita ${modos >>> 0} ${opcoes >>> 0}`)); }
 /** Fica na mochila: `q` = quantidade (0 = nunca guarda) ou null = tira da lista. */
-async function setFica(ids, q) { takeRecipe(await request(`fica ${q === null ? '-' : q} ${ids.join(',')}`)); }
+async function setFica(ids, q) { await inParts(ids, async part => takeRecipe(await request(`fica ${q === null ? '-' : q} ${part}`))); }
 /** Quanto fica do item (a lista e, com a opção, o Repor do Auto Store); undefined = nada. */
 function keepOf(id) {
 	const mine = recipe?.fica.get(id), auto = recipe && (recipe.opcoes & OPC_REPOR) ? recipe.as.get(id) : undefined;
@@ -667,11 +667,11 @@ async function guardarAgora({ host = null, inventory = null, tabOnly = false } =
 // Fica na mochila
 // ---------------------------------------------------------------------------
 /** Grava o "Fica na mochila" (`q` null = tira) e avisa onde a ação foi feita. */
-async function keepSet(ids, q, host = null, reload = true) {
+async function keepSet(ids, q, host = null, reload = true, n = ids.length) {
 	try {
 		await setFica(ids, q);
-		const name = ids.length === 1 ? itemName(ids[0]) : plural(ids.length, 'item', 'itens');
-		const text = q === null ? `${name}: o Guardar leva de novo.` : q === 0 ? `${name}: sempre fica na mochila.` : `${name}: ficam ${q} na mochila.`;
+		const many = ids.length > 1, name = manyName(ids, n);
+		const text = q === null ? `${name}: o Guardar leva de novo.` : q === 0 ? `${name}: sempre ${many ? 'ficam' : 'fica'} na mochila.` : `${name}: ficam ${q} na mochila.`;
 		toast(host, text, 'ok');
 		if (win.__active && tab === 'rc') drawRecipe();
 		if (reload) stale();
@@ -959,26 +959,32 @@ function drawPins(body) {
 	paint();
 }
 
-/** Fixa (page 0 = tira) uma lista inteira num pedido (ponte por pacote); no chat, em pedaços de 180 letras. */
-async function pinIds(ids, page) {
+/** Manda uma lista de itens inteira num pedido (ponte por pacote); no chat, em pedaços de 180 letras. */
+async function inParts(ids, send) {
 	const left = [...new Set(ids)];
 	const limit = globalThis.__ponte?.limit?.('kafraui') ?? 0;
 	const max = limit > 4000 ? limit - 32 : 180;
 	while (left.length) {
 		let part = String(left.shift());
 		while (left.length && part.length + String(left[0]).length < max) part += `,${left.shift()}`;
-		takeHomes(await request(`fixar ${page} ${part}`));
+		await send(part);
 	}
 }
+/** "Red Potion", "12 itens" ou, com repetidos entre os marcados, "12 itens (8 tipos)". */
+const manyName = (ids, n = ids.length) => (ids.length === 1 ? itemName(ids[0]) : `${plural(n, 'item', 'itens')}${n > ids.length ? ` (${ids.length} tipos)` : ''}`);
 
-/** Fixa os itens (ids) num depósito (0 = tira) e devolve o texto do resultado; erro = exceção. */
-win.pin = async function (ids, page) {
-	const what = ids.length === 1 ? itemName(ids[0]) : `${ids.length} itens`;
+/** Fixa os itens (ids) num depósito (0 = tira; `n` = quantos marcados) e devolve o texto do resultado; erro = exceção. */
+win.pin = async function (ids, page, n = ids.length) {
+	const what = manyName(ids, n), many = ids.length > 1;
 	try {
 		if (!pagesMap.size) await loadPages().catch(() => {});
-		await pinIds(ids, page);
-		const many = ids.length > 1;
-		const text = page ? `${what}: sempre em ${pageName(page)}.` : `${what}: não ${many ? 'estão mais fixados' : 'está mais fixado'}.`;
+		if (many && !homes) await loadHomes().catch(() => {});
+		// seleção mista: quantos já estavam assim e quantos saíram de outro depósito
+		const was = many && homes ? ids.map(id => homes.pins.get(id) || 0) : [];
+		const same = was.filter(x => x === page).length, moved = page ? was.filter(x => x && x !== page).length : 0;
+		await inParts(ids, async part => takeHomes(await request(`fixar ${page} ${part}`)));
+		const extra = [same && (page ? `${same} já ${same === 1 ? 'estava' : 'estavam'}` : `${same} não ${same === 1 ? 'estava' : 'estavam'}`), moved && `${moved} ${moved === 1 ? 'mudou' : 'mudaram'} de depósito`].filter(Boolean).join(', ');
+		const text = (page ? `${what}: sempre em ${pageName(page)}` : `${what}: não ${many ? 'estão mais fixados' : 'está mais fixado'}`) + `${extra ? ` (${extra})` : ''}.`;
 		say(`Kafra: ${text}`);
 		message(text, 'ok');
 		return text;
@@ -992,13 +998,14 @@ win.pin = async function (ids, page) {
 	}
 };
 const setPin = (id, page) => win.pin([id], page).catch(() => {});
-/** Entradas do menu: os depósitos (✓ onde todos já estão fixados) e "Não fixar". */
+/** Entradas do menu: os depósitos (✓ onde todos já estão fixados; com vários, "3 de 12" onde só uma parte está) e "Não fixar". */
 win.pinEntries = function (ids, choose) {
 	if (!homes && ask) loadHomes().catch(() => {});   // a marca aparece na próxima vez
 	if (!pagesMap.size && ask) loadPages().catch(() => {});
 	const now = homes ? ids.map(id => homes.pins.get(id) || 0) : [];
+	const part = page => { const n = now.filter(x => x === page).length; return n && n < now.length ? `${n} de ${now.length}` : ''; };
 	return [
-		...pageList().map(p => ({ label: p.name, checked: now.length > 0 && now.every(x => x === p.id), action: () => choose(p.id) })),
+		...pageList().map(p => ({ label: p.name, note: part(p.id), checked: now.length > 0 && now.every(x => x === p.id), action: () => choose(p.id) })),
 		'-', { label: 'Não fixar', disabled: !!homes && now.every(x => !x), action: () => choose(0) },
 		{ label: 'Ver todos os itens fixados…', icon: '📋', action: () => { homesView = 'pins'; win.open({ tab: 'homes' }); } },
 	];
@@ -1160,7 +1167,29 @@ function keepEntries(item, where) {
 		],
 	}];
 }
-ItemMenu.registrar(keepEntries, { lugar: 'meio', ordem: 30 });
+/** Vários marcados (#1693): "Sempre" e "Guardar normalmente" servem para todos; quantidade é de um item só. */
+function keepMany(sel, where) {
+	if (!['inventory', 'storage'].includes(where) || !ask) return [];
+	if (!recipe) loadRecipe().catch(() => {});
+	const listed = recipe ? sel.ids.filter(id => recipe.fica.has(id)).length : 0, never = recipe ? sel.ids.filter(id => recipe.fica.get(id) === 0).length : 0;
+	const of = n => (n && n < sel.ids.length ? `${n} de ${sel.ids.length}` : '');
+	return [{
+		label: 'Deixar na mochila', icon: '🎒', hint: 'Quanto o Guardar do Organizar deixa na mochila', submenu: [
+			{ label: 'Sempre (nunca guardar)', note: of(never), checked: never === sel.ids.length, action: () => keepSet(sel.ids, 0, sel.host, true, sel.n) },
+			{ label: 'Guardar normalmente (tirar da lista)', note: of(listed), disabled: !!recipe && !listed, action: () => keepSet(sel.ids, null, sel.host, true, sel.n) },
+		],
+	}];
+}
+ItemMenu.registrar(keepEntries, { lugar: 'meio', ordem: 30, varios: keepMany });
+
+/** "Sempre guardar em ▸" para todos os marcados (#1693): um pedido só, resultado na janela onde se clicou. Vale com a Kafra fechada. */
+ItemMenu.registrar(null, { lugar: 'meio', ordem: 28, varios: sel => {
+	if (!ask || !pageList().length) return [];
+	return [{
+		label: 'Sempre guardar em', icon: '📌', hint: `O Guardar manda ${sel.ids.length < sel.n ? `estes ${sel.ids.length} tipos de item` : 'estes itens'} para o depósito escolhido`,
+		submenu: win.pinEntries(sel.ids, page => win.pin(sel.ids, page, sel.n).then(text => toast(sel.host, text, 'ok'), e => toast(sel.host, e.message, 'bad'))),
+	}];
+} });
 
 Hotkeys.register({
 	id: 'kafra.organizar', label: 'Abrir ou fechar o Organizar a Kafra', module: 'Kafra', group: 'itens', default: null,

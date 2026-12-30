@@ -512,21 +512,33 @@ const pageEntries = (not, go) => [...Paginas.order().map(n => `k${n}`)].filter(k
 });
 
 // ---------------------------------------------------------------- menus
+/** Clique direito num dos marcados (#1693): só o que serve para todos. O resto (sempre guardar em, copiar) vem do registro do ItemMenu. */
+function openMarked(event, many) {
+	const can = dest => many.filter(e => rowsTo(e, dest).length).length, out = can('m'), home = can('a');
+	const part = n => (n && n < many.length ? `${fmt(n)} de ${fmt(many.length)}` : ''), rest = n => (part(n) ? 'Os outros já estão lá ou estão com outro personagem' : '');
+	ItemMenu.openMany(event, { items: many.map(e => e.item), host: win }, 'tudo', { antes: [
+		{ label: 'Tirar para a Mochila', icon: '⬇', note: part(out), disabled: !out, hint: out ? rest(out) : 'Já estão na sua Mochila ou estão com outro personagem', action: () => toDest(many, 'm') },
+		{ label: 'Levar para a casa', icon: '🏦', note: part(home), disabled: !home, hint: home ? 'Cada um vai para o depósito que o Organizar da Kafra usa para ele' : 'Nenhum deles pode sair de onde está', action: () => toDest(many, 'a') },
+		{ label: 'Mandar para', icon: '📑', disabled: !home, submenu: pageEntries('', k => toDest(many, k)) },
+	] });
+}
 function openMenu(event, e) {
+	const many = marks.has(e.key) ? marked() : [];
+	if (many.length > 1) { openMarked(event, many); return; }
 	const free = rowsTo(e, 'm'), all = mine(e, prefs.src), total = free.reduce((n, r) => n + r.n, 0), no = why(e), from = [...new Set(free.map(r => r.place))];
-	const kafra = rowsTo(e, 'a'), one = new Set(all.map(r => r.place)).size === 1 ? all[0].place : '', many = marks.has(e.key) && marks.size > 1 ? marked() : null;
+	const kafra = rowsTo(e, 'a'), one = new Set(all.map(r => r.place)).size === 1 ? all[0].place : '';
 	const move = [
-		{ label: many ? `Tirar os ${many.length} marcados para a Mochila` : `Tirar para a Mochila${total > 1 ? ` (${fmt(total)})` : ''}`, icon: '⬇', disabled: !free.length && !many, hint: free.length ? 'Também: duplo clique ou Ctrl+clique' : all.length ? 'Já está na sua Mochila' : no, action: () => toDest(many || [e], 'm') },
-		!many && e.copies && { label: `Ver as ${fmt(qty(e, prefs.src))} cópias…`, icon: '▦', hint: 'Os afixos e o lugar de cada uma', action: () => openPick([e], 'm') },
-		!many && !e.copies && total > 1 && { label: 'Tirar quantidade…', icon: '⬇', action: () => askQty(`Tirar ${e.name}`, total, n => run('m', pick(free, n))) },
-		!many && !e.copies && from.length > 1 && { label: 'Tirar de', icon: '⬇', submenu: from.map(k => { const l = free.filter(r => r.place === k); return { label: placeName(k), item: k[0] === 'k' ? Paginas.icon(+k.slice(1)) || undefined : undefined, note: fmt(l.reduce((n, r) => n + r.n, 0)), action: () => run('m', l) }; }) },
-		{ label: 'Levar para a casa', icon: '🏦', disabled: !kafra.length && !many, hint: kafra.length ? 'O depósito que o Organizar da Kafra usa para este item' : no, action: () => toDest(many || [e], 'a') },
-		{ label: 'Mandar para', icon: '📑', disabled: !kafra.length && !many, hint: kafra.length ? '' : no, submenu: pageEntries(one, k => toDest(many || [e], k)) },
+		{ label: `Tirar para a Mochila${total > 1 ? ` (${fmt(total)})` : ''}`, icon: '⬇', disabled: !free.length, hint: free.length ? 'Também: duplo clique ou Ctrl+clique' : all.length ? 'Já está na sua Mochila' : no, action: () => toDest([e], 'm') },
+		e.copies && { label: `Ver as ${fmt(qty(e, prefs.src))} cópias…`, icon: '▦', hint: 'Os afixos e o lugar de cada uma', action: () => openPick([e], 'm') },
+		!e.copies && total > 1 && { label: 'Tirar quantidade…', icon: '⬇', action: () => askQty(`Tirar ${e.name}`, total, n => run('m', pick(free, n))) },
+		!e.copies && from.length > 1 && { label: 'Tirar de', icon: '⬇', submenu: from.map(k => { const l = free.filter(r => r.place === k); return { label: placeName(k), item: k[0] === 'k' ? Paginas.icon(+k.slice(1)) || undefined : undefined, note: fmt(l.reduce((n, r) => n + r.n, 0)), action: () => run('m', l) }; }) },
+		{ label: 'Levar para a casa', icon: '🏦', disabled: !kafra.length, hint: kafra.length ? 'O depósito que o Organizar da Kafra usa para este item' : no, action: () => toDest([e], 'a') },
+		{ label: 'Mandar para', icon: '📑', disabled: !kafra.length, hint: kafra.length ? '' : no, submenu: pageEntries(one, k => toDest([e], k)) },
 		globalThis.__kafraOrganizar?.menuEntry?.(e.item),
 	];
 	const at = spots(e).filter(([k]) => k !== prefs.src).slice(0, 8);
 	const entries = [
-		{ title: many ? `${count(many.length, 'marcado', 'marcados')}` : e.name },
+		{ title: e.name },
 		{ label: 'Ver detalhe', icon: '🔍', action: () => ItemMenu.showInfo(e.item, true) }, '-', ...move, '-',
 		{ label: 'Mudar uso…', icon: '★', hint: 'Para que serve e em que seção ele aparece', action: () => openUse(e) },
 		at.length > 0 && { label: 'Abrir o lugar', icon: '📍', submenu: at.map(([k, v]) => ({ label: placeName(k), note: fmt(v.n), action: () => goPlace(k[0] === 'c' ? `m${k.slice(1)}` : k) })) },

@@ -241,7 +241,7 @@ export async function move(dest, rows) {
 		return head.vao > 0 && !head.feito;
 	}, pageName);
 	bagSoon(0);
-	load().catch(() => {});
+	if (alive()) load().catch(() => {});   // pedido da Kafra com esta janela fechada (#1693): ela lê ao abrir
 	const n = text ? KafraLote.last()?.n || 0 : head.feito ? head.vao : 0;
 	const left = [head.sem && `${head.sem} sem casa: escolha o depósito em Mandar para`, head.casa && `${head.casa} já ${head.casa === 1 ? 'está' : 'estão'} na casa`, head.cheio && `${head.cheio} com a casa cheia`].filter(Boolean).join('; ');
 	return { n, undo: !!text && KafraLote.canUndo(), text: [text || (head.feito ? `${head.vao} ${head.vao === 1 ? 'item' : 'itens'} do carrinho para a Mochila.` : 'Nada foi movido.'), left && `${left}.`].filter(Boolean).join(' ') };

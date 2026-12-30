@@ -11,6 +11,8 @@
  *  - arrastar um item marcado para um depósito da barra lateral, ou da Mochila para a grade da
  *    Kafra, leva todos os marcados;
  *  - "Sempre guardar em" fixa todos os marcados num depósito (KafraOrganizar; vale com a Kafra fechada);
+ *  - clique direito num marcado (com dois ou mais) abre o menu da seleção (#1693, ItemMenu.openMany): mover, sempre guardar em,
+ *    deixar na mochila, travar, copiar. Fora da seleção, o menu normal do item clicado, e as marcas ficam como estão;
  *  - as marcas sobrevivem a aba, busca, ordem e filtro; somem ao trocar de depósito ou fechar.
  * Mochila: favorito, vestido, travado e lixo não entram.
  *
@@ -198,15 +200,58 @@ function go(c) {
 /** "Sempre guardar em" para todos os marcados (pelo id do item). */
 function pinMenu(c, event) {
 	const org = globalThis.__kafraOrganizar;
-	const ids = [...new Set(marked(c).map(index => itemAt(c, index).ITID))];
+	const picks = marked(c), ids = [...new Set(picks.map(index => itemAt(c, index).ITID))];
 	if (!org || !ids.length) return;
-	const title = `Sempre guardar ${plural(ids.length, 'item', 'itens')} em`;
+	const title = `Sempre guardar ${plural(picks.length, 'item', 'itens')} em`;
 	const entries = org.pinEntries(ids, async page => {
 		message(c, 'Salvando…');
-		try { message(c, await org.pin(ids, page), 'ok'); } catch (e) { message(c, e.message, true); }
+		try { message(c, await org.pin(ids, page, picks.length), 'ok'); } catch (e) { message(c, e.message, true); }
 	});
 	const r = c.pin.getBoundingClientRect();
 	PopupMenu.open(event.clientX || r.left, event.clientY || r.bottom, [{ title }, ...entries]);
+}
+
+/**
+ * Menu da seleção (#1693): o ItemMenu pergunta se o clique direito foi num marcado desta grade. null = menu normal do item.
+ * Pelo global, sem importar o ItemMenu: ele puxa Mochila e Kafra, e a carga em círculo quebraria o client.
+ */
+function selection(c, item, event) {
+	if (!c?.on || !item || !event.composedPath?.().includes(contentOf(c))) return null;
+	const picks = marked(c);
+	if (picks.length < 2 || !picks.includes(item.index)) return null;
+	const was = new Map(c.marks), seen = new Set(visible(c));
+	// na hora do clique na opção: só o que ainda é o mesmo item no mesmo lugar (o bot pode ter mexido com o menu aberto)
+	const alive = () => [...was].filter(([index, id]) => { const now = itemAt(c, index); return now?.ITID === id && movable(c, now); }).map(([index]) => index);
+	const run = fn => () => {
+		const list = alive();
+		if (!list.length) { message(c, 'Esses itens já não estão aqui.', 'warn'); return; }
+		fn(list);
+	};
+	const st = kafra(), cur = st?.stCurrentPage?.() || 1, busy = !!waiting && 'A Kafra ainda está movendo itens', off = !st ? 'Abra a Kafra primeiro' : busy || '';
+	const pages = dests(c).map(p => ({ label: `${p.id} · ${p.name}`, action: run(list => move(c, p.id, list, false)) }));
+	const antes = c.key === 'inv' ? [
+		{ label: 'Guardar na Kafra', icon: '🏦', disabled: !!off, hint: off || `Em ${pageName(st, cur)}, o depósito aberto`, action: run(list => move(c, cur, list, false)) },
+		{ label: 'Guardar em', icon: '📑', disabled: !!off || !pages.length, hint: off, submenu: pages },
+	] : [
+		{ label: 'Retirar para a Mochila', icon: '⬇', disabled: !!off || !globalThis.__tudo?.move, hint: off, action: run(list => take(c, list)) },
+		{ label: 'Mover para a página', icon: '📑', disabled: !!off || !pages.length, hint: off, submenu: pages },
+	];
+	return { items: picks.map(index => itemAt(c, index)), host: c.comp, fora: picks.filter(i => !seen.has(i)).length,
+		vivos: () => alive().map(index => itemAt(c, index)), depois: () => paint(c), antes };
+}
+
+/** Marcados da Kafra para a Mochila, num pedido só: o da Tudo que eu tenho (`@tudoui mover m`), que aceita a posição do depósito aberto. */
+async function take(c, indexes) {
+	const st = kafra();
+	if (!st || waiting || st.stBusy?.()) { message(c, st ? 'A Kafra ainda está movendo itens; espere terminar.' : 'Abra a Kafra antes.', true); return; }
+	const place = `k${st.stCurrentPage?.() || 1}`;
+	const rows = indexes.map(index => ({ index, it: itemAt(c, index) })).filter(r => r.it).map(({ index, it }) => ({ place, key: `s${index - 1}`, id: it.ITID, n: it.count || 1 }));
+	message(c, `Retirando ${plural(rows.length, 'item', 'itens')}…`);
+	try {
+		const r = await globalThis.__tudo.move('m', rows);
+		message(c, r.text, r.n ? 'ok' : 'warn');
+	} catch (e) { message(c, e.message, true); }
+	for (const x of Object.values(ctxs)) paint(x);
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +278,8 @@ function reply(c, total) {
 	});
 }
 
-async function move(c, target, indexes) {
+/** `existing`: só o que já existe no destino. O menu da seleção manda false: ele diz que leva todos, seja qual for a escolha da barra. */
+async function move(c, target, indexes, existing = pref.mode === 'existing') {
 	const st = kafra();
 	if (!st) { message(c, 'Abra a Kafra antes.', true); return; }
 	if (waiting || st.stBusy?.()) { message(c, 'A Kafra ainda está movendo itens; espere terminar.', true); return; }
@@ -245,7 +291,7 @@ async function move(c, target, indexes) {
 	pref.dest[c.key] = target;
 	save();
 	message(c, `Movendo ${plural(rows.length, 'item', 'itens')}…`);
-	const flags = pref.mode === 'existing' ? EXISTING : 0;
+	const flags = existing ? EXISTING : 0;
 	const done = reply(c, rows.length);
 	try {
 		for (let at = 0; at < rows.length; at += CHUNK) {
@@ -448,4 +494,7 @@ function closed() {
 const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, pedir: plain, undoLast, ouvir, canUndo: () => canUndo && !waiting,
 	busy: () => !!waiting, last: () => lastResult };
 globalThis.__kafraLote = KafraLote;
+const selecao = (globalThis.__itemMenuSelecao ??= {});
+selecao.inventory = (item, event) => selection(ctxs.inv, item, event);
+selecao.storage = (item, event) => selection(ctxs.st, item, event);
 export default KafraLote;

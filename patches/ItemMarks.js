@@ -284,35 +284,52 @@ function name(item) {
 	try { return DB.getItemName(item) || `Item #${item.ITID}`; } catch (e) { return `Item #${item.ITID}`; }
 }
 
-function toggle(item, kind) {
-	const sig = signature(item);
-	if (!sig) return null;
+/** Põe ou tira a marca, sem gravar. Equipamento da mochila: só esta cópia; o resto: todas as cópias. Devolve o texto das cópias iguais. */
+function put(item, sig, kind, on) {
 	const p = store();
 	const other = kind === 'lock' ? 'trash' : 'lock';
-	let now;
-	let detail = '';
 	if (isGearSig(sig) && inInventory(item, sig)) {
 		// equipamento: esta cópia entra/sai da contagem
-		const cur = get(item);
 		const mine = materialize(kind, sig);
 		const theirs = materialize(other, sig);
-		if (cur === kind) {
-			mine.delete(item.index);
-			now = null;
-		} else {
-			theirs.delete(item.index);
-			mine.add(item.index);
-			now = kind;
-		}
+		if (on) { theirs.delete(item.index); mine.add(item.index); }
+		else mine.delete(item.index);
 		setCount(kind, sig, mine);
 		setCount(other, sig, theirs);
 		const total = copiesOf(sig).length;
-		if (total > 1) detail = ` (${mine.size} de ${total} cópias iguais)`;
-	} else {
-		// item de pilha (ou fora da mochila): todas as cópias
-		if (p[kind][sig] !== undefined) { delete p[kind][sig]; now = null; }
-		else { p[kind][sig] = ALL; delete p[other][sig]; now = kind; }
+		return total > 1 ? ` (${mine.size} de ${total} cópias iguais)` : '';
 	}
+	// item de pilha (ou fora da mochila): todas as cópias
+	if (on) { p[kind][sig] = ALL; delete p[other][sig]; }
+	else delete p[kind][sig];
+	return '';
+}
+
+/**
+ * Vários de uma vez (menu da seleção, #1693): grava uma vez e não escreve no chat. Devolve os que ficaram como pedido e mudaram
+ * agora; o que saiu da mochila (ou mudou de lugar) fica de fora.
+ */
+export function setMany(items, kind, on) {
+	const done = [], piles = new Set();
+	for (const item of items) {
+		const sig = signature(item);
+		if (!sig || !inInventory(item, sig)) continue;
+		if (piles.has(sig)) { done.push(item); continue; }   // outra pilha do mesmo item: a marca é do item
+		if ((get(item) === kind) === !!on) continue;
+		put(item, sig, kind, !!on);
+		if (!isGearSig(sig)) piles.add(sig);
+		done.push(item);
+	}
+	if (done.length) save();
+	return done;
+}
+
+function toggle(item, kind) {
+	const sig = signature(item);
+	if (!sig) return null;
+	const cur = isGearSig(sig) && inInventory(item, sig) ? get(item) === kind : store()[kind][sig] !== undefined;
+	const now = cur ? null : kind;
+	const detail = put(item, sig, kind, !cur);
 	save();
 	const text = now === 'lock' ? `Travado: ${name(item)}${detail} — não aparece mais para venda nas lojas.`
 		: now === 'trash' ? `Lixo: ${name(item)}${detail} — entra no "Marcar lixo" das lojas.`
@@ -457,6 +474,6 @@ ${p}.content .item.mk-trash { border-color: #d77a6e !important; box-shadow: inse
 export const CSS = css('');
 export const ICONS = { lock: LOCK_SVG, trash: TRASH_SVG };
 
-const ItemMarks = { signature, get, isLocked, isTrash, refuse, followLock, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, ready, paint, paintAll, CSS, ICONS };
+const ItemMarks = { signature, get, isLocked, isTrash, refuse, followLock, lockedIds, autoSellLocks, toggleLock, toggleTrash, setMany, onChange, ready, paint, paintAll, CSS, ICONS };
 globalThis.__itemMarks = ItemMarks;
 export default ItemMarks;

@@ -13,6 +13,7 @@ import 'UI/Components/KafraOrganizar/KafraOrganizar.js';
 import 'UI/Components/InventarioPlus/InventarioPlus.js';
 import win, { tudoIcon } from 'UI/Components/TudoWindow/TudoWindow.js';
 import Tudo from 'UI/Components/TudoWindow/Tudo.js';
+import Network from 'Network/NetworkManager.js';
 import previa from './previa-slot.js';
 
 const D = window.DADOS, copy = x => JSON.parse(JSON.stringify(x));
@@ -60,7 +61,7 @@ const gone = (index, n) => ui.removeItem(index, n);
 Equipment.selectUIVersion?.();
 
 // ---------------------------------------------------------------- servidor de mentira
-const ver = {}, undoLog = [];
+const ver = {}, undoLog = [], K = { pins: new Map(), fica: new Map() };   // K: Sempre guardar em e Deixar na mochila
 const hex = s => [...new TextEncoder().encode(s)].map(b => b.toString(16).padStart(2, '0')).join('');
 const bump = k => { ver[k] = (ver[k] || 0) + 1; };
 window.PEDIDOS = [];
@@ -80,7 +81,15 @@ async function server(name, line) {
 	window.PEDIDOS.push(line.slice(0, 160));
 	await wait(60);
 	if (window.FALHAR > 0) { window.FALHAR--; throw Error('Sem resposta do servidor.'); }
-	if (name === 'kafraui') return verb === 'casas' ? 'ok|{"h":[],"p":[]}' : verb === 'paginas' ? `ok|${JSON.stringify({ p: Object.keys(P).filter(k => k[0] === 'k').map(k => [+k.slice(1), hex(k), P[k].length, 2500]) })}` : 'err|x';
+	if (name === 'kafraui' && (verb === 'casas' || verb === 'fixar')) {
+		if (verb === 'fixar') for (const id of a[1].split(',').map(Number)) if (+a[0]) K.pins.set(id, +a[0]); else K.pins.delete(id);
+		return `ok|${JSON.stringify({ h: [], p: [...K.pins] })}`;
+	}
+	if (name === 'kafraui' && (verb === 'receita' || verb === 'fica')) {
+		if (verb === 'fica') for (const id of a[1].split(',').map(Number)) if (a[0] === '-') K.fica.delete(id); else K.fica.set(id, +a[0]);
+		return `ok|${JSON.stringify({ m: 0, o: 0, f: [...K.fica].map(([id, q]) => [id, q, 1]), a: [] })}`;
+	}
+	if (name === 'kafraui') return verb === 'paginas' ? `ok|${JSON.stringify({ p: Object.keys(P).filter(k => k[0] === 'k').map(k => [+k.slice(1), hex(k), P[k].length, 2500]) })}` : 'err|x';
 	if (verb === 'lugares') {
 		const n = k => (P[k] || []).length;
 		return `ok|${JSON.stringify({ eu: D.eu, u: 'u1', k: Array.from({ length: 20 }, (_x, i) => [i + 1, hex(`Storage ${i + 1}`), n(`k${i + 1}`), 2500, `v${ver[`k${i + 1}`] || 0}`]),
@@ -112,7 +121,7 @@ UIManager.getComponent('KafraOrganizar')?.setTransport?.(server);
 UiTheme.apply?.();
 tudoIcon.prepare(); win.prepare(); tudoIcon.append();
 Storage.selectUIVersion?.();
-window.H = { Storage, win, Tudo, UiTheme, KafraLote, Inventory, bag: () => ui.list, P, ui, gone, bump, icon: tudoIcon };
+window.H = { K, toClient, TYPE, Network, UIManager, Storage, win, Tudo, UiTheme, KafraLote, Inventory, bag: () => ui.list, P, ui, gone, bump, icon: tudoIcon };
 const t0 = performance.now();
 win.open();
 Tudo.onChange(w => { if (w === 'all' && !window.TEMPO) { window.TEMPO = Math.round(performance.now() - t0); } });
