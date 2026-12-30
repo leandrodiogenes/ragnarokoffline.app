@@ -55,6 +55,9 @@ EXTRAS = APP.parent / "extras/itens.json"
 EXTRA_CARDS = APP.parent / "extras/cartas.json"
 # Item -> arte que o usuário preferiu manter quando um client novo trouxe outra (#1675).
 KEEP_ART = APP.parent / "extras/manter.json"
+# Item -> desenho que está nos nossos GRFs, mas que nenhuma tabela nossa liga a ele (#1722): achado pela tabela de Taiwan
+# e da Tailândia ou comparando o ícone oficial com os nossos, pixel a pixel. Só vale para quem cairia no ícone genérico.
+LINKED = APP.parent / "extras/icones.json"
 UI = "data/texture/유저인터페이스/"
 DROP = "data/sprite/아이템/"
 OURS = {"itemInfo_fix.lua", "itemInfo_server.lua"}
@@ -193,6 +196,13 @@ def korean(name: str) -> str:
         return name
 
 
+def is_utf8(b: bytes) -> bool:
+    try:
+        return bool(b.decode("utf-8"))
+    except UnicodeDecodeError:
+        return False
+
+
 def load_items(path: Path) -> dict[int, dict]:
     raw = path.read_bytes()
     # A tabela é código: roda sem acesso ao Python nem ao sistema.
@@ -200,7 +210,12 @@ def load_items(path: Path) -> dict[int, dict]:
     lua.execute(b"python=nil os=nil io=nil package=nil require=nil dofile=nil loadfile=nil debug=nil "
                 b"tbl={} tbl_custom={} tbl_override={}")
     lua.execute(lua_bytecode_64(raw))
-    encodings = ("utf-8", "cp949") if not raw.startswith(b"\x1bLua") else ("cp949",)
+    encodings = ("utf-8", "cp949")
+    if raw.startswith(b"\x1bLua"):   # compilada: a do iRO e a do kRO são CP949; a de Taiwan e a da Tailândia, UTF-8 (#1722)
+        art = {v[b"identifiedResourceName"] for t in (b"tbl", b"tbl_custom") for v in (lua.globals()[t] or {}).values()}
+        art = [a for a in art if isinstance(a, bytes) and not a.isascii()]
+        if sum(is_utf8(a) for a in art) * 2 < len(art) or not art:
+            encodings = ("cp949",)
     items: dict[int, dict] = {}
     for source in (b"tbl_override", b"tbl", b"tbl_custom"):
         table = lua.globals()[source]
@@ -732,6 +747,7 @@ def main() -> int:
         for view, v in extras.get(field, {}).items():
             table.setdefault(int(view), v[0])
     generic = set(GENERIC.values())
+    linked = json.loads(LINKED.read_text(encoding="utf-8")) if LINKED.is_file() else {}
     def look(item):
         """Nome do desenho que o item usa no personagem, se ele também existir como ícone."""
         places = [p for p, on in (item.get("Locations") or {}).items() if on]
@@ -749,7 +765,7 @@ def main() -> int:
         options += [("item de mesmo nome", shown[t]["res"]) for t in twins[:3]]
         options.append(("parecido com o nome", item["AegisName"]))
         if other_art.get(k) not in generic: options.append(("outro servidor (extras.grf)", other_art.get(k, "")))
-        options.append(("mesmo visual no personagem", look(item)))
+        options += [("mesmo visual no personagem", look(item)), ("ligação conferida (extras/icones.json)", linked.get(str(k), ""))]
         for why, res in options:
             if res and (complete(res) or why == "artes locais"):
                 used[why] += 1
