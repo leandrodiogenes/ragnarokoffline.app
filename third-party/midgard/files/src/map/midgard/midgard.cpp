@@ -1164,6 +1164,15 @@ const std::vector<s_step>& core_steps() {
 			" ADD COLUMN IF NOT EXISTS `ling` int unsigned NOT NULL DEFAULT 0 AFTER `nivel`, ADD COLUMN IF NOT EXISTS `merc` tinyint unsigned NOT NULL DEFAULT 0 AFTER `ling`",
 			"ALTER TABLE `midgard_ferreiro_set` ADD COLUMN IF NOT EXISTS `armas` text NOT NULL DEFAULT '' AFTER `vars`",
 		} },
+		{ 66, "Viagem: ultimos lugares da conta", {   // viagem.hpp (#1713); uma linha por mapa, a celula em que voce estava ao sair
+			"CREATE TABLE IF NOT EXISTS `midgard_viagem_rastro` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL,"
+			" `x` smallint NOT NULL, `y` smallint NOT NULL, `bot` tinyint NOT NULL,"
+			" `ord` bigint NOT NULL, `at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `map`), KEY `ord` (`account_id`, `ord`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1754,7 +1763,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "abatesui", "tudoui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "abatesui", "tudoui", "viagui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

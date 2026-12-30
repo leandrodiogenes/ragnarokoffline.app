@@ -123,7 +123,7 @@ export function createHub(io = {}) {
 	function usedBy(value, { except, scope = 'map' } = {}) {
 		const key = normalizeHotkey(value);
 		if (!key) return [];
-		return [...entries.values()].filter(e => e.id !== except && scopesOverlap(e.scope, scope) && sameHotkey(keyOf(e), key));
+		return [...entries.values()].filter(e => e.id !== except && !e.silent && scopesOverlap(e.scope, scope) && sameHotkey(keyOf(e), key));
 	}
 
 	/**
@@ -133,7 +133,7 @@ export function createHub(io = {}) {
 	function conflicts() {
 		const byKey = new Map();
 		for (const e of entries.values()) {
-			const key = keyOf(e);
+			const key = e.silent ? null : keyOf(e);   // silent: tecla que só vale com a janela dela na frente (1 a 9 da Viagem); não é disputa
 			if (!key) continue;
 			const k = sig(key);
 			if (!byKey.has(k)) byKey.set(k, []);

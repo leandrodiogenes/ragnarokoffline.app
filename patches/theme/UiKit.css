@@ -340,6 +340,10 @@
 .ui-sec .grow { flex: 1; }
 /* pegas de redimensionar (WinResize.js, #993): 4 bordas e 4 cantos por cima da borda da janela. O cursor do jogo não vira
    seta de redimensionar, então a faixa da pega acende no hover e enquanto arrasta. */
+/* DragSort.js: escolher a ordem arrastando. O cartão fica no lugar, apagado; o fantasma segue o ponteiro e a barra diz onde ele entra. */
+.ui-dragging { opacity: .4; }
+.ui-dragghost { position: absolute !important; z-index: 101; margin: 0 !important; pointer-events: none; border-color: var(--ui-ac) !important; box-shadow: var(--ui-shadow); opacity: .95; background: var(--ui-bg) !important; }
+.ui-dropbar { position: absolute; z-index: 102; border-radius: 2px; background: var(--ui-ac); pointer-events: none; }
 .ui-rs { position: absolute; z-index: 8; touch-action: none; }
 /* #1016: a pega passa 3 px para fora e 7 px para dentro, e a faixa acende do lado de DENTRO da borda: em janela com
    overflow:hidden a parte de fora é cortada, e a faixa precisa continuar visível */

@@ -384,6 +384,16 @@ const UiTheme = {
 	},
 };
 
+// Switch, caixa de marcar e botão de opção largam o foco depois do clique (#1736), em toda janela: com o foco preso neles, o jogo achava que
+// o jogador estava digitando (atalhos mudos) e o espaço alternava a opção de novo. Quem chega pelo teclado (Tab, espaço) fica com o foco.
+let byPointer = false;
+window.addEventListener('pointerdown', () => { byPointer = true; }, true);
+window.addEventListener('keydown', () => { byPointer = false; }, true);
+window.addEventListener('click', event => {
+	const input = event.composedPath()[0];
+	if (byPointer && input?.tagName === 'INPUT' && (input.type === 'checkbox' || input.type === 'radio')) setTimeout(() => input.blur(), 0);
+}, true);
+
 media?.addEventListener?.('change', () => { if (current().theme === 'auto') apply(); });
 // Janelas clássicas (épico 38): registra o nome de cada imagem do jogo o quanto antes. O GUIComponent também chama
 // watchClient ao carregar as dependências, mas algumas janelas (Quests) carregam imagens antes disso.

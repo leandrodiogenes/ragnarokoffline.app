@@ -567,6 +567,16 @@ ACMD_FUNC(tudoui)
 	return midgard::tudo_ui(fd, sd, message);
 }
 ''')
+# @viagui: Viagem (épico 102, viagem.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(viagui)', 'ACMD_DEF(viagui), // Midgard: Viagem')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_viagui', '''
+/* @viagui -- Viagem. Marker: atcommand_midgard_viagui */
+#include "../map/midgard/viagem.hpp"
+ACMD_FUNC(viagui)
+{
+	return midgard::viagem_ui(fd, sd, message);
+}
+''')
 # @dungui: Dungeons (épico 86, dungeon.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(dungui)', 'ACMD_DEF(dungui), // Midgard: Dungeons')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_dungui', '''
@@ -1420,6 +1430,13 @@ for name, edits in {
         ('midgard::dps_cast(', '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n',
          '\t\tmidgard::dps_cast(*sd, skill_id, require.sp, require.ap); // Midgard: Medidor de DPS, um uso e o SP/AP gasto\n'
          '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n'),
+    ],
+    # Viagem (#1713): a célula em que o jogador estava, um instante antes de ele sair do mapa por qualquer meio. Depois das recusas do pc_setpos.
+    'pc.cpp#viagem': [
+        ('#include "midgard/viagem.hpp"', include, include + '#include "midgard/viagem.hpp" // Midgard\n'),
+        ('midgard::viagem_saindo(', '\tif(sd->prev != nullptr){\n\t\tunit_remove_map_pc(sd,clrtype);\n\t\tclif_changemap( *sd, m, x, y );\n',
+         '\tif(sd->prev != nullptr){\n\t\tif (sd->state.changemap && sd->fd)\n\t\t\tmidgard::viagem_saindo(*sd); // Midgard: Viagem, onde voce parou (#1713)\n'
+         '\t\tunit_remove_map_pc(sd,clrtype);\n\t\tclif_changemap( *sd, m, x, y );\n'),
     ],
     # Twilight Pharmacy I, II e III sem Soul Link, sem Super Novice/Taekwon no grupo e sem gastar ponto (#893). Só elas: as outras skills
     # de espírito continuam iguais. TEMPORARY = não entra na conta de pontos, no reset nem no banco, como as do Soul Link.

@@ -156,6 +156,7 @@ const MODULES = {
 	'Bossnia': ['hunt', 'flame', 'chefes'],
 	'Dungeons': ['hunt', 'castle', 'instancia memorial dungeon endless tower old glast heim guia chefe masmorra'],
 	'Atlas de mapas': ['hunt', 'map', 'teleporte mapa'],
+	'Viagem': ['hunt', 'map', 'teleporte ida volta farm ponto roda'],
 	'Campo de Treino': ['hunt', 'swords', 'dummy treino dps boneco'],
 	'Medidor de DPS': ['hunt', 'bolt', 'dps dano medidor teste rotacao desligar ligar'],
 	'Guia da classe': ['char', 'book', 'guia classe rotacao skills taekwon star gladiator emperor sky astros feeling hatred'],

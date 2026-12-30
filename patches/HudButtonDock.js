@@ -19,7 +19,7 @@ const SHORT = {
 	BountyIcon: 'Bounty', AutoSellIcon: 'Auto Sell', AutoStoreIcon: 'Auto Store', WarehouseManagerIcon: 'Kafra',
 	ObservatorioIcon: 'Observatório', ReciclagemIcon: 'Reciclagem', CartasIcon: 'Cartas', ForjaIcon: 'Forja',
 	BestiarioIcon: 'Bestiário', LegadoIcon: 'Legado', ArsenalIcon: 'Arsenal', CompendioIcon: 'Compêndio',
-	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', TreinoIcon: 'Treino',
+	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', ViagemIcon: 'Viagem', TreinoIcon: 'Treino',
 	AlquimiaIcon: 'Alquimia', CozinhaIcon: 'Cozinha', ArmarioIcon: 'Armário', TudoIcon: 'Tudo', DungeonIcon: 'Dungeons', AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu', GuiaClasseIcon: 'Classe',
 };
 // Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).

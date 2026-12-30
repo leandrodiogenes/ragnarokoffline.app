@@ -150,7 +150,30 @@ export function install({ frontmost } = {}) {
 	}, true);
 }
 
+/**
+ * Tecla com dois usos, tocar e segurar (#1715). Chame no `run` do registro:
+ *   run: event => press(event, { tap: abrirJanela, hold: abrirRoda, up: soltar })
+ * Soltou antes de `ms`: `tap`. Passou de `ms`: `hold` na hora e `up` ao soltar. A janela do jogo perdeu o foco: nada mais acontece.
+ * Quem usa precisa de outro caminho para o `hold`: no tablet, segurar tecla não chega.
+ */
+export function press(event, { ms = 200, tap, hold, up } = {}) {
+	const { code } = event;
+	let timer = setTimeout(() => { timer = 0; hold?.(); }, ms);
+	const end = () => {
+		clearTimeout(timer);
+		window.removeEventListener('keyup', onUp, true);
+		window.removeEventListener('keydown', onRepeat, true);
+		window.removeEventListener('blur', end);
+	};
+	const onUp = e => { if (e.code !== code) return; const short = !!timer; end(); if (short) tap?.(); else up?.(); };
+	const onRepeat = e => { if (e.code !== code) return; e.preventDefault(); e.stopImmediatePropagation(); };   // a repetição da tecla segurada não vai para o jogo
+	window.addEventListener('keyup', onUp, true);
+	window.addEventListener('keydown', onRepeat, true);
+	window.addEventListener('blur', end);
+}
+
 const Hotkeys = {
+	press,
 	register: hub.register,
 	unregister: hub.unregister,
 	get: hub.get,

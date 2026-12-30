@@ -51,6 +51,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "album.hpp"
 #include "bossnia.hpp"
 #include "atlas.hpp"
+#include "viagem.hpp"
 #include "chefes.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
@@ -3876,6 +3877,82 @@ void midgard_selftest() {
 		at("27 data");
 		check("atlas: apagar titulo, nota e favorito", has("\"titles\":[]") && has("\"favs\":[]"));
 		sd->m = here;
+	}
+	{	// Viagem (épico 102, viagem.hpp): rastro, onde parei, ida e volta, célula livre e recusas.
+		auto vi = [](const std::string& s) { midgard::ui_last_reply.clear(); midgard::viagem_ui(0, sd, s.c_str()); };
+		auto has = [](const std::string& text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+		const int16 m0 = sd->m, x0 = sd->x, y0 = sd->y;
+		const uint16 i0 = sd->mapindex;
+		const auto st0 = sd->state;   // o teleporte deixa warping e changemap ligados até o client avisar que carregou; aqui não há client
+		const auto sv0 = sd->status.save_point;
+		safestrncpy(sd->status.save_point.map, "prontera", sizeof(sd->status.save_point.map));
+		sd->status.save_point.x = 156;
+		sd->status.save_point.y = 191;
+		auto em = [](const char* nome, int16 x, int16 y) { sd->m = map_mapname2mapid(nome); sd->mapindex = map_id2index(sd->m); sd->x = x; sd->y = y; };
+		auto sai = [&](const char* nome, int16 x, int16 y) { em(nome, x, y); midgard::viagem_saindo(*sd); };
+		const int16 field = map_mapname2mapid("prt_fild08"), town = map_mapname2mapid("prontera");
+		check("viagem: campo e lugar de caca, cidade nao", midgard::atlas_caca(field) && !midgard::atlas_caca(town) && !midgard::atlas_caca(-1));
+		// duas células livres e vizinhas de nada especial, achadas pelo próprio pedido
+		vi("1 perto prt_fild08 100 100");
+		int fx = 0, fy = 0;
+		const bool near_ok = std::sscanf(midgard::ui_last_reply.c_str(), "ok|%d|%d", &fx, &fy) == 2 && !map_getcell(field, fx, fy, CELL_CHKNOPASS);
+		vi("1 perto prt_fild08 9999 9999");
+		int cx = 0, cy = 0;
+		const bool edge_ok = std::sscanf(midgard::ui_last_reply.c_str(), "ok|%d|%d", &cx, &cy) == 2 && !map_getcell(field, cx, cy, CELL_CHKNOPASS);
+		check("viagem: celula livre mais proxima, tambem fora do mapa", near_ok && edge_ok);
+		em("prontera", 150, 150);
+		vi("2 volta - 0 0 0");
+		check("viagem: volta sem farm explica", has("err|Ainda"));
+		sai("prt_fild08", static_cast<int16>(fx), static_cast<int16>(fy));
+		sai("prontera", 150, 151);
+		vi("3 estado prt_fild08,naoexiste,prontera");
+		const std::string farm = "\"prt_fild08\"," + std::to_string(fx) + "," + std::to_string(fy);
+		check("viagem: estado com farm, rastro na ordem, medidas e grupos", has("ok|{\"m\":[\"prontera\",150,151,0]") && has("\"l\":[" + farm) && has("\"t\":[[\"prontera\",150,151,")
+			&& has("[\"naoexiste\",0,0,0,0]") && has("[\"prt_fild08\",400,400,1,1]") && has("\"g\":["));
+		vi("4 volta - 0 0 0");
+		check("viagem: na cidade volta para a celula exata do farm", has("ok|farm|prt_fild08|" + std::to_string(fx) + "|" + std::to_string(fy) + "|0"));
+		check("viagem: o personagem foi para la", sd->m == field && sd->x == fx && sd->y == fy);
+		em("prt_fild08", static_cast<int16>(fx), static_cast<int16>(fy));
+		vi("5 volta prontera 150 150 0");
+		check("viagem: no farm vai para a casa", has("ok|casa|prontera|") && has("|0") && sd->m == town);
+		em("prt_fild08", static_cast<int16>(fx), static_cast<int16>(fy));
+		vi("6 volta - 0 0 0");
+		check("viagem: sem casa vai para o ponto de save", has("ok|casa|prontera|156|191|0"));
+		em("prontera", 150, 150);
+		vi("7 ir prt_fild08 10 10 1");
+		const bool parei = has("ok|prt_fild08|" + std::to_string(fx) + "|" + std::to_string(fy));
+		em("prontera", 150, 150);
+		vi("8 ir prt_fild08 0 0 0");
+		const bool sorteia = has("ok|prt_fild08|0|0") && sd->m == field && sd->x > 0;
+		check("viagem: onde parei usa o rastro; sem celula sorteia", parei && sorteia);
+		em("prontera", 150, 150);
+		vi("9 ir naoexiste 1 1 0");
+		const bool e1 = has("err|");
+		vi("10 ir prontera -5 1 0");
+		const bool e2 = has("err|");
+		vi("11 ir prontera'; 1 1 0");
+		const bool e3 = has("err|");
+		vi("12 nada");
+		check("viagem: recusas", e1 && e2 && e3 && has("err|") && sd->m == town);
+		for (int16 m = 0, n = 0; m < map_num && n < 40; ++m)   // mais mapas que o limite: ficam os 30 últimos
+			if (midgard::mapa_aberto(m) && map_getmapdata(m)->name[0] != '\0') {
+				em(map_getmapdata(m)->name, 50, 50);
+				midgard::viagem_saindo(*sd);
+				++n;
+			}
+		char* d = nullptr;
+		int rows = 0;
+		if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT COUNT(*) FROM `midgard_viagem_rastro`") && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			Sql_GetData(mmysql_handle, 0, &d, nullptr);
+			rows = d ? atoi(d) : 0;
+		}
+		Sql_FreeResult(mmysql_handle);
+		check("viagem: rastro guarda 30 mapas", rows == 30);
+		sd->m = m0; sd->mapindex = i0; sd->x = x0; sd->y = y0;
+		sd->state = st0;
+		sd->status.save_point = sv0;
+		sd->ud.to_x = x0;
+		sd->ud.to_y = y0;
 	}
 	{	// Builds de habilidade (épico 43, skill_builds.hpp). O apply de verdade mexe no personagem ativo: aqui só as recusas.
 		auto sk = [](const std::string& s) { midgard::skill_builds_ui(0, sd, s.c_str()); };

@@ -881,6 +881,21 @@ void atlas_drops_changed() {
 
 const std::map<uint16, std::map<uint32, uint32>>& atlas_spawns() { return spawns_now(); }
 
+bool atlas_caca(int16 m) {
+	constexpr t_tick TTL = 300000;
+	static std::set<uint16> maps;
+	static t_tick at = 0;
+	if (const t_tick now = gettick(); maps.empty() || DIFF_TICK(now, at) >= TTL) {
+		maps.clear();
+		for (const auto& [index, mobs] : spawns_now())
+			if (!mobs.empty())
+				maps.insert(index);
+		at = now;
+	}
+	const map_data* md = m >= 0 ? map_getmapdata(m) : nullptr;
+	return md != nullptr && maps.count(map_id2index(m)) && kind_of(md->name, m, true) != 0;
+}
+
 void atlas_map_loaded(map_session_data& sd) {
 	const auto went = g_went.find(sd.status.char_id);
 	bool by_atlas = false;

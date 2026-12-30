@@ -44,6 +44,8 @@ void atlas_map_loaded(map_session_data& sd);
 void atlas_drops_changed();
 /// Mapa -> monstro -> quantos nascem ali, com os MVPs das Caçadas (guardado por 30 s).
 const std::map<uint16, std::map<uint32, uint32>>& atlas_spawns();
+/// O mapa tem monstros nascendo e não é cidade (lugar de caça). Barato: a lista de mapas é refeita a cada 5 min (Viagem, #1713).
+bool atlas_caca(int16 m);
 
 }  // namespace midgard
 

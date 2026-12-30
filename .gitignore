@@ -86,3 +86,4 @@ __pycache__/
 /client-assets/data/texture/ui/item/
 scripts/carta-harness/dist
 scripts/carta-harness/dados
+scripts/viagem-harness/dist

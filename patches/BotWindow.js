@@ -1634,6 +1634,9 @@ BotWindow.pedir = linha => ask ? ask(CMD, linha, 8000) : Promise.reject(Error('P
 /** A configuração mudou por fora: relê, se não houver nada por salvar. */
 BotWindow.recarregar = () => { if (BotWindow.__active && !isDirty() && !busy) load(true); };
 
+/** Liga o Auto Caça de quem você controla, com o aviso no chat (Viagem: religar ao voltar ao farm, #1714). */
+BotWindow.ligar = () => toggleFromKey(true);
+
 /** Bot ligado agora (último status do servidor). A celebração de carta (#415) não espera o fim da luta com o bot jogando. */
 BotWindow.isOn = () => !!live?.on;
 
@@ -2078,8 +2081,7 @@ function drawKeys() {
 	Object.values(keyControls).forEach(control => control.refresh());
 }
 
-async function toggleFromKey() {
-	const want = !(live && live.on);
+async function toggleFromKey(want = !(live && live.on)) {
 	try {
 		const r = await request(want ? 'on' : 'off');
 		const text = r.kind === 'ok' ? `Auto Caça ${want ? 'ligado' : 'desligado'}.` : `Auto Caça: ${r.text || 'não foi possível.'}`;

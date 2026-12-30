@@ -40,9 +40,11 @@ export function hotkeyLabel(value, empty = 'Nenhum atalho') {
     return [key.ctrl && 'Ctrl', key.alt && 'Alt', key.shift && 'Shift', name].filter(Boolean).join('+');
 }
 
+// Campos que não recebem texto: com o foco num switch, os atalhos continuam valendo (#1736).
+const NOT_TEXT = /^(checkbox|radio|range|button|submit|reset|color|file|image)$/;
 export function hotkeyTyping(event) {
     const target = event.composedPath?.()[0] || event.target;
-    return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    return !!target && ((target.tagName === 'INPUT' && !NOT_TEXT.test(target.type || '')) || target.tagName === 'TEXTAREA' || target.isContentEditable);
 }
 
 export function isRecordingHotkey() { return Boolean(active); }
