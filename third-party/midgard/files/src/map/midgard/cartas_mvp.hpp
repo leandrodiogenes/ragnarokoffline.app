@@ -9,8 +9,10 @@
 namespace midgard {
 
 constexpr uint32 CARTAS_MVP[] = {
-	// Chefes das dungeons próprias (saem do baú), com arte do usuário: Nihil, The Nameless, Gorrock, Baldric, Celestine, Astraxis, Neferkhet, Hadrian, Sunna & Mani, Nerissa
-	59710, 59711, 59712, 59713, 59714, 59715, 59716, 59717, 59973, 59976,
+	// Chefes das dungeons próprias (saem do baú), as 17: Nihil, The Nameless, Gorrock, Baldric, Celestine, Astraxis, Neferkhet, Hadrian, Kharon, Quadrion;
+	// Umbral Ifrit, Isolde, The Last Arbiter, Sunna & Mani, Brandr, Morrigan, Nerissa
+	59710, 59711, 59712, 59713, 59714, 59715, 59716, 59717, 59718, 59719,
+	59970, 59971, 59972, 59973, 59974, 59975, 59976,
 	// Bangungot, Bakonawa, Shiny Teddy Bear, Chaotic Baphomet e Twisted God: o monstro é chefe ou comum no mob_db
 	4590, 4591, 27287, 27334, 300228,
 	// Seladas

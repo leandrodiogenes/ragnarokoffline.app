@@ -4092,7 +4092,7 @@ void midgard_selftest() {
 		const bool d_back = itemdb_search(2220)->weight == w0 && itemdb_search(2220)->slots == sl0;
 		check("itemedit: dados do item_db (aplicar, recusar, voltar)", d_ok && d_bad && d_range && d_back);
 		{	// Tipo da carta (#1699): 4001 Poring Card (normal, de monstro), 59717 Hadrian Card (só do baú, MVP no cartas_mvp.hpp)
-			const bool c_base = midgard::album_tier(4001) == 1 && midgard::itemedit_card_type(4001) == 0 && midgard::itemedit_card_type(59717) == 3
+			const bool c_base = midgard::album_tier(4001) == 1 && midgard::itemedit_card_type(4001) == 0 && midgard::itemedit_card_type(59717) == 3 && midgard::itemedit_card_type(59719) == 3 && midgard::itemedit_card_type(59970) == 3
 				&& (midgard::album_source(59717) == -1 || midgard::album_tier(59717) == 3)
 				&& midgard::album_tier(4480) == 3 && midgard::album_tier(4590) == 3 && midgard::album_tier(4547) == 1;   // selada e caveira com selo; sem selo fica normal
 			ie("95 set 4001 x=ct.3");
