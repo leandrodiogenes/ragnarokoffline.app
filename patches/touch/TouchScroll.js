@@ -1,7 +1,7 @@
 /**
- * UI/TouchScroll.js (épico Toque #399)
+ * UI/TouchScroll.js (épico Toque #399; caneta #1710)
  *
- * Rolar com o dedo uma div que não tem rolagem nativa. A barra de rolagem do jogo
+ * Rolar com o dedo ou a caneta uma div que não tem rolagem nativa. A barra de rolagem do jogo
  * (UI/Scrollbar.js) põe `overflow-y: hidden` em toda div que rola e só trata a roda do
  * mouse; sem isto, nenhuma lista rola com o dedo. O log do chat usa o mesmo helper.
  *
@@ -50,7 +50,7 @@ function attach(element, { onScroll } = {}) {
 	let drag = null;
 
 	element.addEventListener('pointerdown', event => {
-		if (event.pointerType !== 'touch' || event._roTouchScroll || !canScroll(element)) {
+		if (event.pointerType === 'mouse' || event._roTouchScroll || !canScroll(element)) {
 			return;
 		}
 		event._roTouchScroll = element; // a lista de dentro já pegou este toque
@@ -68,6 +68,10 @@ function attach(element, { onScroll } = {}) {
 		if (!drag || event.pointerId !== drag.id) {
 			return;
 		}
+		if (event.buttons === 0) {
+			drag = null; // caneta: soltou fora da lista e agora só paira (o ponteiro é o mesmo)
+			return;
+		}
 		if (window._OBJ_DRAG_) {
 			drag = null; // virou arraste de item
 			return;
@@ -75,6 +79,10 @@ function attach(element, { onScroll } = {}) {
 		const dy = event.clientY - drag.y;
 		if (!drag.moved && Math.abs(dy) < MOVE_PX) {
 			return;
+		}
+		if (!drag.moved && event.pointerType === 'pen') {
+			// O dedo já fica preso onde encostou; a caneta não: sem isto a rolagem para ao sair da lista.
+			try { element.setPointerCapture(drag.id); } catch { /* ponteiro sintético ou já solto */ }
 		}
 		drag.moved = true;
 		element.scrollTop = drag.top - dy / drag.scale;

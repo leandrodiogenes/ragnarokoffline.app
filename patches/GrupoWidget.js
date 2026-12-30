@@ -544,10 +544,10 @@ widget.init = function () {
 		const m = e.target.closest('.gw-m');
 		if (m && !m.classList.contains('me') && !m.classList.contains('dead') && !m.classList.contains('falta')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
 	});
-	// toque (monitor touch): não há hover; o cabeçalho acende por 4 s
+	// toque e caneta: não há hover; o cabeçalho acende por 4 s
 	let toque = 0;
 	r.addEventListener('pointerdown', e => {
-		if (e.pointerType !== 'touch') return;
+		if (e.pointerType === 'mouse') return;
 		box()?.classList.add('acesa');
 		clearTimeout(toque);
 		toque = setTimeout(() => box()?.classList.remove('acesa'), 4000);

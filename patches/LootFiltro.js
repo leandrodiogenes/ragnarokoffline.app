@@ -532,10 +532,10 @@ widget.init = function () {
 	const root = this.getRoot();
 	root.addEventListener('pointerdown', onDown, true);
 	root.addEventListener('click', onClick, true);
-	// toque: não há hover; a barra acende por 4 s
+	// toque e caneta: não há hover; a barra acende por 4 s
 	let toque = 0;
 	root.addEventListener('pointerdown', e => {
-		if (e.pointerType !== 'touch') return;
+		if (e.pointerType === 'mouse') return;
 		box()?.classList.add('acesa');
 		clearTimeout(toque);
 		toque = setTimeout(() => box()?.classList.remove('acesa'), 4000);

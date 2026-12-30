@@ -31,14 +31,15 @@ let clicks = 0;
 root.addEventListener('click', () => clicks++);
 
 let pid = 10;
-function drag(target, dy, { steps = 6, click = true } = {}) {
+function drag(target, dy, { steps = 6, click = true, type: pointerType = 'touch', up = true } = {}) {
 	const id = ++pid;
 	const r = target.getBoundingClientRect();
 	const x = r.left + 20, y = r.top + 10;
-	const fire = (type, cy) => target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true, composed: true }));
+	const fire = (type, cy, buttons = 1) => target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType, buttons, clientX: x, clientY: cy, bubbles: true, composed: true }));
 	fire('pointerdown', y);
 	for (let i = 1; i <= steps; i++) fire('pointermove', y + (dy * i) / steps);
-	fire('pointerup', y + dy);
+	if (!up) return cy => fire('pointermove', y + cy, 0);   // soltou fora da lista: devolve o "pairar" (sem botão)
+	fire('pointerup', y + dy, 0);
 	if (click) target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
 }
 function ownsAt(target) {
@@ -74,6 +75,17 @@ window.runTouchTests = () => {
 
 	reset(); window._OBJ_DRAG_ = { x: 1 }; drag(rowIn(outer), -60);
 	ok('arrastando item não rola', outer.scrollTop === 0, `top=${outer.scrollTop}`);
+
+	// caneta (#1710): rola como o dedo, e pairar sem encostar não rola
+	reset(); drag(rowIn(outer), -60, { type: 'pen' });
+	ok('caneta: arrastar 60 px rola a lista', outer.scrollTop === 60, `top=${outer.scrollTop}`);
+	ok('caneta: soltar depois de rolar não clica', clicks === 0, `clicks=${clicks}`);
+	reset(); drag(rowIn(outer), -5, { type: 'pen' });
+	ok('caneta: toque de 5 px é clique', outer.scrollTop === 0 && clicks === 1, `top=${outer.scrollTop} clicks=${clicks}`);
+	reset(); const pairar = drag(rowIn(outer), -40, { type: 'pen', up: false }); pairar(-90); pairar(-120);
+	ok('caneta: solta fora da lista, pairar não rola', outer.scrollTop === 40, `top=${outer.scrollTop}`);
+	reset(); drag(rowIn(outer), -60, { type: 'mouse' });
+	ok('mouse: arrastar não rola', outer.scrollTop === 0, `top=${outer.scrollTop}`);
 
 	reset();
 	ok('owns: toque em lista que rola', ownsAt(rowIn(outer)) === true);
