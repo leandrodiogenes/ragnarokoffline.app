@@ -24,7 +24,7 @@
  * (Enter escolhe a primeira que sobrou); `max` limita a altura em px. Use para listas longas (itens, páginas, mapas).
  * Fica num host próprio no <body> (fixed, acima de tudo, como o ItemTooltip),
  * engole os eventos de mouse (o jogo não anda ao clicar no menu) e fecha com
- * clique fora, Esc, roda do mouse ou perda de foco.
+ * clique ou toque fora, Esc, roda do mouse ou perda de foco. Funciona com dedo e caneta (`data-ui-touch` no host, #1709).
  *
  * Instalado por scripts/mochila/item_menu.py.
  * (Não confundir com o `ContextMenu` NATIVO do roBrowser — menu de jogador/grupo/chat.)
@@ -75,6 +75,7 @@ function ensureHost() {
 	if (host?.isConnected) return;
 	host = document.createElement('div');
 	host.id = 'PopupMenuHost';
+	host.setAttribute('data-ui-touch', '');   // dedo e caneta: sem isto o Mobile.js trata o toque como clique no chão e cancela o clique na opção (#1709)
 	host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483100';
 	shadow = host.attachShadow({ mode: 'open' });
 	const style = document.createElement('style');
@@ -243,6 +244,7 @@ export function open(x, y, entries, options = {}) {
 	onCloseCb = options.onClose || null;
 	globalThis.__itemTooltip?.hide?.();
 	window.addEventListener('mousedown', outside, true);
+	window.addEventListener('touchstart', outside, { capture: true, passive: true });   // no mapa o toque não vira mousedown (#1709)
 	window.addEventListener('contextmenu', outside, true);
 	window.addEventListener('keydown', onKey, true);
 	window.addEventListener('wheel', onWheel, true);
@@ -255,6 +257,7 @@ export function close() {
 	closeFrom(0);
 	globalThis.__itemTooltip?.hide?.();
 	window.removeEventListener('mousedown', outside, true);
+	window.removeEventListener('touchstart', outside, true);
 	window.removeEventListener('contextmenu', outside, true);
 	window.removeEventListener('keydown', onKey, true);
 	window.removeEventListener('wheel', onWheel, true);
