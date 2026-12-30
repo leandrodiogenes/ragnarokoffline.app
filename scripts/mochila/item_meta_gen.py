@@ -282,6 +282,7 @@ data = {
     "mapid": {k[6:]: v for k, v in env.items() if k.startswith("MAPID_") and not k.endswith("MASK") and k != "MAPID_ALL"},
     "jobs": {str(k): v for k, v in sorted(JOBS.items())},
     "types": TYPES, "subtypes": subtypes, "loc": locs, "sets": sets, "i": out, "fx": fx, "vw": vw,
+    "fp": sorted(v for k, v in HAT.items() if k.startswith("FOOTPRINT_EF_")),  # efeitos que são pegadas (#1719)
 }
 OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
 print(f"{len(out)} itens, {len(sets)} conjuntos de classe, {len(JOBS)} classes, {len(fx)} com efeito de chapéu, {len(vw)} com View -> {OUT} ({OUT.stat().st_size // 1024} KB)")

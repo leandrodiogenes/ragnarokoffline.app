@@ -18,6 +18,7 @@
  *   ItemMeta.classFits(item, quem, futuro)   // a classe e o sexo dele usam o item? sem olhar o nível; futuro = também as classes que ele pode virar
  *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
  *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
+ *   ItemMeta.isFootprint(fx)       // esse efeito é uma pegada? (#1719)
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
  *   ItemMeta.view(item)            // View do item_db (visual que o servidor manda: chapéu, capa, escudo) ou 0 (#913)
  *                                  // (com a correção do editor de itens por cima, #929; baseView = sem ela)
@@ -398,6 +399,10 @@ export function hatEffect(item) {
 	return (META.fx && META.fx[String(idOf(item))]) || 0;
 }
 
+/** Esse efeito é uma pegada (FOOTPRINT_EF_*)? Aparece no chão, ao andar (#1719). */
+const PRINTS = new Set(META.fp || []);
+export const isFootprint = fx => PRINTS.has(Number(fx));
+
 /** View do item_db: o visual que o servidor manda para chapéu, capa e escudo (`id->look`), ou 0. Prefira ao ClassNum do
  *  itemInfo do client, que falta ou difere em parte dos costumes novos (ex.: 480288, ClassNum 0 e View 164; #913). */
 export function view(item) {
@@ -482,7 +487,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, playerOf, classFits, isEquip, jobCanEquip, jobIndexOf,
+	get, known, ids, setLiveId, hatEffect, isFootprint, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, playerOf, classFits, isEquip, jobCanEquip, jobIndexOf,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

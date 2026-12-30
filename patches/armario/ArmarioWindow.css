@@ -49,6 +49,11 @@ canvas { display: block; image-rendering: pixelated; }
 	flex: none; height: 42px; display: grid; grid-template-columns: 18px 32px minmax(0, 1fr) 22px 28px 28px; gap: 6px; align-items: center; padding: 0 6px 0 2px;
 	border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); cursor: pointer;
 }
+/* Efeito e pegada: dois lugares fixos, fora da pilha */
+.am-two { flex: none; padding: 0 6px 6px; display: grid; gap: 4px; }
+.am-two .am-mark { padding: 0 2px; }
+.am-two .am-layer { grid-template-columns: 32px minmax(0, 1fr) 28px 28px; padding-left: 20px; }
+.am-ico canvas { width: 30px; height: 30px; }
 .am-layer:hover { background: var(--ui-tile-h); }
 .am-layer.on { border-color: var(--ui-ac); background: var(--ui-sel); }
 .am-layer.drag { opacity: .4; }
@@ -73,7 +78,7 @@ canvas { display: block; image-rendering: pixelated; }
 .am-bar { display: flex; gap: 8px; align-items: center; flex: none; }
 .am-bar .ui-search { flex: 1; min-width: 0; }
 .am-bar .ui-switch, .am-bar .ui-btn { white-space: nowrap; flex: none; }
-.am-seg button { width: calc(var(--ui-fs) * 6.4); padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.am-seg button { width: calc(var(--ui-fs) * 5.7); padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .am-seg button .c { opacity: .7; margin-left: 4px; }
 .am-seg button { position: relative; }
 .am-seg button.new::after { content: ""; position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-bg); }
@@ -99,6 +104,9 @@ canvas { display: block; image-rendering: pixelated; }
 .am-card.miss canvas { opacity: .5; filter: grayscale(1); }
 .am-card.miss.sel canvas, .am-card.miss:hover canvas { opacity: 1; filter: none; }
 .am-card.miss .nm { color: var(--ui-tx-3); }
+.am-card.miss.fx canvas { opacity: .8; filter: none; } /* em cinza, a estrela vermelha e a azul ficam iguais */
+.am-card.miss.fx .nm { color: var(--ui-tx-2); }
+.am-fxm { position: absolute; right: 5px; top: 88px; pointer-events: none; }
 .am-card .mk { position: absolute; left: 5px; top: 5px; pointer-events: none; }
 .am-card .mk:empty { visibility: hidden; }
 .am-heart { position: absolute; right: 3px; top: 3px; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-tx-3); font-size: 16px; line-height: 1; cursor: pointer; }

@@ -92,8 +92,10 @@ bool run(const std::string& sql) {
 	Sql_ShowDebug(mmysql_handle);
 	return false;
 }
-/// Aparece na cabeça ou na capa.
+/// Aparece na cabeça ou na capa, ou é uma carta de efeito ou pegada (#1719).
 bool veste(uint32 id) {
+	if (armario_carta(id))
+		return true;
 	const std::shared_ptr<item_data> d = item_db.find(id);
 	constexpr uint32 LUGARES = EQP_HEAD_TOP | EQP_HEAD_MID | EQP_HEAD_LOW | EQP_GARMENT | EQP_COSTUME_HEAD_TOP | EQP_COSTUME_HEAD_MID | EQP_COSTUME_HEAD_LOW | EQP_COSTUME_GARMENT;
 	return d != nullptr && d->type == IT_ARMOR && (d->equip & LUGARES) != 0;
@@ -157,6 +159,21 @@ void semear_lendarios() {
 		return;
 	g_visuais.insert(list.begin(), list.end());
 	set_config_int(MODULE, "lendarios", 1, MODULE);
+}
+
+/// Efeitos e pegadas (#1719): entram uma vez só; depois a lista é do admin.
+void semear_efeitos() {
+	if (config_int(MODULE, "efeitos", 0) != 0)
+		return;
+	std::map<uint32, s_visual> list;
+	for (const auto& [id, raro] : SEED_EFEITOS)
+		if (g_visuais.count(id) == 0 && veste(id))
+			list[id] = { raro, true };
+	if (!save(list, MODULE))
+		return;
+	g_visuais.insert(list.begin(), list.end());
+	set_config_int(MODULE, "efeitos", 1, MODULE);
+	ShowStatus("Midgard: tecelao: %u efeitos e pegadas na lista.\n", static_cast<uint32>(list.size()));
 }
 
 const s_fio* fio_of(uint32 id) {
@@ -537,6 +554,7 @@ void tecelao_init() {
 	load();
 	semear();
 	semear_lendarios();
+	semear_efeitos();
 	aplica_chance();
 	npcedit_garante(MODULE, "Mestre Tecelão", JT_4_F_CHNDRESS1, "Traga os fios certos, e eu faço o resto. Que visual vai ser?");
 }

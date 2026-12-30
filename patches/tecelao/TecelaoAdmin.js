@@ -7,7 +7,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
 import Banco, { WHY } from 'UI/Components/BancoWindow/Banco.js';
-import { animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, lido, palco, slot, tile, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import { animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, lido, maisDoItem, palco, slot, tile, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
@@ -21,8 +22,8 @@ const win = new GUIComponent('TecelaoAdmin', base + css);
 win.render = () => html;
 const prefs = Preferences.get('TecelaoAdmin', { x: 280, y: 100, w: 0, h: 0, max: false, group: 'raro' }, 1.0);
 prefs.group ??= 'raro';   // preferência salva antes de existir
-const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Capa'];
-const S = { a: 'sug', q: '', lug: '', why: '', iq: '', ir: '', on: 0, sel: new Set() };
+const LUGAR = Armario.PLACES.map(p => p.name);
+const S = { a: 'sug', q: '', lug: '', why: '', iq: '', ir: '', on: 0, sel: new Set(), rar: new Map() };   // rar: raridade escolhida à mão nas sugestões, id -> 0 a 2
 let busy = false, all = null, list = [], resizer = null, maxer = null, slist = null, ilist = null;
 
 const root = () => win.getRoot();
@@ -34,8 +35,11 @@ const plural = (n, um, mais) => `${fmt(n)} ${n === 1 ? um : mais}`;
 const code = id => Banco.why(id)?.code || 'none';
 const motivo = id => (code(id) === 'none' ? 'Nada no servidor entrega' : WHY[code(id)]?.[0] || Banco.line(id).filter(Boolean).join(', '));
 const lugarDe = id => Armario.look(id)?.p ?? 0;
-/** Visual que só vinha de quest, NPC, evento ou instância entra como comum; o que nada entregava, como raro. */
-const entraRaro = id => !['quest', 'npc', 'event', 'inst'].includes(code(id));
+/** Visual que só vinha de quest, NPC, evento ou instância entra como comum; o que nada entregava, como raro. Efeito é raro e pegada, comum (#1719). */
+const entraRaro = id => Armario.isFx(lugarDe(id)) ? lugarDe(id) === Armario.EFFECT : !['quest', 'npc', 'event', 'inst'].includes(code(id));
+/** Com que raridade a sugestão entra: a escolhida à mão ou a sugerida. */
+const raroDe = id => S.rar.get(id) ?? +entraRaro(id);
+const poeRaro = (ids, r) => { for (const id of ids) if (r === +entraRaro(id)) S.rar.delete(id); else S.rar.set(id, r); slist.sync(); acoes(); detalhe(); };
 const nao = id => Banco.mark(id) === 2;
 
 // ---------------------------------------------------------------- sugestões
@@ -43,11 +47,11 @@ const nao = id => Banco.mark(id) === 2;
 function build() {
 	all = [];
 	if (!Banco.ready() || !Armario.visuals) return;
-	const done = new Set([...T.visuais.keys()].map(id => Armario.look(id)?.key));
+	const done = new Set([...T.visuais.keys()].flatMap(id => Armario.looks(id).map(l => l.key))), used = new Set();   // item com desenho e efeito está em dois visuais: na lista, uma vez só
 	for (const l of Armario.visuals.values()) {
 		if (Armario.data?.have.has(l.key) || done.has(l.key) || l.ids.some(id => Banco.state(id) === 0)) continue;
 		const id = [...l.ids].sort((a, b) => a - b).find(x => !Banco.created(x) || Banco.editState(x) === 1);
-		if (id) all.push(id);
+		if (id && !used.has(id)) { used.add(id); all.push(id); }
 	}
 	all.sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
 }
@@ -57,7 +61,7 @@ function drawSug(keep = false) {
 	list = all.filter(id => !nao(id) && (!q || fold(T.nome(id)).includes(q) || String(id) === q) && (S.lug === '' || lugarDe(id) === +S.lug) && (!S.why || code(id) === S.why));
 	if (!list.includes(S.on)) S.on = list[0] || 0;
 	const de = (keys, of, title) => keys.map(k => ({ key: `${prefs.group}${k}`, title: title(k), items: list.filter(id => of(id) === k) }));
-	slist.set(list, keep, prefs.group === 'raro' ? de([0, 1], id => +entraRaro(id), k => (k ? 'Entram como raros: nada no servidor entrega' : 'Entram como comuns: quest, NPC, evento ou instância')) : prefs.group === 'lug' ? de([0, 1, 2, 3], lugarDe, k => LUGAR[k]) : null);
+	slist.set(list, keep, prefs.group === 'raro' ? de([0, 1], id => +entraRaro(id), k => (k ? 'Sugeridos como raros: nada no servidor entrega, e os efeitos' : 'Sugeridos como comuns: quest, NPC, evento ou instância, e as pegadas')) : prefs.group === 'lug' ? de(LUGAR.map((_l, n) => n), lugarDe, k => LUGAR[k]) : null);
 	acoes();
 	detalhe();
 }
@@ -66,19 +70,22 @@ function acoes() {
 	$('.ta-n').textContent = n ? plural(n, 'marcado', 'marcados') : 'Nada marcado';
 	$('.ta-inc').disabled = $('.ta-nao').disabled = !n || busy;
 	$('.ta-todos').disabled = !list.length;
+	const rs = new Set([...S.sel].map(raroDe)), sel = $('[data-f="rar"]');
+	sel.disabled = !n || busy;
+	sel.value = !n ? '' : rs.size > 1 ? 'v' : String([...rs][0]);
 	$('.ta-volta').disabled = !hid;
 	$('.ta-volta').title = hid ? `${plural(hid, 'visual escondido', 'visuais escondidos')}: tira a marca Não quero` : 'Nenhum visual escondido';
 }
 function detalhe() {
 	const box = $('.ta-det'), id = S.on;
 	if (!id) { box.innerHTML = `<div class="ui-panel fe-scroll">${vazio('Escolha um visual.')}</div>`; return; }
-	const raro = entraRaro(id);
-	box.innerHTML = `<div class="fe-rh">${slot(id)}<span><b class="cut">${esc(T.nome(id))}</b><small>${LUGAR[lugarDe(id)]} · #${id}</small></span><span class="ui-tag fx ${raro ? 'apelao' : 'visual'}">${raro ? 'Raro' : 'Comum'}</span></div>
+	const raro = raroDe(id);
+	box.innerHTML = `<div class="fe-rh">${slot(id)}<span><b class="cut">${esc(T.nome(id))}</b><small>${LUGAR[lugarDe(id)]} · #${id}</small></span></div>
 		<div class="fe-look" style="height:200px">${palco(300, 190)}</div>
-		<div class="kv"><span>Por que não vem</span><b class="cut" title="${esc(motivo(id))}">${esc(motivo(id))}</b><span>Entra como</span><b>${raro ? `Raro: ${T.v('raro')} tecidos` : `Comum: ${T.v('comum')} tecidos`}</b></div>
+		<div class="kv"><span>Por que não vem</span><b class="cut" title="${esc(motivo(id))}">${esc(motivo(id))}</b><span>Entra como</span><span class="ui-seg">${T.RARO.map((t, r) => `<button data-rar="${r}" class="${r === raro ? 'on' : ''}" ${r === +entraRaro(id) ? 'title="A raridade sugerida"' : ''}>${t}</button>`).join('')}</span></div>
 		<div class="ui-panel fe-scroll">${T.pede(id, raro).map(([m, n]) => ing(m, n, { nome: T.nome(m), onde: T.origem(m), have: false })).join('')}</div>`;
 	fillSlots(box);
-	gira(box.querySelector('.fe-look'), id);
+	gira(box.querySelector('.fe-look'), id, { play: true });
 }
 
 // ---------------------------------------------------------------- na lista e regras
@@ -92,7 +99,7 @@ function rowInc(id) {
 	return el;
 }
 function drawInc(keep = true) {
-	const q = fold(S.iq.trim()), l = [...T.visuais.values()].filter(p => (S.ir === '' || +p.raro === +S.ir) && (!q || fold(T.nome(p.id)).includes(q) || String(p.id) === q)).map(p => p.id).sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
+	const q = fold(S.iq.trim()), l = [...T.visuais.values()].filter(p => (S.ir === '' || (S.ir === 'off' ? !p.on : +p.raro === +S.ir)) && (!q || fold(T.nome(p.id)).includes(q) || String(p.id) === q)).map(p => p.id).sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
 	ilist.set(l, keep);
 	$('.ta-in').textContent = plural(l.length, 'visual', 'visuais');
 }
@@ -130,11 +137,28 @@ async function send(lines, done) {
 	draw();
 }
 const lotes = (ids, n = 1500) => { const out = []; for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n).join(',')); return out; };
-async function incluir() {
-	const l = [...S.sel];
-	if (l.length > 60 && !await UiTheme.winConfirm(win, { title: `Incluir ${fmt(l.length)} visuais?`, text: 'Todos já aparecem para os jogadores.', ok: 'Incluir' })) return;
-	S.sel.clear();
-	await send([0, 1].flatMap(r => lotes(l.filter(id => +entraRaro(id) === r)).map(x => `incluir ${r} ${x}`)), `${plural(l.length, 'incluído', 'incluídos')}. Já aparece no Tecelão.`);
+/** Põe as sugestões na lista. `raro` = a mesma raridade para todas; sem ele, a de cada uma. */
+async function incluir(l = [...S.sel], raro = null) {
+	const por = [0, 1, 2].map(r => l.filter(id => (raro ?? raroDe(id)) === r)), conta = por.map((x, r) => x.length && plural(x.length, ['comum', 'raro', 'lendário'][r], ['comuns', 'raros', 'lendários'][r])).filter(Boolean).join(', ');
+	if (l.length > 60 && !await UiTheme.winConfirm(win, { title: `Incluir ${fmt(l.length)} visuais?`, text: `${conta}. Todos já aparecem para os jogadores.`, ok: 'Incluir' })) return;
+	await send(por.flatMap((x, r) => lotes(x).map(ids => `incluir ${r} ${ids}`)), `Incluído: ${conta}. Já aparece no Tecelão.`);
+	for (const id of l) if (T.visuais.has(id)) { S.sel.delete(id); S.rar.delete(id); }
+	draw();
+}
+/** Clique direito numa sugestão: vale para ela ou, se ela está entre os marcados, para todos eles. */
+function menuSug(event, id) {
+	event.preventDefault();
+	if (busy) return;
+	const l = S.sel.has(id) && S.sel.size > 1 ? [...S.sel] : [id], um = l.length === 1;
+	if (um) { S.on = id; slist.sync(); detalhe(); }
+	PopupMenu.open(event.clientX, event.clientY, [
+		{ title: um ? T.nome(id) : plural(l.length, 'marcado', 'marcados') },
+		...T.RARO.map((t, r) => ({ label: `Incluir como ${t.toLowerCase()}`, icon: '+', note: !um ? '' : r === +entraRaro(id) ? `${T.pedeTxt(id, r)} · sugerido` : T.pedeTxt(id, r), action: () => incluir(l, r) })),
+		'-',
+		um && { label: S.sel.has(id) ? 'Desmarcar' : 'Marcar', icon: '✓', action: () => { if (!S.sel.delete(id)) S.sel.add(id); slist.sync(); acoes(); } },
+		{ label: 'Não quero', icon: '–', hint: 'Some das sugestões; Trazer de volta desfaz', action: () => marca(l, 2, `${plural(l.length, 'sugestão escondida', 'sugestões escondidas')}.`) },
+		...(um ? maisDoItem(id) : []),
+	], { wide: true });
 }
 async function marca(ids, v, done) {
 	try { await Banco.setMark(ids, v); S.sel.clear(); say(done); } catch (e) { say(e.message, 'bad'); }
@@ -172,6 +196,7 @@ function onClick(event) {
 	else if (!T.cat || busy) return;
 	else if (t('.ta-todos')) { const every = list.every(k => S.sel.has(k)); S.sel = new Set(every ? [] : list); slist.sync(); acoes(); }
 	else if (t('.ta-inc')) incluir();
+	else if ((x = t('[data-rar]'))) poeRaro([S.on], +x.dataset.rar);
 	else if (t('.ta-nao')) marca([...S.sel], 2, `${plural(S.sel.size, 'sugestão escondida', 'sugestões escondidas')}.`);
 	else if (t('.ta-volta')) trazer();
 	else if ((x = t('.ta-list [data-id]'))) { const k = +x.dataset.id; if (t('[data-ck]')) { if (S.sel.has(k)) S.sel.delete(k); else S.sel.add(k); acoes(); } else { S.on = k; detalhe(); } slist.sync(); }
@@ -183,6 +208,7 @@ function onChange(event) {
 	const n = event.target, f = n.dataset.f, m = n.dataset.m;
 	if (f === 'lug' || f === 'why') { S[f] = n.value; if (T.cat) drawSug(); }
 	else if (f === 'group') { prefs.group = n.value; prefs.save?.(); if (T.cat) drawSug(); }
+	else if (f === 'rar') { if (n.value in T.RARO) poeRaro([...S.sel], +n.value); else acoes(); }
 	else if (f === 'ir') { S.ir = n.value; if (T.cat) drawInc(false); }
 	else if (!T.cat) return;
 	else if (m) { const id = +n.closest('[data-x]').dataset.x, v = n.type === 'checkbox' ? +n.checked : +n.value; send([`muda ${m} ${v} ${id}`], m === 'raro' ? 'Receita trocada.' : v ? 'Ligado.' : 'Desligado: some da janela do jogador.'); }
@@ -194,7 +220,9 @@ win.init = function () {
 	this.draggable('.ta-title');
 	f('lug').innerHTML = opt('', 'Todo lugar') + LUGAR.map((l, n) => opt(n, l)).join('');
 	f('why').innerHTML = opt('', 'Todo motivo') + ['quest', 'npc', 'inst', 'event', 'none'].map(k => opt(k, WHY[k][0])).join('');
-	slist = VirtualList.attach(r.querySelector('.ta-list'), { h: 118, w: 98, empty: 'Nada aqui com esses filtros.', settle: desenha, make: id => tile(id, '<span class="ck" data-ck>✓</span>'), sync: (el, id) => { el.classList.toggle('on', id === S.on); el.classList.toggle('sel', S.sel.has(id)); } });
+	slist = VirtualList.attach(r.querySelector('.ta-list'), { h: 118, w: 98, folga: 6, firme: true, empty: 'Nada aqui com esses filtros.', settle: desenha, make: id => tile(id, '<span class="ck" data-ck>✓</span><span class="ui-tag fx ta-rar"></span>'),
+		sync: (el, id) => { el.classList.toggle('on', id === S.on); el.classList.toggle('sel', S.sel.has(id)); const r = S.rar.get(id), tag = el.querySelector('.ta-rar'); tag.className = `ui-tag fx ta-rar ${['visual', 'apelao', 'lendario'][r] || ''}`; tag.textContent = T.RARO[r] || ''; } });
+	r.querySelector('.ta-list').addEventListener('contextmenu', event => { const x = event.target.closest('[data-id]'); if (x && T.cat) menuSug(event, +x.dataset.id); });
 	animaNoHover(r.querySelector('.ta-list'));
 	f('group').value = prefs.group;
 	ilist = VirtualList.attach(r.querySelector('.ta-ilist'), { h: 44, make: rowInc, empty: 'Nenhum visual com esses filtros.' });

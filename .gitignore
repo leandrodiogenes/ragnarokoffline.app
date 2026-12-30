@@ -87,3 +87,4 @@ __pycache__/
 scripts/carta-harness/dist
 scripts/carta-harness/dados
 scripts/viagem-harness/dist
+scripts/armario-harness/dist-fx

@@ -131,7 +131,7 @@ function drawSets() {
 let lookNow = '';
 function drawLook(ids) {
 	const parts = {}, first = ids.find(id => F.info(id).vis);
-	for (const id of ids) { const l = Armario.look(id); if (l) parts[Armario.PLACES[l.p].part] = l.v; }
+	for (const id of ids) { const l = Armario.look(id); if (l && !Armario.isFx(l.p)) parts[Armario.PLACES[l.p].part] = l.v; }
 	const e = Session.Entity, c = classe(), job = c >= 0 ? JOBS[c] : Number(e?.job) || 0, key = `${job}.${JSON.stringify(parts)}`, caixa = $('.fe-look');
 	$('.fe-look small').textContent = first ? 'como fica' : 'sem visual';
 	if (key === lookNow) return;

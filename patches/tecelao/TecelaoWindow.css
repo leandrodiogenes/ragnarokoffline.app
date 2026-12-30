@@ -11,7 +11,6 @@
 .c2 { --c: var(--ui-info); }
 .c4 { --c: linear-gradient(135deg, var(--ui-gold) 48%, var(--ui-tx-3) 52%); }
 .c3 { --c: conic-gradient(var(--ui-gold) 33%, var(--ui-trait) 0 66%, var(--ui-info) 0); }
-.te-dot { position: absolute; left: 4px; bottom: 21px; width: 11px; height: 11px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--ui-tile); }
 .te-sec { flex: none; margin: 2px 0 0; font-size: var(--ui-fs); font-weight: 600; color: var(--ui-sec-tx, var(--ui-tx-2)); }
 .te-tecs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .tc { border: 1px solid var(--ui-line); border-top: 3px solid var(--c); border-radius: 8px; background: var(--ui-tile); padding: 10px; cursor: pointer; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }

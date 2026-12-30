@@ -5,9 +5,12 @@
 .fe-bar .ui-select { width: 170px; }
 .ta-act { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
 .ta-act .n { width: 110px; }
+.ta-act .ui-select { width: 150px; flex: none; }
+.ui-tag.ta-rar { position: absolute; right: 3px; top: 3px; width: 64px; padding: 0; }
+.ta-rar:empty { visibility: hidden; }
 .ta-in { width: 160px; text-align: right; }
 .r-inc { grid-template-columns: 34px minmax(0, 1.4fr) 120px minmax(0, 1fr) 118px 44px 70px; cursor: default; }
-.kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; flex: none; }
+.kv { align-items: center; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; flex: none; }
 .kv > span:nth-child(odd) { color: var(--ui-tx-3); }
 .ta-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; }
 .ta-cards .ui-num input { width: 74px; }

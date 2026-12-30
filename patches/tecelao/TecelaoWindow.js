@@ -10,7 +10,8 @@ import Preferences from 'Core/Preferences.js';
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
 import Banco from 'UI/Components/BancoWindow/Banco.js';
 import OficioKit from 'UI/Components/CraftKit/OficioKit.js';
-import { DUST, ZENY, animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, linhaNivel, palco, quanto, slot, tile, xpDe, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import { DUST, ZENY, animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, linhaNivel, maisDoItem, palco, quanto, slot, tile, xpDe, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
@@ -41,7 +42,7 @@ T.prefs.kafra = prefs.kafra;
 const S = { q: '', lug: '', tec: '', vis: 0, t: 0, n: 1, de: 0, para: 0, tn: 1, df: new Set(), pano: 0 };
 let keepOpen = false, busy = false, failed = '', resizer = null, maxer = null, guide = null, keyControl = null, vlist = null;
 
-const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Capa'];
+const LUGAR = Armario.PLACES.map(p => p.name);
 const root = () => win.getRoot();
 const $ = s => root().querySelector(s);
 const $$ = s => [...root().querySelectorAll(s)];
@@ -50,8 +51,8 @@ const setHTML = (box, text) => { const top = box.scrollTop; box.innerHTML = text
 const vazio = t => `<div class="ui-empty">${t}</div>`;
 const linha = ([m, n]) => ing(m, n, { nome: T.nome(m), tem: T.have(m), onde: T.origem(m) });
 const raro = id => T.visuais.get(id)?.raro || 0;   // 0 comum, 1 raro, 2 lendário
-const RARO = ['Comum', 'Raro', 'Lendário'], RARO_CLS = ['visual', 'apelao', 'lendario'], corDe = id => [T.tecDe(id), 3, 4][raro(id)], pedeTxt = id => [`${T.v('comum')} ${T.nome(T.tecidos[T.tecDe(id)])}`, 'os três tecidos', `${T.v('lend')} ${T.nome(T.tecidos[3])}`][raro(id)];
-const etiqueta = id => `<span class="ui-tag fx ${RARO_CLS[raro(id)]}">${RARO[raro(id)]}</span>`;
+const RARO_CLS = ['visual', 'apelao', 'lendario'], corDe = id => [T.tecDe(id), 3, 4][raro(id)];
+const etiqueta = id => `<span class="ui-tag fx ${RARO_CLS[raro(id)]}">${T.RARO[raro(id)]}</span>`;
 const lugarDe = id => Armario.look(id)?.p ?? 0;
 const MK = [['·', 'Falta tecido'], ['!', 'Dá para fazer'], ['✓', 'Já está no Armário']];
 
@@ -65,16 +66,24 @@ function painel() {
 		<div class="fe-look" style="height:200px">${palco(300, 190)}</div>
 		<div class="fe-src"><span class="cut"><b>Do zero:</b> ${fmt(a)} mortes do monstro certo</span><span class="cut">${horas(a)} h de caça, ou ${horas(a / 3)} h com gum</span></div>
 		<div class="ui-panel fe-scroll">${m.map(linha).join('')}</div>
-		<div class="fe-why">${esc(why) || (ja ? 'Fazer de novo dá só o item.' : 'Tudo pronto. Nunca falha.')}</div>
+		<div class="fe-why">${esc(why) || (ja ? 'Fazer de novo dá só o item.' : Armario.isFx(lugarDe(id)) ? 'Tudo pronto. Entra no Armário, e a carta fica com você.' : 'Tudo pronto. Nunca falha.')}</div>
 		<div class="fe-acts"><button class="ui-btn pri" data-make="${id}" ${why || busy ? 'disabled' : ''}>Fazer</button><button class="ui-btn ${goal ? 'on' : ''}" data-goal="${id}">${goal ? 'Na meta ✓' : 'Pôr na meta'}</button></div>`);
 	gira(box.querySelector('.fe-look'), id);
 }
+const FX_GRUPO = { [Armario.EFFECT]: 'efeito', [Armario.PRINT]: 'pegada' };
+const CUSTO = ['Comuns: pedem um tecido só', 'Raros: pedem os três tecidos', 'Lendários: pedem o Eclipse Brocade, com fio da Dawn and Dusk'];
+/** Título do grupo de efeitos ou de pegadas: diz o que pedem enquanto todos têm a mesma raridade (o administrador pode mudar cada um). */
+function fxTitle(k, ids) {
+	const name = k === 'efeito' ? 'Efeitos' : 'Pegadas', r = raro(ids[0]), par = [['comuns, pedem um tecido só', 'raros, pedem os três tecidos', 'lendários, pedem o Eclipse Brocade'], ['comuns, pedem um tecido só', 'raras, pedem os três tecidos', 'lendárias, pedem o Eclipse Brocade']];
+	return ids.length && ids.every(id => raro(id) === r) ? `${name}: ${par[k === 'efeito' ? 0 : 1][r]}` : name;
+}
 /** Os grupos da lista: [{ key, title, items }], ou null = sem grupos. */
 function grupos(list) {
-	const bola = k => `<i class="te-bola c${k}"></i>`, de = (keys, of, title) => keys.map(k => ({ key: `${prefs.group}${k}`, title: title(k), items: list.filter(id => of(id) === k) }));
-	if (prefs.group === 'raro') return de([2, 1, 0], raro, k => ['Comuns: pedem um tecido só', 'Raros: pedem os três tecidos', 'Lendários: pedem o Eclipse Brocade, com fio da Dawn and Dusk'][k]);
-	if (prefs.group === 'tec') return de([4, 3, 0, 1, 2], corDe, k => `${bola(k)}${k === 3 ? 'Os três tecidos' : esc(T.nome(T.tecidos[k === 4 ? 3 : k]))}`);
-	return prefs.group === 'lug' ? de([0, 1, 2, 3], lugarDe, k => LUGAR[k]) : null;
+	const de = (keys, of, title) => keys.map(k => ({ key: `${prefs.group}${k}`, title: title(k), items: list.filter(id => of(id) === k) }));
+	// efeito e pegada (#1719) têm grupo próprio, qualquer que seja a raridade
+	if (prefs.group === 'raro') return de(['efeito', 'pegada', 2, 1, 0], id => FX_GRUPO[lugarDe(id)] || raro(id), k => (typeof k === 'number' ? CUSTO[k] : fxTitle(k, list.filter(id => FX_GRUPO[lugarDe(id)] === k))));
+	if (prefs.group === 'tec') return de([4, 3, 0, 1, 2], corDe, k => (k === 3 ? 'Os três tecidos' : esc(T.nome(T.tecidos[k === 4 ? 3 : k]))));
+	return prefs.group === 'lug' ? de(LUGAR.map((_l, n) => n), lugarDe, k => LUGAR[k]) : null;
 }
 function drawVis(keep = false) {
 	const q = fold(S.q.trim()), all = [...T.visuais.values()].filter(p => p.on).map(p => p.id), have = all.filter(T.tem).length;
@@ -82,7 +91,7 @@ function drawVis(keep = false) {
 		.sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
 	if (!T.visuais.get(S.vis)?.on) S.vis = list[0] || 0;
 	vlist.set(list, keep, grupos(list));
-	$('.te-vn').textContent = `Mostrando ${fmt(list.length)}. O Tecelão faz ${fmt(all.length)}: você tem ${fmt(have)} e faltam ${fmt(all.length - have)}. A cor mostra o tecido.`;
+	$('.te-vn').textContent = `Mostrando ${fmt(list.length)}. O Tecelão faz ${fmt(all.length)}: você tem ${fmt(have)} e faltam ${fmt(all.length - have)}.${T.st.admin ? ' Clique direito: raridade, desativar e tirar da lista.' : ''}`;
 	painel();
 }
 
@@ -137,7 +146,7 @@ function drawMeta() {
 	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v(f.tec === 3 ? 'bfio' : 'fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + (x.f.mobs.length ? Math.max(0, x.q - x.h) : 0), 0) * T.chanceFio();
 	const st = (t, v) => `<div class="ui-stat"><span>${t}</span><b>${v}</b></div>`;
 	$('.te-stats').innerHTML = st('Visuais na meta', fmt(meta.length)) + st('Tecidos que faltam', fmt(nt)) + st('Mortes do monstro certo', fmt(a)) + st('Horas (com gum)', `${horas(a)} (${horas(a / 3)})`) + st('Dust e zeny', `${fmt((total.get(DUST) || 0) + nt * T.v('tdust'))} e ${zen(total.get(ZENY) || 0)}`);
-	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${esc(pedeTxt(id))}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
+	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${esc(T.pedeTxt(id))}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
 	setHTML($('.te-need'), !meta.length ? vazio('Aqui aparece onde caçar, do que mais falta para o que menos falta.') : fios.sort((x, y) => (y.q - y.h) - (x.q - x.h)).map(({ f, q, h }) => `<div class="need">${slot(f.id, 'sm')}<b class="cut">${esc(T.nome(f.id))}</b><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${fmt(h)} / ${fmt(q)}</span><span class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f) || 'Dawn and Dusk')}</span><small class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f) || 'baú da vitória')}</small><button class="ui-btn sm" ${f.mobs.length ? `data-map="${f.mobs[0][1]}">Ver no Atlas` : 'data-dungeon="90004">Ver a dungeon'}</button></div>`).join('') || vazio('Você já tem tecido para tudo o que está na meta.'));
 }
 
@@ -227,6 +236,30 @@ async function desfiar() {
 	if (!await UiTheme.winConfirm(win, { title: `Desfiar ${fmt(ids.length)} visuais?`, text: `${ids.map(T.nome).join(', ')} saem da mochila e viram ${fmt(da)} ${pano}. O desenho continua no Armário. Não tem volta.`, ok: 'Desfiar' })) return;
 	await act(async () => { const r = await T.gastar(`desfiar ${S.pano} ${ids.join(',')}`); S.df.clear(); say(`${fmt(r.n)} ${T.nome(r.item)} na mochila.`); });
 }
+/** Clique direito num visual: o que dá para fazer com ele e, só para o administrador, a raridade e a lista (#1725). */
+function menuVisual(event, id) {
+	event.preventDefault();
+	if (busy || !T.visuais.has(id)) return;
+	S.vis = id;
+	vlist.sync();
+	painel();
+	const ft = T.falta(T.pede(id)), por = T.longe() ? 'Só dá para fazer perto do tecelão' : ft.length ? `Falta: ${ft.map(([m]) => T.nome(m)).join(', ')}` : '';
+	PopupMenu.open(event.clientX, event.clientY, [
+		{ title: T.nome(id) },
+		{ label: 'Fazer…', icon: '🧵', disabled: !!por, hint: por, action: () => fazer(id) },
+		{ label: prefs.meta.includes(id) ? 'Tirar da meta' : 'Pôr na meta', icon: '🎯', action: () => goal(id) },
+		...(T.st.admin ? ['-',
+			{ label: 'Raridade', icon: '★', note: T.RARO[raro(id)], submenu: T.menuRaro(id, raro(id), r => { const antes = raro(id); lista(`muda raro ${r} ${id}`, `${T.nome(id)} agora é ${T.RARO[r].toLowerCase()}.`, `muda raro ${antes} ${id}`); }) },
+			{ label: 'Desativar', icon: '⏸', hint: 'Some da janela de todos e continua em Administrar → Na lista', action: () => lista(`muda on 0 ${id}`, `${T.nome(id)} desativado. Fica em Administrar → Na lista.`, `muda on 1 ${id}`) },
+			{ label: 'Tirar da lista', icon: '×', danger: true, hint: 'O Tecelão deixa de fazer; volta para as Sugestões', action: () => lista(`tira ${id}`, `${T.nome(id)} saiu da lista do Tecelão.`, `incluir ${raro(id)} ${id}`) }] : []),
+		...maisDoItem(id),
+	], { wide: true });
+}
+/** Mudança na lista do Tecelão pelo clique direito: vale na hora para todos, e o aviso desfaz. */
+const lista = (linha, feito, volta) => act(async () => {
+	await T.ask(linha);
+	UiTheme.winToast(win, feito, 'ok', 0, { label: 'Desfazer', run: () => act(async () => { await T.ask(volta); say('Desfeito.'); }) });
+});
 function goal(id) {
 	const on = !prefs.meta.includes(id);
 	prefs.meta = on ? [...prefs.meta, id] : prefs.meta.filter(x => x !== id);
@@ -295,13 +328,14 @@ win.init = function () {
 	f('lug').innerHTML = '<option value="">Todo lugar</option>' + LUGAR.map((l, n) => `<option value="${n}">${l}</option>`).join('');
 	f('falta').checked = prefs.falta;
 	f('group').value = prefs.group;
-	vlist = VirtualList.attach(r.querySelector('.te-vlist'), { h: 118, w: 98, settle: desenha, sync: (el, id) => el.classList.toggle('on', id === S.vis),
+	vlist = VirtualList.attach(r.querySelector('.te-vlist'), { h: 118, w: 98, folga: 6, firme: true, settle: desenha, sync: (el, id) => el.classList.toggle('on', id === S.vis),
 		empty: () => (prefs.falta ? 'Nenhum visual falta com esses filtros.' : 'Nenhum visual com esses filtros. O administrador pode incluir mais.'),
-		make: id => { const m = T.marca(id); return tile(id, `<span class="mk m${m}" title="${MK[m][1]}">${MK[m][0]}</span><span class="te-dot c${corDe(id)}" title="${esc(pedeTxt(id))}"></span>`); } });
+		make: id => { const m = T.marca(id); return tile(id, `<span class="mk m${m}" title="${MK[m][1]}">${MK[m][0]}</span>`); } });
 	animaNoHover(r.querySelector('.te-vlist'));
 	guide = WinGuide.attach(win, { title: 'Como funciona o Tecelão', topics: () => topics(T), paint: fillSlots, go: where => { if (where.startsWith('map:')) WorldData.actions?.open?.(where.slice(4)); else { prefs.tab = where; draw(); } } });
 	r.addEventListener('click', onClick);
 	r.addEventListener('change', onChange);
+	r.querySelector('.te-vlist').addEventListener('contextmenu', event => { const x = event.target.closest('[data-id]'); if (x && T.st) menuVisual(event, +x.dataset.id); });
 	let typing = 0;
 	r.addEventListener('input', event => { if (event.target.dataset.f !== 'q') return; S.q = event.target.value; clearTimeout(typing); typing = setTimeout(() => { if (win.__active && T.st) drawVis(); }, 150); });
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') { event.stopPropagation(); if (event.key === 'Enter') event.target.blur(); } });

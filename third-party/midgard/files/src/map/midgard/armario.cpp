@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -30,8 +31,10 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
+#include "../script.hpp"
 #include "../storage.hpp"
 #include "grupo.hpp"
+#include "itemedit.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -41,7 +44,8 @@ namespace {
 
 constexpr const char* MODULE = "armario";
 constexpr int32 GM_LEVEL = 99;
-constexpr int32 LUGARES = 4, TOPO = 0, MEIO = 1, BAIXO = 2, CAPA = 3;
+constexpr int32 LUGARES = 4, TOPO = 0, MEIO = 1, BAIXO = 2, CAPA = 3;   // os que são desenho; Efeito e Pegada (#1719) vêm depois e moram no t_fx
+constexpr int32 EFEITO = 4, PEGADA = 5;
 constexpr int32 ESCONDIDO = -1;
 constexpr int32 VIEW_MAX = 32767;          // o campo do rAthena é int16
 constexpr size_t MAX_CONJ = 120, MAX_DONOS = 50, NOME64 = 160, MAX_REG = 6000, MAX_DESEJOS = 300;
@@ -53,10 +57,12 @@ constexpr const char* DO_JOGO = "2,0,1,h,b,3";    // a pilha que é igual ao des
 constexpr t_tick TIQUE = 1000, MERCADO_MS = 60000, REPETE_MS = 600000, REGRAVA_MS = 60000;
 
 using t_look = std::array<int32, LUGARES>;
-using t_visual = std::pair<int32, int32>;   // lugar, View
+using t_visual = std::pair<int32, int32>;   // lugar, View (ou o número do efeito, em Efeito e Pegada)
+using t_fx = std::array<int32, 2>;          // Efeito e Pegada: 0 = do equipamento, -1 = escondido, >0 = número do efeito
 
 struct s_char {
 	t_look look{};
+	t_fx fx{};                     // efeito e pegada (#1719)
 	std::string pilha;             // camadas (#1295); vazio = a ordem do jogo, sem nada a mais
 	uint32 conj = 0;               // conjunto em uso; 0 = escolhido à mão
 	bool sozinho = false;
@@ -64,7 +70,7 @@ struct s_char {
 	uint8 onde = 0;                // último tipo de lugar: 1 cidade, 2 caça
 	bool sujo = false, avisar = false;
 };
-struct s_conj { std::string nome; t_look look{}; std::string pilha; std::set<uint32> donos; };   // donos: vazio = da conta; senão, só estes personagens (#1307)
+struct s_conj { std::string nome; t_look look{}; std::string pilha; std::set<uint32> donos; t_fx fx{}; };   // donos: vazio = da conta; senão, só estes personagens (#1307)
 struct s_conta {
 	std::map<t_visual, uint32> tem, quer;    // visual -> item de origem (nome e ícone)
 	std::set<t_visual> novos;                // registrados que o jogador ainda não clicou na janela (#1470); sempre dentro de `tem`
@@ -81,6 +87,8 @@ std::unordered_map<uint32, s_char> g_char;      // por char_id; só quem já esc
 std::unordered_map<uint32, s_conta> g_conta;    // por conta principal
 std::unordered_map<uint32, t_look> g_eq;        // aparência do equipamento de quem está no jogo (antes do armário)
 std::unordered_map<int32, std::string> g_mostra;   // pilha que os clients têm, por block id; só quem já mostrou alguma
+std::unordered_map<int32, std::vector<int16>> g_mostra_fx;   // efeitos que os clients têm, por block id (#1719)
+std::unordered_map<uint32, t_visual> g_fx;     // efeito que cada item liga, lido do script uma vez; número 0 = nenhum
 t_tick g_mercado = 0;
 bool g_fila = false;       // alguma conta tem visual na fila (#1386)
 t_tick g_regrava = 0;      // a gravação falhou: não tenta antes disto
@@ -118,6 +126,7 @@ std::string jstr(const char* s) {
 		o += (*s == '"' || *s == '\\' || static_cast<unsigned char>(*s) < 32) ? ' ' : *s;
 	return o + "\"";
 }
+std::string fx_txt(const t_fx& f) { return S(f[0]) + "," + S(f[1]); }
 std::string look_txt(const t_look& l) { return S(l[0]) + "," + S(l[1]) + "," + S(l[2]) + "," + S(l[3]); }
 
 bool ligado() { return ready() && config_int(MODULE, "ligado", 1) != 0; }
@@ -134,7 +143,7 @@ int32 lugar_de(const item_data& d) {
 	if (d.equip & (EQP_GARMENT | EQP_COSTUME_GARMENT)) return CAPA;
 	return -1;
 }
-bool visual_de(t_itemid id, t_visual& v) {
+bool desenho_de(t_itemid id, t_visual& v) {
 	const std::shared_ptr<item_data> d = item_db.find(id);
 	const int32 p = d != nullptr ? lugar_de(*d) : -1;
 	if (p < 0)
@@ -142,6 +151,61 @@ bool visual_de(t_itemid id, t_visual& v) {
 	v = { p, static_cast<int32>(d->look) };
 	return true;
 }
+/// Pegada (FOOTPRINT_EF_*) ou efeito (HAT_EF_*)? Só o nome da constante diz; guarda a resposta.
+bool pegada(int32 fx) {
+	static std::unordered_map<int32, bool> sei;
+	const auto [it, novo] = sei.try_emplace(fx, false);
+	if (novo)
+		it->second = script_get_constant_str("FOOTPRINT_EF_", fx) != nullptr;
+	return it->second;
+}
+/// Efeito ou pegada que o item liga: o primeiro "hateffect <constante>,true" do script, como no ItemMeta.hatEffect do client (#1719).
+bool efeito_de(t_itemid id, t_visual& v) {
+	const auto [it, novo] = g_fx.try_emplace(static_cast<uint32>(id), t_visual{});
+	if (novo) {
+		const std::shared_ptr<item_data> d = item_db.find(id);
+		std::string t = d != nullptr && (d->type == IT_ARMOR || d->type == IT_WEAPON || d->type == IT_CARD) ? itemedit_scripts(static_cast<uint32>(id)) : "";
+		std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		auto pula = [&t](size_t i) { while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) ++i; return i; };
+		for (size_t i = t.find("hateffect"); i != std::string::npos; i = t.find("hateffect", i + 9)) {
+			if (i > 0 && t[i - 1] == '_')
+				continue;   // has_hateffect
+			size_t a = pula(i + 9);
+			if (a < t.size() && t[a] == '(')
+				a = pula(a + 1);
+			size_t b = a;
+			while (b < t.size() && (std::isalnum(static_cast<unsigned char>(t[b])) || t[b] == '_'))
+				++b;
+			const std::string nome = t.substr(a, b - a);
+			b = pula(b);
+			if (b >= t.size() || t[b] != ',')
+				continue;
+			b = pula(b + 1);
+			if (t.compare(b, 4, "true") != 0 && t.compare(b, 1, "1") != 0)
+				continue;
+			int64 n = 0;
+			const bool chao = nome.rfind("footprint_ef_", 0) == 0;
+			if ((!chao && nome.rfind("hat_ef_", 0) != 0) || !script_get_constant(nome.c_str(), &n) || n <= HAT_EF_MIN || n >= HAT_EF_MAX)
+				continue;
+			it->second = { chao ? PEGADA : EFEITO, static_cast<int32>(n) };
+			break;
+		}
+	}
+	v = it->second;
+	return v.second != 0;
+}
+/// Tudo o que o item registra: o desenho e o efeito.
+std::vector<t_visual> visuais_de(t_itemid id) {
+	std::vector<t_visual> out;
+	t_visual v;
+	if (desenho_de(id, v))
+		out.push_back(v);
+	if (efeito_de(id, v))
+		out.push_back(v);
+	return out;
+}
+/// O principal: o desenho ou, sem ele, o efeito.
+bool visual_de(t_itemid id, t_visual& v) { return desenho_de(id, v) || efeito_de(id, v); }
 bool com_extra(const item& it) {
 	if (it.refine > 0 || it.option[0].id != 0)
 		return true;
@@ -164,10 +228,19 @@ t_look look_de_equips(const std::vector<std::pair<t_itemid, uint32>>& equips) {
 					cobre = true;
 				}
 			t_visual v;
-			if (cobre && visual_de(id, v))
+			if (cobre && desenho_de(id, v))
 				l[v.first] = v.second;
 		}
 	return l;
+}
+
+/// Efeito e pegada do equipamento de quem está fora do jogo.
+t_fx fx_de_equips(const std::vector<std::pair<t_itemid, uint32>>& equips) {
+	t_fx f{};
+	for (const auto& [id, pos] : equips)
+		if (t_visual v; efeito_de(id, v) && f[v.first - EFEITO] == 0)
+			f[v.first - EFEITO] = v.second;
+	return f;
 }
 
 // ---------------------------------------------------------------- escolha do personagem
@@ -220,10 +293,11 @@ bool veste_do_lugar(s_char& c, uint32 conta) {
 		return false;
 	const uint32 id = c.onde == CIDADE ? c.cidade : c.caca;
 	const s_conj* k = conj_de(conta, id);
-	if (k == nullptr || (c.conj == id && c.look == k->look && c.pilha == k->pilha))
+	if (k == nullptr || (c.conj == id && c.look == k->look && c.pilha == k->pilha && c.fx == k->fx))
 		return false;
 	c.look = k->look;
 	c.pilha = k->pilha;
+	c.fx = k->fx;
 	c.conj = id;
 	c.sujo = c.avisar = true;
 	return true;
@@ -252,8 +326,8 @@ void redesenha_todos() {
 		redesenha(cid);
 }
 void grava_char(uint32 cid, s_char& c) {
-	c.sujo = !run("REPLACE INTO `midgard_armario_char` (`char_id`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`) VALUES ("
-		+ S(cid) + "," + look_txt(c.look) + ",'" + c.pilha + "'," + S(c.conj) + "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(c.onde) + ")");
+	c.sujo = !run("REPLACE INTO `midgard_armario_char` (`char_id`, `topo`, `meio`, `baixo`, `capa`, `efeito`, `pegada`, `pilha`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`) VALUES ("
+		+ S(cid) + "," + look_txt(c.look) + "," + fx_txt(c.fx) + ",'" + c.pilha + "'," + S(c.conj) + "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(c.onde) + ")");
 }
 map_session_data* com_conexao(map_session_data* sd) {
 	if (sd == nullptr || sd->fd > 0)
@@ -290,6 +364,42 @@ void mostra_pilha(map_session_data& sd, const std::string& pilha) {
 		espalha_pilha(sd, pilha);
 }
 
+// ---------------------------------------------------------------- efeito e pegada (#1719)
+/// O que aparece: o do equipamento (a lista do rAthena, que os scripts ligam e desligam), menos o que a escolha tapa, mais o escolhido.
+std::vector<int16> efeitos(const map_session_data& sd, const std::vector<int16>& veste) {
+	const auto it = g_char.find(sd.status.char_id);
+	if (it == g_char.end() || it->second.fx == t_fx{} || !ligado() || (sd.m >= 0 && map_getmapflag(sd.m, MF_NOCOSTUME)))
+		return veste;
+	const t_fx& f = it->second.fx;
+	std::vector<int16> out;
+	for (const int16 e : veste)
+		if (f[pegada(e) ? 1 : 0] == 0)
+			out.push_back(e);
+	for (const int32 e : f)
+		if (e > 0)
+			out.push_back(static_cast<int16>(e));
+	return out;
+}
+/// Conta a quem está vendo só o que mudou. Fora do mapa ou entrando, só anota: o clif_spawn manda tudo.
+void mostra_efeitos(map_session_data& sd) {
+	std::vector<int16> agora = efeitos(sd, sd.ud.hatEffects);
+	const auto it = g_mostra_fx.find(sd.id);
+	if (it == g_mostra_fx.end() && agora.empty())
+		return;
+	std::vector<int16>& antes = it != g_mostra_fx.end() ? it->second : g_mostra_fx[sd.id];
+	if (antes == agora)
+		return;
+	if (sd.prev != nullptr && !sd.state.connect_new) {
+		for (const int16 e : antes)
+			if (std::find(agora.begin(), agora.end(), e) == agora.end())
+				clif_hat_effect_single(sd, e, false);
+		for (const int16 e : agora)
+			if (std::find(antes.begin(), antes.end(), e) == antes.end())
+				clif_hat_effect_single(sd, e, true);
+	}
+	antes = std::move(agora);
+}
+
 // ---------------------------------------------------------------- desejos no Mercado
 /// Desejo que passou a ter anúncio desde a última olhada. A primeira olhada só anota: reiniciar o servidor não repete o aviso.
 void olha_mercado() {
@@ -307,8 +417,8 @@ void olha_mercado() {
 	if (itens.empty())
 		return;
 	for (const auto& [id, d] : item_db)
-		if (const int32 p = lugar_de(*d); p >= 0)
-			if (const auto it = itens.find({ p, static_cast<int32>(d->look) }); it != itens.end())
+		for (const t_visual& v : visuais_de(id))
+			if (const auto it = itens.find(v); it != itens.end())
 				it->second.push_back(id);
 	for (const auto& [conta, sd] : donos) {
 		const auto a = g_conta.find(conta);
@@ -415,11 +525,10 @@ bool o_que_tenho(map_session_data& sd, std::map<t_itemid, s_qtd>& out) {
 /// Visuais do que a conta tem -> item com mais cópias.
 std::map<t_visual, uint32> origens(const std::map<t_itemid, s_qtd>& tenho) {
 	std::map<t_visual, std::pair<uint32, int64>> m;
-	for (const auto& [id, q] : tenho) {
-		t_visual v;
-		if (visual_de(id, v) && q.n > m[v].second)
-			m[v] = { static_cast<uint32>(id), q.n };
-	}
+	for (const auto& [id, q] : tenho)
+		for (const t_visual& v : visuais_de(id))
+			if (q.n > m[v].second)
+				m[v] = { static_cast<uint32>(id), q.n };
 	std::map<t_visual, uint32> out;
 	for (const auto& [v, o] : m)
 		out[v] = o.first;
@@ -505,6 +614,10 @@ std::string estado(map_session_data& sd) {
 	std::string c;
 	for (const auto& [id, k] : a.conj)
 		c += (c.empty() ? "[" : ",[") + S(id) + ",\"" + k.nome + "\"," + look_txt(k.look) + ",\"" + k.pilha + "\",\"" + donos_txt(k.donos) + "\"]";
+	std::string fx;
+	for (const auto& [id, k] : a.conj)
+		if (k.fx != t_fx{})
+			fx += (fx.empty() ? "[" : ",[") + S(id) + "," + fx_txt(k.fx) + "]";
 	std::string novos;
 	for (const auto& [p, v] : a.novos)
 		novos += (novos.empty() ? "[" : ",[") + S(p) + "," + S(v) + "]";
@@ -514,7 +627,7 @@ std::string estado(map_session_data& sd) {
 		quando += (quando.empty() ? "" : ",") + S(t != a.quando.end() ? t->second : 0);
 	}
 	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"sozinho\":" + S(a.sozinho) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
-		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "],\"novos\":[" + novos + "],\"quando\":[" + quando + "]}";
+		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"fx\":[" + fx + "],\"d\":[" + lista(a.quer) + "],\"novos\":[" + novos + "],\"quando\":[" + quando + "]}";
 }
 /// O que muda o corpo no client: montaria e roupa de festa (option), tipo do Mado (0 robô, 2 suit) e montaria comprada.
 constexpr uint32 OPTION_CORPO = OPTION_RIDING | OPTION_DRAGON | OPTION_WUGRIDER | OPTION_MADOGEAR | OPTION_FLYING | OPTION_COSTUME;
@@ -551,8 +664,15 @@ std::string grupo_json(map_session_data& sd) {
 			+ "," + S(s ? s->status.clothes_color : num(x[7])) + "," + S(s ? s->status.body : num(x[8])) + ",[" + look_txt(veste) + "],[" + look_txt(c.look) + "]," + S(c.conj)
 			+ "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(s ? tipo_de_lugar(*s) : 0) + ",\"" + c.pilha + "\"";
 		const status_change_entry* mado = s ? s->sc.getSCE(SC_MADOGEAR) : nullptr;
+		t_fx usa{};   // efeito e pegada do equipamento
+		if (s == nullptr)
+			usa = fx_de_equips(equips[cid]);
+		else
+			for (const int16 e : s->ud.hatEffects)
+				if (int32& n = usa[pegada(e) ? 1 : 0]; n == 0)
+					n = e;
 		g += "," + S((s ? static_cast<uint32>(s->sc.option) : unum(x[9])) & OPTION_CORPO) + "," + S(s ? (mado ? mado->val1 : 0) : forma[cid].first)
-			+ "," + S((s ? s->sc.getSCE(SC_ALL_RIDING) != nullptr : forma[cid].second) ? 1 : 0) + "]";
+			+ "," + S((s ? s->sc.getSCE(SC_ALL_RIDING) != nullptr : forma[cid].second) ? 1 : 0) + ",[" + fx_txt(usa) + "],[" + fx_txt(c.fx) + "]]";
 	}
 	return "ok|{\"g\":[" + g + "]}";
 }
@@ -580,6 +700,19 @@ bool le_look(std::istringstream& in, const s_conta& a, t_look& l) {
 			return false;
 	return true;
 }
+/// Efeito e pegada do pedido, no fim dele: 0, -1 ou um registrado pela conta. Sem os campos, `f` fica como veio.
+bool le_fx(std::istringstream& in, const s_conta& a, t_fx& f) {
+	t_fx n{};
+	if (!(in >> n[0]))
+		return in.eof();
+	if (!(in >> n[1]))
+		return false;
+	for (int32 i = 0; i < 2; ++i)
+		if (n[i] < ESCONDIDO || (n[i] > 0 && !a.tem.count({ EFEITO + i, n[i] })))
+			return false;
+	f = n;
+	return true;
+}
 /// Pilha do pedido (formato em armario.hpp). Falta ou '-' = sem pilha; a ordem do jogo sem camada a mais também vira vazio. false = inválida.
 bool le_pilha(std::istringstream& in, const s_conta& a, std::string& out) {
 	std::string t;
@@ -600,7 +733,7 @@ bool le_pilha(std::istringstream& in, const s_conta& a, std::string& out) {
 		}
 		const size_t i = x[0] == '-' ? 1 : 0;   // '-' na frente = camada escondida
 		const t_visual v{ num(x.substr(i, p - i)), num(x.substr(p + 1)) };
-		if (S(v.first) + "." + S(v.second) != x.substr(i) || !a.tem.count(v) || !extras.insert(v).second)
+		if (S(v.first) + "." + S(v.second) != x.substr(i) || v.first >= LUGARES || !a.tem.count(v) || !extras.insert(v).second)
 			return false;
 	}
 	if (marcas.size() != 6 || extras.size() > static_cast<size_t>(camadas()))
@@ -764,6 +897,7 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		if (ids.empty())
 			return "err|Esse personagem não é da sua conta.";
 		t_look look{};
+		t_fx fx{};
 		std::string pilha;
 		uint32 conj = 0, cidade = 0, caca = 0;
 		int32 on = 0;
@@ -787,10 +921,11 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 						return DE_OUTRO;
 				look = k->look;
 				pilha = k->pilha;
+				fx = k->fx;
 			} else {
 				in.clear();
 				in.seekg(volta);
-				if (!le_look(in, a, look) || !le_pilha(in, a, pilha))
+				if (!le_look(in, a, look) || !le_pilha(in, a, pilha) || !le_fx(in, a, fx))
 					return "err|Só dá para usar visual que está no Armário, até o limite de camadas.";
 			}
 		}
@@ -811,6 +946,7 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 			} else {
 				c.look = look;
 				c.pilha = pilha;
+				c.fx = fx;
 				c.conj = conj;
 			}
 			grava_char(cid, c);
@@ -837,27 +973,32 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		} else if (a.conj.count(id)) {
 			donos = a.conj[id].donos;   // sem os donos no pedido, fica como estava
 		}
+		const auto era = a.conj.find(id);
+		t_fx fx = era != a.conj.end() ? era->second.fx : t_fx{};
+		if (!le_fx(in, a, fx))
+			return "err|Só dá para salvar efeito e pegada que estão no Armário.";
 		if (id == 0) {
 			if (a.conj.size() >= MAX_CONJ)
 				return "err|Limite de " + S(MAX_CONJ) + " conjuntos.";
-			if (!run("INSERT INTO `midgard_armario_conjunto` (`account_id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos`, `at`) VALUES (" + S(conta) + ",'" + nome + "'," + look_txt(look) + ",'" + pilha + "','" + donos_txt(donos) + "',UTC_TIMESTAMP())"))
+			if (!run("INSERT INTO `midgard_armario_conjunto` (`account_id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `efeito`, `pegada`, `pilha`, `donos`, `at`) VALUES (" + S(conta) + ",'" + nome + "'," + look_txt(look) + "," + fx_txt(fx) + ",'" + pilha + "','" + donos_txt(donos) + "',UTC_TIMESTAMP())"))
 				return SQL_RUIM;
 			id = static_cast<uint32>(Sql_LastInsertId(mmysql_handle));
-			a.conj[id] = { nome, look, pilha, donos };
+			a.conj[id] = { nome, look, pilha, donos, fx };
 			return "ok|{\"id\":" + S(id) + "}";
 		}
 		if (!a.conj.count(id))
 			return "err|Esse conjunto não existe mais.";
 		if (!run("UPDATE `midgard_armario_conjunto` SET `nome` = '" + nome + "', `topo` = " + S(look[0]) + ", `meio` = " + S(look[1]) + ", `baixo` = " + S(look[2]) + ", `capa` = " + S(look[3])
-				+ ", `pilha` = '" + pilha + "', `donos` = '" + donos_txt(donos) + "', `at` = UTC_TIMESTAMP() WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
+				+ ", `efeito` = " + S(fx[0]) + ", `pegada` = " + S(fx[1]) + ", `pilha` = '" + pilha + "', `donos` = '" + donos_txt(donos) + "', `at` = UTC_TIMESTAMP() WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
 			return SQL_RUIM;
-		a.conj[id] = { nome, look, pilha, donos };
+		a.conj[id] = { nome, look, pilha, donos, fx };
 		if (!donos.empty())
 			solta_conjunto(id, donos);
 		std::vector<uint32> usam;
 		for (auto& [cid, c] : g_char)
-			if (c.conj == id && (c.look != look || c.pilha != pilha)) {
+			if (c.conj == id && (c.look != look || c.pilha != pilha || c.fx != fx)) {
 				c.look = look;
+				c.fx = fx;
 				c.pilha = pilha;
 				c.sujo = true;
 				usam.push_back(cid);
@@ -880,8 +1021,10 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 	if (verb == "desejo") {
 		int32 lugar = -1, view = 0, quer = 0;
 		uint32 id = 0;
-		t_visual v;
-		if (!(in >> lugar >> view >> id >> quer) || !visual_de(id, v) || v != t_visual{ lugar, view })
+		if (!(in >> lugar >> view >> id >> quer))
+			return RUIM;
+		const t_visual v{ lugar, view };
+		if (const std::vector<t_visual> dele = visuais_de(id); std::find(dele.begin(), dele.end(), v) == dele.end())
 			return RUIM;
 		if (quer == 0) {
 			if (!run("DELETE FROM `midgard_armario_desejo` WHERE `account_id` = " + S(conta) + " AND `lugar` = " + S(lugar) + " AND `view` = " + S(view)))
@@ -944,7 +1087,8 @@ bool grava_visual(const char* tabela, uint32 conta, const t_visual& v, uint32 it
 /// Uma conta. A coleção muda por último: se o banco falhar no meio, a próxima conferência acha a mesma troca e termina.
 void segue_itens(uint32 conta, s_conta& a, const std::map<t_visual, uint32>& desenha, std::vector<uint32>& mudou) {
 	// visual cujo item de origem agora tem outro desenho no mesmo lugar
-	auto novo_de = [](const t_visual& v, uint32 item, t_visual& w) { return visual_de(item, w) && w.first == v.first && w.second != v.second; };
+	// (o efeito não segue: quem registrou continua com o que registrou, mesmo que o item passe a ligar outro)
+	auto novo_de = [](const t_visual& v, uint32 item, t_visual& w) { return desenho_de(item, w) && w.first == v.first && w.second != v.second; };
 	t_trocas t;
 	std::vector<std::pair<t_visual, uint32>> origem, novos;
 	t_visual w;
@@ -1031,7 +1175,7 @@ void armario_desenhos() {
 	// quase sempre não há nada a seguir: a lista do que cada item desenha só é montada se houver
 	auto algum = [](const std::map<t_visual, uint32>& m) {
 		for (const auto& [v, item] : m)
-			if (t_visual w; visual_de(item, w) && w.first == v.first && w.second != v.second)
+			if (t_visual w; desenho_de(item, w) && w.first == v.first && w.second != v.second)
 				return true;
 		return false;
 	};
@@ -1070,11 +1214,11 @@ void armario_init() {
 			g_conta[unum(x[0])].quer[{ num(x[1]), num(x[2]) }] = unum(x[3]);
 	if (rows("SELECT `account_id` FROM `midgard_armario_conta` WHERE `sozinho` = 1", 1, r))
 		for (const auto& x : r)
-			g_conta[unum(x[0])].sozinho = true;
-	if (rows("SELECT `account_id`, `id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos` FROM `midgard_armario_conjunto`", 9, r))
+			g_conta[unum(x[0])].sozinho = g_conta[unum(x[0])].varrer = true;   // varre uma vez por subida: o que um item passou a registrar (o efeito dele, #1719) entra sem esperar outra cópia
+	if (rows("SELECT `account_id`, `id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos`, `efeito`, `pegada` FROM `midgard_armario_conjunto`", 11, r))
 		for (const auto& x : r)
-			g_conta[unum(x[0])].conj[unum(x[1])] = { x[2], { num(x[3]), num(x[4]), num(x[5]), num(x[6]) }, x[7], le_donos(x[8]) };
-	if (rows("SELECT `char_id`, `topo`, `meio`, `baixo`, `capa`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`, `pilha` FROM `midgard_armario_char`", 11, r))
+			g_conta[unum(x[0])].conj[unum(x[1])] = { x[2], { num(x[3]), num(x[4]), num(x[5]), num(x[6]) }, x[7], le_donos(x[8]), { num(x[9]), num(x[10]) } };
+	if (rows("SELECT `char_id`, `topo`, `meio`, `baixo`, `capa`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`, `pilha`, `efeito`, `pegada` FROM `midgard_armario_char`", 13, r))
 		for (const auto& x : r) {
 			s_char& c = g_char[unum(x[0])];
 			c.look = { num(x[1]), num(x[2]), num(x[3]), num(x[4]) };
@@ -1084,6 +1228,7 @@ void armario_init() {
 			c.caca = unum(x[8]);
 			c.onde = static_cast<uint8>(num(x[9]));
 			c.pilha = x[10];
+			c.fx = { num(x[11]), num(x[12]) };
 		}
 	armario_desenhos();   // sprite trocado antes desta versão, ou com o banco falhando no meio
 	g_mercado = gettick();
@@ -1105,6 +1250,7 @@ void armario_final() {
 	g_conta.clear();
 	g_eq.clear();
 	g_mostra.clear();
+	g_mostra_fx.clear();
 }
 
 void armario_tick(t_tick tick) {
@@ -1137,9 +1283,7 @@ void armario_tick(t_tick tick) {
 	}
 }
 
-void armario_view(map_session_data& sd) {
-	if (IS_POPULATION_ENGINE_ACCOUNT_ID(sd.status.account_id))
-		return;   // milhares de personagens da população passam aqui
+static void view_desenhos(map_session_data& sd) {
 	mmo_charstatus& st = sd.status;
 	g_eq[st.char_id] = { static_cast<int32>(st.head_top), static_cast<int32>(st.head_mid), static_cast<int32>(st.head_bottom), static_cast<int32>(st.robe) };
 	const auto it = g_char.find(st.char_id);
@@ -1160,6 +1304,35 @@ void armario_view(map_session_data& sd) {
 	poe(st.robe, l[CAPA]);
 	mostra_pilha(sd, camadas() > 0 ? it->second.pilha : "");
 }
+void armario_view(map_session_data& sd) {
+	if (IS_POPULATION_ENGINE_ACCOUNT_ID(sd.status.account_id))
+		return;   // milhares de personagens da população passam aqui
+	view_desenhos(sd);
+	mostra_efeitos(sd);   // depois: o lugar (cidade ou caça) já trocou o conjunto
+}
+std::vector<int16> armario_efeitos(const block_list& bl, const std::vector<int16>& veste) {
+	return bl.type == BL_PC ? efeitos(reinterpret_cast<const map_session_data&>(bl), veste) : veste;
+}
+void armario_efeito(block_list& bl, int16 efeito, bool liga) {
+	map_session_data* sd = BL_CAST(BL_PC, &bl);
+	if (sd == nullptr)
+		clif_hat_effect_single(bl, efeito, liga);
+	else
+		mostra_efeitos(*sd);
+}
+void armario_script(uint32 nameid) { g_fx.erase(nameid); }
+bool armario_carta(uint32 nameid) {
+	const std::shared_ptr<item_data> d = item_db.find(nameid);
+	t_visual v;
+	return d != nullptr && d->type == IT_CARD && efeito_de(nameid, v);
+}
+std::string armario_mostra(int32 id) {
+	std::string o;
+	if (const auto it = g_mostra_fx.find(id); it != g_mostra_fx.end())
+		for (const int16 e : it->second)
+			o += (o.empty() ? "" : ",") + S(e);
+	return o;
+}
 
 std::string armario_pilha(int32 id) {
 	const auto it = g_mostra.find(id);
@@ -1173,7 +1346,14 @@ std::string armario_pilha_de(uint32 cid) {
 	return it != g_char.end() && ligado() && camadas() > 0 ? it->second.pilha : "";
 }
 void armario_spawn(const block_list& bl) {
-	if (bl.type != BL_PC || g_mostra.empty())
+	if (bl.type != BL_PC)
+		return;
+	const map_session_data& sd = reinterpret_cast<const map_session_data&>(bl);
+	if (std::vector<int16> fx = efeitos(sd, sd.ud.hatEffects); !fx.empty())   // o clif_hat_effects acabou de mandar esta lista
+		g_mostra_fx[bl.id] = std::move(fx);
+	else if (!g_mostra_fx.empty())
+		g_mostra_fx.erase(bl.id);
+	if (g_mostra.empty())
 		return;
 	if (const auto it = g_mostra.find(bl.id); it != g_mostra.end())
 		espalha_pilha(bl, it->second);
@@ -1189,20 +1369,23 @@ void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {
 	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || log_type == LOG_TYPE_STORAGE || log_type == LOG_TYPE_GSTORAGE || !ready())
 		return;
 	const item_data* d = sd->inventory_data[idx];
-	const int32 p = d != nullptr ? lugar_de(*d) : -1;
-	if (p < 0 || IS_POPULATION_ENGINE_ACCOUNT_ID(sd->status.account_id))
+	if (d == nullptr || (d->type != IT_ARMOR && d->type != IT_WEAPON && d->type != IT_CARD) || IS_POPULATION_ENGINE_ACCOUNT_ID(sd->status.account_id))
 		return;
-	const auto a = g_conta.find(conta_de(*sd));
-	const t_visual v{ p, static_cast<int32>(d->look) };
-	if (a == g_conta.end() || enfileira(*sd, a->second, v, idx) || !a->second.quer.count(v))
+	const std::vector<t_visual> dele = visuais_de(d->nameid);
+	const auto a = dele.empty() ? g_conta.end() : g_conta.find(conta_de(*sd));
+	if (a == g_conta.end())
 		return;
-	const auto [quando, primeira] = a->second.avisado.try_emplace(v, gettick());
-	if (!primeira) {
-		if (DIFF_TICK(gettick(), quando->second) < REPETE_MS)
-			return;
-		quando->second = gettick();
+	for (const t_visual& v : dele) {
+		if (enfileira(*sd, a->second, v, idx) || !a->second.quer.count(v))
+			continue;
+		const auto [quando, primeira] = a->second.avisado.try_emplace(v, gettick());
+		if (!primeira) {
+			if (DIFF_TICK(gettick(), quando->second) < REPETE_MS)
+				continue;
+			quando->second = gettick();
+		}
+		evento(com_conexao(sd), "desejo " + S(v.first) + " " + S(v.second) + " " + S(d->nameid) + " " + sd->status.name);
 	}
-	evento(com_conexao(sd), "desejo " + S(p) + " " + S(v.second) + " " + S(d->nameid) + " " + sd->status.name);
 }
 
 bool armario_tem(const map_session_data& sd, uint32 nameid) {
@@ -1214,12 +1397,16 @@ bool armario_tem(const map_session_data& sd, uint32 nameid) {
 }
 
 bool armario_registra(map_session_data& sd, uint32 nameid) {
-	t_visual v;
-	if (!ready() || !ligado() || !visual_de(nameid, v))
+	const std::vector<t_visual> dele = ready() && ligado() ? visuais_de(nameid) : std::vector<t_visual>{};
+	if (dele.empty())
 		return false;
 	const uint32 conta = conta_de(sd);
 	s_conta& a = g_conta[conta];   // conta que ainda não registrou nada: nasce aqui, como no armario_ui
-	if (a.tem.count(v) || !guarda(a, conta, { { v, nameid } }))
+	std::map<t_visual, uint32> novos;
+	for (const t_visual& v : dele)
+		if (!a.tem.count(v))
+			novos[v] = nameid;
+	if (novos.empty() || !guarda(a, conta, novos))
 		return false;
 	evento(com_conexao(&sd), "auto 1 " + S(nameid) + " " + sd.status.name);
 	return true;
@@ -1229,11 +1416,11 @@ void armario_identificou(const map_session_data& sd, int32 idx) {
 	if (idx < 0 || idx >= MAX_INVENTORY || !ready() || IS_POPULATION_ENGINE_ACCOUNT_ID(sd.status.account_id))
 		return;
 	const item_data* d = sd.inventory_data[idx];
-	const int32 p = d != nullptr ? lugar_de(*d) : -1;
-	if (p < 0)
+	if (d == nullptr)
 		return;
 	if (const auto a = g_conta.find(conta_de(sd)); a != g_conta.end())
-		enfileira(sd, a->second, { p, static_cast<int32>(d->look) }, idx);
+		for (const t_visual& v : visuais_de(d->nameid))
+			enfileira(sd, a->second, v, idx);
 }
 
 int32 armario_ui(int32 fd, map_session_data* sd, const char* message) {

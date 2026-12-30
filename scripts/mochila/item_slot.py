@@ -59,4 +59,5 @@ def apply(root, rb):
         dst = rb / f"src/UI/Components/{name}"
         dst.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "patches" / f"{name}.js", dst / f"{name}.js")
+    shutil.copyfile(root / "patches/EfeitoTela.js", rb / "src/UI/Components/ItemVisual/EfeitoTela.js")  # efeito e pegada em canvas (#1719)
     print("installed AffixRarity + ItemMeta + ItemSlot + DropChance + ItemCategory + ItemGuard + ItemVisual + ItemTile")

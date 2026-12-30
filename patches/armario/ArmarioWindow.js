@@ -10,6 +10,7 @@
  *   é de um personagem por vez. "De outros" (loans) é o que dá para experimentar ou copiar: conjuntos que ele não usa e o visual de cada um agora.
  * - Onde conseguir (#1308): grupo e texto vêm do Banco de itens (Banco.js); o botão abre o Banco no visual, com todos os itens daquele desenho.
  * - Novo (#1470): visual registrado fica com o selo até o primeiro clique (Armario.markSeen); "Registrar…" mostra num quadro o que entrou.
+ * - Efeito e Pegada (#1719, prévia docs/efeitos-pegadas/preview.html): `cur.fx` = [efeito, pegada], um de cada, fora da pilha. Com pegada o personagem do palco anda sempre. Desenho: EfeitoTela.js.
  * - As miniaturas são o personagem do jogo (ItemVisual.thumb), desenhadas quando o cartão aparece; os cartões entram de 90 em 90.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -18,6 +19,7 @@ import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import EfeitoTela from 'UI/Components/ItemVisual/EfeitoTela.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 import Banco, { DOT_CSS } from 'UI/Components/BancoWindow/Banco.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
@@ -27,7 +29,7 @@ import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
-import Armario, { HIDDEN, ONLY_GEAR, PLACES, enc } from './Armario.js';
+import Armario, { EFFECT, HIDDEN, ONLY_GEAR, PLACES, PRINT, enc, isFx } from './Armario.js';
 import html from './ArmarioWindow.html?raw';
 import css from './ArmarioWindow.css?raw';
 
@@ -48,7 +50,7 @@ const PAGE = 90, FRAME = 120;
 const DIR = { date: -1, name: 1, own: -1 };
 const wayUp = () => prefs.dirs?.[prefs.order] ?? DIR[prefs.order];
 const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a13 13 0 0 1-2.6 3.4M6.6 6.6A13 13 0 0 0 2 12a10.6 10.6 0 0 0 14.2 5"/></svg>';
-const NONE = [0, 0, 0, 0];
+const NONE = [0, 0, 0, 0], NO_FX = [0, 0];
 
 // O que está sendo provado: o visual de cada lugar (`look`, como no servidor) e a pilha (`rows`, da frente para trás; formato em armario.hpp).
 // Linha: { u, mark: 'h' | 'b' } = cabelo e corpo | { u, p } = o visual do lugar | { u, p, v, hid, x: true } = camada a mais
@@ -62,16 +64,18 @@ function rowOf(t) {
 }
 // `bare` = chave "Esconder equipamento", do conjunto: lugar sem visual escolhido fica escondido em vez de mostrar o equipamento. Não tem campo no
 // servidor: é o mesmo que todo lugar vazio gravado como escondido, e é assim que ela volta ligada.
-const model = (look, pile) => ({ look: [...look], bare: look.includes(HIDDEN) && !look.includes(0), rows: (pile || GAME).split(',').map(rowOf) });
+const model = (look, pile, fx = NO_FX) => ({ look: [...look], fx: [...fx], fxWas: [0, 0], bare: look.includes(HIDDEN) && !look.includes(0), rows: (pile || GAME).split(',').map(rowOf) });
 const empty = () => (cur.bare ? HIDDEN : 0);
-const copy = m => ({ look: [...m.look], bare: m.bare, rows: m.rows.map(r => ({ ...r })) });
+const copy = m => ({ look: [...m.look], fx: [...m.fx], fxWas: [...m.fxWas], bare: m.bare, rows: m.rows.map(r => ({ ...r })) });
 const pileText = m => m.rows.map(r => r.mark || (r.x ? `${r.hid ? '-' : ''}${r.p}.${r.v}` : r.p)).join(',');
 const pileOf = m => { const t = pileText(m); return t === GAME ? '' : t; };
 const extras = m => m.rows.filter(r => r.x);
 const countPile = pile => (pile || '').split(',').filter(t => t.includes('.')).length;
 /** Visuais do Armário que esta prova usa. */
 const usable = (s, cid) => !s.who?.length || s.who.includes(cid);   // da conta, ou com este personagem marcado (#1307)
-const visuals = m => [...m.look.map((v, p) => (v > 0 ? `${p}.${v}` : '')), ...extras(m).map(r => `${r.p}.${r.v}`)].filter(Boolean);
+const visuals = m => [...m.look.map((v, p) => (v > 0 ? `${p}.${v}` : '')), ...extras(m).map(r => `${r.p}.${r.v}`), ...m.fx.map((v, i) => (v > 0 ? `${EFFECT + i}.${v}` : ''))].filter(Boolean);
+/** Fim dos pedidos `vestir` e `salvar`: a pilha, os donos (só no salvar) e o efeito e a pegada. */
+const tail = (pile, fx, owners = '') => `${pile || '-'} ${owners ? `${owners} ` : ''}${fx.join(' ')}`;
 
 let keepOpen = false, keyControl = null, resizer = null, epoch = 0, busy = false;
 let people = [];             // personagens da conta: { cid, name, job, lv, on: 0 fora | 1 no jogo | 2 você, sex, hair, hc, cc, body, eq[4], look[4], set, auto, city, hunt, where }
@@ -95,8 +99,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const collator = new Intl.Collator('pt-BR', { numeric: true });
 const sameLook = (a, b) => a.every((v, i) => v === b[i]);
-const same = (a, b) => sameLook(a.look, b.look) && pileText(a) === pileText(b);
-const wears = (p, s) => sameLook(p.look, s.look) && (p.pile || '') === (s.pile || '');
+const same = (a, b) => sameLook(a.look, b.look) && sameLook(a.fx, b.fx) && pileText(a) === pileText(b);
+const wears = (p, s) => sameLook(p.look, s.look) && sameLook(p.fx, s.fx) && (p.pile || '') === (s.pile || '');
 const keyOf = (p, v) => `${p}.${v}`;
 const D = () => Armario.data;
 const has = key => !!D()?.have.has(key);
@@ -105,7 +109,7 @@ const person = cid => people.find(p => p.cid === cid);
 const me = () => people.find(p => p.on === 2);
 const target = () => person(who) || me();
 const jobName = job => String(MonsterTable[job] || `Classe ${job}`);
-const setById = id => (id === ONLY_GEAR ? { id: ONLY_GEAR, name: 'Só o equipamento', look: NONE, pile: '', who: [] } : D()?.sets.find(s => s.id === id));
+const setById = id => (id === ONLY_GEAR ? { id: ONLY_GEAR, name: 'Só o equipamento', look: NONE, pile: '', fx: NO_FX, who: [] } : D()?.sets.find(s => s.id === id));
 /** Item que dá nome e ícone ao visual: o registrado, o que a conta tem, o desejado, ou o primeiro com aquele desenho. */
 const itemOf = key => D()?.have.get(key) || mine?.get(key)?.id || D()?.wish.get(key) || cat?.get(key)?.ids[0] || 0;
 const label = id => { const n = itemName(id); return n && !/^(unknown item|undefined)$/i.test(n) ? n : `Item #${id}`; };   // item que o client não tem no itemInfo
@@ -115,12 +119,12 @@ const set = (node, text) => { if (node && node.textContent !== text) node.textCo
 const put = (node, markup) => { if (node.__markup !== markup) { node.__markup = markup; node.innerHTML = markup; } };
 
 // ---------------------------------------------------------------- dados
-const row = r => ({ cid: r[0], name: r[1], job: r[2], lv: r[3], on: r[4], sex: r[5], hair: r[6], hc: r[7], cc: r[8], body: r[9], eq: r[10], look: r[11], set: r[12], auto: !!r[13], city: r[14], hunt: r[15], where: r[16], pile: r[17] || '', form: { opt: r[18] || 0, mado: r[19] || 0, ride: r[20] || 0, shape: 0 } });
+const row = r => ({ cid: r[0], name: r[1], job: r[2], lv: r[3], on: r[4], sex: r[5], hair: r[6], hc: r[7], cc: r[8], body: r[9], eq: r[10], look: r[11], set: r[12], auto: !!r[13], city: r[14], hunt: r[15], where: r[16], pile: r[17] || '', eqFx: r[21] || NO_FX, fx: r[22] || NO_FX, form: { opt: r[18] || 0, mado: r[19] || 0, ride: r[20] || 0, shape: 0 } });
 async function loadPeople() {
 	people = (await Armario.ask('grupo')).g.map(row);
 	if (!person(who)) who = me()?.cid || 0;
 	const p = target(), clean = same(cur, saved);
-	saved = p ? model(p.look, p.pile) : model(NONE);
+	saved = p ? model(p.look, p.pile, p.fx) : model(NONE);
 	if (clean && !same(cur, saved)) { cur = copy(saved); layer = 0; }   // igual: fica a linha escolhida e o visual que está escondido
 	if (clean) { start = copy(cur); editing = baseOf(p); loan = null; }
 }
@@ -161,6 +165,9 @@ function formOf(p) {
 }
 let myForm = '';
 const lookOf = (p, look, pile) => ({ form: formOf(p), pile: pile || '', job: p.job, sex: p.sex, head: p.hair, headpalette: p.hc, bodypalette: p.cc, body: p.body, accessory2: look[0], accessory3: look[1], accessory: look[2], robe: look[3] });
+/** Efeito e pegada que aparecem, para o desenho (`cena` do drawChar). */
+const seenFx = (p, fx) => { const [e, f] = fx.map((v, i) => (v === HIDDEN ? 0 : v || p.eqFx[i])); return e || f ? { fx: e, pe: f } : null; };
+const cenaNow = p => seenFx(p, $('.am-gear').checked ? NO_FX : cur.fx);
 /** O que aparece: escolha por cima do equipamento; escondido = nada. */
 const seen = (p, look) => look.map((v, i) => (v === HIDDEN ? 0 : v || p.eq[i]));
 function body(look) {
@@ -190,16 +197,19 @@ function animate() {
 		if (form !== myForm) { myForm = form; draw(true); }   // montou, desmontou ou trocou de Mado com a janela aberta
 		for (const [canvas, f] of figures) {
 			if (!canvas.isConnected) { figures.delete(canvas); continue; }
+			if (f.p.ready && f.fast?.()) continue;   // desenhado abaixo, a cada quadro
 			if (!canvas.offsetParent) continue;   // aba escondida
-			if (f.p.ready) { f.p.entity._pileHot = f.hot?.() ?? -1; drawChar(canvas, f.p.entity, { action: 0, time: now, max: 2, ...f.opts?.(f.p.entity) }); }
+			if (f.p.ready) paintFigure(canvas, f, now);
 			else if (!f.p.loading && now >= f.p.retryAt) loadBody(f.p);
 		}
 	}
+	for (const [canvas, f] of figures) if (f.fast?.() && f.p.ready && canvas.offsetParent) paintFigure(canvas, f, now);   // efeito e chão correndo pedem a tela toda
 	raf = requestAnimationFrame(animate);
 }
+const paintFigure = (canvas, f, now) => { f.p.entity._pileHot = f.hot?.() ?? -1; drawChar(canvas, f.p.entity, { action: 0, time: now, max: 2, ...f.opts?.(f.p.entity, now) }); };
 function figure(canvas, p, look, pile, opts) {
 	const f = figures.get(canvas), b = body(lookOf(p, look, pile));
-	if (f?.p !== b) figures.set(canvas, { p: b, opts, hot: opts?.hot });
+	if (f?.p !== b || f?.opts?.sig !== opts?.sig) figures.set(canvas, { p: b, opts, hot: opts?.hot, fast: opts?.fast });
 	if (!raf && win.__active) raf = requestAnimationFrame(animate);
 }
 
@@ -211,8 +221,17 @@ const footBox = (c, s) => { const w = (c.width - 8) / s, h = (c.height - 8) / s;
 const FRAMES = { pe: [2, 56, -118, 8], mado: [2, 56, -138, 4], montaria: [1.7, 86, -146, 8], larga: [1.3, 111, -150, 8] };
 const WIDE = new Set([4280, 4281]), PARTY = new Set([22, 26, 27]);   // Dragon Knight e Imperial Guard montados; roupas de festa
 const frameOf = e => FRAMES[!e.costume || PARTY.has(e.costume) ? 'pe' : e._effectState & 0x400000 ? 'mado' : WIDE.has(e.costume) ? 'larga' : 'montaria'];
-const stageOpts = Object.assign(e => ({ direction: dir, box: footBox($('.am-me'), frameOf(e)[0]) }), { hot: () => (hot && !$('.am-gear').checked ? cur.rows.findIndex(r => r.u === hot) : -1) });
-const dirOpts = DIRS.map(([d]) => e => { const [, w, y1, y2] = frameOf(e); return { direction: d, box: { x1: -w, x2: w, y1, y2 } }; });
+const born = Date.now();
+/** Relógio do efeito: recomeça quando a cena muda, para a pegada nascer do primeiro passo. */
+let stageCena = { key: '', at: 0 };
+function stageScene(now) {
+	const p = target(), c = p && cenaNow(p), key = c ? `${c.fx}.${c.pe}` : '';
+	if (stageCena.key !== key) stageCena = { key, at: now };
+	return c && { ...c, t: now - stageCena.at };
+}
+const stageOpts = Object.assign((e, now = Date.now()) => ({ direction: dir, box: footBox($('.am-me'), frameOf(e)[0]), cena: stageScene(now) }), {
+	fast: () => tab === 'vestir' && !!target() && !!cenaNow(target()), hot: () => (hot && !$('.am-gear').checked ? cur.rows.findIndex(r => r.u === hot) : -1) });
+const dirOpts = DIRS.map(([d]) => (e, now = Date.now()) => { const [, w, y1, y2] = frameOf(e), c = target() && cenaNow(target()); return { direction: d, box: { x1: -w, x2: w, y1, y2 }, cena: c?.fx ? { fx: c.fx, t: now - born } : null }; });
 function drawMe() {
 	const p = target();
 	if (!p) return;
@@ -272,11 +291,38 @@ function drawLayers(reveal = false) {
 	set($('.am-count'), `${e} de ${limit()} a mais`);
 	$('.am-count').classList.toggle('full', e >= limit());
 	$('.am-bare').checked = cur.bare;
+	drawFx();
 	if (!reveal) return;
 	const row = $('.am-layer.on'), zone = row?.parentNode;   // rola só o painel, nunca scrollIntoView
 	if (!zone) return;
 	const x = row.getBoundingClientRect(), z = zone.getBoundingClientRect(), k = z.height / zone.offsetHeight || 1;
 	if (x.bottom > z.bottom) zone.scrollTop += (x.bottom - z.bottom) / k + 4; else if (x.top < z.top) zone.scrollTop -= (z.top - x.top) / k + 4;
+}
+// ---- efeito e pegada (#1719): dois lugares fixos embaixo das camadas
+const fxKey = i => { const v = cur.fx[i] === HIDDEN ? cur.fxWas[i] || (!cur.bare && target()?.eqFx[i]) : cur.fx[i] || target()?.eqFx[i]; return v > 0 ? keyOf(EFFECT + i, v) : ''; };
+function drawFx() {
+	const box = $('.am-two');
+	put(box, `<div class="am-mark">Efeito e pegada</div>${[0, 1].map(i => {
+		const key = fxKey(i), hid = cur.fx[i] === HIDDEN && (!cur.bare || cur.fxWas[i] > 0), gear = !cur.fx[i] && !!key, eq = !cur.bare && target()?.eqFx[i] > 0, name = key ? nameOf(key) : 'Nenhum';
+		return `<div class="am-layer ${place === EFFECT + i ? 'on' : ''} ${hid ? 'hid' : ''}" data-fxrow="${i}"><span class="am-ico">${key ? `<canvas width="60" height="60" data-fxico="${key}"></canvas>` : ''}</span><span class="tx"><span title="${esc(name)}">${esc(name)}</span><small>${PLACES[EFFECT + i].short}${hid ? ' · escondido' : gear ? ' · do equipamento' : ''}</small></span>
+<button class="ui-iconbtn ${hid ? 'on' : ''}" data-fxhide="${i}" title="${hid ? 'Mostrar' : 'Esconder'}" ${key || hid ? '' : 'disabled'}>${EYE}</button><button class="ui-iconbtn" data-fxoff="${i}" title="${eq ? 'Voltar ao do equipamento' : 'Tirar'}" ${cur.fx[i] > 0 || hid ? '' : 'disabled'}>${eq ? '↺' : '×'}</button></div>`;
+	}).join('')}`);
+	fillFx(box);
+}
+/** Miniaturas de efeito que ainda não foram desenhadas. */
+const fillFx = box => box.querySelectorAll('[data-fxico]').forEach(c => { if (!c.__done) { c.__done = true; ItemVisual.thumb(0, c, { fx: +c.dataset.fxico.split('.')[1], who: thumbWho() }); } });
+const icoHtml = key => (isFx(key.split('.')[0]) ? `<span class="am-ico"><canvas width="60" height="60" data-fxico="${key}"></canvas></span>` : slotHtml(itemOf(key)));
+/** Clique num efeito ou numa pegada: escolhe; clicar no que já está escolhido tira. */
+function setFx(p, v) { const i = p - EFFECT; cur.fx[i] = cur.fx[i] === v ? empty() : v; cur.fxWas[i] = 0; changed(); }
+function hideFx(i) { if (cur.fx[i] === HIDDEN) cur.fx[i] = cur.fxWas[i] || (cur.bare ? HIDDEN : 0); else { cur.fxWas[i] = cur.fx[i]; cur.fx[i] = HIDDEN; } changed(); }
+/** O efeito do item que dá nome a este desenho, se der para usar junto: já registrado, ou os dois ainda só em prova. */
+const fxOf = key => { const l = isFx(key.split('.')[0]) ? null : Armario.looks(itemOf(key)).find(x => isFx(x.p)); return l && cat?.has(l.key) && (has(l.key) || !has(key)) ? l : null; };
+function withFx(key) {
+	const l = fxOf(key), i = l && l.p - EFFECT;
+	if (!l || cur.fx[i] === l.v) return false;
+	cur.fx[i] = l.v; cur.fxWas[i] = 0;
+	toast(`${l.p === PRINT ? 'A pegada' : 'O efeito'} de ${nameOf(key)} entrou junto. Dá para desligar embaixo.`, 'info');
+	return true;
 }
 /** Linha nova na ponta: chapéu na frente de tudo, capa por fora das outras. Nenhuma linha que já existe sai do lugar. */
 function toEdge(r) { cur.rows = cur.rows.filter(x => x !== r); if (r.p === CAPE) cur.rows.push(r); else cur.rows.unshift(r); layer = r.u; }
@@ -304,6 +350,7 @@ function stack(p, v) {
 function setBare(on) {
 	cur.bare = on;
 	for (const r of cur.rows) if (!r.mark && !r.x && !(r.was > 0) && cur.look[r.p] === (on ? 0 : HIDDEN)) cur.look[r.p] = empty();
+	cur.fx.forEach((v, i) => { if (!cur.fxWas[i] && v === (on ? 0 : HIDDEN)) cur.fx[i] = empty(); });
 	if (layerRow() && !inList(layerRow())) layer = 0;
 	changed();
 }
@@ -380,26 +427,28 @@ function card({ key, name }) {
 	const c = document.createElement('div');
 	c.dataset.key = key;
 	c.title = name;
-	c.innerHTML = `<canvas width="108" height="108"></canvas><span class="nm">${esc(name)}</span><span class="ui-tag mk"></span><span class="am-way"></span><button class="am-heart" data-wish="${key}"></button><button class="ui-btn am-plus" data-stack="${key}" title="Empilhar: soma uma camada e mantém o que já está">+</button>`;
+	c.innerHTML = `<canvas width="108" height="108"></canvas><span class="nm">${esc(name)}</span><span class="ui-tag mk"></span><span class="am-way"></span><button class="am-heart" data-wish="${key}"></button><button class="ui-btn am-plus" data-stack="${key}" title="Empilhar: soma uma camada e mantém o que já está">+</button>${!isFx(key.split('.')[0]) && Armario.looks(itemOf(key)).length > 1 ? '<span class="ui-tag am-fxm" title="Este item também tem efeito">+ efeito</span>' : ''}`;
 	paintCard(c);
 	return c;
 }
 function paintCard(c) {
-	const key = c.dataset.key, [p, v] = key.split('.').map(Number), have = has(key), using = visuals(saved).includes(key), on = !!inPile(p, v), wished = D().wish.has(key), own = mine?.has(key);
-	c.className = `am-card ${have || own ? '' : 'miss'} ${on ? 'sel' : ''}`;
+	const key = c.dataset.key, [p, v] = key.split('.').map(Number), have = has(key), using = visuals(saved).includes(key), on = isFx(p) ? cur.fx[p - EFFECT] === v : !!inPile(p, v), wished = D().wish.has(key), own = mine?.has(key);
+	c.className = `am-card ${have || own ? '' : 'miss'} ${on ? 'sel' : ''} ${isFx(p) ? 'fx' : ''}`;
 	const mark = c.querySelector('.mk'), heart = c.querySelector('.am-heart'), plus = c.querySelector('.am-plus');
 	set(mark, using ? 'Em uso' : on && have ? 'Provando' : isNew(key) ? 'Novo' : !have && own ? 'Registrar' : '');
 	mark.className = mark.textContent === 'Novo' ? 'ui-badge mk' : `ui-tag mk ${using ? 'ok' : 'ac'}`;
 	heart.hidden = have;
 	const w = have ? -1 : wayOf(key);
 	put(c.querySelector('.am-way'), w < 0 ? '' : Banco.dot(w));
-	plus.hidden = !have;
+	plus.hidden = !have || isFx(p);
 	plus.disabled = on || !limit();
 	set(heart, wished ? '♥' : '♡');
 	heart.classList.toggle('on', wished);
 	heart.title = wished ? 'Tirar dos desejos' : 'Pôr nos desejos';
 }
 const thumbWho = () => { const p = target(); return p ? { job: p.job, sex: p.sex, head: p.hair, headpalette: p.hc, bodypalette: p.cc } : null; };
+/** Miniatura do visual desta chave: o desenho do item ou, em Efeito e Pegada, o efeito. */
+const thumbOpts = key => { const [p, v] = key.split('.').map(Number); return isFx(p) ? { fx: v } : { only: prefs.only, view: v, focus: true }; };
 function more() {
 	const grid = $('.am-grid'), next = list.slice(shown, shown + PAGE), box = document.createDocumentFragment();
 	shown += next.length;
@@ -419,7 +468,7 @@ function drawGrid(keep = false) {
 	$('.am-wayf').value = String(way);
 	$('.am-only').checked = prefs.only;
 	$$('.am-show button').forEach(b => b.classList.toggle('on', b.dataset.show === show));
-	const count = [0, 0, 0, 0];
+	const count = PLACES.map(() => 0);
 	for (const key of d?.have.keys() || []) count[+key.split('.')[0]]++;
 	put($('.am-seg'), PLACES.map(p => `<button data-place="${p.id}">${p.short}<span class="c">${d ? count[p.id] : ''}</span></button>`).join(''));
 	$$('.am-seg button').forEach(b => b.classList.toggle('on', +b.dataset.place === place));
@@ -446,7 +495,7 @@ function drawGrid(keep = false) {
 			if (!e.isIntersecting) continue;
 			watcher.unobserve(e.target);
 			const key = e.target.dataset.key;
-			ItemVisual.thumb(itemOf(key), e.target.firstChild, { only: prefs.only, view: +key.split('.')[1], focus: true, max: 2, who: whoNow });
+			ItemVisual.thumb(itemOf(key), e.target.firstChild, { ...thumbOpts(key), max: 2, who: whoNow });
 			if (e.target === grid.lastElementChild && shown < list.length) more();
 		}
 	}, { root: grid, rootMargin: '250px' });
@@ -464,7 +513,7 @@ function markDirBtn() {
 }
 /** Ponto no lugar que tem visual novo, e quantos são no filtro Novos. */
 function markPlaces() {
-	const n = [0, 0, 0, 0];
+	const n = PLACES.map(() => 0);
 	for (const key of D()?.unseen || []) n[+key.split('.')[0]]++;
 	set($('.am-newn'), String(D()?.unseen.size || 0));
 	$$('.am-seg button').forEach(b => { const x = n[+b.dataset.place]; b.classList.toggle('new', x > 0); b.title = x ? `${x} ${x === 1 ? 'visual novo' : 'visuais novos'}` : ''; });
@@ -498,9 +547,12 @@ function drawInfo() {
 	if (!key || !D()?.on) { put(box, `${slotHtml(0)}<div class="tx"><span class="ui-muted">Clique num visual para trocar; o + empilha e mantém os outros.</span><small>Com uma camada escolhida na lista, o clique troca ela.</small><small>Só você vê a prova. Os outros veem depois de "Usar este visual".</small></div><span></span>`); return; }
 	const id = itemOf(key), own = mine?.get(key), ids = cat?.get(key)?.ids || [], others = ids.filter(x => x !== id);
 	const line = own ? `${fmt(own.n)} ${own.n > 1 ? 'cópias suas' : 'cópia sua'}${own.extra ? `, ${fmt(own.extra)} com refino, carta ou afixo` : ''}` : source(key);
-	put(box, `${slotHtml(id)}<div class="tx"><span>${esc(nameOf(key))}</span><small>${others.length ? `Mesmo desenho de ${others.length} ${others.length > 1 ? 'outros itens' : 'outro item'}: ${esc([...new Set(others.map(label))].slice(0, 5).join(', '))}` : 'Só este item tem este desenho'}</small><small title="${esc(line)}">${esc(line)}</small></div>
-<div class="bt"><button class="ui-btn sm" data-bank="${key}" title="Todos os itens com este desenho e de onde vem cada um">Onde conseguir</button><button class="ui-btn sm" data-market="${id}">Mercado</button>${has(key) ? '<button class="ui-btn sm wide" disabled>No Armário</button>' : own ? `<button class="ui-btn sm wide pri" data-one="${key}">Registrar</button>` : `<button class="ui-btn sm wide" data-wish="${key}">${D().wish.has(key) ? 'Tirar dos desejos' : 'Pôr nos desejos'}</button>`}</div>`);
-	fillSlots(box);
+	const fx = isFx(key.split('.')[0]), l = fxOf(key), what = fx ? (key[0] === String(PRINT) ? 'esta pegada' : 'este efeito') : 'este desenho', kind = fx && EfeitoTela.info(+key.split('.')[1])?.tipo;
+	put(box, `${icoHtml(key)}<div class="tx"><span>${esc(nameOf(key))}${kind === 'motor' ? ' <small style="display:inline">(desenho aproximado)</small>' : kind === '' ? ' <small style="display:inline">(só aparece no mapa)</small>' : ''}</span><small>${others.length ? `${fx ? (key[0] === String(PRINT) ? 'Mesma pegada' : 'Mesmo efeito') : 'Mesmo desenho'} de ${others.length} ${others.length > 1 ? 'outros itens' : 'outro item'}: ${esc([...new Set(others.map(label))].slice(0, 5).join(', '))}` : `Só este item tem ${what}`}</small><small title="${esc(line)}">${esc(line)}</small></div>
+<div class="bt"><button class="ui-btn sm" data-bank="${key}" title="Todos os itens com ${what} e de onde vem cada um">Onde conseguir</button><button class="ui-btn sm" data-market="${id}">Mercado</button>${l && has(key) ? `<label class="ui-switch wide" title="Liga também ${l.p === PRINT ? 'a pegada' : 'o efeito'} deste item"><input type="checkbox" data-with="${l.key}"><i></i>Com ${l.p === PRINT ? 'a pegada' : 'o efeito'} dele</label>` : has(key) ? '<button class="ui-btn sm wide" disabled>No Armário</button>' : own ? `<button class="ui-btn sm wide pri" data-one="${key}">Registrar</button>` : `<button class="ui-btn sm wide" data-wish="${key}">${D().wish.has(key) ? 'Tirar dos desejos' : 'Pôr nos desejos'}</button>`}</div>`);
+	fillSlots(box); fillFx(box);
+	const on = box.querySelector('[data-with]');
+	if (on) on.checked = cur.fx[l.p - EFFECT] === l.v;
 }
 function drawFoot() {
 	const have = D()?.have.size || 0, total = cat?.size || 0;
@@ -514,7 +566,8 @@ function pick(key, id = 0) {
 	if (id && !itemOf(key)) return;
 	tab = 'vestir'; place = p; sel = key; layer = 0;
 	Armario.markSeen([key]);
-	if (!inPile(p, v)) { const r = cur.rows.find(x => !x.x && x.p === p); if (!inList(r)) toEdge(r); cur.look[p] = v; }
+	if (isFx(p)) { cur.fx[p - EFFECT] = v; cur.fxWas[p - EFFECT] = 0; }
+	else if (!inPile(p, v)) { const r = cur.rows.find(x => !x.x && x.p === p); if (!inList(r)) toEdge(r); cur.look[p] = v; withFx(key); }
 	show = has(key) ? 'have' : 'miss'; way = -1; query = ''; $('.am-search').value = '';
 }
 
@@ -528,13 +581,14 @@ const byName = (a, b) => collator.compare(a.name, b.name);
 /** Aparência completa de um personagem, para outro vestir: escolha por cima do equipamento, e lugar sem nada fica escondido. Peça do equipamento sem registro não entra. */
 const wornBy = x => x.look.map((v, i) => (v || (x.eq[i] > 0 && has(keyOf(i, x.eq[i])) ? x.eq[i] : HIDDEN)));
 const leftOut = x => x.look.filter((v, i) => !v && x.eq[i] > 0 && !has(keyOf(i, x.eq[i]))).length;
+const fxBy = x => x.fx.map((v, i) => v || (x.eqFx[i] > 0 && has(keyOf(EFFECT + i, x.eqFx[i])) ? x.eqFx[i] : HIDDEN));
 /** O que o personagem pode pegar dos outros (#1721): os conjuntos que ele não usa e o visual de cada um agora (se não for um conjunto, que já está na lista). */
 function loans() {
 	const p = target(), d = D();
 	if (!p || !d) return [];
-	const now = people.filter(x => x !== p && !d.sets.some(s => s.id === x.set)).map(x => ({ key: `p${x.cid}`, id: 0, name: `${x.name} agora`, base: x.name, from: 'Visual em uso', look: wornBy(x), pile: x.pile, by: x, lost: leftOut(x) }));
-	return [...d.sets.filter(s => !usable(s, p.cid)).sort(byName).map(s => ({ key: `s${s.id}`, id: s.id, name: s.name, base: s.name, from: ownersOf(s), look: s.look, pile: s.pile, by: s.who.map(person).find(Boolean) || p, lost: 0 })),
-		...now.filter(l => l.look.some(v => v > 0) || countPile(l.pile)).sort(byName)];
+	const now = people.filter(x => x !== p && !d.sets.some(s => s.id === x.set)).map(x => ({ key: `p${x.cid}`, id: 0, name: `${x.name} agora`, base: x.name, from: 'Visual em uso', look: wornBy(x), fx: fxBy(x), pile: x.pile, by: x, lost: leftOut(x) }));
+	return [...d.sets.filter(s => !usable(s, p.cid)).sort(byName).map(s => ({ key: `s${s.id}`, id: s.id, name: s.name, base: s.name, from: ownersOf(s), look: s.look, fx: s.fx, pile: s.pile, by: s.who.map(person).find(Boolean) || p, lost: 0 })),
+		...now.filter(l => l.look.some(v => v > 0) || l.fx.some(v => v > 0) || countPile(l.pile)).sort(byName)];
 }
 const setCards = new Map();   // 'm<id>' = conjunto do personagem, 's<id>' e 'p<cid>' = de outros (chave do loan) -> { node, control, sig }
 function setCard(key, s, sig, markup) {
@@ -555,12 +609,12 @@ const layersOf = s => { const n = countPile(s.pile); return n ? `+${n} · ` : ''
 const ownerButton = (s, text) => `<button class="ui-btn sm am-owner" data-own="${s.id}" title="${esc(text)}. Clique para mudar o nome ou de quem ele é"><span>${esc(layersOf(s) + text)}</span><i>▾</i></button>`;
 function mineCard(s) {
 	const owners = ownersOf(s);
-	return setCard(`m${s.id}`, s, `${s.name}|${s.look}|${s.pile}|${owners}`, () => `${cardTop(s, ownerButton(s, owners))}<div class="r"><button class="am-setkey wide" title="Tecla para vestir este conjunto"></button><button class="am-setkeyclear">Limpar</button></div>
+	return setCard(`m${s.id}`, s, `${s.name}|${s.look}|${s.pile}|${s.fx}|${owners}`, () => `${cardTop(s, ownerButton(s, owners))}<div class="r"><button class="am-setkey wide" title="Tecla para vestir este conjunto"></button><button class="am-setkeyclear">Limpar</button></div>
 <div class="r"><button class="ui-btn wide" data-wear="${s.id}"></button><button class="ui-iconbtn" data-edit="${s.id}" title="Mudar as peças na aba Vestir">✎</button><button class="ui-iconbtn" data-del="${s.id}" title="Excluir">×</button></div>`);
 }
 function loanCard(l, p) {
 	const lost = l.lost ? `${l.lost === 1 ? '1 peça do equipamento não está' : `${l.lost} peças do equipamento não estão`} no Armário e não vem junto` : 'O visual que aparece agora';
-	return setCard(l.key, l, `${l.name}|${l.look}|${l.pile}|${l.from}|${l.lost}|${p.name}`, () => `${cardTop(l, l.id ? ownerButton(l, l.from) : `<small class="ui-muted am-owner" title="${lost}"><span>${esc(layersOf(l) + l.from)}${l.lost ? ` (falta ${l.lost})` : ''}</span></small>`)}
+	return setCard(l.key, l, `${l.name}|${l.look}|${l.pile}|${l.fx}|${l.from}|${l.lost}|${p.name}`, () => `${cardTop(l, l.id ? ownerButton(l, l.from) : `<small class="ui-muted am-owner" title="${lost}"><span>${esc(layersOf(l) + l.from)}${l.lost ? ` (falta ${l.lost})` : ''}</span></small>`)}
 <div class="r"><button class="ui-btn wide" data-copy="${l.key}" title="Faz um conjunto igual, só de ${esc(p.name)}. O original não muda">Copiar para ${esc(p.name)}</button></div>
 <div class="r"><button class="ui-btn wide pri" data-loan="${l.key}" title="Prova em ${esc(p.name)}, na aba Vestir; só você vê">Experimentar</button>${l.id ? `<button class="ui-iconbtn" data-del="${l.id}" title="Excluir">×</button>` : ''}</div>`);
 }
@@ -590,7 +644,7 @@ function drawSets() {
 			wear.classList.toggle('pri', !using);
 		}
 		const by = mineView ? p : s.by;   // o dos outros aparece em quem é o dono
-		figure(c.node.querySelector('canvas'), by, seen(by, s.look), s.pile);
+		figure(c.node.querySelector('canvas'), by, seen(by, s.look), s.pile, fxOpts(by, s.fx));
 	}
 	if (!addCard) {
 		addCard = document.createElement('div');
@@ -603,6 +657,8 @@ function drawSets() {
 	if (nodes.length !== box.children.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes);
 }
 let addCard = null;
+/** Cartão de conjunto e do grupo: o efeito aparece junto; a pegada não, senão todos andariam ao mesmo tempo. */
+function fxOpts(p, fx) { const n = seenFx(p, fx)?.fx || 0; return Object.assign((_e, now) => (n ? { cena: { fx: n, t: now - born } } : {}), { sig: n }); }
 
 // uma tecla por conjunto, no hub de atalhos; vale com a janela fechada
 const keysOf = new Map();   // id do conjunto -> handle do HotkeyHub
@@ -637,7 +693,7 @@ function memberCard(p) {
 		node.dataset.cid = p.cid;
 		teamCards.set(p.cid, node);
 	}
-	const q = s => node.querySelector(s), custom = !setById(p.set) && (p.look.some(Boolean) || !!p.pile);
+	const q = s => node.querySelector(s), custom = !setById(p.set) && (p.look.some(Boolean) || p.fx.some(Boolean) || !!p.pile);
 	set(q('.hd b'), p.name);
 	set(q('.hd small'), `${jobName(p.job)} ${p.lv} · ${p.on === 2 ? 'você' : p.on ? 'no jogo' : 'fora do jogo'}`);
 	const s = q('[data-m="set"]');
@@ -645,7 +701,7 @@ function memberCard(p) {
 	s.value = String(custom ? -1 : p.set || ONLY_GEAR);
 	q('[data-m="auto"]').checked = p.auto;
 	for (const f of ['city', 'hunt']) { put(q(`[data-m="${f}"]`), autoOptions(0, p.cid)); q(`[data-m="${f}"]`).value = String(p[f] || 0); }
-	figure(q('canvas'), p, seen(p, p.look), p.pile);
+	figure(q('canvas'), p, seen(p, p.look), p.pile, fxOpts(p, p.fx));
 	return node;
 }
 function drawTeam() {
@@ -663,7 +719,7 @@ function drawTeam() {
 function drawCollection() {
 	const d = D();
 	if (!d) return;
-	const count = [0, 0, 0, 0], total = [0, 0, 0, 0];
+	const count = PLACES.map(() => 0), total = PLACES.map(() => 0);
 	for (const key of d.have.keys()) count[+key.split('.')[0]]++;
 	for (const g of cat?.values() || []) total[g.p]++;
 	put($('.am-bars'), PLACES.map(p => `<div class="t">${p.name}<span>${fmt(count[p.id])} de ${fmt(total[p.id])}</span></div><div class="ui-progress" style="--v:${total[p.id] ? count[p.id] / total[p.id] * 100 : 0}%"><i></i></div>`).join(''));
@@ -683,7 +739,7 @@ function drawCollection() {
 	if (tab !== 'colecao') return;
 	box.querySelectorAll('.am-wish').forEach(r => {
 		const k = r.key;
-		if (!r.__drawn) { r.__drawn = true; ItemVisual.thumb(itemOf(k), r.firstChild, { view: +k.split('.')[1], focus: true, max: 1 }); }
+		if (!r.__drawn) { r.__drawn = true; ItemVisual.thumb(itemOf(k), r.firstChild, { ...thumbOpts(k), only: false, max: 1 }); }
 		set(r.querySelector('small'), `${PLACES[+k.split('.')[0]].name} · ${source(k)}`);
 	});
 }
@@ -729,7 +785,7 @@ function showGot(keys) {
 			if (!e.isIntersecting) continue;
 			gotWatcher.unobserve(e.target);
 			const key = e.target.dataset.try;
-			ItemVisual.thumb(itemOf(key), e.target.firstChild, { only: prefs.only, view: +key.split('.')[1], focus: true, max: 2, who });
+			ItemVisual.thumb(itemOf(key), e.target.firstChild, { ...thumbOpts(key), max: 2, who });
 		}
 	}, { root: box, rootMargin: '150px' });
 	box.querySelectorAll('.am-got').forEach(b => gotWatcher.observe(b));
@@ -746,7 +802,7 @@ async function toggleWish(key) {
 async function use() {
 	const p = target();
 	const s = openSet(), whole = s && !setDiffers();   // igual ao conjunto: veste o conjunto, e o que mudar nele chega aqui
-	if (!p || !await act(() => Armario.ask(`vestir ${p.cid} ${whole ? `conj ${s.id}` : `${cur.look.join(' ')} ${pileOf(cur) || '-'}`}`))) return;
+	if (!p || !await act(() => Armario.ask(`vestir ${p.cid} ${whole ? `conj ${s.id}` : `${cur.look.join(' ')} ${tail(pileOf(cur), cur.fx)}`}`))) return;
 	saved = copy(cur); start = copy(cur);
 	keepBase(p, editing);
 	await afterWear().catch(() => {});
@@ -762,7 +818,7 @@ async function dressAll(id) {
 	if (!s || !all.length) return;
 	if (await act(async () => {
 		if (own.length) await Armario.ask(`vestir ${own.join(',')} conj ${id}`);
-		if (rest.length) await Armario.ask(`vestir ${rest.join(',')} ${s.look.join(' ')} ${s.pile || '-'}`);
+		if (rest.length) await Armario.ask(`vestir ${rest.join(',')} ${s.look.join(' ')} ${tail(s.pile, s.fx)}`);
 	}, `Todos com "${s.name}".${rest.length ? ' Quem não é dono do conjunto não acompanha as mudanças dele.' : ''}`)) await afterWear().catch(() => {});
 }
 async function setAuto(cids, p, text) {
@@ -774,7 +830,7 @@ async function setAuto(cids, p, text) {
 const existing = (name, who) => D().sets.find(s => norm(s.name) === norm(name.trim()) && s.who.length === who.length && who.every(c => s.who.includes(c)));
 const openSet = () => (editing ? D()?.sets.find(s => s.id === editing) : null);
 /** O que está sendo provado é diferente do conjunto aberto? */
-const setDiffers = () => { const s = openSet(); return !!s && !same(cur, model(s.look, s.pile)); };
+const setDiffers = () => { const s = openSet(); return !!s && !same(cur, model(s.look, s.pile, s.fx)); };
 /** Conjunto deste personagem: o que ele usa ou, se mudou à mão depois, o último de onde partiu. */
 function baseOf(p) {
 	const real = id => (D()?.sets.some(s => s.id === id && usable(s, p.cid)) ? id : 0);
@@ -782,7 +838,7 @@ function baseOf(p) {
 }
 function keepBase(p, id) { prefs.base = { ...prefs.base, [p.cid]: id }; if (!id) delete prefs.base[p.cid]; save(); }
 /** Volta a mostrar o que o personagem usa. */
-function showWorn() { const p = target(); saved = p ? model(p.look, p.pile) : model(NONE); cur = copy(saved); start = copy(cur); layer = 0; editing = baseOf(p); loan = null; }
+function showWorn() { const p = target(); saved = p ? model(p.look, p.pile, p.fx) : model(NONE); cur = copy(saved); start = copy(cur); layer = 0; editing = baseOf(p); loan = null; }
 /** Vai abrir outro conjunto ou visual: pergunta antes de perder o que mudou no que está aberto. */
 async function leaveSet() {
 	const s = openSet();
@@ -794,7 +850,7 @@ async function leaveSet() {
 async function borrow(key) {
 	const l = loans().find(x => x.key === key), p = target();
 	if (!l || !await leaveSet()) return;
-	loan = l; editing = 0; cur = model(l.look, l.pile); start = copy(cur); layer = 0; tab = 'vestir';
+	loan = l; editing = 0; cur = model(l.look, l.pile, l.fx); start = copy(cur); layer = 0; tab = 'vestir';
 	draw(true);
 	toast(`Provando em ${p.name}. Só você vê.${l.lost ? ` ${l.lost === 1 ? '1 peça do equipamento ficou' : `${l.lost} peças do equipamento ficaram`} de fora: não está no Armário.` : ''}`, l.lost ? 'warn' : 'info');
 }
@@ -805,7 +861,7 @@ async function copyLoan(key) {
 	const used = new Set(D().sets.filter(s => usable(s, p.cid)).map(s => norm(s.name))), base = l.base.slice(0, 21).trim();
 	let name = base;
 	for (let i = 2; used.has(norm(name)); i++) name = `${base} ${i}`;
-	if (!await act(() => Armario.ask(`salvar 0 ${enc(name)} ${l.look.join(' ')} ${l.pile || '-'} ${p.cid}`), `"${name}" agora também é um conjunto de ${p.name}. O original não muda.`)) return;
+	if (!await act(() => Armario.ask(`salvar 0 ${enc(name)} ${l.look.join(' ')} ${tail(l.pile, l.fx, p.cid)}`), `"${name}" agora também é um conjunto de ${p.name}. O original não muda.`)) return;
 	await Armario.load().catch(() => {});
 	draw(true);
 }
@@ -823,7 +879,7 @@ async function pickSet(id) {
 	loan = null;
 	const next = D()?.sets.find(x => x.id === id), p = target();
 	editing = next ? id : 0;
-	if (next) { cur = model(next.look, next.pile); start = copy(cur); layer = 0; } else if (p && !p.set) keepBase(p, 0);
+	if (next) { cur = model(next.look, next.pile, next.fx); start = copy(cur); layer = 0; } else if (p && !p.set) keepBase(p, 0);
 	draw(true);
 	return true;
 }
@@ -874,7 +930,7 @@ function openName(mode, id = editing) {
 /** Grava as peças de agora no conjunto `id` (0 = novo) e deixa ele aberto. `who`: '0' = da conta, 'cid,cid' = marcados, '' = como já era. */
 async function writeSet(id, name, who = '') {
 	let made = id;
-	if (!await act(async () => { made = (await Armario.ask(`salvar ${id} ${enc(name)} ${cur.look.join(' ')} ${pileOf(cur) || '-'} ${who}`.trim())).id; })) return;
+	if (!await act(async () => { made = (await Armario.ask(`salvar ${id} ${enc(name)} ${cur.look.join(' ')} ${tail(pileOf(cur), cur.fx, who || setById(id)?.who.join(',') || '0')}`)).id; })) return;
 	const p = target();
 	// o personagem já aparece assim, mas tinha sido vestido à mão: passa a usar o conjunto, para a próxima mudança chegar nele
 	if (p && p.set !== made && same(cur, saved) && (who === '' || who === '0' || owners.has(p.cid))) await Armario.ask(`vestir ${p.cid} conj ${made}`).catch(() => {});
@@ -892,7 +948,7 @@ async function saveName() {
 	const name = $('.am-name').value.trim(), s = setById(renaming);
 	if (!name) return;
 	if (naming === 'new') return writeSet(existing(name, scope === 'all' ? [] : [...owners])?.id || 0, name, scopeLine());
-	if (!s || !await act(() => Armario.ask(`salvar ${s.id} ${enc(name)} ${s.look.join(' ')} ${s.pile || '-'} ${scopeLine()}`), `Conjunto "${name}": ${scope === 'all' ? 'vale para toda a conta' : owners.size === 1 ? `só de ${person([...owners][0])?.name}` : `de ${owners.size} personagens`}.`)) return;
+	if (!s || !await act(() => Armario.ask(`salvar ${s.id} ${enc(name)} ${s.look.join(' ')} ${tail(s.pile, s.fx, scopeLine())}`), `Conjunto "${name}": ${scope === 'all' ? 'vale para toda a conta' : owners.size === 1 ? `só de ${person([...owners][0])?.name}` : `de ${owners.size} personagens`}.`)) return;
 	$('.am-savebox').hidden = true;
 	await Armario.load().catch(() => {});
 	await afterWear().catch(() => {});
@@ -961,6 +1017,9 @@ function onClick(event) {
 	else if (r && d.hide !== undefined) hideRow(r);
 	else if (r && d.off !== undefined) dropRow(r);
 	else if (r) pickRow(r);
+	else if (d.fxhide) hideFx(+d.fxhide);
+	else if (d.fxoff) { const i = +d.fxoff; cur.fx[i] = empty(); cur.fxWas[i] = 0; changed(); drawInfo(); }
+	else if (line?.dataset.fxrow) { const i = +line.dataset.fxrow; place = EFFECT + i; layer = 0; sel = fxKey(i) || sel; drawLayers(); drawGrid(); }
 	else if (d.stack) { const [p, v] = d.stack.split('.').map(Number); sel = d.stack; Armario.markSeen([d.stack]); stack(p, v); markGrid(); drawInfo(); }
 	else if (d.place) { place = +d.place; if (layerRow()?.p !== place) layer = 0; drawLayers(); drawGrid(); }
 	else if (d.show) {
@@ -979,7 +1038,7 @@ function onClick(event) {
 	else if (d.way) { way = +d.way; show = 'miss'; query = ''; $('.am-search').value = ''; tab = 'vestir'; draw(); }
 	else if (d.market) globalThis.__mercadoRapido?.openFor?.(+d.market);
 	else if (d.try) { $('.am-gotbox').hidden = true; pick(d.try); draw(); }
-	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; Armario.markSeen([d.key]); swap(p, v); drawInfo(); }
+	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; Armario.markSeen([d.key]); if (isFx(p)) setFx(p, v); else { const fresh = !inPile(p, v); swap(p, v); if (fresh && withFx(d.key)) changed(); } drawInfo(); }
 	else if (d.wear) { const s = setById(+d.wear), p = target(); if (s && p) wearSet(s.id, [p.cid], p.on === 2 ? `Usando "${s.name}".` : `${p.name}: "${s.name}".`); }
 	else if (d.for) { scope = d.for; saveNote(); }
 	else if (d.own) openName('rename', +d.own);
@@ -1009,6 +1068,7 @@ function onChange(event) {
 	if (n.closest('.am-who')) { who = +n.value; showWorn(); draw(); }
 	else if (n.closest('.am-setsel')) { if (/^[sp]/.test(n.value)) borrow(n.value); else pickSet(+n.value); }
 	else if (n.closest('.am-owners')) { if (n.checked) owners.add(+n.value); else owners.delete(+n.value); saveNote(); }
+	else if (n.dataset.with) { const [q, v] = n.dataset.with.split('.').map(Number), i = q - EFFECT; cur.fx[i] = n.checked ? v : empty(); cur.fxWas[i] = 0; changed(); }
 	else if (n.classList.contains('am-gear')) drawMe();
 	else if (n.classList.contains('am-bare')) setBare(n.checked);
 	else if (n.classList.contains('am-wayf')) { way = +n.value; drawGrid(); }

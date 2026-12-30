@@ -5,6 +5,7 @@
  *   T.load()   T.onChange(fn)   T.ask(linha)   T.gastar(linha) = com senha
  *   T.visuais Map id -> { id, raro: 0 comum | 1 raro | 2 lendário, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }] (sem mobs = vem de dungeon)   T.tecidos [id, id, id, brocado]   T.v(chave) = configuração de agora
  *   T.tec(chave) = valor da técnica no nível de agora, 0 = não aprendeu; T.nvTec(chave) = o nível dela   T.st.desfia = { visual: quantos dá para desfiar }
+ *   T.RARO = nomes das raridades; T.pedeTxt(id, raro?) = os tecidos em texto; T.menuRaro(id, agora, fn) = as três opções para o PopupMenu
  *   T.pede(id, raro?) e T.pedeTec(k, n) -> [[material, qtd]], com DUST e ZENY no lugar do id   T.falta(lista)   T.tem(id) = já está no Armário
  */
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
@@ -74,6 +75,10 @@ export function pede(id, raro = visuais.get(id)?.raro || 0) {
 	const n = v(raro ? 'raro' : 'comum');
 	return list([...tecidos.slice(0, 3).map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, menos(v(raro ? 'rdust' : 'cdust'), 'fregues')], [ZENY, menos(v(raro ? 'rzeny' : 'czeny'), 'fregues')]]);
 }
+export const RARO = ['Comum', 'Raro', 'Lendário'];
+export const pedeTxt = (id, raro = visuais.get(id)?.raro || 0) => [`${v('comum')} ${nome(tecidos[tecDe(id)])}`, 'os três tecidos', `${v('lend')} ${nome(tecidos[3])}`][raro];
+/** As três raridades como opções de menu, com o que cada uma pede; a de agora ganha o ✓. */
+export const menuRaro = (id, agora, fn) => RARO.map((label, r) => ({ label, checked: r === agora, note: pedeTxt(id, r), action: () => { if (r !== agora) fn(r); } }));
 export const pedeTec = (k, n = 1) => (k === 3 ? list([...cat.b[1].map(([m, q]) => [m, q * n]), [DUST, v('bdust') * n]]) : list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, menos(v('tdust'), 'linha') * n]]));
 export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?.have(m)) || 0;
 export const falta = l => l.filter(([m, n]) => have(m) < n);
@@ -97,6 +102,6 @@ export function origem(m) {
 
 const T = {
 	get cat() { return cat; }, get st() { return st; }, get visuais() { return visuais; }, get fios() { return fios; }, get tecidos() { return tecidos; }, get error() { return error; },
-	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, tec, nvTec, chanceFio, nome, tecDe, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
+	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, tec, nvTec, chanceFio, nome, tecDe, RARO, pedeTxt, menuRaro, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
 };
 export default T;

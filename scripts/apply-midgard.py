@@ -389,6 +389,11 @@ for marker, anchor, block in [
      '\tclif_hat_effects( *bl, AREA, *bl );\n\tmidgard::armario_spawn(*bl); // Midgard: camadas do Armário (#1295)\n'),
     ('midgard::armario_unit(', '\tclif_hat_effects( *bl, SELF, *sd );\n',
      '\tclif_hat_effects( *bl, SELF, *sd );\n\tmidgard::armario_unit(*sd, *bl); // Midgard: camadas do Armário (#1295)\n'),
+    # Efeito e pegada do Armário (#1719): quem passa a ver o personagem recebe a lista já com a escolha dele.
+    ('midgard::armario_efeitos(', '\tif( ud->hatEffects.empty() ){\n\t\treturn;\n\t}\n',
+     '\tconst std::vector<int16> hatEffects = midgard::armario_efeitos( bl, ud->hatEffects ); // Midgard: Efeito e Pegada do Armário (#1719)\n\n\tif( hatEffects.empty() ){\n\t\treturn;\n\t}\n'),
+    ('i < hatEffects.size()', '\tfor( size_t i = 0; i < ud->hatEffects.size(); i++ ){\n\t\tp->effects[i] = ud->hatEffects[i];\n',
+     '\tfor( size_t i = 0; i < hatEffects.size(); i++ ){\n\t\tp->effects[i] = hatEffects[i];\n'),
     # Registrar sozinho (#1386): todo item identificado passa por aqui (Auto-ID, lupa e skill).
     ('midgard::armario_identificou(', '\tpacket.packetType = HEADER_ZC_ACK_ITEMIDENTIFY;\n',
      '\tif (!failure)\n\t\tmidgard::armario_identificou(sd, idx); // Midgard: Armário registra sozinho (#1386)\n\n\tpacket.packetType = HEADER_ZC_ACK_ITEMIDENTIFY;\n'),
@@ -1543,6 +1548,10 @@ for name, edits in {
 # contam como pagos, o nível das skills passa pelo módulo (Legado), o resultado volta para ele e os efeitos por uso ficam mudos.
 path = server / 'src/map/skill.cpp'
 text = path.read_text(encoding='utf-8')
+        # Efeito e pegada do Armário (#1719): o script muda a lista do equipamento; o Armário decide o que aparece.
+        ('#include "midgard/armario.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/armario.hpp" // Midgard\n'),
+        ('midgard::armario_efeito(', '\tif( map_session_data* sd = BL_CAST( BL_PC, bl ); sd == nullptr || !sd->state.connect_new ){\n\t\tclif_hat_effect_single( *bl, effectID, enable );\n\t}\n',
+         '\tmidgard::armario_efeito( *bl, effectID, enable ); // Midgard: Efeito e Pegada do Armário (#1719)\n'),
 if 'bool midgard_changematerial(' not in text:
     head = 'bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, int32 slot1, int32 slot2, int32 slot3, int32 qty, int16 produce_idx)\n{\n'
     if text.count(head) != 1:

@@ -18,9 +18,14 @@
 // só confere a memória; visual novo vai para uma fila, e o relógio de 1 s grava todos num INSERT e manda um aviso só. A varredura da conta inteira
 // roda ao ligar a opção, e uma vez no próximo `get` depois que o preço volta a 0 ou o Armário é religado. Com preço, fica parado: nunca gasta zeny.
 //
+// Efeito e Pegada (#1719): dois lugares a mais, 4 e 5, em que o "view" é o número do efeito (HAT_EF_* e FOOTPRINT_EF_*) que o script do item liga. Item com
+// desenho e efeito registra os dois; o mesmo efeito em itens diferentes conta uma vez; carta de efeito vale, sem gastar. Um de cada por vez. O rAthena
+// continua dono da lista de efeitos do equipamento (unit_data.hatEffects, que os scripts ligam e desligam): aqui só se decide o que APARECE, no
+// clif_hat_effects (quem passa a ver) e no buildin_hateffect (mudou na hora). Lugar 0 = os do equipamento, como sempre; -1 ou um escolhido tapam os dele.
+//
 // Protocolo (@armui <req> <verbo> ...; ok|JSON ou err|texto). Visual num lugar: 0 = do equipamento, -1 = escondido, >0 = View registrada.
 //   get                                 -> {"on":1,"preco":0,"camadas":limite,"sozinho":0|1,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa,"pilha","donos"],...],
-//                                          "d":[[lugar,view,item],...],"novos":[[lugar,view],...],"quando":[s,...]}   novos: registrados que o jogador ainda não clicou (#1470)
+//                                          "fx":[[conjunto,efeito,pegada],...] só os que têm,"d":[[lugar,view,item],...],"novos":[[lugar,view],...],"quando":[s,...]}   novos: registrados que o jogador ainda não clicou (#1470)
 //                                          quando: data de registro de cada um, em segundos desde 1970, na mesma ordem do "v"
 //   tenho                               -> {"i":[[item,cópias,com refino, carta ou afixo],...]}   só itens com visual, da conta inteira
 //   reg <lugar>.<view>,...              -> {"n":registrados,"z":zeny pago}   recusa o que a conta não tem
@@ -28,11 +33,12 @@
 //   sozinho <0|1>                       -> {"n":registrados agora}   registrar sozinho, da conta; ligar varre o que a conta já tem
 //   grupo                               -> {"g":[[cid,"nome",classe,base,0 fora|1 no jogo|2 você,sexo,cabelo,cor do cabelo,cor da roupa,roupa,
 //                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha",
-//                                          option (só os bits que mudam o corpo), tipo do Mado (0 robô, 2 suit), 0|1 montaria comprada],...]}
-//   vestir <cid,...> <t> <m> <b> <c> [pilha] -> {"n":1}   escolha à mão
+//                                          option (só os bits que mudam o corpo), tipo do Mado (0 robô, 2 suit), 0|1 montaria comprada,
+//                                          [efeito,pegada do equipamento],[efeito,pegada escolhidos]],...]}
+//   vestir <cid,...> <t> <m> <b> <c> [pilha ou -] [efeito pegada] -> {"n":1}   escolha à mão
 //   vestir <cid,...> conj <id>          -> {"n":1}
 //   auto <cid,...> <0|1> <cidade> <caça>-> {"n":1}   conjunto 0 = não trocar naquele lugar; ligado, já veste o conjunto do lugar de agora
-//   salvar <id ou 0> <nome64> <t> <m> <b> <c> [pilha] [donos] -> {"id":n}   mudar um conjunto muda quem está usando
+//   salvar <id ou 0> <nome64> <t> <m> <b> <c> [pilha ou -] [donos] [efeito pegada] -> {"id":n}   mudar um conjunto muda quem está usando
 //                                          4000000000 é o conjunto fixo "só o equipamento" (vale no vestir e no auto)
 //                                          donos: 0 = da conta; "cid,cid" = só estes vestem, na mão e na troca sozinha. Sem o campo, fica como estava
 //   excluir <id>                        -> {"n":1}   quem usava continua com a mesma aparência
@@ -55,6 +61,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 #include <common/timer.hpp>
@@ -72,6 +79,16 @@ void armario_view(map_session_data& sd);
 /// clif_spawn e clif_getareachar_unit: conta a pilha de camadas para quem passa a ver o personagem (#1295).
 void armario_spawn(const block_list& bl);
 void armario_unit(const map_session_data& sd, const block_list& bl);
+/// clif_hat_effects: os efeitos que aparecem nesta unidade, no lugar de `veste` (os que os scripts ligaram). #1719
+std::vector<int16> armario_efeitos(const block_list& bl, const std::vector<int16>& veste);
+/// buildin_hateffect: um script ligou ou desligou `efeito`; conta a quem está vendo o que de fato mudou.
+void armario_efeito(block_list& bl, int16 efeito, bool liga);
+/// O script deste item mudou (item_db lido, Editor de itens): lê o efeito dele de novo.
+void armario_script(uint32 nameid);
+/// É uma carta de efeito ou de pegada? (o Tecelão faz)
+bool armario_carta(uint32 nameid);
+/// Efeitos que os clients têm deste personagem, "1,2" (selftest).
+std::string armario_mostra(int32 id);
 /// Pilha que os clients têm deste personagem (selftest).
 std::string armario_pilha(int32 id);
 /// Camadas de um personagem, no jogo ou fora: janela do Grupo, Personagens e Legado (#1297). Só memória, sem SQL. '' = sem pilha.

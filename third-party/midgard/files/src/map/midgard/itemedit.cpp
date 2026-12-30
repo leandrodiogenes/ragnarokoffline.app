@@ -265,6 +265,7 @@ script_code** slot_of(item_data& d, size_t j) { return j == 0 ? &d.script : j ==
 
 /// Troca os scripts do item_data pelos editados (ou devolve os originais). true se mudou alguma coisa.
 bool apply_scripts(uint32 id, const s_row* r) {
+	armario_script(id);   // efeito e pegada saem do texto (#1719)
 	const std::shared_ptr<item_data> data = item_db.find(id);
 	if (data == nullptr)
 		return false;
@@ -2109,6 +2110,14 @@ bool itemedit_is_box(uint32 id) {
 	const s_novo* n = created(id);
 	return n != nullptr ? n->kind == "caixa" : opens_own_list(id);
 }
+std::string itemedit_scripts(uint32 id) {
+	const auto r = g_rows.find(id);
+	const auto s = g_src.find(id);
+	std::string out;
+	for (size_t j = 0; j < 2; ++j)
+		out += (r != g_rows.end() && r->second.has[K_SCRIPT + j] ? unpct(r->second.v[K_SCRIPT + j]) : s != g_src.end() ? s->second[j] : std::string()) + "\n";
+	return out;
+}
 std::string itemedit_script_original(uint32 id) {
 	const auto s = g_src.find(id);
 	return s != g_src.end() ? s->second[0] : std::string();
@@ -2182,6 +2191,7 @@ void itemedit_combo_source(uint16 id, const char* script, const char* where) {
 }
 
 void itemedit_source(uint32 nameid, int32 which, const char* text) {
+	armario_script(nameid);   // o efeito dele pode ter mudado (#1719)
 	if (which >= 0 && which <= 2)
 		g_src[nameid][which] = text != nullptr ? text : "";
 }

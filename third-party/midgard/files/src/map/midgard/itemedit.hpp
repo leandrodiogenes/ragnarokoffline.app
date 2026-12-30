@@ -120,6 +120,7 @@ bool itemedit_is_box(uint32 id);
 std::string itemedit_script(uint32 id);
 /// Script do item_db, sem a edição, e se há uma.
 std::string itemedit_script_original(uint32 id);
+std::string itemedit_scripts(uint32 id);   // Script e EquipScript em vigor, juntos (#1719)
 bool itemedit_script_edited(uint32 id);
 /// Põe (ou tira) o script que faz o item abrir a lista dele, como uma edição do GM: entra no histórico. "" = ok; senão o erro.
 std::string itemedit_box_script(uint32 id, bool on, map_session_data* sd);

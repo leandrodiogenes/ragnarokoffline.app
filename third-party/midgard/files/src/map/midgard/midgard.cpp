@@ -1173,6 +1173,10 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`account_id`, `map`), KEY `ord` (`account_id`, `ord`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 67, "Armario: efeito e pegada", {   // armario.hpp (#1719): 0 = do equipamento, -1 = escondido, >0 = numero do efeito
+			"ALTER TABLE `midgard_armario_conjunto` ADD COLUMN IF NOT EXISTS `efeito` int NOT NULL DEFAULT 0 AFTER `capa`, ADD COLUMN IF NOT EXISTS `pegada` int NOT NULL DEFAULT 0 AFTER `efeito`",
+			"ALTER TABLE `midgard_armario_char` ADD COLUMN IF NOT EXISTS `efeito` int NOT NULL DEFAULT 0 AFTER `capa`, ADD COLUMN IF NOT EXISTS `pegada` int NOT NULL DEFAULT 0 AFTER `efeito`",
+		} },
 	};
 	return steps;
 }

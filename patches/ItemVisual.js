@@ -23,11 +23,13 @@
  *   await ItemVisual.thumb(id, canvas, { only, view, max }) // miniatura parada (de frente) do item vestido no canvas; true/false.
  *                                  // `focus`: chapéu recortado na cabeça e no item, maior (grade do Armário); capa continua de corpo inteiro.
  *                                  // `who`: outro personagem { job, sex, head, headpalette, bodypalette } no lugar do jogador
- *                                  // Em fila (3 por vez); canvas fora da página é pulado; `max` = zoom máximo. Cartões do Conferir do editor (#939)
+ *                                  // Em fila (16 carregando, o pedido mais novo primeiro; o desenho divide os quadros da tela); canvas fora da página é pulado; `max` = zoom máximo. Cartões do Conferir do editor (#939)
  *   const stop = ItemVisual.thumbPlay(canvas, { walk }) // anima a miniatura já desenhada (chapéu/capa animados); stop() volta a parada.
  *                                  // `walk`: item sem animação parado anda no lugar (Ferreiro, Tecelão)
- *   const stop = await ItemVisual.turn(canvas, id, { view, max, who, dir, onDir }) // preview que gira: corpo inteiro, arrastar (mouse ou dedo) ou os
+ *   const stop = await ItemVisual.turn(canvas, id, { view, max, who, dir, onDir, play }) // `play` = anima sem o mouse em cima; preview que gira: corpo inteiro, arrastar (mouse ou dedo) ou os
  *                                  // botões [data-turn="-1|1"] ao lado do canvas; anima com o mouse em cima. dir 0 a 7, 0 = de frente
+ *                                  // carta de efeito ou pegada (item sem desenho): a miniatura e o preview mostram o efeito no personagem, e com pegada ele anda (#1719).
+ *                                  // `fx`: número de um efeito, no lugar do que o item desenha
  *   ItemVisual.playOnce(efId)      // toca um efeito de um instante (EF_*, o do specialeffect2) no personagem, só no client ('' ou erro)
  *   "Só o item" (switch no visualizador, localStorage ItemVisual.soItem): só o sprite do item, na prévia e na folha
  *   "Grade de pixels" (switch, localStorage ItemVisual.grade): ladrilhos de 1 pixel do sprite no fundo da prévia, com o zoom
@@ -48,6 +50,7 @@ import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { createViewer, pixelTools, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { charSource, makeChar, loadChar, drawChar, poseBox, turnBox } from 'UI/Components/LegadoWindow/CharSprite.js';
+import EfeitoTela from './EfeitoTela.js';
 import EffectManager from 'Renderer/EffectManager.js';
 // Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
 // ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
@@ -135,8 +138,8 @@ function partOf(m, id) {
  *  liga (aura, efeito no pé...; ItemMeta.hatEffect). Item só com efeito (sem sprite próprio no lugar): part ''. */
 export function lookOf(id) {
 	const m = ItemMeta.get(id);
-	if (!m?.loc) return null;
 	const fx = ItemMeta.hatEffect?.(id) || 0;
+	if (!m?.loc) return fx && m?.type === 'Card' ? { part: '', v: 0, txt: 'efeito', view: 0, fx } : null;   // carta de efeito ou pegada (#1719)
 	const base = m.type === 'Shadowgear' ? null : partOf(m, id);
 	if (!base) return fx ? { part: '', v: 0, txt: 'efeito', view: 0, fx } : null;
 	return { ...base, fx };
@@ -359,17 +362,50 @@ export async function sheetPng(id, { job, sex = 0, only = false } = {}) {
 }
 /**
  * Miniatura parada do item vestido: personagem de frente, parado, com a classe e o sexo do jogador (#939, cartões do
- * Conferir do editor de itens). `only`: só o item. `view`: outro View para chapéu e capa (rascunho). Fila de 3 por vez:
- * cada uma carrega um personagem; canvas que saiu da página antes da vez é pulado. true = desenhou.
+ * Conferir do editor de itens). `only`: só o item. `view`: outro View para chapéu e capa (rascunho). Fila de 16 por vez (#1724:
+ * quase todo o tempo é espera de arquivo, e com 3 a grade enchia de um em um); os pedidos da última rolagem passam na frente; canvas que saiu da página antes da vez é pulado. true = desenhou.
  */
 const thumbQueue = [];
-let thumbRunning = 0;
-const thumbOf = new WeakMap();   // canvas -> { entity, max } da última miniatura (para animar no hover)
-export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = false, who = null } = {}) {
+let thumbRunning = 0, thumbBatch = 0, batchOpen = false;
+const THUMBS = 16, DRAW_MS = 10;
+/** Desenhar custa CPU: até 10 ms por quadro da tela, para a rolagem não engasgar quando muitos arquivos chegam juntos. */
+const drawQueue = [];
+let drawing = false;
+const nextFrame = fn => (document.hidden ? setTimeout(fn, 16) : requestAnimationFrame(fn));   // aba escondida não tem quadro
+function runDraws() {
+	const end = performance.now() + DRAW_MS;
+	do drawQueue.shift()?.(); while (drawQueue.length && performance.now() < end);
+	drawing = drawQueue.length > 0;
+	if (drawing) nextFrame(runDraws);
+}
+const drawSoon = fn => new Promise((resolve, reject) => {
+	drawQueue.push(() => { try { resolve(fn()); } catch (error) { reject(error); } });
+	if (!drawing) { drawing = true; nextFrame(runDraws); }
+});
+const heads = new Map();   // classe, sexo e cabelo -> área da cabeça (a mesma em todo card)
+const thumbOf = new WeakMap();   // canvas -> { entity, max, cena } da última miniatura (para animar no hover)
+/** Efeito a mostrar: o pedido, ou o do item que não tem desenho. */
+const efeitoDe = (L, fx) => fx || (L && !L.part ? L.fx : 0);
+const cenaDe = n => (ItemMeta.isFootprint(n) ? { pe: n } : { fx: n });
+/** Recorte do card de efeito: o personagem e o que sobe acima dele; na pegada, lugar para o rastro. */
+const areaDe = n => (ItemMeta.isFootprint(n) ? { x1: -48, x2: 104, y1: -122, y2: 24 } : { x1: -74, x2: 74, y1: -Math.max(116, Math.min(260, EfeitoTela.altura(n))), y2: 30 });
+const corpoDe = who => { const e = Session.Entity, job = Number(e?.job) || CLASSES[0][1]; return who ? { ...who } : { job, sex: job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 }; };
+export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = false, who = null, fx = 0 } = {}) {
 	return new Promise(resolve => {
 		thumbQueue.push(async () => {
 			if (!canvas?.isConnected) return false;
-			const L0 = lookOf(id);
+			const L0 = lookOf(id), efeito = efeitoDe(L0, fx);
+			if (efeito) {
+				const entity = makeChar(corpoDe(who), `efeito_${efeito}`), [ok, corpo] = await Promise.all([EfeitoTela.pronto(efeito), loadChar(entity)]);
+				if (!corpo) return false;
+				return drawSoon(() => {
+					if (!canvas.isConnected) return false;
+					const t = { entity, max: max || 2, box: areaDe(efeito), cena: cenaDe(efeito), dir: ItemMeta.isFootprint(efeito) ? 1 : 0 };
+					paintCena(canvas, t, EfeitoTela.PARADO(efeito));
+					thumbOf.set(canvas, t);
+					return ok;
+				});
+			}
 			if (!L0?.part) return false;
 			const L = { ...L0, v: wearing(L0, view || undefined) };
 			const e = Session.Entity;
@@ -382,29 +418,42 @@ export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = fal
 			hideBody(entity, L.part, () => only || mode === 'item');
 			if (focus) hideBody(entity, 'head', () => mode === 'head');
 			entity.measureTag = () => (only ? 'item' : '');
-			if (!await loadChar(entity) || !canvas.isConnected) return false;
-			let box = null;
-			if (focus && !only && L.part !== 'robe') {
-				mode = 'item'; const a = poseBox(entity);
-				mode = 'head'; const b = poseBox(entity);
-				mode = '';
-				box = { x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2 + 6) };
-			}
-			const top = max || (only ? 3 : 2);
-			// time 0: parado de frente (sem o quadro da cabeça virada que o relógio escolheria)
-			drawChar(canvas, entity, { action: 0, direction: 0, play: false, time: 0, max: top, box });
-			thumbOf.set(canvas, { entity, max: top, box });
-			return true;
+			if (!await loadChar(entity)) return false;
+			return drawSoon(() => {
+				if (!canvas.isConnected) return false;
+				let box = null;
+				if (focus && !only && L.part !== 'robe') {
+					mode = 'item'; const a = poseBox(entity);
+					const key = `${look.job}|${look.sex}|${look.head}`;
+					mode = 'head'; const b = heads.get(key) || poseBox(entity);
+					heads.set(key, b);
+					mode = '';
+					box = { x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2 + 6) };
+				}
+				const top = max || (only ? 3 : 2);
+				// time 0: parado de frente (sem o quadro da cabeça virada que o relógio escolheria)
+				drawChar(canvas, entity, { action: 0, direction: 0, play: false, time: 0, max: top, box });
+				thumbOf.set(canvas, { entity, max: top, box });
+				return true;
+			});
 		});
-		thumbQueue[thumbQueue.length - 1].done = resolve;
+		if (!batchOpen) { batchOpen = true; thumbBatch++; queueMicrotask(() => { batchOpen = false; }); }   // um pedido de grade = um lote
+		Object.assign(thumbQueue[thumbQueue.length - 1], { done: resolve, canvas, batch: thumbBatch });
 		pumpThumbs();
 	});
 }
+const paintCena = (canvas, t, time) => drawChar(canvas, t.entity, { direction: t.dir, play: false, time: 0, max: t.max, box: t.box, cena: { ...t.cena, t: time } });
 /** Anima a miniatura desenhada por `thumb` (parado, de frente: só chapéus e capas animados se mexem). Devolve stop(). */
 export function thumbPlay(canvas, { walk = false } = {}) {
 	const t = thumbOf.get(canvas);
 	if (!t) return () => {};
 	let raf = 0;
+	if (t.cena) {
+		const fx = t.cena.fx || t.cena.pe, start = performance.now() - EfeitoTela.PARADO(fx);   // continua do quadro parado
+		const run = now => { if (!canvas.isConnected) return; paintCena(canvas, t, now - start); raf = requestAnimationFrame(run); };
+		raf = requestAnimationFrame(run);
+		return () => { cancelAnimationFrame(raf); if (canvas.isConnected) paintCena(canvas, t, EfeitoTela.PARADO(fx)); };
+	}
 	const action = walk && !movesIdle(t.entity, 0) ? 1 : 0;
 	const tick = () => {
 		if (!canvas.isConnected) return;
@@ -435,18 +484,19 @@ function movesIdle(entity, direction) {
 	return known.get(direction);
 }
 /** Ver o cabeçalho. O zoom é o mesmo em qualquer direção, parado ou andando. */
-export async function turn(canvas, id, { view = 0, max = 2, who = null, dir = 0, onDir = () => {} } = {}) {
-	const L0 = lookOf(id);
-	if (!L0?.part) return () => {};
-	const L = { ...L0, v: wearing(L0, view || undefined) }, e = Session.Entity, job = Number(e?.job) || CLASSES[0][1];
+export async function turn(canvas, id, { view = 0, max = 2, who = null, dir = 0, onDir = () => {}, fx = 0, play = false } = {}) {
+	const L0 = lookOf(id), efeito = efeitoDe(L0, fx);
+	if (!L0?.part && !efeito) return () => {};
+	if (efeito) await EfeitoTela.pronto(efeito);
+	const L = { ...L0, v: efeito ? 0 : wearing(L0, view || undefined) }, e = Session.Entity, job = Number(e?.job) || CLASSES[0][1];
 	const look = who ? { ...who } : { job, sex: job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
-	look[L.part] = L.v;
-	const entity = makeChar(look, `turn_${id}_${L.v}`);
+	if (!efeito) look[L.part] = L.v;
+	const entity = makeChar(look, `turn_${id}_${L.v}_${efeito}`);
 	if (!await loadChar(entity) || !canvas.isConnected) return () => {};
-	const box = turnBox(entity), stage = canvas.parentElement;
+	const box = efeito ? { ...areaDe(efeito), x1: -100, x2: 100 } : turnBox(entity), stage = canvas.parentElement, start = performance.now(), sempre = !!efeito || play;   // efeito e pegada se mexem sem precisar do mouse
 	let raf = 0, over = false, drag = null, dead = false;
-	const draw = play => drawChar(canvas, entity, { action: play && !movesIdle(entity, dir) ? 1 : 0, direction: dir, play, ...(play ? {} : { time: 0 }), max, box });
-	const tick = () => { raf = 0; if (dead || !canvas.isConnected) return; draw(over || !!drag); if (over || drag) raf = requestAnimationFrame(tick); };
+	const draw = moving => (efeito ? drawChar(canvas, entity, { direction: dir, play: false, time: 0, max, box, cena: { ...cenaDe(efeito), t: performance.now() - start } }) : drawChar(canvas, entity, { action: moving && !movesIdle(entity, dir) ? 1 : 0, direction: dir, play: moving, ...(moving ? {} : { time: 0 }), max, box }));
+	const tick = () => { raf = 0; if (dead || !canvas.isConnected) return; draw(sempre || over || !!drag); if (sempre || over || drag) raf = requestAnimationFrame(tick); };
 	const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
 	const face = d => { d = (d % 8 + 8) % 8; if (d === dir) return; dir = d; onDir(d); wake(); };
 	const events = {
@@ -458,11 +508,15 @@ export async function turn(canvas, id, { view = 0, max = 2, who = null, dir = 0,
 	};
 	for (const [name, fn] of Object.entries(events)) stage.addEventListener(name, fn);
 	draw(false);
+	if (sempre) wake();
 	return () => { dead = true; cancelAnimationFrame(raf); for (const [name, fn] of Object.entries(events)) stage.removeEventListener(name, fn); };
 }
 function pumpThumbs() {
-	while (thumbRunning < 3 && thumbQueue.length) {
-		const job = thumbQueue.shift();
+	while (thumbRunning < THUMBS && thumbQueue.length) {
+		let at = 0;
+		for (let i = 1; i < thumbQueue.length; i++) if (thumbQueue[i].batch > thumbQueue[at].batch) at = i;   // o lote mais novo é o que está na tela agora
+		const [job] = thumbQueue.splice(at, 1);
+		if (!job.canvas?.isConnected) { job.done(false); continue; }
 		thumbRunning++;
 		job().catch(() => false).then(ok => { thumbRunning--; job.done(!!ok); pumpThumbs(); });
 	}

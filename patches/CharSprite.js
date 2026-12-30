@@ -8,6 +8,7 @@ import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
 import Camadas from 'Renderer/Entity/Camadas.js';
+import EfeitoTela from 'UI/Components/ItemVisual/EfeitoTela.js';
 import { paintBounds, paintGrid, paintSheet } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 
 const ATTACK = -2;   // o golpe da arma que o personagem usa
@@ -40,6 +41,7 @@ export function makeChar(look, id) {
 	if (body > 0) entity.body = body;   // roupa alternativa: o set() não cuida dela
 	entity._pile = Camadas.parse(pile);
 	entity._asked = ['accessory', 'accessory2', 'accessory3', 'robe'].filter(p => look[p] > 0);
+	entity._slowBody = !!form || body > 0;
 	entity.hideShadow = true;
 	entity.sound.play = () => {};       // senão cada golpe da animação faz barulho
 	return entity;
@@ -47,10 +49,11 @@ export function makeChar(look, id) {
 /** Espera as imagens (até 4 s: peça sem arquivo não trava o resto). false = nem o corpo carregou. */
 export async function loadChar(entity) {
 	const has = part => { const f = entity.files[part]; return !f?.spr || !f.act || (Client.loadFile(f.spr) && Client.loadFile(f.act) && (!f.pal || Client.loadFile(f.pal))); };
-	await new Promise(resolve => setTimeout(resolve, 50));   // a roupa alternativa troca o corpo com atraso
+	const until = async (ms, done) => { for (const end = performance.now() + ms; !done() && performance.now() < end;) await new Promise(resolve => setTimeout(resolve, 16)); };   // de 16 em 16 ms: numa grade, 100 por peça era a maior parte da espera (#1724)
+	if (entity._slowBody) await new Promise(resolve => setTimeout(resolve, 50));   // a roupa alternativa troca o corpo com atraso
 	// chapéu e capa só entram em `files` quando o .spr chega: sem esperar por eles, a miniatura saía sem a peça. 2 s: pode não existir para esta classe
-	for (let i = 0; i < 20 && entity._asked?.some(p => !entity.files[p].spr); i++) await new Promise(resolve => setTimeout(resolve, 100));
-	for (let i = 0; i < 40 && !(PARTS.map(has).every(Boolean) && Camadas.ready(entity)); i++) await new Promise(resolve => setTimeout(resolve, 100));
+	await until(2000, () => !entity._asked?.some(p => !entity.files[p].spr));
+	await until(4000, () => PARTS.map(has).every(Boolean) && Camadas.ready(entity));
 	return !!entity.files.body.spr && !!entity.files.body.act && !!has('body') && !!actionOf(entity, 0, 0);
 }
 const realAction = (entity, action) => action === ATTACK ? [5, 10, 11][DB.getWeaponAction(entity.weapon, entity._job, entity._sex)] ?? 5 : action;
@@ -85,15 +88,22 @@ function paint(ctx, entity, action, direction, frame, play = false) {
 const buffer = document.createElement('canvas');
 buffer.width = buffer.height = SIZE;
 const pen = buffer.getContext('2d', { willReadFrequently: true });
+function scan(ox, oy, w, h) {
+	const px = new Uint32Array(pen.getImageData(ox, oy, w, h).data.buffer);
+	let x1 = w, y1 = h, x2 = -1, y2 = -1;
+	for (let i = 0; i < px.length; i++) if (px[i]) { const x = i % w, y = (i - x) / w; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; y2 = y; }
+	return { x1: x1 + ox, y1: y1 + oy, x2: x2 < 0 ? -1 : x2 + ox, y2: y2 + oy, edge: x2 < 0 || !x1 || !y1 || x2 === w - 1 || y2 === h - 1 };
+}
 /** Área desenhada nos quadros pedidos: [[ação, direção, quadro]]. */
 function measure(entity, list) {
 	pen.setTransform(1, 0, 0, 1, 0, 0);
 	pen.clearRect(0, 0, SIZE, SIZE);
 	pen.translate(SIZE / 2, FOOT);
 	for (const [action, direction, frame] of list) paint(pen, entity, action, direction, frame);
-	const px = new Uint32Array(pen.getImageData(0, 0, SIZE, SIZE).data.buffer);
-	let x1 = SIZE, y1 = SIZE, x2 = -1, y2 = -1;
-	for (let i = 0; i < px.length; i++) if (px[i]) { const x = i % SIZE, y = (i - x) / SIZE; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; y2 = y; }
+	// quase todo personagem cabe na área do meio, um quinto da tela: só lê o resto se o desenho encostar na borda dela
+	let r = scan(SIZE / 2 - 110, FOOT - 190, 220, 215);
+	if (r.edge) r = scan(0, 0, SIZE, SIZE);
+	const { x1, y1, x2, y2 } = r;
 	return x2 < 0 ? { x1: -40, y1: -110, x2: 40, y2: 0 } : { x1: x1 - SIZE / 2 - 2, y1: y1 - FOOT - 2, x2: x2 - SIZE / 2 + 3, y2: y2 - FOOT + 3 };
 }
 const boxes = new WeakMap();   // personagem -> Map(ação/direções -> área)
@@ -120,7 +130,8 @@ function captureLayers(ctx, entity, draw) {
 }
 /** Ajusta ao canvas, até `max` vezes o tamanho original. `grid`: fundo com a grade de pixels do sprite. `bounds`: contorno
  *  dos quadros do .spr da peça marcada em `entity._boundsLayer`. `box`: recorte no lugar do personagem inteiro (ver `poseBox`). `panX/panY`: deslocamento em pixels do canvas (SpriteViewer com `pan`). */
-export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1, grid = false, bounds = false, panX = 0, panY = 0, box: crop = null } = {}) {
+/** `cena`: { fx, pe } = efeito e pegada junto do personagem (#1719); com pegada ele anda e o chão corre (EfeitoTela). `time` manda no efeito; `t0` = quando a cena começou. */
+export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1, grid = false, bounds = false, panX = 0, panY = 0, box: crop = null, cena = null } = {}) {
 	const ctx = canvas.getContext('2d'), box = crop || boxOf(entity, action, directions), { count, delay } = timing(entity, action, direction);
 	const scale = Math.min(max, (canvas.width - 8) / (box.x2 - box.x1), (canvas.height - 8) / (box.y2 - box.y1)) * zoom;
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -130,6 +141,11 @@ export function drawChar(canvas, entity, { action = 0, direction = 0, time = Dat
 	ctx.scale(scale, scale);
 	ctx.translate(-(box.x1 + box.x2) / 2, -(box.y1 + box.y2) / 2);
 	if (grid) paintGrid(ctx, canvas, scale, (box.x1 + box.x2) / 2 - panX / scale, (box.y1 + box.y2) / 2 - panY / scale);
+	if (cena?.fx || cena?.pe) {
+		const walk = timing(entity, 1, direction);
+		EfeitoTela.cena(ctx, { ...cena, dir: direction, t: cena.t ?? time, boneco: (c, anda, t) => (anda ? paint(c, entity, 1, direction, walk.count ? Math.floor(t / walk.delay) % walk.count : 0, false) : paint(c, entity, action, direction, count ? Math.floor(time / delay) % count : 0, play)) });
+		return;
+	}
 	const frame = count ? Math.floor(time / delay) % count : 0;
 	if (!bounds) return paint(ctx, entity, action, direction, frame, play);
 	paintBounds(ctx, canvas, captureLayers(ctx, entity, () => paint(ctx, entity, action, direction, frame, play)));

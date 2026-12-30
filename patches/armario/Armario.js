@@ -5,7 +5,8 @@
  * Visual = lugar + View (o desenho): vários itens com o mesmo desenho são um visual só. Chave: "<lugar>.<view>", a mesma do servidor.
  *
  *   import Armario from 'UI/Components/ArmarioWindow/Armario.js';      // sem import (evita ciclo): globalThis.__armario
- *   Armario.look(item)            // { key, p, v } ou null (o item não aparece na cabeça nem na capa); p: 0 topo, 1 meio, 2 baixo, 3 capa
+ *   Armario.look(item)            // { key, p, v } ou null (o item não aparece no personagem); p: 0 topo, 1 meio, 2 baixo, 3 capa, 4 efeito, 5 pegada (v = número do efeito, #1719)
+ *   Armario.looks(item)           // tudo o que ele registra: o desenho e o efeito. `look` é o principal (o desenho, se houver)
  *   Armario.state(item)           // 'tem' | 'novo' | '' ('' = sem visual, não identificado, sem desenho no client ou coleção ainda não lida)
  *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, auto, gm, me, have, wish, unseen, sets }
  *   await Armario.catalog()       // Map chave -> { key, p, v, ids } de todo visual que tem desenho no client
@@ -15,6 +16,7 @@
  *   await Armario.ask('vestir ...')   Armario.onChange(fn)   // fn('auto') = o servidor registrou sozinho
  */
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import EfeitoTela from 'UI/Components/ItemVisual/EfeitoTela.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
 import ItemMenu from 'UI/Components/ItemMenu/ItemMenu.js';
@@ -31,10 +33,15 @@ export const PLACES = [
 	{ id: 1, name: 'Cabeça, meio', short: 'Meio', part: 'accessory3', loc: 'Head_Mid' },
 	{ id: 2, name: 'Cabeça, baixo', short: 'Baixo', part: 'accessory', loc: 'Head_Low' },
 	{ id: 3, name: 'Capa', short: 'Capa', part: 'robe', loc: 'Garment' },
+	{ id: 4, name: 'Efeito', short: 'Efeito', part: '', loc: '' },
+	{ id: 5, name: 'Pegada', short: 'Pegada', part: '', loc: '' },
 ];
 /** Conjunto fixo do servidor: nada por cima do equipamento. */
 export const ONLY_GEAR = 4000000000;
 export const HIDDEN = -1;
+/** Efeito e Pegada: não são peças; um de cada, fora das camadas. */
+export const EFFECT = 4, PRINT = 5;
+export const isFx = p => Number(p) >= EFFECT;
 
 export const prefs = Preferences.get('Armario', { badge: true, wish: true }, 1.0);
 const listeners = new Set();
@@ -73,18 +80,21 @@ export const dec = s => { try { return new TextDecoder().decode(Uint8Array.from(
 
 // ---------------------------------------------------------------- visual de um item
 const idOf = item => Number(item?.ITID ?? item) || 0;
-/** Mesma regra do servidor (armario.cpp, lugar_de): só peça de armadura com View; de vários lugares, vale o mais alto. */
-export function look(item) {
+const NO_LOOKS = [], FX_TYPES = new Set(['Armor', 'Weapon', 'Card']);
+export const look = item => looksOf(item)[0] || null;
+/** Mesma regra do servidor (armario.cpp, lugar_de e efeito_de): peça de armadura com View, de vários lugares vale o mais alto; e o efeito que o script liga. */
+export function looksOf(item) {
 	const id = idOf(item);
-	if (!id) return null;
+	if (!id) return NO_LOOKS;
 	if (looks.has(id)) return looks.get(id);
-	let out = null;
-	const m = ItemMeta.get(id), v = m?.type === 'Armor' && m.loc ? Number(ItemMeta.view(id)) || 0 : 0;
+	const out = [], m = ItemMeta.get(id), v = m?.type === 'Armor' && m.loc ? Number(ItemMeta.view(id)) || 0 : 0;
 	if (v) {
 		const locs = new Set(m.loc.map(n => n.replace(/^Costume_/, '')));
-		const place = PLACES.find(p => locs.has(p.loc));
-		if (place) out = { key: `${place.id}.${v}`, p: place.id, v };
+		const place = PLACES.find(p => p.loc && locs.has(p.loc));
+		if (place) out.push({ key: `${place.id}.${v}`, p: place.id, v });
 	}
+	const fx = FX_TYPES.has(m?.type) ? ItemMeta.hatEffect(id) : 0;
+	if (fx) { const p = ItemMeta.isFootprint(fx) ? PRINT : EFFECT; out.push({ key: `${p}.${fx}`, p, v: fx }); }
 	looks.set(id, out);
 	return out;
 }
@@ -93,26 +103,28 @@ const drawn = l => !!cat?.has(l.key);
 
 export function state(item) {
 	if (!data?.on) return '';
-	const l = look(item);
-	if (!l || (typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified)) return '';
-	return data.have.has(l.key) ? 'tem' : drawn(l) ? 'novo' : '';
+	const all = looksOf(item);
+	if (!all.length || (typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified)) return '';
+	const miss = all.filter(l => !data.have.has(l.key));
+	return !miss.length ? 'tem' : miss.some(drawn) ? 'novo' : '';
 }
+/** O que ainda falta registrar deste item. */
+const missing = item => looksOf(item).filter(l => !data?.have.has(l.key) && drawn(l));
 
 /** Todo visual com desenho no client. Lido uma vez; `reset()` depois de o editor criar item ou desenho. */
 export function catalog() {
 	if (cat) return Promise.resolve(cat);
 	return catting ||= (async () => {
-		await ItemVisual.spriteIndex();
+		await Promise.all([ItemVisual.spriteIndex(), EfeitoTela.lua]);
 		const all = new Map();
-		for (const id of ItemMeta.ids()) {
-			const l = look(id);
-			if (!l) continue;
+		for (const id of ItemMeta.ids()) for (const l of looksOf(id)) {
 			const g = all.get(l.key);
-			if (g) g.ids.push(Number(id));
+			if (g) { if (isFx(l.p) && ItemMeta.get(id)?.type === 'Card') g.ids.unshift(Number(id)); else g.ids.push(Number(id)); }   // a carta dá nome ao efeito
 			else all.set(l.key, { ...l, ids: [Number(id)] });
 		}
 		let known = false;
 		for (const [key, g] of all) {
+			if (isFx(g.p)) { if (!EfeitoTela.info(g.v)) all.delete(key); continue; }   // efeito que o client não conhece
 			const s = ItemVisual.spriteState(g.ids[0]);
 			if (s === 'unknown') continue;   // lista de sprites não veio: fica como está, para não esvaziar o armário
 			known = true;
@@ -127,9 +139,9 @@ export function reset() { looks = new Map(); cat = null; }
  *  fica como está. Avisa por onChange; `Armario.visuals` já é o novo. */
 async function edited(ids) {
 	if (!cat && !looks.size) return;   // ninguém usou ainda: vai ler certo na primeira vez
-	const was = ids.map(id => looks.get(id)?.key || ''), had = !!cat;
+	const was = ids.map(id => (looks.get(id) || NO_LOOKS).map(l => l.key).join()), had = !!cat;
 	for (const id of ids) looks.delete(id);
-	if (ids.every((id, i) => (look(id)?.key || '') === was[i])) return;
+	if (ids.every((id, i) => looksOf(id).map(l => l.key).join() === was[i])) return;
 	reset();
 	if (data) { await load(); return; }   // o visual seguiu o item no servidor (#1329): a coleção e os conjuntos também mudaram
 	if (!had) return;
@@ -139,13 +151,14 @@ async function edited(ids) {
 window.addEventListener('ro-itemedit', event => { edited(event.detail?.ids || []).catch(error => console.error('[Armario]', error)); });
 
 // ---------------------------------------------------------------- coleção
-const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6), pile: c[6] || '', who: String(c[7] || '').split(',').filter(Boolean).map(Number) });   // who: vazio = da conta; senão, só estes personagens (#1307)
+const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6), pile: c[6] || '', fx: [0, 0], who: String(c[7] || '').split(',').filter(Boolean).map(Number) });   // who: vazio = da conta; senão, só estes personagens (#1307)
 export function load() {
 	return loading ||= (async () => {
 		const r = await ask('get');
 		const map = rows => new Map(rows.map(([p, v, id]) => [`${p}.${v}`, id]));
-		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, auto: !!r.sozinho, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf),
+		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, auto: !!r.sozinho, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf), fx: !!r.fx,
 			unseen: new Set((r.novos || []).map(([p, v]) => `${p}.${v}`).filter(k => !viewed.has(k))) };   // servidor antigo: nenhum
+		for (const [id, ...fx] of r.fx || []) { const s = data.sets.find(x => x.id === id); if (s) s.fx = fx; }   // só os que têm efeito ou pegada
 		data.when = new Map(r.v.map(([p, v], i) => [`${p}.${v}`, r.quando?.[i] || 0]));
 		await catalog();
 		// o servidor não sabe o que tem desenho: registrado sozinho sem sprite no client não conta nem aparece, até ganhar um
@@ -158,12 +171,12 @@ export function load() {
 export async function owned() {
 	const out = new Map(), best = new Map();
 	for (const [id, n, extra] of (await ask('tenho', 30000)).i) {
-		const l = look(id);
-		if (!l) continue;
-		const o = out.get(l.key) || { n: 0, extra: 0, id };
-		o.n += n; o.extra += extra;
-		if (n > (best.get(l.key) || 0)) { best.set(l.key, n); o.id = id; }
-		out.set(l.key, o);
+		for (const l of looksOf(id)) {
+			const o = out.get(l.key) || { n: 0, extra: 0, id };
+			o.n += n; o.extra += extra;
+			if (n > (best.get(l.key) || 0)) { best.set(l.key, n); o.id = id; }
+			out.set(l.key, o);
+		}
 	}
 	return out;
 }
@@ -205,24 +218,24 @@ export function setPref(key, on) { prefs[key] = !!on; prefs.save?.(); emit(); }
 ItemBadges.setNew?.(item => prefs.badge && state(item) === 'novo');
 ItemTooltip.setArmario?.(item => {
 	const s = state(item);
-	return s ? { has: s === 'tem', wish: s === 'novo' && data.wish.has(look(item).key) } : null;
+	return s ? { has: s === 'tem', wish: s === 'novo' && missing(item).some(l => data.wish.has(l.key)) } : null;
 });
 
 const fail = error => NotifyCenter.aviso({ icon: '⚠', title: 'Armário', text: error.message });
-async function menuRegister(key, name) {
+async function menuRegister(keys, name) {
 	try {
-		const r = await register([key]);
+		const r = await register(keys);
 		NotifyCenter.aviso({ icon: '👒', title: 'Visual registrado', text: `${name}${r.z ? ` (−${r.z.toLocaleString('pt-BR')} z)` : ''}. O item continua com você.`, cls: 'rank' });
 	} catch (error) { fail(error); }
 }
 ItemMenu.registrar((item, where) => {
 	if (where === 'slot-inerte' || !data?.on) return [];
-	const s = state(item), l = s && look(item);
+	const s = state(item), l = s && (missing(item)[0] || look(item));
 	if (!l) return [];
 	const id = idOf(item), name = itemName(id), mine = ['inventory', 'storage', 'equipment', 'cart'].includes(where), wished = data.wish.has(l.key);
 	return [{
 		label: 'Armário', icon: '👒', submenu: [
-			{ label: 'Registrar o visual', disabled: s === 'tem' || !mine, hint: s === 'tem' ? 'Já está no Armário' : mine ? 'Guarda só o desenho; o item continua seu' : 'Só de um item que é seu', action: () => menuRegister(l.key, name) },
+			{ label: 'Registrar o visual', disabled: s === 'tem' || !mine, hint: s === 'tem' ? 'Já está no Armário' : mine ? 'Guarda só o desenho; o item continua seu' : 'Só de um item que é seu', action: () => menuRegister(missing(item).map(x => x.key), name) },
 			{ label: 'Provar', hint: 'Abre o Armário com este visual no seu personagem; só você vê', action: () => globalThis.__armarioWindow?.tryLook(l.key, id) },
 			{ label: wished ? 'Tirar dos desejos' : 'Pôr nos desejos', disabled: s === 'tem', hint: s === 'tem' ? 'Já está no Armário' : 'Avisa quando cair ou aparecer no Mercado', action: () => wish(l.key, id, !wished).catch(fail) },
 		],
@@ -246,7 +259,7 @@ function autoRegistered(rest) {
 	arrived.who = who.join(' ');
 	clearTimeout(arrived.timer);
 	arrived.timer = setTimeout(async () => {
-		const all = [...arrived.ids], more = arrived.more, wished = new Set(all.filter(id => data?.wish.has(look(id)?.key)));
+		const all = [...arrived.ids], more = arrived.more, wished = new Set(all.filter(id => looksOf(id).some(l => data?.wish.has(l.key))));
 		arrived.ids.clear(); arrived.more = 0;
 		try { await load(); } catch (error) { console.error('[Armario]', error); return; }
 		emit('auto');
@@ -265,11 +278,11 @@ export function serverEvent(text) {
 	if (text.startsWith('pilha ')) { Camadas.receive(text.slice(6)); return; }
 	if (text.startsWith('auto ')) { autoRegistered(text.slice(5)); return; }
 	if (text.startsWith('mudou ')) { keepPiles(4000); return; }   // troca sozinha
-	const [kind, , , item, ...rest] = String(text).split(' ');
+	const [kind, place, view, item, ...rest] = String(text).split(' ');
 	if (kind !== 'desejo' && kind !== 'mercado') return;
 	if (!prefs.wish) return;
 	const id = Number(item), name = itemName(id);
-	const open = () => (kind === 'mercado' ? globalThis.__mercadoRapido?.openFor?.(id, { aba: 'ofertas', acao: 'comprar' }) : globalThis.__armarioWindow?.tryLook(look(id)?.key, id));
+	const open = () => (kind === 'mercado' ? globalThis.__mercadoRapido?.openFor?.(id, { aba: 'ofertas', acao: 'comprar' }) : globalThis.__armarioWindow?.tryLook(`${place}.${view}`, id));
 	NotifyCenter.aviso({
 		icon: '👒', cls: 'fav', click: open,
 		title: kind === 'mercado' ? 'Desejo à venda no Mercado' : 'Visual que você queria!',
@@ -279,7 +292,7 @@ export function serverEvent(text) {
 window.addEventListener('ro-mobvisual', reset);
 
 const Armario = {
-	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, setAuto, markSeen, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
+	PLACES, ONLY_GEAR, HIDDEN, EFFECT, PRINT, isFx, prefs, setPref, look, looks: looksOf, state, catalog, reset, load, owned, register, setAuto, markSeen, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
 	get data() { return data; },
 	/** O catálogo já lido (o mesmo Map do catalog()), ou null. */
 	get visuals() { return cat; },

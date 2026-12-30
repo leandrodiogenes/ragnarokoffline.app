@@ -2121,9 +2121,10 @@ void midgard_selftest() {
 			tc("extra_nv", 0);
 			pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
 			const int32 n = conta("SELECT COUNT(*) FROM `midgard_tecelao_visual`");
-			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
+			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS) + std::size(midgard::SEED_EFEITOS)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
 			te("600 catalogo");
 			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
+			check("tecelao: cartas de efeito (raro) e de pegada (comum) entram na lista", std::size(midgard::SEED_EFEITOS) == 36 && has("[29142,1,1]") && has("[313065,0,1]") && has("[313955,0,1]") && !has("[313957,"));
 			const bool r300 = rate("gefenia01", 1371) == 333 && rate("odin_tem02", 1753) == 333 && rate("abbey01", 1867) == 333 && rate("gl_chyard_", 2481) == 333 && rate("niflheim", 1509) == 333 && rate("nif_fild02", 1505) == 333 && rate("nif_fild01", 1506) == 333;
 			te("601 cfgset chance=100");
 			const bool r100 = has("ok|1") && rate("gefenia01", 1371) == 1000 && rate("nif_fild01", 1506) == 1000;
@@ -7325,14 +7326,14 @@ void midgard_selftest() {
 		const bool todos = has("ok|") && sd->status.head_top == look(h2) && m2->status.head_top == look(h2);
 		ar(sd, "25 grupo");
 		check("armario: uniforme vale para todos, tambem para quem esta fora, e so para a conta", alheio && todos && has("[150997,\"Fora\",4255,190,0,") && has("[150998,\"Membro\",") && !has("Alheio")
-			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0,\"\",0,0,0]"));
+			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0,\"\",0,0,0,[0,0],[0,0]]"));
 		{
 			const auto op = m2->sc.option;
 			m2->sc.option |= OPTION_MADOGEAR | OPTION_FALCON;
 			Sql_QueryStr(mmysql_handle, ("UPDATE `char` SET `option` = " + std::to_string(OPTION_DRAGON1 | OPTION_CART1) + " WHERE `char_id` = 150997").c_str());
 			Sql_QueryStr(mmysql_handle, ("INSERT INTO `sc_data` (`account_id`, `char_id`, `type`, `tick`, `val1`) VALUES (2000001, 150997, " + std::to_string(static_cast<int32>(SC_MADOGEAR)) + ", -1, 2), (2000001, 150997, " + std::to_string(static_cast<int32>(SC_ALL_RIDING)) + ", -1, 1)").c_str());
 			ar(sd, "125 grupo");
-			const bool dentro = has(",\"\"," + std::to_string(OPTION_MADOGEAR) + ",0,0]"), fora = has(",\"\"," + std::to_string(OPTION_DRAGON1) + ",2,1]");
+			const bool dentro = has(",\"\"," + std::to_string(OPTION_MADOGEAR) + ",0,0,[0,0],[0,0]]"), fora = has(",\"\"," + std::to_string(OPTION_DRAGON1) + ",2,1,[0,0],[0,0]]");
 			check("armario: montaria, tipo do Mado e montaria comprada, no jogo e fora dele", dentro && fora);
 			m2->sc.option = op;
 			Sql_QueryStr(mmysql_handle, "UPDATE `char` SET `option` = 0 WHERE `char_id` = 150997");
@@ -7411,7 +7412,7 @@ void midgard_selftest() {
 			const bool usa = has("ok|") && midgard::armario_pilha(sd->id) == p1 && sd->status.head_top == look(h1);
 			ar(sd, "51 vestir 150997" + base + p1);   // o do teste não está na tabela char: a lista do grupo mostra o que está fora
 			ar(sd, "51 grupo");
-			check("armario: camadas entram, aparecem e o lugar continua com o visual dele", usa && has("\"" + p1 + "\",0,0,0]"));
+			check("armario: camadas entram, aparecem e o lugar continua com o visual dele", usa && has("\"" + p1 + "\",0,0,0,[0,0],[0,0]]"));
 			bool recusa = true;
 			for (const std::string& t : { x2 + ",2,0,1,h,b", x2 + "," + x2 + ",2,0,1,h,b,3", std::string("0.32000,2,0,1,h,b,3"), std::string("2,0,1,b,h,3"), std::string("2,2,0,1,h,b,3"), std::string("2,0,1,h,b,3,"), std::string("0.01,2,0,1,h,b,3"), std::string("2,0,1,h,b,3');--") }) {
 				ar(sd, "52 vestir " + me + base + t);
@@ -7559,6 +7560,82 @@ void midgard_selftest() {
 			midgard::armario_desenhos();
 			ie("99 reset " + sH);
 			ar(sd, "100 get");
+		{   // efeito e pegada (#1719): 300152 = efeito 14, 313955 = pegada 259, 400309 = chapéu com desenho e o efeito 176, 29727 e 19433 = efeito 98
+			const t_tick t0 = gettick_nocache();
+			int32 cartas = 0;
+			for (const auto& [id, d] : item_db) cartas += midgard::armario_carta(id);
+			ShowInfo("MGT armario: %d cartas de efeito, todos os itens lidos em %d ms\n", cartas, static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
+			check("armario: acha as cartas de efeito e de pegada", cartas >= 45 && midgard::armario_carta(300152) && midgard::armario_carta(313955) && !midgard::armario_carta(400309) && !midgard::armario_carta(4001));
+			const std::string base = "vestir " + me + " " + L(h2) + " 0 0 0 - ", chapeu = L(400309);
+			auto mostra = []() { return midgard::armario_mostra(sd->id); };
+			put(20, 300152, 1, 7020); put(21, 313955, 1, 7021); put(22, 400309, 1, 7022);
+			ar(sd, "100 tenho");
+			const bool tem = has("[300152,1,0]") && has("[313955,1,0]");
+			ar(sd, "101 " + base + "14 259");
+			const bool antes = has("err|");
+			ar(sd, "102 reg 4.14,5.259,4.176,0." + chapeu);
+			const bool reg = has("\"n\":4") && sd->inventory.u.items_inventory[20].nameid == 300152;
+			ar(sd, "103 get");
+			check("armario: carta de efeito e de pegada registram sem gastar, e o chapeu registra o desenho e o efeito", tem && antes && reg && has("[4,14,300152]") && has("[5,259,313955]") && has("[4,176,400309]") && has("[0," + chapeu + ",400309]"));
+			sd->ud.hatEffects.clear();
+			ar(sd, "104 " + base + "14 259");
+			const bool usa = has("ok|") && mostra() == "14,259" && sd->status.head_top == look(h2);
+			sd->ud.hatEffects = { 176, 227 };   // o que os scripts do equipamento ligam: um efeito e uma pegada
+			midgard::armario_efeito(*sd, 176, true);
+			const bool tapa = mostra() == "14,259";
+			ar(sd, "105 " + base + "0 259");
+			const bool meio_a_meio = mostra() == "176,259";
+			ar(sd, "106 " + base + "-1 -1");
+			const bool some = mostra().empty();
+			ar(sd, "107 " + base + "0 0");
+			const bool volta = mostra() == "176,227";
+			ar(sd, "108 " + base + "176 0");
+			sd->ud.hatEffects.clear();           // tirou o item que tinha o mesmo efeito
+			midgard::armario_efeito(*sd, 176, false);
+			const bool fica = mostra() == "176";
+			if (!usa || !tapa || !meio_a_meio || !some || !volta || !fica) ShowInfo("MGT armario: efeito %d %d %d %d %d %d | %s\n", usa, tapa, meio_a_meio, some, volta, fica, mostra().c_str());
+			check("armario: efeito e pegada escolhidos tapam os do equipamento, somem, voltam, e tirar o item nao apaga o escolhido", usa && tapa && meio_a_meio && some && volta && fica);
+			map_setmapflag(sd->m, MF_NOCOSTUME, true);
+			const bool nc = midgard::armario_efeitos(*sd, { 227 }) == std::vector<int16>{ 227 };
+			map_setmapflag(sd->m, MF_NOCOSTUME, false);
+			check("armario: mapa sem costume usa a lista do equipamento", nc && midgard::armario_efeitos(*sd, { 227 }) == std::vector<int16>({ 227, 176 }));
+			bool recusa = true;
+			for (const char* t : { "98 0", "259 0", "0 14", "14", "a b", "-2 0" }) {
+				ar(sd, "109 " + base + t);
+				if (!has("err|")) { recusa = false; ShowInfo("MGT armario: aceitou efeito %s\n", t); }
+			}
+			ar(sd, "110 vestir " + me + " " + L(h2) + " 0 0 0 4.14,0,1,2,h,b,3");
+			check("armario: efeito que a conta nao tem, no lugar errado, torto ou como camada e recusado", recusa && has("err|") && mostra() == "176");
+			ar(sd, "111 salvar 0 Rng " + L(h1) + " 0 0 0 - 0 14 259");
+			const std::string cf = id_of();
+			ar(sd, "112 vestir " + me + " conj " + cf);
+			const bool conj = mostra() == "14,259";
+			ar(sd, "113 salvar " + cf + " Rng " + L(h1) + " 0 0 0");   // client antigo: sem os campos, não apaga
+			const bool guarda = mostra() == "14,259";
+			ar(sd, "114 salvar " + cf + " Rng " + L(h1) + " 0 0 0 - 0 176 -1");
+			const bool muda = mostra() == "176";
+			midgard::armario_final(); midgard::armario_init();
+			pc_set_costume_view(sd);
+			const bool bd = mostra() == "176";
+			ar(sd, "115 get");
+			const bool lista = has("\"fx\":[[" + cf + ",176,-1]]");
+			const std::string era = midgard::armario_pilha_de(150997), fora = "vestir 150997 " + L(h1) + " 0 0 " + L(capa) + " ";
+			ar(sd, "116 " + fora + "- 176 -1");
+			ar(sd, "116 grupo");
+			if (!conj || !guarda || !muda || !bd || !lista) ShowInfo("MGT armario: conjunto com efeito %d %d %d %d %d | %s\n", conj, guarda, muda, bd, lista, midgard::ui_last_reply.c_str());
+			check("armario: o conjunto guarda efeito e pegada, muda quem usa e volta do banco", conj && guarda && muda && bd && lista && has("\"\",0,0,0,[0,0],[176,-1]]"));
+			ar(sd, "116 " + fora + (era.empty() ? "-" : era));
+			const bool um = midgard::armario_registra(*sd, 29727), dois = !midgard::armario_registra(*sd, 29727) && midgard::armario_tem(*sd, 29727);
+			ar(sd, "117 desejo 4 98 19433 1");
+			check("armario: o mesmo efeito em outro item conta uma vez", um && dois && has("err|Esse visual"));
+			ar(sd, "118 excluir " + cf);
+			ar(sd, "119 vestir " + me + " " + L(h1) + " 0 0 0");
+			check("armario: pedido sem efeito volta ao do equipamento", has("ok|") && mostra().empty());
+			for (int32 i = 20; i < 23; ++i) put(i, 0, 0, 0);
+			Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_armario_visual` WHERE `account_id` = 2000001 AND (`lugar` > 3 OR `item_id` = 400309)");
+			midgard::armario_final(); midgard::armario_init();
+			pc_set_costume_view(sd);
+		}
 			check("armario: mesmo desenho com outro arquivo, conserto no boot e voltar ao original", mesmo && boot && look(h1) == A && has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ","));
 			// outro item ainda tem o desenho antigo: o antigo fica e o novo entra registrado
 			const uint32 l4 = itemdb_search(h4)->look, l5 = itemdb_search(h5)->look;
