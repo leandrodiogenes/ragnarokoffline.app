@@ -17,6 +17,7 @@ export function topics(T) {
 			+ G.p('As horas contam 1.500 mortes por hora do monstro certo. Como há outros monstros nos mesmos mapas, na prática leva mais.') },
 		{ id: 'nivel', icon: '⭐', name: 'Nível', html: () => G.lead('O nível é da conta toda e sobe ao tecer e ao fazer visual.')
 			+ G.p(`Cada nível aumenta a chance de sair um tecido a mais. Agora, a sua é de ${T.st ? (T.st.extra / 10).toLocaleString('pt-BR') : '…'}%.`)
-			+ G.p('Fios, tecidos e os visuais que o Tecelão faz não vão para o Mercado.') },
+			+ G.p('Todo visual já abre no nível 1: o nível só faz o fio render mais.')
+			+ G.p('Fios, tecidos e os visuais que o Tecelão faz não vão para o Mercado.') + G.go('nivel', 'Ver a aba Nível') },
 	];
 }

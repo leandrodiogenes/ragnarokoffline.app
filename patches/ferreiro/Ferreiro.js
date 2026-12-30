@@ -11,7 +11,7 @@
 import DB from 'DB/DBManager.js';
 import Banco from 'UI/Components/BancoWindow/Banco.js';
 import { stockOf } from 'UI/Components/CraftKit/CraftKit.js';
-import { DUST, ZENY } from 'UI/Components/CraftKit/OficioTela.js';
+import { DUST, ZENY, xpDe } from 'UI/Components/CraftKit/OficioTela.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
 import { CLASSES, COMBOS, FORCA } from './FerreiroDados.js';
@@ -121,10 +121,8 @@ export const nivelDe = f => cat?.nv[f] ?? 1;
 export const nivelPeca = id => { const p = pecas.get(id); return p ? p.nivel || nivelDe(p.f) : 1; };
 /** Nível que abre o set inteiro: o da peça mais alta dele. */
 export const nivelSet = s => Math.max(1, ...s.vars.flatMap(v => v.ids).filter(id => pecas.has(id)).map(nivelPeca));
-const TOTAL = [0, 0]; for (let i = 1; i < 100; i++) TOTAL.push(TOTAL[i] + Math.round((5 + .6 * i) * 10 * 1.05 ** (i - 1)));   // oficio_need, em craft.cpp
 /** EXP que falta para um nível. */
-export const xpAte = lv => Math.max(0, (TOTAL[lv] || 0) - (st?.exp || 0));
-export const xpDe = lv => TOTAL[lv] || 0;
+export const xpAte = lv => Math.max(0, xpDe(lv) - (st?.exp || 0));
 /** As técnicas do catálogo: [nível, chave, valor]. */
 export const tec = k => { const t = cat?.tec?.find(x => x[1] === k); return t && st && st.lv >= t[0] ? t[2] : 0; };
 export function receita(id, f = pecas.get(id)?.f, dung = pecas.get(id)?.dung) {

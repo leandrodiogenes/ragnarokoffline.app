@@ -73,3 +73,25 @@
 .fe-bon .has { border-color: var(--ui-ok); }
 .ui-maxed { border-radius: 0 !important; }
 .fe-keys { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-tx-3); }
+/* aba Nível (linhaNivel, no OficioTela.js): números no alto, linha do tempo e a coluna da direita */
+.fe-pane.p-nivel { grid-template-rows: 60px minmax(0, 1fr); }
+.fe-nst { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.fe-duo { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--ui-gap); }
+.fe-duo > * { min-height: 0; }
+.fe-linha .st { display: grid; grid-template-columns: 40px 22px minmax(0, 1fr); gap: 0 10px; min-height: 56px; }
+.fe-linha .st > b { text-align: right; padding-top: 18px; }
+.fe-linha .t { position: relative; }
+.fe-linha .t::before { content: ''; position: absolute; left: 10px; top: 0; bottom: 0; width: 2px; background: var(--ui-line-2); }
+.fe-linha .t i { position: absolute; left: 3px; top: 19px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ui-line-2); background: var(--ui-bg); }
+.fe-linha .on .t::before, .fe-linha .on .t i { background: var(--ui-ok); border-color: var(--ui-ok); }
+.fe-linha .prox .t i { background: var(--ui-ac); border-color: var(--ui-ac); }
+.fe-linha .prox > b { color: var(--ui-ac); }
+.fe-linha .off { color: var(--ui-tx-2); }
+.fe-linha .b { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--ui-line); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill { display: inline-flex; gap: 7px; align-items: center; height: 38px; max-width: 100%; padding: 0 10px 0 5px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); color: inherit; font: inherit; }
+button.pill { cursor: pointer; }
+button.pill:hover { background: var(--ui-tile-h); }
+.pill.tq { border-color: var(--ui-ac); padding: 0 12px; font-weight: 600; white-space: nowrap; }
+.fe-xp { flex: none; padding: 10px 12px; line-height: 1.5; }
+.fe-xp small { display: block; }
+.fe-tecs .ck-tec:first-child { border-top: 0; }

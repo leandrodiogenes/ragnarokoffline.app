@@ -7,6 +7,8 @@
  *   slot(m, classe) + fillSlots(caixa)           ícone de item, Dust ou zeny; o fillSlots põe o ItemSlot (tooltip e clique direito)
  *   ing(m, n, { nome, tem, onde, have })         linha de ingrediente: "tenho / pede"; have falso = só a quantidade. `data-where` = o item, para o clique
  *   tile(id, extra) + desenha(els)               card de visual para a VirtualList (make e settle); animaNoHover(lista) = o card sob o mouse se mexe
+ *   xpDe(nivel)                                  EXP acumulada para estar num nível de ofício (a mesma conta do craft.cpp)
+ *   linhaNivel(lista, nivel)                     linha do tempo da aba Nível: lista = [[nível, html]]; marca o que já passou e o próximo. HTML da aba: .p-nivel > .fe-nst + .fe-duo
  *   palco(w, h) + gira(caixa, id, { who })       preview grande: anima com o mouse em cima e gira (arrastar ou os botões); apaga(caixa) = sem visual
  */
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
@@ -21,6 +23,12 @@ export const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, 
 export const zen = n => (n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi` : n >= 1e3 ? `${fmt(n / 1e3)} mil` : fmt(n));
 /** "5 mi", "500 mil" ou o número inteiro. */
 export const lido = t => { const m = String(t).trim().toLowerCase().match(/^([\d.,]+)\s*(mi|mil)?/); if (!m) return 0; return m[2] ? Math.round(Number(m[1].replace(/\./g, '').replace(',', '.')) * (m[2] === 'mi' ? 1e6 : 1e3)) || 0 : Number(m[1].replace(/\D/g, '')) || 0; };
+const TOTAL = [0, 0]; for (let i = 1; i < 100; i++) TOTAL.push(TOTAL[i] + Math.round((5 + .6 * i) * 10 * 1.05 ** (i - 1)));   // oficio_need, em craft.cpp
+export const xpDe = lv => TOTAL[lv] || 0;
+export function linhaNivel(lista, lv) {
+	const prox = lista.find(([n]) => n > lv)?.[0];
+	return lista.map(([n, html]) => `<div class="st ${n <= lv ? 'on' : n === prox ? 'prox' : 'off'}"><b class="num">${n}</b><span class="t"><i></i></span><div class="b">${html}</div></div>`).join('');
+}
 export const quanto = (m, n) => (m === ZENY ? zen(n) : fmt(n));
 /** Horas de caça: 1.500 abates por hora, ou 4.500 com gum (passe abates / 3). */
 export const horas = a => (a / 1500).toLocaleString('pt-BR', { maximumFractionDigits: 1 });

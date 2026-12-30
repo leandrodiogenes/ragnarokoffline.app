@@ -13,6 +13,7 @@ import Armario from 'UI/Components/ArmarioWindow/Armario.js';
 import Banco from 'UI/Components/BancoWindow/Banco.js';
 import OficioKit from 'UI/Components/CraftKit/OficioKit.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import { linhaNivel } from 'UI/Components/CraftKit/OficioTela.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
@@ -220,7 +221,7 @@ function drawNivel() {
 	const marcos = [...new Set([...porNivel.keys(), ...tecs.map(t => t[0])])].sort((a, b) => a - b), prox = marcos.find(n => n > s.lv), st = (t, v) => `<div class="ui-stat"><span>${t}</span><b class="num">${v}</b></div>`;
 	$('.fe-nst').innerHTML = st('Próximo nível', s.lv < s.max ? `${fmt(F.xpAte(s.lv + 1))} de EXP` : 'nível máximo') + st('Lingote a mais', `${(s.extra / 10).toLocaleString('pt-BR')}%`) + st('Tempo da fornalha', `−${(s.lv / 4).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`) + st('Fornalhas', `${s.fornos}, com ${s.fila} lingotes cada`) + st('Sets liberados', `${sets.filter(x => F.nivelSet(x) <= s.lv).length} de ${sets.length}`);
 	const icone = x => { const ids = montado(x).ids; return slot(ids.find(id => F.info(id).lugar === 0) || ids[0], 'sm'); };
-	setHTML($('.fe-linha'), marcos.map(n => `<div class="st ${n <= s.lv ? 'on' : n === prox ? 'prox' : 'off'}"><b class="num">${n}</b><span class="t"><i></i></span><div class="b">${tecs.filter(t => t[0] === n).map(t => `<span class="pill tq" title="${esc(t[2])}">${esc(t[1])}</span>`).join('')}${(porNivel.get(n) || []).map(x => `<button class="pill" data-ir="${x.id}" title="Abrir o set">${icone(x)}<span class="cut">${esc(x.nome)}</span></button>`).join('')}${n === prox ? `<small>faltam ${fmt(F.xpAte(n))} de EXP</small>` : ''}</div></div>`).join(''));
+	setHTML($('.fe-linha'), linhaNivel(marcos.map(n => [n, `${tecs.filter(t => t[0] === n).map(t => `<span class="pill tq" title="${esc(t[2])}">${esc(t[1])}</span>`).join('')}${(porNivel.get(n) || []).map(x => `<button class="pill" data-ir="${x.id}" title="Abrir o set">${icone(x)}<span class="cut">${esc(x.nome)}</span></button>`).join('')}${n === prox ? `<small>faltam ${fmt(F.xpAte(n))} de EXP</small>` : ''}`]), s.lv));
 	setHTML($('.fe-tecs'), OficioKit.tecnicas(tecs, s.lv));
 	$('.fe-xp').innerHTML = `<b>De onde vem a EXP</b><small>Lingote coletado: comum 450, fino 1.200, raro 6.500.<br>Peça feita: Médio 850, Provações 1.500, Forte 5.000, Relíquias 6.000, Apelão 8.000.</small>`;
 }

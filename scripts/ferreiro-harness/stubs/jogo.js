@@ -73,7 +73,7 @@ export async function servidor(cmd, line) {
 	const tira = l => { for (const [m, n] of l) { let left = n; const b = Math.min(left, SV.bag[m] || 0); SV.bag[m] = (SV.bag[m] || 0) - b; left -= b; if (left) SV.kafra[m] = [[1, (SV.kafra[m]?.[0][1] || 0) - left]]; } };
 	const L = Object.fromEntries(LING.map(l => [l[0], l])), ok = x => `ok|${JSON.stringify(x)}`;
 	switch (verb) {
-		case 'estado': return ok({ exp: SV.exp ?? Math.round(TOT(SV.lv) + 200), lv: SV.lv, next: [1605, 3900], max: 100, admin: 1, zeny: SV.zeny, dust: SV.dust, weight: [1, 2], free: 50, npc: SV.npc, agora: now, fornos: 3 + (SV.lv >= 30) + (SV.lv >= 60), fila: cfg.fila[0] + (SV.lv >= 10 ? cfg.funda[0] : 0), tempo: ['t_comum', 't_fino', 't_raro'].map(k => Math.floor(cfg[k][0] * 60 * (400 - SV.lv) / 400)), extra: 50 + 2 * SV.lv, f: SV.f, cat: SV.v, feitos: [1, 2], feitas: SV.lv >= 90 ? SV.feitas : {}, bag: pares(SV.bag), kafra: SV.kafra });
+		case 'estado': return ok({ exp: TOT(SV.lv) + 40, lv: SV.lv, next: [40, SV.lv < 100 ? TOT(SV.lv + 1) - TOT(SV.lv) : 0], max: 100, admin: 1, zeny: SV.zeny, dust: SV.dust, weight: [1, 2], free: 50, npc: SV.npc, agora: now, fornos: 3 + (SV.lv >= 30) + (SV.lv >= 60), fila: cfg.fila[0] + (SV.lv >= 10 ? cfg.funda[0] : 0), tempo: ['t_comum', 't_fino', 't_raro'].map(k => Math.floor(cfg[k][0] * 60 * (400 - SV.lv) / 400)), extra: 50 + 2 * SV.lv, f: SV.f, cat: SV.v, feitos: [1, 2], feitas: SV.lv >= 90 ? SV.feitas : {}, bag: pares(SV.bag), kafra: SV.kafra });
 		case 'refundir': SV.feitas[a[0]]--; SV.tenho[a[0]]--; return ok({ item: +a[0], volta: { 59997: 1 } });
 		case 'catalogo': return ok({ tec: [[10, 'funda', cfg.funda[0]], [50, 'leve', cfg.leve[0]], [80, 'desconto', cfg.desconto[0]], [90, 'refundir', cfg.refundir[0]], [100, 'obra', cfg.obra[0]]], v: SV.v, l: LING, rec: SV.rec, nv: SV.nv, cfg, dung: cfg.dung[0], pes: cfg.pes[0], i: [...SV.itens.values()], s: SV.sets });
 		case 'tenho': return ok(SV.tenho);
@@ -107,7 +107,7 @@ export async function servidorTec(cmd, line) {
 	const [verb, ...a] = line.split(' '), ok = x => `ok|${JSON.stringify(x)}`, c = k => tcfg[k][0], ids = s => s.split(',').map(Number);
 	const tira = (m, n) => { const b = Math.min(n, TV.bag[m] || 0); TV.bag[m] = (TV.bag[m] || 0) - b; if (n > b) TV.kafra[m] = [[1, (TV.kafra[m]?.[0][1] || 0) - n + b]]; };
 	switch (verb) {
-		case 'estado': return ok({ exp: 7000, lv: TV.lv, next: [500, 900], max: 100, admin: 1, zeny: TV.zeny, dust: TV.dust, weight: [1, 2], free: 50, npc: TV.npc, extra: 50 + 2 * TV.lv, cat: TV.v, feitos: [1, 2], bag: pares(TV.bag), kafra: TV.kafra });
+		case 'estado': return ok({ exp: TOT(TV.lv) + 40, lv: TV.lv, next: [40, TV.lv < 100 ? TOT(TV.lv + 1) - TOT(TV.lv) : 0], max: 100, admin: 1, zeny: TV.zeny, dust: TV.dust, weight: [1, 2], free: 50, npc: TV.npc, extra: 50 + 2 * TV.lv, cat: TV.v, feitos: [1, 2], bag: pares(TV.bag), kafra: TV.kafra });
 		case 'catalogo': return ok({ v: TV.v, cfg: tcfg, f: TEC.f, t: TEC.t, i: [...TV.itens.values()] });
 		case 'tecer': { const k = +a[0], n = +a[1]; for (const [id, t] of TEC.f) if (t === k) tira(id, n * c('fio')); TV.dust -= n * c('tdust'); TV.bag[TEC.t[k]] = (TV.bag[TEC.t[k]] || 0) + n; return ok({ item: TEC.t[k], n, extra: 0, xp: 1500 * n, lv: [TV.lv, TV.lv] }); }
 		case 'fazer': { const id = +a[0]; tira(TEC.t[id % 3], c('comum')); Armario.data.have.add(looks.get(`${V.get(id)[1]}.${id}`).key); return ok({ item: id, xp: 1000, lv: [TV.lv, TV.lv + 1], reg: 1 }); }

@@ -33,3 +33,6 @@
 .goal { display: grid; grid-template-columns: 34px minmax(0, 1fr) 74px 28px; gap: 9px; align-items: center; height: 46px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); }
 .need { display: grid; grid-template-columns: 30px 118px minmax(120px, 1fr) 80px 160px 150px 96px; gap: 10px; align-items: center; height: 46px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); }
 .need .q { text-align: right; }
+.te-xl { display: grid; grid-template-columns: minmax(0, 1fr) 90px 90px; gap: 10px; align-items: center; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--ui-line); }
+.te-xl > span:not(:first-child) { text-align: right; }
+.te-xh > span { color: var(--ui-tx-3); }

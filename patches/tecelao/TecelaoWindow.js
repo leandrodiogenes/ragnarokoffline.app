@@ -2,7 +2,7 @@
  * Janela Tecelão (épico 91): faz os visuais que não se consegue, com tecidos de fios raros de monstros. Prévia aprovada: ro-source/docs/tecelao/preview.html.
  * Contas e pedidos: Tecelao.js. Peças de tela divididas com o Ferreiro: OficioTela.js. Servidor: tecelao.cpp (protocolo no .hpp). Instalado por scripts/mochila/tecelao.py.
  *
- * Nada muda de lugar: as três abas estão sempre montadas, cada painel tem altura fixa, e o que não vale fica desligado.
+ * Nada muda de lugar: as quatro abas estão sempre montadas, cada painel tem altura fixa, e o que não vale fica desligado.
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
@@ -10,7 +10,7 @@ import Preferences from 'Core/Preferences.js';
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
 import Banco from 'UI/Components/BancoWindow/Banco.js';
 import OficioKit from 'UI/Components/CraftKit/OficioKit.js';
-import { DUST, ZENY, animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, palco, quanto, slot, tile, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import { DUST, ZENY, animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, linhaNivel, palco, quanto, slot, tile, xpDe, zen } from 'UI/Components/CraftKit/OficioTela.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
@@ -118,8 +118,22 @@ function drawMeta() {
 	setHTML($('.te-need'), !meta.length ? vazio('Aqui aparece onde caçar, do que mais falta para o que menos falta.') : fios.sort((x, y) => (y.q - y.h) - (x.q - x.h)).map(({ f, q, h }) => `<div class="need">${slot(f.id, 'sm')}<b class="cut">${esc(T.nome(f.id))}</b><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${fmt(h)} / ${fmt(q)}</span><span class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f) || 'Dawn and Dusk')}</span><small class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f) || 'baú da vitória')}</small><button class="ui-btn sm" ${f.mobs.length ? `data-map="${f.mobs[0][1]}">Ver no Atlas` : 'data-dungeon="90004">Ver a dungeon'}</button></div>`).join('') || vazio('Você já tem tecido para tudo o que está na meta.'));
 }
 
+// ---------------------------------------------------------------- Nível (#1704)
+/** EXP de cada feito, como no tecelao.cpp (EXP_TECIDO, EXP_BROCADO e EXP_VISUAL), antes do ajuste em %. */
+const FEITOS = [['Tecido', 1500], ['Eclipse Brocade', 4000], ['Visual comum', 1000], ['Visual raro', 1800], ['Visual lendário', 6000]];
+const pct = n => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+/** Chance de um tecido a mais num nível, em %: a conta do servidor. */
+const chance = lv => Math.min(1000, T.v('extra') + T.v('extra_nv') * lv) / 10;
+function drawNivel() {
+	const s = T.st, marcos = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], prox = marcos.find(n => n > s.lv), falta = n => Math.max(0, xpDe(n) - s.exp), alvo = prox || s.max, st = (t, v) => `<div class="ui-stat"><span>${t}</span><b class="num">${v}</b></div>`;
+	$('.fe-nst').innerHTML = st('Próximo nível', s.lv < s.max ? `${fmt(s.next[1] - s.next[0])} de EXP` : 'nível máximo') + st('Tecido a mais', pct(s.extra / 10)) + st('No nível 100', pct(chance(100))) + st('Tecidos feitos', fmt(s.feitos[0])) + st('Visuais feitos', fmt(s.feitos[1]));
+	setHTML($('.fe-linha'), linhaNivel(marcos.map(n => [n, `<span class="pill tq">${pct(chance(n))} de um tecido a mais</span><small>em 100 tecidos, uns ${fmt(chance(n))} de graça</small>${n === prox ? `<small class="num">· faltam ${fmt(falta(n))} de EXP</small>` : ''}`]), s.lv));
+	$('.te-rende').innerHTML = `<b>O que o nível faz</b><small>Aumenta ${pct(T.v('extra_nv') / 10)} por nível a chance de o tear dar um tecido a mais. Todo visual já abre no nível 1.<br>Cada tecido de graça poupa ${fmt(T.abatesTec())} mortes do monstro certo.</small>`;
+	$('.te-exp').innerHTML = `<div class="te-xl te-xh"><b>De onde vem a EXP</b><span>EXP</span><span>${s.lv < s.max ? `até o ${alvo}` : ''}</span></div>${FEITOS.map(([nome, xp]) => { const x = Math.floor(xp * T.v('exp') / 100); return `<div class="te-xl"><span>${nome}</span><span class="num">${fmt(x)}</span><span class="num">${s.lv < s.max && x ? fmt(Math.ceil(falta(alvo) / x)) : '–'}</span></div>`; }).join('')}`;
+}
+
 // ---------------------------------------------------------------- desenho geral
-const DRAW = { vis: () => drawVis(true), tear: drawTear, meta: drawMeta };
+const DRAW = { vis: () => drawVis(true), tear: drawTear, nivel: drawNivel, meta: drawMeta };
 function drawTop() {
 	const s = T.st, near = $('.te-near'), n = OficioKit.npc(s.npc, { quem: 'tecelão', fazer: 'tecer e fazer visuais', admin: s.admin }), l = s.npc.l?.[0];
 	OficioKit.nivel(root(), { ...s, titulo: 'Tecelão' });
