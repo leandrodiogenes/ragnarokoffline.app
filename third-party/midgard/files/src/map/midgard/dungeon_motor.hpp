@@ -95,6 +95,8 @@ using t_caminho = std::vector<std::pair<int16, int16>>;   // células, sem a de 
 /// O que o bot faz por causa das mecânicas: ANDAR para x,y (`cam` traz o caminho), porque está em cima de uma área; FICAR: já está saindo;
 /// LIVRE: lugar seguro, luta normal. Com `alvo`, prefere sair para um lugar de onde ainda o alcança.
 e_dungeon_bot dungeon_bot(const map_session_data& sd, int16& x, int16& y, const block_list* alvo = nullptr, int32 alcance = 0, t_caminho* cam = nullptr);
+/// O grupo defende alguém aqui (o coração)? O bot não se afasta atrás do alvo só para usar outra habilidade (#1742).
+bool dungeon_defende(const map_session_data& sd);
 /// Há área no chão agora? Só então valem as três de baixo.
 bool dungeon_areas(const map_session_data& sd);
 /// Dá para andar direto até x,y sem pisar em área?

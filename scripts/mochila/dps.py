@@ -32,8 +32,21 @@ def skill_names_js(root: Path) -> str:
         m = suf.search(n)
         if m and by_name.get(n[:m.start()], i) != i:
             pais[i] = by_name[n[:m.start()]]
+    # SOMA (#1729): golpe interno -> skill que o jogador usou, do próprio servidor (skill_dummy2skill_id). Só o que é interno: a PAIS também
+    # liga skills diferentes pelo nome (Dragon's Breath - Water), que não podem ser somadas.
+    src = root / 'vendor/rathena/src/map/skill.cpp'
+    soma, pend = {}, []
+    if src.exists():
+        body = re.search(r'\nuint16 skill_dummy2skill_id\(uint16 skill_id\) \{(.*?)\n\}', src.read_text(encoding='utf-8', errors='replace'), re.S)
+        for kind, name in re.findall(r'(case|return) (\w+)[:;]', body.group(1) if body else ''):
+            if kind == 'case':
+                pend.append(name)
+                continue
+            soma.update({by_name[n]: by_name[name] for n in pend if n in by_name and name in by_name})
+            pend = []
     return ('// Gerado por scripts/mochila/dps.py a partir de vendor/rathena/db/re/skill_db.yml. Não editar.\n'
             f'export const PAIS = {json.dumps(pais, separators=(",", ":"))};\n'
+            f'export const SOMA = {json.dumps(soma, separators=(",", ":"))};\n'
             f'export const DESC = {json.dumps(desc, ensure_ascii=False, separators=(",", ":"))};\n')
 
 

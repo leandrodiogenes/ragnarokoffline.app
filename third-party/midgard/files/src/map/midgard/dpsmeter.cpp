@@ -83,20 +83,34 @@ bool run(const std::string& sql) {
 bool real_pc(const map_session_data* sd) { return sd != nullptr && !population_engine_is_population_pc(sd->id); }
 bool is_off(const map_session_data* sd) { return !g_off.empty() && g_off.count(sd->status.char_id) != 0; }
 
+/// A skill que o jogador usou: o pulso da Astral Strike no chão, o botão da All Bloom... são golpes internos, com outro número (#1729).
+uint16 skill_usada(uint16 id) { return id != 0 ? skill_dummy2skill_id(id) : 0; }
+
+void flush_meas();
 Meas& meas_of(uint32 cid) {
 	Meas& m = g_meas[cid];
 	if (!m.loaded && ready()) {
 		m.loaded = true;
+		std::string velhas;
 		if (run("SELECT `skill_id`, `race`, `size`, `uses`, `dmg` FROM `midgard_dps_measure` WHERE `char_id` = " + std::to_string(cid))) {
 			while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 				char* d[5] = {};
 				for (int32 c = 0; c < 5; ++c)
 					Sql_GetData(mmysql_handle, c, &d[c], nullptr);
-				M& v = m.m[Key(static_cast<uint16>(std::atoi(d[0])), static_cast<uint8>(std::atoi(d[1])), static_cast<uint8>(std::atoi(d[2])))];
+				const uint16 id = static_cast<uint16>(std::atoi(d[0])), pai = skill_usada(id);
+				M& v = m.m[Key(pai, static_cast<uint8>(std::atoi(d[1])), static_cast<uint8>(std::atoi(d[2])))];
 				v.uses += std::atoll(d[3]);
 				v.dmg += std::atoll(d[4]);
+				if (pai != id) {   // medida antiga do golpe interno (#1729): passa para a skill usada e sai do banco
+					v.dirty = true;
+					velhas += (velhas.empty() ? "" : ",") + std::to_string(id);
+				}
 			}
 			Sql_FreeResult(mmysql_handle);
+		}
+		if (!velhas.empty()) {
+			flush_meas();
+			run("DELETE FROM `midgard_dps_measure` WHERE `char_id` = " + std::to_string(cid) + " AND `skill_id` IN (" + velhas + ")");
 		}
 	}
 	return m;
@@ -236,7 +250,7 @@ dps_scope::dps_scope(block_list* src, block_list* target, uint16 skill_id) {
 	if (!real_pc(sd) || is_off(sd))
 		return;
 	mine = true;
-	g_cur = Cur{true, src, sd, target, skill_id, 0, -1, 100};
+	g_cur = Cur{true, src, sd, target, skill_usada(skill_id), 0, -1, 100};
 }
 dps_scope::~dps_scope() {
 	--g_depth;

@@ -16,14 +16,14 @@ import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillId from 'DB/Skills/SkillConst.js';
-import { PAIS, DESC } from './DpsSkillNames.js';
+import { PAIS, DESC, SOMA } from './DpsSkillNames.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
 import UIManager from 'UI/UIManager.js';
 
 export const SIDE = new Set(['me', 'homun', 'merc', 'party', 'companion-pet']);
 const HEALS = new Set([SkillId.AL_HEAL, SkillId.AB_HIGHNESSHEAL, SkillId.AB_CHEAL, SkillId.HLIF_HEAL, SkillId.CD_MEDIALE_VOTUM, SkillId.AB_RENOVATIO].filter(Number.isFinite));
 const KIND_LABEL = { me: 'Você', homun: 'Homúnculo', merc: 'Mercenário', party: 'Grupo', 'companion-pet': 'Pet do companheiro' };
-const HIST_MAX = 20, MARK_MAX = 3000, SEC_MAX = 3600;
+const HIST_MAX = 20, MARK_MAX = 3000, SEC_MAX = 3600, AREA_MARK_MS = 1500;
 
 export const prefs = Preferences.get('DpsMeter', { idle: 5, party: true, hist: {}, strip: true, tab: 'geral' }, 1.0);
 
@@ -37,7 +37,7 @@ const now = () => performance.now();
 
 /** Um agregado por fonte (você, cada companheiro…): skills e o ataque básico dela. */
 function newSrc(key, by, label) {
-	return { key, by, label, dmg: 0, hits: 0, max: 0, maxSkill: 0, skills: new Map(),
+	return { key, by, label, dmg: 0, hits: 0, max: 0, maxSkill: 0, skills: new Map(), areaAt: new Map(),
 		basic: { n: 0, dmg: 0, max: 0, miss: 0, normal: { n: 0, dmg: 0 }, crit: { n: 0, dmg: 0 }, dbl: { n: 0, dmg: 0 }, left: { n: 0, dmg: 0 } } };
 }
 function newAgg(t) {
@@ -82,7 +82,10 @@ function addOut(agg, h, t, timed) {
 	agg.sec[i] = (agg.sec[i] || 0) + h.amt;
 	if (h.by === 'me') {
 		agg.secMe[i] = (agg.secMe[i] || 0) + h.amt;
-		if (h.skill && agg.marks.length < MARK_MAX) agg.marks.push([t - agg.start, h.skill]);
+		// Magia no chão pulsa várias vezes por segundo: uma marca por sequência de pulsos, não por pulso (#1729).
+		const last = s.areaAt.get(h.skill) ?? -Infinity;
+		if (h.area) s.areaAt.set(h.skill, t);
+		if (h.skill && agg.marks.length < MARK_MAX && !(h.area && t - last < AREA_MARK_MS)) agg.marks.push([t - agg.start, h.skill]);
 	}
 }
 
@@ -127,7 +130,7 @@ function addHeal(label, amt) {
 /** Entrada única da ponte (ExtensionBridge). */
 function feed(p) {
 	try {
-		if (p.kind === 'hit') onHit(p);
+		if (p.kind === 'hit') onHit(SOMA[p.skill] ? { ...p, skill: SOMA[p.skill] } : p);   // golpe interno soma na skill usada (All Bloom, Astral Strike...)
 		else if (p.kind === 'useskill') { if (p.target === Session.Entity?.GID && HEALS.has(p.skill)) addHeal(`${p.by === 'me' ? 'Você' : p.name || 'Aliado'} · ${skillName(p.skill)}`, p.amount); }
 		else if (p.kind === 'recovery') { if (p.varID === 5) addHeal('Poções e regeneração', p.amount); }
 		else if (p.kind === 'vanish' && p.type === 1 && fight && !fight.ended) {

@@ -174,6 +174,8 @@ constexpr int32 WHY_COUNT = static_cast<int32>(SkillWhy::Count);
 constexpr t_tick CAST_LAND_MS = 800;       // #1608: o golpe da ultima habilidade ainda pode estar no ar
 constexpr int32 REFUSED_SKILLS = 2;        // #1607: "So habilidades": tantas habilidades recusadas neste alvo, sem nenhuma sair -> larga
 constexpr int32 REFUSED_TARGETS = 3;       // #1607: tantos alvos largados assim em seguida -> o problema e a habilidade, nao o alvo
+constexpr int32 QUICK_CD_MS = 1000;         // #1729: recarga curta, para o Sugerir nunca montar uma lista so de recargas longas
+constexpr int32 CLOSER_WAIT_MS = 1500;      // #1742: espera maior que isto pela habilidade que ja alcanca: chega perto para usar a pronta
 constexpr t_tick DEBUFF_GAP_MS = 5000;     // #482: o mesmo debuff no mesmo alvo no maximo a cada 5 s
 constexpr t_tick DIAG_ALERT_MS = 60000;    // #491: habilidade do rodizio sem sair por 1 min (sem ser recarga) -> aviso
 constexpr t_tick NOPATH_WING_MS = 4000;    // #492: alvo vivo no mapa sem caminho ate ele por 4 s -> Asa
@@ -1635,6 +1637,24 @@ int32 skills_reach(map_session_data* sd, const Bot& b) {
 	return r;
 }
 
+/// #1742: quanto falta (ms) para a primeira habilidade em recarga que ja alcanca o alvo daqui. INT32_MAX = nenhuma.
+int32 wait_in_reach(map_session_data* sd, const Bot& b, const mob_data* md, t_tick now) {
+	int32 least = INT32_MAX;
+	for (const SkillSlot& sl : b.skills) {
+		const auto d = b.diag.find(sl.id);
+		if (!sl.on || d == b.diag.end() || d->second.last != SkillWhy::Cooldown || !battle_check_range(sd, md, slot_reach(sd, sl.id, slot_level(sd, sl))))
+			continue;
+		t_tick left = 0;
+		if (const auto rt = b.skill_retry.find(sl.id); rt != b.skill_retry.end())
+			left = std::max<t_tick>(left, DIFF_TICK(rt->second, now));
+		if (const auto cd = sd->scd.find(sl.id); cd != sd->scd.end())
+			if (const TimerData* t = get_timer(cd->second); t != nullptr)
+				left = std::max<t_tick>(left, DIFF_TICK(t->tick, now));
+		least = std::min(least, static_cast<int32>(left));
+	}
+	return least;
+}
+
 const char* why_state(SkillWhy w) {
 	switch (w) {
 		case SkillWhy::Cooldown: return "habilidade em recarga";
@@ -2077,6 +2097,11 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		b.state = "usando habilidade";
 		return true;
 	}
+	// #1742: em "So habilidades", uma habilidade pronta que so falhou pelo alcance puxa o personagem ate ela. A Comet (14) alcancava e estava
+	// em recarga, e o bot esperava parado com a All Bloom e a Soul Vulcan (9) prontas. Sem caminho ate la (no_approach), fica onde esta.
+	// Recarga curta: espera a que ja alcanca. Onde ha alguem para defender (Provacao da Cardinal), sair de perto dele perde a luta.
+	const bool closer = b.atk_mode == 2 && b.skill_need_reach > 0 && b.no_approach != md->id && wait_in_reach(sd, b, md, now) > CLOSER_WAIT_MS
+		&& !midgard::dungeon_defende(*sd);
 	if (b.atk_mode == 2) {
 		// So habilidades: nunca o ataque basico. No alcance de alguma, espera ela ficar pronta.
 		const int32 reach = skills_reach(sd, b);
@@ -2097,7 +2122,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 			drop_target(b, now, "o servidor recusou a habilidade");
 			return true;
 		}
-		if (battle_check_range(sd, md, reach) && b.skill_why != SkillWhy::Range) {
+		if (battle_check_range(sd, md, reach) && !closer && (b.skill_why != SkillWhy::Range || b.no_approach == md->id)) {
 			b.goal_mob = 0;
 			reset_route(b);
 			b.state = why_state(b.skill_why);
@@ -2164,7 +2189,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 
 	// #380: chegando ao alcance da habilidade e nao deu (sem rota, rodando em volta): desiste so da aproximacao.
 	auto give_up = [&](const char* why) {
-		if (for_skill) {
+		if (for_skill || (closer && battle_check_range(sd, md, skills_reach(sd, b)))) {
 			b.no_approach = md->id;
 			b.target_near = 0;
 			b.goal_mob = 0;
@@ -2199,7 +2224,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		unit_stop_attack(sd);
 
 	// Longe ou atras de obstaculo: rota global ate ele (o seguidor cuida; o alvo e rastreado).
-	b.state = for_skill ? "chegando ao alcance da habilidade" : "indo ate o alvo";
+	b.state = for_skill || (closer && battle_check_range(sd, md, skills_reach(sd, b))) ? "chegando ao alcance da habilidade" : "indo ate o alvo";
 	if (b.goal_mob != md->id || b.wps.empty()) {
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, g.region_at(sd->x, sd->y), 1, c))
@@ -5871,6 +5896,32 @@ std::string catalog_json(map_session_data* sd) {
 // Poder de uma habilidade de dano: o multiplicador da propria formula do rAthena (calculateSkillRatio, o mesmo
 // que o battle.cpp usa) vezes os golpes quando eles somam. Calculado contra voce mesmo, so serve para comparar as
 // habilidades entre si. 0 = sem formula conhecida.
+int64 skill_power(map_session_data* sd, uint16 id, uint16 lv);
+
+/// #1729: o que as magias que pulsam no chao dao alem do golpe da propria skill. A formula via um golpe so e punha a Astral Strike e a
+/// All Bloom atras de magia bem mais fraca. `filha` = o golpe interno de cada pulso (0 = a propria skill); `pct` = quantos pulsos pegam
+/// um alvo parado (os botoes da All Bloom e as pedras da Violent Quake caem em celulas sorteadas da area).
+struct Pulso { uint16 id; uint16 filha; int32 pct; };
+constexpr Pulso PULSOS[] = {
+	{ WZ_STORMGUST, 0, 100 }, { AG_RAIN_OF_CRYSTAL, 0, 100 }, { AG_MYSTERY_ILLUSION, 0, 100 }, { AG_STRANTUM_TREMOR, 0, 100 }, { AG_TORNADO_STORM, 0, 100 },
+	{ AG_FLORAL_FLARE_ROAD, 0, 100 }, { AG_ASTRAL_STRIKE, AG_ASTRAL_STRIKE_ATK, 100 }, { AG_ALL_BLOOM, AG_ALL_BLOOM_ATK, 60 }, { AG_VIOLENT_QUAKE, AG_VIOLENT_QUAKE_ATK, 60 },
+};
+int64 pulse_power(map_session_data* sd, uint16 id, uint16 lv, int64 one) {
+	for (const Pulso& p : PULSOS) {
+		if (p.id != id)
+			continue;
+		const int32 every = skill_get_unit_interval(id);
+		const int64 n = every > 0 ? skill_get_time(id, lv) / every : 0;
+		if (n <= 0)
+			return one;
+		if (p.filha == 0)
+			return one * n * p.pct / 100;
+		// A skill de chao que so desenha a area nao bate; a Astral Strike bate uma vez na hora, alem dos pulsos.
+		return (id == AG_ASTRAL_STRIKE ? one : 0) + skill_power(sd, p.filha, lv) * n * p.pct / 100;
+	}
+	return one;
+}
+
 int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
 	if (id == KO_KAIHOU)
 		return 0;  // a formula dele gasta os amuletos
@@ -5882,7 +5933,7 @@ int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
 	d.div_ = static_cast<int16>(hits);
 	int32 ratio = 100;
 	db->impl->calculateSkillRatio(&d, sd, sd, lv, ratio, 1);
-	return static_cast<int64>(std::max(ratio, 0)) * (hits > 1 ? hits : 1);
+	return pulse_power(sd, id, lv, static_cast<int64>(std::max(ratio, 0)) * (hits > 1 ? hits : 1));
 }
 
 /// #1610: HP dos monstros comuns marcados neste mapa (o que cobre 80% deles; chefe e MVP ficam fora). 0 = mapa sem monstro (cidade).
@@ -6113,6 +6164,20 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		sk.push_back(s);
 		++taken;
 		weak_area += strong ? 0 : 1;
+	}
+	// #1729: so com magia de recarga longa (as de chao da Arch Mage: 4 a 6 s) o personagem ficava parado entre uma e outra. Sempre ha uma
+	// de recarga curta na lista, a mais forte delas.
+	auto rapida = [&](uint16 id) { return pc_get_skillcooldown(sd, id, pc_checkskill(sd, id)) <= QUICK_CD_MS; };
+	if (!ske && sk.size() > first_dmg && sk.size() < MAX_ATK_SKILLS && std::none_of(sk.begin() + first_dmg, sk.end(), [&](const SkillSlot& s) { return rapida(s.id); })) {
+		const C* best = nullptr;
+		for (const C& c : dmg)
+			if (rapida(c.id) && c.pow > 0 && (best == nullptr || c.pow > best->pow))
+				best = &c;
+		if (best != nullptr) {
+			SkillSlot s;
+			s.id = best->id;
+			sk.push_back(s);
+		}
 	}
 	// #1610: quem gasta AP vem depois de quem nao gasta (as outras e que geram). O Sky Emperor tem a ordem dele (#634).
 	if (!ske)

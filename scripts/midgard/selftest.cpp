@@ -1950,7 +1950,8 @@ void midgard_selftest() {
 			const bool comprou = dg("compra", "420174 a2").rfind("ok|", 0) == 0 && bag(420174) == 1 && bag(59878) == 40 && dg("compra", "420174 a2").rfind("ok|", 0) == 0 && bag(420174) == 1;
 			const bool uma = dg("compra", "490466 a3").rfind("err|", 0) == 0 && tem("desta semana") && bag(59878) == 40;
 			const bool caro = dg("compra", "470306 a4").rfind("err|", 0) == 0;
-			const bool visual = dg("compra", "400460 a5").rfind("ok|", 0) == 0 && tem("\"reg\":1") && bag(59878) == 15;
+			const bool ja = midgard::armario_tem(*sd, 400460);   // o baú sorteado lá em cima às vezes já deu este visual: aí a compra não registra de novo
+			const bool visual = dg("compra", "400460 a5").rfind("ok|", 0) == 0 && tem("\"reg\":1") == !ja && midgard::armario_tem(*sd, 400460) && bag(59878) == 15;
 			int32 sem = 0;
 			for (const item& it : sd->inventory.u.items_inventory)
 				sem += it.nameid == 420174 && it.option[0].id == 0;
@@ -2123,8 +2124,8 @@ void midgard_selftest() {
 			const int32 n = conta("SELECT COUNT(*) FROM `midgard_tecelao_visual`");
 			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS) + std::size(midgard::SEED_EFEITOS)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
 			te("600 catalogo");
-			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
 			check("tecelao: cartas de efeito (raro) e de pegada (comum) entram na lista", std::size(midgard::SEED_EFEITOS) == 36 && has("[29142,1,1]") && has("[313065,0,1]") && has("[313955,0,1]") && !has("[313957,"));
+			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
 			const bool r300 = rate("gefenia01", 1371) == 333 && rate("odin_tem02", 1753) == 333 && rate("abbey01", 1867) == 333 && rate("gl_chyard_", 2481) == 333 && rate("niflheim", 1509) == 333 && rate("nif_fild02", 1505) == 333 && rate("nif_fild01", 1506) == 333;
 			te("601 cfgset chance=100");
 			const bool r100 = has("ok|1") && rate("gefenia01", 1371) == 1000 && rate("nif_fild01", 1506) == 1000;
@@ -7514,52 +7515,6 @@ void midgard_selftest() {
 			ar(sd, "61 camadas 3");
 			check("armario: so GM muda o limite de camadas", has("err|Só GM"));
 		}
-		{   // sprite trocado no Editor de itens (#1329): a coleção, os conjuntos e quem está usando seguem o item
-			sd->group = player_group_db.find(99);
-			auto ie = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
-			const int32 A = look(h1);
-			auto topo = [](const item_data& d) { return d.type == IT_ARMOR && (d.equip & (EQP_HEAD_TOP | EQP_COSTUME_HEAD_TOP)); };
-			std::vector<std::shared_ptr<item_data>> iguais;   // outros itens com o mesmo desenho
-			t_itemid h4 = 0, h5 = 0;                          // dois chapéus que a conta não registrou
-			for (const auto& [id, d] : item_db) {
-				if (!topo(*d) || d->look == 0 || id == h1) continue;
-				if (static_cast<int32>(d->look) == A) iguais.push_back(d);
-				else if (d->look != itemdb_search(h2)->look && d->look != itemdb_search(h3)->look && d->look != itemdb_search(cos)->look && d->look != itemdb_search(multi)->look) {
-					if (!h4) h4 = id; else if (!h5 && d->look != itemdb_search(h4)->look) h5 = id;
-				}
-			}
-			for (const auto& d : iguais) d->look = 0;
-			const std::string sA = std::to_string(A), sH = std::to_string(h1), x2 = "0." + L(h2);
-			const std::string pA = "0." + sA + "," + x2 + ",0,1,2,h,b,3";
-			ar(sd, "90 salvar 0 Rm94 " + sA + " 0 0 0 " + pA);
-			const std::string cj = id_of();
-			ar(sd, "91 vestir 150998 conj " + cj);
-			ar(sd, "92 vestir 150997 " + sA + " 0 0 0 -0." + sA + ",0,1,2,h,b,3");
-			const bool antes = m2->status.head_top == A && midgard::armario_pilha(m2->id) == pA;
-			ie("93 set " + sH + " sp=h.ro_" + sH + "_000000aa.0");
-			const int32 N = look(h1);
-			const std::string sN = std::to_string(N), pN = "0." + sN + "," + x2 + ",0,1,2,h,b,3";
-			ar(sd, "94 get");
-			const bool cole = N != A && has("[0," + sN + "," + sH + "]") && !has("[0," + sA + ",") && has("[" + cj + ",\"Rm94\"," + sN + ",0,0,0,\"" + pN + "\"");
-			const bool usa = m2->status.head_top == N && m2->vd.look[LOOK_HEAD_TOP] == N && midgard::armario_pilha(m2->id) == pN;
-			const bool fora = midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3";
-			if (!antes || !cole || !usa || !fora) ShowInfo("MGT armario: sprite %d %d %d %d | %s\n", antes, cole, usa, fora, midgard::ui_last_reply.c_str());
-			check("armario: sprite trocado passa para a colecao, o conjunto e quem usa, no jogo e fora", antes && cole && usa && fora);
-			midgard::armario_final(); midgard::armario_init();
-			ar(sd, "95 get");
-			check("armario: sprite trocado continua depois de reiniciar", has("[0," + sN + "," + sH + "]") && has("\"" + pN + "\"") && midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3");
-			ie("96 set " + sH + " sp=h.ro_" + sH + "_000000bb." + sN);   // outro arquivo no mesmo desenho: nada muda aqui
-			ar(sd, "97 get");
-			const bool mesmo = look(h1) == N && has("[0," + sN + "," + sH + "]");
-			// trocado com o Armário sem saber (versão antiga): o boot acha pelo item de origem
-			itemdb_search(h1)->look = A;
-			midgard::armario_final(); midgard::armario_init();
-			ar(sd, "98 get");
-			const bool boot = has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ",") && has("\"" + pA + "\"") && midgard::armario_pilha_de(150997) == "-0." + sA + ",0,1,2,h,b,3";
-			itemdb_search(h1)->look = N;
-			midgard::armario_desenhos();
-			ie("99 reset " + sH);
-			ar(sd, "100 get");
 		{   // efeito e pegada (#1719): 300152 = efeito 14, 313955 = pegada 259, 400309 = chapéu com desenho e o efeito 176, 29727 e 19433 = efeito 98
 			const t_tick t0 = gettick_nocache();
 			int32 cartas = 0;
@@ -7636,6 +7591,52 @@ void midgard_selftest() {
 			midgard::armario_final(); midgard::armario_init();
 			pc_set_costume_view(sd);
 		}
+		{   // sprite trocado no Editor de itens (#1329): a coleção, os conjuntos e quem está usando seguem o item
+			sd->group = player_group_db.find(99);
+			auto ie = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
+			const int32 A = look(h1);
+			auto topo = [](const item_data& d) { return d.type == IT_ARMOR && (d.equip & (EQP_HEAD_TOP | EQP_COSTUME_HEAD_TOP)); };
+			std::vector<std::shared_ptr<item_data>> iguais;   // outros itens com o mesmo desenho
+			t_itemid h4 = 0, h5 = 0;                          // dois chapéus que a conta não registrou
+			for (const auto& [id, d] : item_db) {
+				if (!topo(*d) || d->look == 0 || id == h1) continue;
+				if (static_cast<int32>(d->look) == A) iguais.push_back(d);
+				else if (d->look != itemdb_search(h2)->look && d->look != itemdb_search(h3)->look && d->look != itemdb_search(cos)->look && d->look != itemdb_search(multi)->look) {
+					if (!h4) h4 = id; else if (!h5 && d->look != itemdb_search(h4)->look) h5 = id;
+				}
+			}
+			for (const auto& d : iguais) d->look = 0;
+			const std::string sA = std::to_string(A), sH = std::to_string(h1), x2 = "0." + L(h2);
+			const std::string pA = "0." + sA + "," + x2 + ",0,1,2,h,b,3";
+			ar(sd, "90 salvar 0 Rm94 " + sA + " 0 0 0 " + pA);
+			const std::string cj = id_of();
+			ar(sd, "91 vestir 150998 conj " + cj);
+			ar(sd, "92 vestir 150997 " + sA + " 0 0 0 -0." + sA + ",0,1,2,h,b,3");
+			const bool antes = m2->status.head_top == A && midgard::armario_pilha(m2->id) == pA;
+			ie("93 set " + sH + " sp=h.ro_" + sH + "_000000aa.0");
+			const int32 N = look(h1);
+			const std::string sN = std::to_string(N), pN = "0." + sN + "," + x2 + ",0,1,2,h,b,3";
+			ar(sd, "94 get");
+			const bool cole = N != A && has("[0," + sN + "," + sH + "]") && !has("[0," + sA + ",") && has("[" + cj + ",\"Rm94\"," + sN + ",0,0,0,\"" + pN + "\"");
+			const bool usa = m2->status.head_top == N && m2->vd.look[LOOK_HEAD_TOP] == N && midgard::armario_pilha(m2->id) == pN;
+			const bool fora = midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3";
+			if (!antes || !cole || !usa || !fora) ShowInfo("MGT armario: sprite %d %d %d %d | %s\n", antes, cole, usa, fora, midgard::ui_last_reply.c_str());
+			check("armario: sprite trocado passa para a colecao, o conjunto e quem usa, no jogo e fora", antes && cole && usa && fora);
+			midgard::armario_final(); midgard::armario_init();
+			ar(sd, "95 get");
+			check("armario: sprite trocado continua depois de reiniciar", has("[0," + sN + "," + sH + "]") && has("\"" + pN + "\"") && midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3");
+			ie("96 set " + sH + " sp=h.ro_" + sH + "_000000bb." + sN);   // outro arquivo no mesmo desenho: nada muda aqui
+			ar(sd, "97 get");
+			const bool mesmo = look(h1) == N && has("[0," + sN + "," + sH + "]");
+			// trocado com o Armário sem saber (versão antiga): o boot acha pelo item de origem
+			itemdb_search(h1)->look = A;
+			midgard::armario_final(); midgard::armario_init();
+			ar(sd, "98 get");
+			const bool boot = has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ",") && has("\"" + pA + "\"") && midgard::armario_pilha_de(150997) == "-0." + sA + ",0,1,2,h,b,3";
+			itemdb_search(h1)->look = N;
+			midgard::armario_desenhos();
+			ie("99 reset " + sH);
+			ar(sd, "100 get");
 			check("armario: mesmo desenho com outro arquivo, conserto no boot e voltar ao original", mesmo && boot && look(h1) == A && has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ","));
 			// outro item ainda tem o desenho antigo: o antigo fica e o novo entra registrado
 			const uint32 l4 = itemdb_search(h4)->look, l5 = itemdb_search(h5)->look;
@@ -8725,6 +8726,29 @@ void midgard_selftest() {
 			// conjurar na última célula do alcance, ainda andando
 			unit_free(perto, CLR_OUTSIGHT);
 			volta();
+			{  // #1742: só a de longo alcance (Drain Life com Radius, 14) chega e está em recarga; a pronta (Judex, 11) pede chegar mais perto
+				learn(WL_DRAINLIFE, 5);
+				learn(WL_RADIUS, 3);
+				mob_data* fundo = nasce(1752, 13);
+				autocaca_test_end(p);
+				autocaca_test_begin(p, 1752, { WL_DRAINLIFE, AB_JUDEX }, false);
+				autocaca_test_want(p, { 1752 });
+				const std::string e1 = turnos(3);
+				const bool drenou = p->ud.skill_id == WL_DRAINLIFE;
+				para();
+				const std::string e2 = autocaca_test_turno(p);
+				para();
+				map_moveblock(p, x0 + 5, y0, gettick());
+				const std::string e3 = turnos(3);
+				ShowInfo("MGT bot 1742: %s (drenou %d), %s, perto: %s com %d\n", e1.c_str(), drenou, e2.c_str(), e3.c_str(), p->ud.skill_id);
+				check("bot 1742: com a de longo alcance em recarga, chega perto para usar a pronta", fundo != nullptr && e1 == "usando habilidade" && drenou && e2 == "chegando ao alcance da habilidade"
+					&& e3 == "usando habilidade" && p->ud.skill_id == AB_JUDEX);
+				learn(WL_DRAINLIFE, 0);
+				learn(WL_RADIUS, 0);
+				autocaca_test_end(p);
+				if (fundo != nullptr) unit_free(fundo, CLR_OUTSIGHT);
+				volta();
+			}
 			mob_data* borda = nasce(1752, 11);
 			autocaca_test_end(p);
 			autocaca_test_begin(p, 1752, { AB_JUDEX }, false);
@@ -8800,6 +8824,20 @@ void midgard_selftest() {
 					s.done(d);
 					midgard::dps_cast(*p, id, 0, 0);
 				}
+			if (saco != nullptr) {   // #1729: o pulso no chão (golpe interno) conta na skill usada
+				const auto golpe = [&](uint16 id, int64 dano) { midgard::dps_scope s(p, saco, id); Damage d{}; d.damage = dano; s.done(d); };
+				for (int32 i = 0; i < 6; ++i) {
+					golpe(AG_ASTRAL_STRIKE, 100);
+					golpe(AG_ASTRAL_STRIKE_ATK, 50);
+					golpe(AG_ASTRAL_STRIKE_ATK, 50);
+					golpe(AG_ALL_BLOOM_ATK, 30);
+					midgard::dps_cast(*p, AG_ASTRAL_STRIKE, 0, 0);
+					midgard::dps_cast(*p, AG_ALL_BLOOM, 0, 0);
+				}
+				const int32 r = saco->status.race, t = saco->status.size;
+				const uint32 c = p->status.char_id;
+				check("dps 1729: o pulso no chao soma na skill usada", midgard::dps_measured(c, AG_ASTRAL_STRIKE, r, t) == 200 && midgard::dps_measured(c, AG_ALL_BLOOM, r, t) == 30 && midgard::dps_measured(c, AG_ASTRAL_STRIKE_ATK, r, t) == 0);
+			}
 			if (saco != nullptr) unit_free(saco, CLR_OUTSIGHT);
 			if (mob_data* outro = nasce(1002, 3); outro != nullptr) {   // o último golpe foi noutro tipo de monstro: vale o do mapa
 				midgard::dps_scope s(p, outro, AB_JUDEX);

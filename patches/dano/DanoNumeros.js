@@ -450,8 +450,10 @@ let lote = null;
 export function area(unidade, dono) {
 	areas.delete(unidade);
 	areas.set(unidade, dono);
-	if (areas.size > 600) areas.delete(areas.keys().next().value);
+	if (areas.size > 3000) areas.delete(areas.keys().next().value);
 }
+/** Dono de uma magia ou armadilha no chão (#1729): o golpe dela chega com o número da unidade. O Medidor de DPS pergunta pela ponte. */
+globalThis.__donoDaArea = id => areas.get(id) ?? id;
 /** Começo de um pacote de golpe: os próximos números são de `id` (personagem, monstro ou área de skill). */
 export function de(id) {
 	fecha();

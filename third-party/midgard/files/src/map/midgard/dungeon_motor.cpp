@@ -3217,6 +3217,10 @@ e_dungeon_bot dungeon_bot(const map_session_data& sd, int16& x, int16& y, const 
 	y = v.back().second;
 	return DBOT_ANDAR;
 }
+bool dungeon_defende(const map_session_data& sd) {
+	const Corrida* c = corrida(sd.m);
+	return c != nullptr && c->st == LUTA && c->coracao != 0;
+}
 bool dungeon_areas(const map_session_data& sd) {
 	const Corrida* c = corrida(sd.m);
 	return c != nullptr && c->st == LUTA && cuidado(*c);

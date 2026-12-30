@@ -435,9 +435,10 @@ export function init() {
                 try {
                     const feed = globalThis.__dpsFeed;
                     if (feed && (skill || DPS_ACTIONS.has(pkt.action))) {
-                        const source = skill ? pkt.AID : pkt.GID, target = skill ? pkt.targetID : pkt.targetGID;
+                        // Magia no chão: o golpe vem com o número da unidade; quem conta é o dono dela (#1729).
+                        const unit = skill ? pkt.AID : pkt.GID, source = skill ? globalThis.__donoDaArea?.(unit) ?? unit : unit, target = skill ? pkt.targetID : pkt.targetGID;
                         const src = EntityManager.get(source), dst = EntityManager.get(target);
-                        feed({ kind: 'hit', source, target, skill: skill ? pkt.SKID : 0, action: pkt.action, count: pkt.count || 1,
+                        feed({ kind: 'hit', source, target, area: unit !== source, skill: skill ? pkt.SKID : 0, action: pkt.action, count: pkt.count || 1,
                             damage: Number.isFinite(pkt.damage) && pkt.damage > 0 ? pkt.damage : 0,
                             left: !skill && Number.isFinite(pkt.leftDamage) && pkt.leftDamage > 0 ? pkt.leftDamage : 0,
                             by: sourceKind(source), name: String(src?.display?.name || ''), targetBy: sourceKind(target),

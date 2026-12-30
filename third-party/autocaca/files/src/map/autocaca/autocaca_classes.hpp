@@ -222,6 +222,7 @@ inline std::unordered_map<uint16, ClassRule> build() {
 	danger(SC_ESCAPE, Danger::Never);
 	danger(SA_ABRACADABRA, Danger::Never);
 	danger(HVAN_EXPLOSION, Danger::Never);
+	danger(WL_STASIS, Danger::Never);        // cala tambem quem conjura, por 60 s (BCT_SELF): a Arch Mage do laboratorio parava de atacar (#1729)
 
 	// ---- Encantos de arma (#485) ----
 	add(SA_FLAMELAUNCHER, ROLE_ENDOW).endow_ele = ELE_FIRE;

@@ -1519,6 +1519,10 @@ for name, edits in {
         ('midgard::itemedit_parse_error(', '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n',
          '\t\tmidgard::itemedit_parse_error(src, error_msg, error_pos); // Midgard: Validar do editor de itens (#934)\n'
          '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n'),
+        # Efeito e pegada do Armário (#1719): o script muda a lista do equipamento; o Armário decide o que aparece.
+        ('#include "midgard/armario.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/armario.hpp" // Midgard\n'),
+        ('midgard::armario_efeito(', '\tif( map_session_data* sd = BL_CAST( BL_PC, bl ); sd == nullptr || !sd->state.connect_new ){\n\t\tclif_hat_effect_single( *bl, effectID, enable );\n\t}\n',
+         '\tmidgard::armario_efeito( *bl, effectID, enable ); // Midgard: Efeito e Pegada do Armário (#1719)\n'),
         # Regra dos afixos (épico 84): o setrandomoption também não grava afixo proibido.
         ('#include "midgard/affix_rule.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/affix_rule.hpp" // Midgard\n'),
         ('midgard::affix_refuse(', '\tif (i >= 0) {\n\t\tep = sd->inventory.u.items_inventory[i].equip;\n\t\tlog_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &sd->inventory.u.items_inventory[i]);\n\t\tpc_unequipitem(sd, i, 2);\n\t\tsd->inventory.u.items_inventory[i].option[index].id = id;\n',
@@ -1548,10 +1552,6 @@ for name, edits in {
 # contam como pagos, o nível das skills passa pelo módulo (Legado), o resultado volta para ele e os efeitos por uso ficam mudos.
 path = server / 'src/map/skill.cpp'
 text = path.read_text(encoding='utf-8')
-        # Efeito e pegada do Armário (#1719): o script muda a lista do equipamento; o Armário decide o que aparece.
-        ('#include "midgard/armario.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/armario.hpp" // Midgard\n'),
-        ('midgard::armario_efeito(', '\tif( map_session_data* sd = BL_CAST( BL_PC, bl ); sd == nullptr || !sd->state.connect_new ){\n\t\tclif_hat_effect_single( *bl, effectID, enable );\n\t}\n',
-         '\tmidgard::armario_efeito( *bl, effectID, enable ); // Midgard: Efeito e Pegada do Armário (#1719)\n'),
 if 'bool midgard_changematerial(' not in text:
     head = 'bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, int32 slot1, int32 slot2, int32 slot3, int32 qty, int16 produce_idx)\n{\n'
     if text.count(head) != 1:

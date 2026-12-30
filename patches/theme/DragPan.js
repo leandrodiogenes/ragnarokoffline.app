@@ -7,6 +7,7 @@
  *
  * - `quadro` é quem rola (overflow auto). Pode começar em cima do que é clicável: abaixo de 5 px é clique; passou disso, é arrasto e o clique não sai.
  * - `skip`: onde o arrasto não começa (campo de texto, cartão com arrasto próprio).
+ * - Dentro do quadro, só começa arrasto do navegador o que tiver `draggable="true"` (e estiver no `skip`, para não rolar junto).
  * - Enquanto arrasta, o quadro tem a classe `panning`. O cursor é o `pointer` do jogo: `grab` não existe nele.
  */
 const SLOP = 5;
@@ -40,6 +41,7 @@ export function attach(el, { skip = 'button, input, select, textarea' } = {}) {
 		// na janela do navegador, antes de todos: o arrasto não para quando o mouse sai do quadro
 		for (const [name, fn] of [['pointermove', move], ['pointerup', up], ['pointercancel', up]]) window.addEventListener(name, fn, true);
 	});
-	el.addEventListener('dragstart', e => e.preventDefault());
+	// Imagem e texto soltos não saem voando durante o arrasto; o que se declara arrastável (ícone de skill para a barra) segue livre (#1727).
+	el.addEventListener('dragstart', e => { if (!e.target.closest?.('[draggable="true"]')) e.preventDefault(); });
 }
 export default { attach };
