@@ -10,7 +10,7 @@ import shutil
 
 CHAT_FILES = [
     'ChatBox.js', 'ChatBox.html', 'ChatBox.css',
-    'ChatChannels.js', 'ChatLogView.js', 'ChatLogView.css', 'ChatTabStore.js',
+    'ChatChannels.js', 'BalaoFala.js', 'ChatLogView.js', 'ChatLogView.css', 'ChatTabStore.js',
     'FloatingChatWindow.js', 'FloatingChatWindow.css', 'ChatCompleter.js',
 ]
 
@@ -158,6 +158,17 @@ def apply(root, rb):
     _replace(engine / 'Entity.js',
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP);",
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP, null, false, { kind: 'exp', job: pkt.amount });")
+
+    # Balão em cima do seu personagem: só o que você falou; aviso do servidor fica no chat (#1754, BalaoFala.js).
+    importa = "import minhaFala from 'UI/Components/ChatBox/BalaoFala.js';\n"
+    for name in ('Main.js', 'Entity.js'):
+        _replace(engine / name, "import Session from 'Engine/SessionStorage.js';\n", "import Session from 'Engine/SessionStorage.js';\n" + importa, marker=importa)
+    _replace(engine / 'Main.js',
+             "ChatBox.FILTER.PUBLIC_CHAT, null, false);\n\n\tif (Session.Entity) {\n\t\tpkt.msg = pkt.msg.replace(",
+             "ChatBox.FILTER.PUBLIC_CHAT, null, false);\n\n\tif (Session.Entity && minhaFala(pkt.msg)) {\n\t\tpkt.msg = pkt.msg.replace(")
+    _replace(engine / 'Entity.js',
+             "\tconst entity = EntityManager.get(pkt.accountID);\n\tif (entity) {\n\t\tentity.dialog.set(pkt.msg);\n\t}\n\tChatBox.addText(pkt.msg, ChatBox.TYPE.PUBLIC,",
+             "\tconst entity = EntityManager.get(pkt.accountID);\n\tif (entity && (entity !== Session.Entity || minhaFala(pkt.msg))) {\n\t\tentity.dialog.set(pkt.msg);\n\t}\n\tChatBox.addText(pkt.msg, ChatBox.TYPE.PUBLIC,")
 
     # Toque no chat é toque de interface, não no chão (#333): o host das janelas do chat leva
     # [data-ui-touch], que o touch.py acrescenta ao seletor do Core/Mobile.js.
