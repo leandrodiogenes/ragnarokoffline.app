@@ -11,6 +11,7 @@
  * - Espaços além dos 36 do jogo: segunda aba de atalhos do servidor (hotbar.py liga a leitura e a gravação em Engine/MapEngine/Skill.js).
  * - Travada (padrão), nem a barra nem os ícones saem do lugar; soltar uma skill ou um item nela continua valendo.
  * - Auto Caça: estado e liga/desliga vêm do `autoCaca` (ResumoCaca.js), o mesmo do selo ao lado da barra de vida.
+ * - Peça presa: `prende(peca)` põe um elemento junto da barra, que anda, aumenta e muda de tema com ela (dados básicos, #1769). Ela conta no `ancora()`.
  * - Barra de buffs: o BuffBar.js pergunta por `ancora()` e avisa-se com `onMuda()` para ficar presa nesta barra (#1761).
  * Instalado por scripts/mochila/hotbar.py. Guia: UI-PADROES.md → "Barra de atalhos".
  */
@@ -121,7 +122,36 @@ function aplica() {
 	t.title = c.trava ? 'Travada: nada sai do lugar por engano. Clique para destravar; botão direito abre as opções.' : 'Destravada: arraste a barra e os ícones. Clique para travar; botão direito abre as opções.';
 	teclas();
 	relogioAp();
+	poePresa();
 	avisa();
+}
+// ---------------------------------------------------------------- peça presa (#1769)
+let presa = null, sobra = { topo: 0, pe: 0 }, presaEm = '';
+/**
+ * Prende uma peça na barra: { no, css, poe(L, { embaixo, fechada }) → { topo, pe }, menu(x, y) }, ou null para soltar. `topo`/`pe`: até onde ela vai, em px da barra a
+ * 100% (topo negativo = passa para cima). Com a barra na metade de cima da tela ela vai para baixo.
+ */
+export function prende(peca) {
+	if (presa === peca) return;
+	presa?.no.remove();
+	presa = peca;
+	presaEm = '';
+	poePresa();
+	avisa();
+}
+function poePresa() {
+	if (!presa) { sobra = { topo: 0, pe: L.h }; return; }
+	const box = $('#ShortCut');
+	if (!box) return;
+	if (presa.no.parentNode !== box) {
+		box.append(presa.no);
+		if (!raiz().querySelector('style[data-presa]')) { const st = document.createElement('style'); st.dataset.presa = ''; st.textContent = presa.css; raiz().append(st); }
+	}
+	const h = ShortCut._host, em = h?.isConnected ? h.getBoundingClientRect() : null, embaixo = !!em && em.height > 0 && (em.top + em.bottom) / 2 < innerHeight / 2, fechada = !c.rows;
+	const como = JSON.stringify([L, embaixo, fechada]);
+	if (como === presaEm) return;
+	presaEm = como;
+	sobra = presa.poe(L, { embaixo, fechada });
 }
 /** Tecla curta, para caber no espaço: Ctrl+Shift+F1 → C+S+F1. */
 const curta = i => { const h = Hotkeys.get(`nat.${tecla(i)}`); return h ? Hotkeys.label(h.key()).replace('Ctrl+', 'C+').replace('Alt+', 'A+').replace('Shift+', 'S+') : ''; };
@@ -257,7 +287,7 @@ ShortCut.setExtra = function (list) {
 const fundo = () => [
 	{ label: 'Configurar a barra e os buffs…', icon: '⚙', action: abre },
 	{ label: 'Centralizar embaixo', icon: '⊥', submenu: [{ label: 'Nesta tela', action: () => centraliza() }, { label: 'Em todas as telas', action: () => centraliza(true) }] },
-	{ label: 'Travada', checked: c.trava, action: () => configura({ trava: !c.trava }) },
+	{ label: 'Travada', stay: true, checked: c.trava, action: () => configura({ trava: !c.trava }) },
 ];
 /** Põe a barra no centro da base, travada ou não: nesta tela ou em todas as lembradas. Devolve quantas outras telas mudaram. */
 export function centraliza(todas = false) {
@@ -273,7 +303,7 @@ export function abre() { UIManager.getComponent('HotBarConfig')?.open?.(); }
 const teclaF12 = () => { const h = Hotkeys.get('nat.SkillBarSize'); return h ? Hotkeys.label(h.key()) : ''; };
 function menu(x, y) {
 	const k = teclaF12();
-	PopupMenu.open(x, y, [{ title: 'Barra de atalhos' }, ...WidgetSize.entries('ShortCut'), '-',
+	PopupMenu.open(x, y, () => [{ title: 'Barra de atalhos' }, ...WidgetSize.entries('ShortCut'), '-',
 		{ label: 'Esconder a barra', icon: '✕', note: k ? `${k} mostra` : '', disabled: !k, hint: k ? '' : 'Grave antes uma tecla em Esc → Atalhos de teclado → Tamanho da barra de habilidades', action: () => configura({ rows: 0 }) }]);
 }
 WidgetSize.extras.ShortCut = fundo;
@@ -311,6 +341,7 @@ ShortCut.init = function () {
 	box.addEventListener('contextmenu', e => {
 		e.preventDefault();
 		if (this._cancelDrag) return;
+		if (presa && e.target.closest('.presa')) return presa.menu(e.clientX, e.clientY);
 		if (e.target.closest('[data-ac], .pot')) abreBot(e.target.closest('.pot') ? 'sobrevivencia' : '');
 		else menu(e.clientX, e.clientY);
 	});
@@ -344,7 +375,7 @@ let avisando = false;
 function avisa() {
 	if (avisando) return;
 	avisando = true;
-	queueMicrotask(() => { avisando = false; for (const fn of ouvintes) fn(); });
+	queueMicrotask(() => { avisando = false; poePresa(); for (const fn of ouvintes) fn(); });
 }
 /** Avisado quando a barra anda, muda de tamanho ou de configuração. */
 export const onMuda = fn => { ouvintes.add(fn); };
@@ -354,10 +385,10 @@ export function ancora() {
 	const host = ShortCut._host;
 	if (host?.isConnected) {
 		const r = host.getBoundingClientRect(), k = ShortCut.scale;
-		ultima = { centro: r.left + L.centro * k, esq: r.left + L.esq * k, dir: r.left + L.dir * k, topo: r.top, pe: r.bottom };
+		ultima = { centro: r.left + L.centro * k, esq: r.left + L.esq * k, dir: r.left + L.dir * k, topo: r.top + Math.min(0, sobra.topo) * k, pe: presa ? r.top + Math.max(L.h, sobra.pe) * k : r.bottom };
 	}
 	return ultima || { centro: innerWidth / 2, esq: innerWidth / 2 - 270, dir: innerWidth / 2 + 270, topo: innerHeight - 100, pe: innerHeight };
 }
 
 globalThis.__hotbar = { config, configura, ancora };
-export default { config, configura, padrao, copia, igual, poeIgual, onMuda, ancora, abre, centraliza };
+export default { prende, config, configura, padrao, copia, igual, poeIgual, onMuda, ancora, abre, centraliza };

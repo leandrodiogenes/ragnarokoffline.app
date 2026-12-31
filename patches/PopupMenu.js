@@ -11,6 +11,8 @@
  *     { label: 'Mover para', submenu: [ ...entradas... ] },
  *     { label: 'Descartar', danger: true, action: ... },
  *     { label: 'Selado', checked: true, action: ... },   // marca ✓ à esquerda
+ *     { label: 'Formato', submenu: () => [ { label: 'Losango', checked: f === 'los', stay: true, action } ] },  // stay: escolher não fecha o menu, para ver
+ *                                                        // o efeito e trocar de novo (#1788); com o submenu em função, as marcas se atualizam
  *     { label: 'Refino +N', detail: 'Refine Level +7:', note: '3.964 itens', action }, // 2ª linha apagada e texto à direita
  *   ], { wide: true });                                  // wide: menu largo (até 480 px), para entradas com `detail`
  *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
@@ -121,6 +123,7 @@ function build(entries, level, wide, opts = {}) {
 	const box = el('div', 'cm' + (wide ? ' wide' : ''));
 	if (opts.max) box.style.maxHeight = `min(${opts.max}px, calc(100vh - 8px))`;
 	let lastSep = true;
+	if (typeof entries === 'function') entries = entries();
 	for (const e of entries) {
 		if (!e) continue;
 		if (e === '-') {
@@ -176,8 +179,9 @@ function build(entries, level, wide, opts = {}) {
 			} else {
 				mi.addEventListener('mouseenter', () => { closeFrom(level + 1); box.querySelectorAll('.mi.open').forEach(x => x.classList.remove('open')); });
 				mi.addEventListener('click', () => {
-					close();
+					if (!e.stay) close();
 					try { e.action(); } catch (err) { console.error('[PopupMenu]', err); }
+					if (e.stay) refaz(level);
 				});
 			}
 		} else {
@@ -188,6 +192,18 @@ function build(entries, level, wide, opts = {}) {
 	if (box.lastChild?.tagName === 'HR') box.lastChild.remove();
 	if (opts.search) addSearch(box);
 	return box;
+}
+
+/** Refaz um nível no lugar, com as marcas de agora: só dá quando ele veio de uma função. A rolagem e o canto ficam; a largura não diminui. */
+function refaz(level) {
+	const box = stack[level];
+	if (typeof box?.__fonte !== 'function') return;
+	const y = box.scrollTop;
+	box.style.minWidth = `${box.getBoundingClientRect().width}px`;
+	box.replaceChildren(...build(box.__fonte, level, box.classList.contains('wide')).childNodes);
+	box.scrollTop = y;
+	const sobra = box.offsetTop + box.offsetHeight - (window.innerHeight - 4);
+	if (sobra > 0) box.style.top = `${Math.max(4, box.offsetTop - sobra)}px`;
 }
 
 /** Linha com − valor + (e ↺): muda na hora, sem fechar o menu nem mudar de largura. */
@@ -242,6 +258,7 @@ function addSearch(box) {
 /** Abre o nível `level` em (x, y); `flipX` é o x para abrir à esquerda se não couber. */
 function show(entries, x, y, level, flipX, wide, opts = {}) {
 	const box = build(entries, level, wide, opts);
+	box.__fonte = entries;
 	shadow.appendChild(box);
 	// o cursor do jogo vira a mão nas opções (cursor: pointer da CSS), como nos botões das janelas
 	try { setupShadowCursorEvents({ _container: box }); } catch (_e) { /* sem o MouseMode: fica a seta */ }
@@ -279,8 +296,9 @@ function onWheel(e) { if (stack.length && !e.composedPath?.().includes(host)) cl
 
 export function open(x, y, entries, options = {}) {
 	close();
-	const list = (entries || []).filter(Boolean);
-	if (!list.some(e => e !== '-' && e.title === undefined)) return false;
+	// lista em função: o menu inteiro se refaz quando uma opção `stay` é escolhida nele
+	const list = typeof entries === 'function' ? entries : (entries || []).filter(Boolean);
+	if (!(typeof list === 'function' ? list() : list).some(e => e && e !== '-' && e.title === undefined)) return false;
 	ensureHost();
 	show(list, x, y, 0, undefined, !!options.wide, { search: !!options.search, max: options.max || 0, right: options.right, bottom: options.bottom });
 	onCloseCb = options.onClose || null;

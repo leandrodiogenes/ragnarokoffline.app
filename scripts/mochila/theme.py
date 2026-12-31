@@ -139,6 +139,16 @@ def apply(root: Path, rb: Path):
             if old not in s:
                 raise SystemExit(f'theme: cursor "mão" não achou {old!r} no MouseMode.js')
             s = s.replace(old, new)
+    # A mão some ao entrar direto num botão (#1786): o navegador manda mouseover (vira a mão) e depois mouseenter, que nas janelas STOP devolve a seta.
+    # Quem tinha um desenho que pega o mouse recuperava a mão ao passar por ele; os outros ficavam com a seta.
+    if '__aindaMao' not in s:
+        for old, new in (("\t\t\t\t\tgetCursor()?.setType(getCursor()?.ACTION?.DEFAULT ?? 0);\n\t\t\t\t\tgetEntityManager()?.setOverEntity(null);\n",
+                          "\t\t\t\t\tgetCursor()?.setType(getCursor()?.ACTION?.DEFAULT ?? 0);\n\t\t\t\t\tcomponent.__aindaMao?.(); // entrou direto num clicável (#1786)\n\t\t\t\t\tgetEntityManager()?.setOverEntity(null);\n"),
+                         ("\tcontainer.addEventListener('mouseover', e => {\n\t\tconst target = e.target;\n\t\tif (clickableTarget(target)) {\n",
+                          "\tlet _sobre = null;\n\tcomponent.__aindaMao = () => { if (_hovering && _sobre) getCursor()?.setType(cursorFor(_sobre)); };\n\tcontainer.addEventListener('mouseover', e => {\n\t\tconst target = e.target;\n\t\tif (clickableTarget(target)) {\n\t\t\t_sobre = target;\n")):
+            if s.count(old) != 1:
+                raise SystemExit(f'theme: mão ao entrar (#1786) não achou {old!r} no MouseMode.js')
+            s = s.replace(old, new)
     path.write_bytes(s.encode('utf-8'))
 
     # Habilidades (épico 38): cada aba da árvore guarda o nome da classe dela (data-cs-job), seguindo a corrente

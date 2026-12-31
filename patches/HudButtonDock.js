@@ -10,7 +10,7 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import DragSort from 'UI/Components/UiTheme/DragSort.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import WindowPlace from 'UI/WindowPlace.js';
-import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, ocupa, resultado, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
+import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, leitura, ocupa, resultado, guarda, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
 import { RINGS, NSLOTS, HALF, usedRing, placeFull, slotXY, isOff, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -212,6 +212,7 @@ function setHidden(id, hidden, q = qual()) {
 	l[k] = l[k].filter(other => other !== id);
 	if (dentro) l[k].push(id);
 	if (!hidden) l.order = [...ordem.filter(x => x !== id), id];   // o que volta entra no fim
+	if (q === 'open' && l.cel) delete l.cel[id];   // e, na lista com lugares guardados, na primeira vaga
 	prefs.save();
 	tentou = 0;
 	layout();
@@ -259,30 +260,40 @@ function vai(id, para) {
 /** Os botões à mostra na Sempre aberta, nos dois grupos dela. Sem recolher, todos são do segundo. */
 function grupos() {
 	const c = cfg(), vis = visiveis('open').filter(id => id !== doCanto(c)), fixos = c.recolhe ? prefs.listas.open.fixos.filter(id => vis.includes(id)) : [];
-	return { fixos, resto: vis.filter(id => !fixos.includes(id)) };
+	const g = { fixos, resto: vis.filter(id => !fixos.includes(id)) };
+	if (prefs.listas.open.cel) { const em = onde2(), ler = leitura(prefs.corner.endsWith('right'), prefs.corner.startsWith('bottom')).colunas; for (const l of Object.values(g)) l.sort((a, b) => (em[a] && em[b] ? ler(em[a], em[b]) : 0)); }
+	return g;
 }
+/** A célula em que cada um está agora. */
+function onde2() { const g = conta(), out = {}; g.ids.forEach((id, i) => { if (id) out[id] = celula(g.c.lado, g.p, i); }); return out; }
 function guardaGrupos({ fixos, resto }) {
 	const l = prefs.listas.open;
+	if (l.cel) {   // com lugares guardados, muda quem está em cada lugar; os lugares e os vãos ficam
+		const em = onde2(), ler = leitura(prefs.corner.endsWith('right'), prefs.corner.startsWith('bottom')).colunas;
+		for (const ids of [fixos, resto]) { const cs = ids.map(id => em[id]).filter(Boolean).sort(ler); ids.forEach((id, i) => { if (cs[i]) l.cel[id] = cs[i]; }); }
+	}
 	if (cfg().recolhe) l.fixos = [...fixos, ...l.fixos.filter(id => !fixos.includes(id) && !resto.includes(id))];   // fixo que hoje não aparece (de outro personagem) continua fixo
 	ordena('open', [...resto, ...fixos]);
 }
 /** Quem fica no canto: o botão que recolhe, ou o Menu Esc quando a lista não recolhe (se ele estiver na lista). */
 const doCanto = c => (c.recolhe ? 'AtalhosIcon' : isHidden('MenuEscIcon', 'open') ? null : 'MenuEscIcon');
 /** Tudo o que se precisa para desenhar a lista: configuração, formato, quem está em cada lugar e a conta de posição (px na tela, do canto). */
-function conta(ids = null) {
+function conta(ids = null, auto = false) {
 	const c = cfg(), forma = FORMAS[c.forma], k = tamanho(), active = profile(), corner = prefs.corner, dir = corner.endsWith('right'), baixo = corner.startsWith('bottom'), canto = doCanto(c);
 	ids = (ids || visiveis('open')).filter(id => id !== canto && entries.get(id)?.icon._host);
-	const n = ids.length + (canto ? 1 : 0), linhas = active.flow === 'columns' ? number(active.rows, 2, 1, MAX_GRID) : 0, colunas = linhas ? 0 : number(active.columns, 6, 1, MAX_GRID);
+	const l = prefs.listas.open, cel = auto ? null : l.cel || null, n = ids.length + (canto ? 1 : 0), linhas = active.flow === 'columns' ? number(active.rows, 2, 1, MAX_GRID) : 0, colunas = linhas ? 0 : number(active.columns, 6, 1, MAX_GRID);
 	const p = Math.max(1, c.lado === 'linha' ? colunas || Math.ceil(n / linhas) : linhas || Math.ceil(n / colunas));
 	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400), y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
 	const em = i => lugar(forma, c.folga, celula(c.lado, p, i)).map((v, e) => v * k + (e ? y : x));
 	const fixos = c.recolhe ? prefs.listas.open.fixos : [];
-	return { c, forma, k, p, canto, dir, baixo, corner, em, n, fixos, ids: ocupa({ lado: c.lado, p, dir, baixo, canto, fixos, ids }), w: forma.w * k, h: forma.h * k };
+	const em1 = ocupa({ lado: c.lado, p, dir, baixo, canto, fixos, ids, cel, outra: l.outra || 0 });
+	// total = botões; n = lugares, com os vãos; outra = fileiras (ou colunas) que há ou que o jogador quer
+	return { c, forma, k, p, canto, dir, baixo, corner, em, total: n, n: em1.length, outra: Math.max(Math.ceil(em1.length / p), l.outra || 0), livre: !!cel, fixos, ids: em1, w: forma.w * k, h: forma.h * k };
 }
 /** O retângulo da lista inteira, aberta ou não: { w, h, x, y } a partir do canto. */
 function caixa(g) {
 	let w = 0, h = 0, x = Infinity, y = Infinity;
-	for (let i = 0; i < g.n; i++) { const [a, b] = g.em(i); w = Math.max(w, a + g.w); h = Math.max(h, b + g.h); x = Math.min(x, a); y = Math.min(y, b); }
+	for (let i = 0; i < g.n; i++) { if (!g.ids[i]) continue; const [a, b] = g.em(i); w = Math.max(w, a + g.w); h = Math.max(h, b + g.h); x = Math.min(x, a); y = Math.min(y, b); }
 	return { x, y, w: w - x, h: h - y };
 }
 let animaAte = 0;   // até quando vale a animação do último clique; fora dele, arrumar a lista não anima nada
@@ -302,8 +313,22 @@ function firma() {
 	prefs.save();
 }
 
+/** Quantas colunas ou linhas ('columns' | 'rows') a Sempre aberta tem. */
+const dimensao = chave => { const g = conta(); return (chave === 'columns') === (g.c.lado === 'linha') ? g.p : g.outra; };
+/**
+ * Muda uma delas. A do lado do Menu manda na conta; a outra sai dela: pedir 4 linhas sem lugares guardados reparte os botões em 4; com lugares guardados, só abre
+ * (ou tira) fileiras, e ninguém que caiba sai do lugar.
+ */
+function poeDimensao(chave, n) {
+	const g = conta(), l = prefs.listas.open, minha = g.c.lado === 'linha' ? 'columns' : 'rows', flow = minha === 'columns' ? 'rows' : 'columns';
+	n = number(n, g.p, 1, MAX_GRID);
+	if (chave === minha) { if (!g.livre) l.outra = 0; update({ [minha]: n, flow }); return; }
+	l.outra = n;
+	update({ [minha]: !g.livre || n * g.p < g.total ? Math.min(MAX_GRID, Math.ceil(g.total / n)) : g.p, flow });
+}
+
 function shape(count) {
-	if (mode() === 'open') { const g = conta(), a = Math.ceil(g.n / g.p); return g.c.lado === 'linha' ? { columns: Math.min(g.p, g.n), rows: a } : { rows: Math.min(g.p, g.n), columns: a }; }
+	if (mode() === 'open') { const g = conta(), a = Math.ceil(g.n / g.p); return g.c.lado === 'linha' ? { columns: g.p, rows: a } : { rows: g.p, columns: a }; }
 	const active = profile();
 	if (active.flow === 'columns') {
 		const rows = number(active.rows, 2, 1, MAX_GRID);
@@ -405,7 +430,7 @@ function area() {
 	if (mode() === 'open') {
 		// a lista inteira, mesmo recolhida: senão a barra de buffs andaria a cada clique no Menu
 		const g = conta();
-		if (!g.n || !g.ids.some(id => id && (id === 'AtalhosIcon' ? launcher : entries.get(id)?.icon)?.__active)) return null;
+		if (!g.total || !g.ids.some(id => id && (id === 'AtalhosIcon' ? launcher : entries.get(id)?.icon)?.__active)) return null;
 		({ x, y, w, h } = caixa(g));
 	} else if (!launcher.__active) return null;
 	const l = left ? x : innerWidth - x - w, a = top ? y : innerHeight - y - h;
@@ -493,10 +518,10 @@ function arrange() {
 	if (m === 'open') {
 		layer.showUse(null);
 		for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) ? 'none' : '';
-		const g = conta(), { c } = g, fecha = c.recolhe && !c.aberta, dist = g.ids.map((_, i) => Math.hypot(...g.em(i).map((v, e) => v - g.em(0)[e]))), maior = Math.max(1, ...dist);
+		const g = conta(), { c } = g, fecha = c.recolhe && !c.aberta, dist = g.ids.map((id, i) => !id ? 0 : Math.hypot(...g.em(i).map((v, e) => v - g.em(0)[e]))), maior = Math.max(1, ...dist);
 		// a onda sai do Menu ao abrir e volta para ele ao recolher (recolher é mais curto: ninguém espera para ver sumir)
 		const total = c.anim === 'nada' || performance.now() > animaAte ? 0 : c.vel * (fecha ? .7 : 1);
-		const fundas = Math.max(0, ...g.ids.map((_, i) => celula(c.lado, g.p, i)[1]));
+		const fundas = Math.max(0, ...g.ids.map((id, i) => (id ? celula(c.lado, g.p, i)[1] : 0)));
 		g.ids.forEach((id, i) => {
 			const entry = id === 'AtalhosIcon' ? { icon: launcher, id, label: 'Menu' } : entries.get(id), host = entry?.icon._host;
 			if (!host) return;
@@ -516,7 +541,7 @@ function arrange() {
 			host.toggleAttribute('data-hud-rec', some);
 			host.toggleAttribute('data-hud-fora', some && fecha);
 		});
-		pintaLauncher(c.recolhe ? { fecha, n: fecha ? g.ids.filter((id, i) => i > 0 && !g.fixos.includes(id)).length : 0, baixo: g.baixo } : null);
+		pintaLauncher(c.recolhe ? { fecha, n: fecha ? g.ids.filter((id, i) => id && i > 0 && !g.fixos.includes(id)).length : 0, baixo: g.baixo } : null);
 		fundo(c.fundo && !fecha ? g : null);
 		paintKeys();
 		launcherBadge();
@@ -884,27 +909,30 @@ launcher.init = function () {
 };
 launcher.onAppend = function () { layout(); };
 UIManager.addComponent(launcher);
-// Sem tecla padrão (Alt+Q já é o Equipamento nativo): o jogador define na tela Atalhos.
-Hotkeys.register({
-	id: 'hud.atalhos', label: 'Abrir ou fechar os atalhos da HUD', module: 'Atalhos da HUD', group: 'interface', default: null,
-	icon: launcher, when: () => !!launcher.__active,
-	run: event => {
-		// modo radial inteiro: a tecla abre no cursor (só o clique no botão abre no botão); segurar e soltar também escolhe
-		if (mode() === 'full' && !full) { openFull(pointer, { hold: true, code: event?.code || null }); return true; }
-		toggleList();
-		return true;
-	},
-});
-// Radial inteiro no cursor (#593): sem tecla padrão. Tocar abre e deixa aberto; segurar, levar até o atalho e soltar já escolhe.
-Hotkeys.register({
-	id: 'hud.radial', label: 'Abrir o radial no cursor', module: 'Atalhos da HUD', group: 'interface', default: null,
+// Tecla (#1785): uma só, sem padrão, e o jogador escolhe o que ela faz (`prefs.tecla`):
+//   'radial' (de fábrica) abre o radial inteiro no cursor, em qualquer modo. Tocar deixa aberto; segurar, levar até o atalho e soltar já escolhe (#593).
+//   'lista'  abre e recolhe a Sempre aberta. Fora dela, ou com ela sem recolher, não há o que recolher: abre o radial inteiro.
+const TECLAS = { radial: 'O radial inteiro, no cursor', lista: 'A lista Sempre aberta' };
+const teclaDaLista = () => prefs.tecla === 'lista' && mode() === 'open' && cfg().recolhe;
+function escolheTecla(v) { prefs.tecla = v === 'lista' ? 'lista' : 'radial'; prefs.save(); paintKeys(); }
+const teclaRadial = Hotkeys.register({
+	id: 'hud.radial', label: 'Atalhos da HUD: radial inteiro ou lista', module: 'Atalhos da HUD', group: 'interface', default: null,
 	when: () => inMap() && !editing,
 	run: event => {
 		if (full) { closeFull(); return true; }
+		if (teclaDaLista()) { abreLista(!cfg().aberta); return true; }
 		openFull(pointer, { hold: true, code: event?.code || null });
 		return true;
 	},
 });
+launcher.hotkey = () => (mode() === 'full' || teclaDaLista() ? teclaRadial.key() : null);   // o botão do canto só mostra a tecla que age nele
+// até a #1785 havia outra tecla, a do botão Atalhos: quem só tinha essa passa a tê-la no radial inteiro
+if (!prefs.teclaUnica) {
+	prefs.teclaUnica = true;
+	const velha = Preferences.get('Hotkeys', { keys: {}, seen: {}, kc: {} }, 1.0).keys?.['hud.atalhos'];
+	if (velha && !teclaRadial.key()) teclaRadial.set(velha);
+	prefs.save();
+}
 
 // ---------- menu do botão direito (#1783) ----------
 /** Muda um botão de lugar entre os que estão na tela. `d`: -1, 1, 'ini' ou 'fim'. */
@@ -923,12 +951,13 @@ function menuEntries(entry) {
 		get: () => (aberta && chave === eixo ? conta().p : number(profile()[chave], base[chave], 0, max)), set: n => update(chave === eixo ? { [chave]: n, flow: eixo === 'rows' ? 'columns' : 'rows' } : { [chave]: n }) });
 	const vis = !entry ? [] : aberta ? Object.values(grupos()).find(l => l.includes(entry.id)) || [] : visiveis(), i = entry ? vis.indexOf(entry.id) : -1;
 	const medida = (chave, step, suffix) => ({ min: LIMITES[chave][0], max: LIMITES[chave][1], step, base: LISTA_PADRAO[chave], suffix, get: () => cfg()[chave], set: n => configura({ [chave]: n }) });
-	const liga = (chave, label, hint) => ({ label, hint, checked: c[chave], action: () => configura({ [chave]: !c[chave] }) });
+	const liga = (chave, label, hint) => ({ label, hint, stay: true, checked: cfg()[chave], action: () => configura({ [chave]: !cfg()[chave] }) });
 	return [
 		{ title: entry ? entry.label : aberta ? 'Menu dos atalhos' : 'Atalhos da HUD' },
 		aberta && !entry && c.recolhe && { label: c.aberta ? 'Recolher a lista' : 'Mostrar a lista inteira', icon: c.aberta ? '▾' : '▴', action: () => abreLista(!c.aberta) },
 		aberta && entry && c.recolhe && entry.id !== doCanto(c) && { label: 'Sempre visível', checked: ehFixo(entry.id), action: () => vai(entry.id, ehFixo(entry.id) ? 'recolhe' : 'sempre') },
 		aberta && { label: 'Editar a lista…', icon: '✎', action: () => openEdit('lista') },
+		aberta && prefs.listas.open.cel && { label: 'Fechar os espaços vazios', icon: '▦', hint: 'Os fixos voltam para o lado do Menu e o resto se junta', action: () => junta() },
 		aberta && !entry && { label: 'Abrir o Menu Esc', icon: '☰', action: () => abreEsc() },
 		lista && i >= 0 && { label: 'Mudar de lugar', icon: '⇄', submenu: [['ini', 'Para o começo'], [-1, 'Um para trás'], [1, 'Um para a frente'], ['fim', 'Para o fim']]
 			.map(([d, label]) => ({ label, disabled: d === 'ini' || d === -1 ? i === 0 : i === vis.length - 1, action: () => moveBotao(entry.id, d) })) },
@@ -939,23 +968,31 @@ function menuEntries(entry) {
 		(entry || aberta) && '-',
 		{ label: 'Escolher os botões…', icon: '☷', action: () => settings.open('botoes') },
 		!lista && { label: 'Editar o radial…', icon: '✎', action: () => openEdit(m === 'full' ? 'full' : 'quarter') },
+		{ label: 'A tecla abre', icon: '⌨', note: Hotkeys.label(teclaRadial.key()) || 'sem tecla', submenu: () => Object.entries(TECLAS).map(([v, label]) => ({ label, stay: true, checked: (prefs.tecla || 'radial') === v, action: () => escolheTecla(v) })) },
 		{ label: 'Modo', icon: '▤', submenu: MODOS.map(([v, label]) => ({ label, checked: m === v, action: () => update({ mode: v }) })) },
-		aberta && { label: 'Formato', icon: '◇', submenu: [...Object.entries(FORMAS).map(([v, f]) => ({ label: f.nome, checked: c.forma === v, action: () => configura({ forma: v }) })), '-',
-			FORMAS[c.forma].los && { label: 'Folga', stepper: medida('folga', 1, ' px') }, { label: 'Ícone', stepper: { ...medida('ic', 1, ' px'), min: 14, base: FORMAS[c.forma].ic, get: () => cfg().ic || FORMAS[cfg().forma].ic } }, { label: 'Tecla', stepper: medida('tc', 1, ' px') }] },
-		aberta && { label: 'Abrir e recolher', icon: '▾', submenu: [liga('recolhe', 'O Menu recolhe a lista'), c.recolhe && liga('sozinha', 'Recolher ao abrir uma janela'), liga('fundo', 'Fundo atrás dos botões'), c.recolhe && '-',
-			...(c.recolhe ? Object.entries(LADOS).map(([v, label]) => ({ label: `Fixos: ${label.toLowerCase()}`, checked: c.lado === v, action: () => trocaLado(v) })) : []), c.recolhe && '-',
-			...(c.recolhe ? Object.entries(ANIMS).map(([v, label]) => ({ label: `Animação: ${label}`, checked: c.anim === v, action: () => { configura({ anim: v }); mostra(); } })) : []),
-			c.recolhe && c.anim !== 'nada' && { label: 'Duração', stepper: medida('vel', 20, ' ms') }] },
+		// formato, animação e opções não fecham o menu: dá para ver e trocar de novo (#1788). Linha que não vale agora fica apagada, no mesmo lugar
+		aberta && { label: 'Formato', icon: '◇', submenu: () => [...Object.entries(FORMAS).map(([v, f]) => ({ label: f.nome, stay: true, checked: cfg().forma === v, action: () => configura({ forma: v }) })), '-',
+			{ label: 'Folga', disabled: !FORMAS[cfg().forma].los, hint: 'Entre os losangos', stepper: medida('folga', 1, ' px') }, { label: 'Ícone', stepper: { ...medida('ic', 1, ' px'), min: 14, base: FORMAS[cfg().forma].ic, get: () => cfg().ic || FORMAS[cfg().forma].ic } }, { label: 'Tecla', stepper: medida('tc', 1, ' px') }] },
+		aberta && { label: 'Abrir e recolher', icon: '▾', submenu: () => {
+			const c = cfg(), sem = { disabled: !c.recolhe };
+			return [liga('recolhe', 'O Menu recolhe a lista'), { ...liga('sozinha', 'Recolher ao abrir uma janela'), ...sem }, liga('fundo', 'Fundo atrás dos botões'), '-',
+				...Object.entries(LADOS).map(([v, label]) => ({ label: `Fixos: ${label.toLowerCase()}`, stay: true, ...sem, checked: c.lado === v, action: () => trocaLado(v) })), '-',
+				...Object.entries(ANIMS).map(([v, label]) => ({ label: `Animação: ${label}`, stay: true, ...sem, checked: c.anim === v, action: () => { configura({ anim: v }); mostra(); } })),
+				{ label: 'Duração', disabled: !c.recolhe || c.anim === 'nada', stepper: { ...medida('vel', 20, ' ms'), set: n => { configura({ vel: n }); mostra(); } } }];
+		} },
 		{ label: 'Canto da tela', icon: '◱', submenu: CANTOS.map(([v, label]) => ({ label, checked: prefs.corner === v, action: () => update({ corner: v }) })) },
-		lista && { label: eixo === 'rows' ? 'Linhas' : 'Colunas', stepper: passo(eixo, MAX_GRID, 1) },
+		...(aberta ? ['columns', 'rows'].map(k => ({ label: k === 'rows' ? 'Linhas' : 'Colunas', stepper: { min: 1, max: MAX_GRID, step: 1, get: () => dimensao(k), set: n => poeDimensao(k, n) } })) : []),
+		m === 'grid' && { label: eixo === 'rows' ? 'Linhas' : 'Colunas', stepper: passo(eixo, MAX_GRID, 1) },
 		{ label: 'Distância do lado', stepper: passo('anchorX', 2400, 5) },
 		{ label: prefs.corner.startsWith('top') ? 'Distância do alto' : 'Distância de baixo', stepper: passo('anchorY', 1600, 5) },
 		'-',
 		...WidgetSize.entries(NOME),
 	].filter(Boolean);
 }
+/** Volta à arrumação sem vãos: os fixos ao lado do Menu e o resto por cima, na ordem em que estão. */
+function junta() { const g = grupos(), l = prefs.listas.open; l.cel = null; l.outra = 0; if (cfg().recolhe) l.fixos = [...g.fixos, ...l.fixos.filter(id => !g.fixos.includes(id))]; ordena('open', [...g.resto, ...g.fixos]); }
 /** Fixos na fileira ou na coluna do Menu: guarda quantas cabem para a lista não mudar de largura depois. */
-function trocaLado(lado) { const g = conta(), n = Math.ceil(g.n / g.p); configura({ lado }); if (g.c.lado !== lado) update(lado === 'linha' ? { columns: n, flow: 'rows' } : { rows: n, flow: 'columns' }); }
+function trocaLado(lado) { const g = conta(), n = Math.ceil(g.n / g.p); if (g.c.lado !== lado && prefs.listas.open.outra) prefs.listas.open.outra = g.p; configura({ lado }); if (g.c.lado !== lado) update(lado === 'linha' ? { columns: n, flow: 'rows' } : { rows: n, flow: 'columns' }); }
 /** Mostra a animação escolhida: recolhe e abre (ou o contrário) e volta como estava. */
 let mostrando = 0;
 function mostra() {
@@ -971,7 +1008,7 @@ document.addEventListener('contextmenu', event => {
 	if (!entry && !(launcher._host && path.includes(launcher._host))) return;
 	event.preventDefault();
 	if (full || (expanded && mode() !== 'open')) return;   // lista aberta por cima do jogo: o botão direito não abre outra camada
-	PopupMenu.open(event.clientX, event.clientY, menuEntries(entry));
+	PopupMenu.open(event.clientX, event.clientY, () => menuEntries(entry));
 });
 
 // folha com linhas: os três riscos são do botão que recolhe a lista (#1784)
@@ -1018,15 +1055,15 @@ const layer = createLayer({
 	 * (centro, em px). `ids`/`fixos` = outra lista no lugar da guardada (botão Padrão).
 	 */
 	lista: (ids = null, fixos = null) => {
-		const g = conta(ids), base = g.canto ? 1 : 0, usa = fixos || g.fixos;
+		const g = conta(ids, !!ids), base = g.canto ? 1 : 0, usa = fixos || g.fixos;
 		const quem = fixos ? ocupa({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, canto: g.canto, fixos: usa, ids: g.ids.filter((id, i) => i >= base) }) : g.ids;
 		const centro = i => { const [x, y] = g.em(i); return { x: g.dir ? innerWidth - x - g.w / 2 : x + g.w / 2, y: g.baixo ? innerHeight - y - g.h / 2 : y + g.h / 2 }; };
-		return { ids: quem.slice(base), fixo: quem.slice(base).map(id => usa.includes(id)), canto: g.canto, base, p: g.p, k: g.k, w: g.forma.w, h: g.forma.h, los: !!g.forma.los, forma: g.c.forma, ic: g.c.ic || g.forma.ic, recolhe: g.c.recolhe,
+		return { ids: quem.slice(base), fixo: quem.slice(base).map(id => !!id && usa.includes(id)), outra: ids ? 0 : g.outra, eixo: g.c.lado === 'linha' ? 'Linhas' : 'Colunas', canto: g.canto, base, p: g.p, k: g.k, w: g.forma.w, h: g.forma.h, los: !!g.forma.los, forma: g.c.forma, ic: g.c.ic || g.forma.ic, recolhe: g.c.recolhe,
 			centro: i => centro(i + base), menu: g.canto ? centro(0) : null, seta: SETA(g.baixo), altura: i => { const l = celula(g.c.lado, g.p, i + base)[1]; return g.baixo ? l : -l; } };
 	},
 	/** O que vem de fábrica: todos os módulos e os fixos de sempre. */
 	listaPadrao: () => { const ids = ordered(true, 'open').filter(e => !e.extra).sort((a, b) => a.rank - b.rank).map(e => e.id); return { ids, fixos: FIXOS.filter(id => ids.includes(id)) }; },
-	salvaLista: (vagas, antes) => {
+	salvaLista: (vagas, antes, outra) => {
 		const g = conta(), l = prefs.listas.open, novo = resultado({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, base: g.canto ? 1 : 0 }, vagas, antes), dentro = new Set([...novo.fixos, ...novo.resto]);
 		if (g.canto === 'MenuEscIcon') dentro.add(g.canto);
 		const some = [...entries.values()].filter(e => !e.extra && !dentro.has(e.id) && (!e.when || e.when())).map(e => e.id);
@@ -1034,6 +1071,10 @@ const layer = createLayer({
 		l.shown = [...dentro].filter(ehExtra);
 		if (g.c.recolhe) l.fixos = novo.fixos;
 		l.order = [...novo.resto, ...novo.fixos];
+		// cada um fica onde foi deixado, com os vãos (#1787). Se ficou igual à arrumação sem vãos, não há lugar a guardar: quem entrar ou sair depois se ajeita sozinho
+		const base = g.canto ? 1 : 0, ids = vagas.map(v => v.id), jeito = ocupa({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, canto: g.canto, fixos: g.c.recolhe ? novo.fixos : [], ids: [...novo.resto, ...novo.fixos] }).slice(base);
+		l.cel = ids.every((id, i) => (id || null) === (jeito[i] ?? null)) ? null : guarda({ lado: g.c.lado, p: g.p, base }, vagas);
+		l.outra = l.cel ? outra : 0;
 		prefs.save();
 		tentou = 0;
 		ensureExtras();
@@ -1128,6 +1169,8 @@ function register({ icon, label, rank = 100, when = null }) {
 }
 
 function update(values) {
+	if (values.__janela && mode() === 'open' && ('columns' in values || 'rows' in values)) { poeDimensao('columns' in values ? 'columns' : 'rows', values.columns ?? values.rows); return; }
+	delete values.__janela;
 	if (CORNERS.includes(values.corner)) prefs.corner = values.corner;
 	for (const [key, value] of Object.entries(values)) {
 		if (key === 'mode' || key === 'pinOpen' || key === 'middle') prefs[key] = value;
@@ -1186,6 +1229,8 @@ settings.render = () => `<section id="HudButtonSettings" class="ui-win ui-scope"
 <label class="ui-field"><span>Linhas</span><input class="ui-input" name="rows" type="number" min="1" max="${MAX_GRID}"></label>
 <label class="ui-field"><span class="x-label">Margem direita (px)</span><input class="ui-input" name="anchorX" type="number" min="0" max="2400"></label>
 <label class="ui-field"><span class="y-label">Margem superior (px)</span><input class="ui-input" name="anchorY" type="number" min="0" max="1600"></label></div>
+<label class="ui-field"><span class="diz-tecla">A tecla abre</span><span class="ui-select"><select name="tecla">${Object.entries(TECLAS).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></span></label>
+<p class="hint tecla-hint"></p>
 <div class="lista ui-card">
 <label class="ui-switch" title="O botão Menu, no canto, esconde e mostra os botões que não são fixos"><input type="checkbox" data-l="recolhe"><i></i>O Menu recolhe a lista</label>
 <label class="ui-switch so-rec"><input type="checkbox" data-l="sozinha"><i></i>Recolher ao abrir uma janela</label>
@@ -1200,7 +1245,7 @@ ${[['vel', 'Duração (ms)', ' so-rec'], ['folga', 'Folga entre losangos (px)', 
 <div class="ui-row"><div class="lab">Radial inteiro (no cursor)<small class="sum-full"></small></div><button class="ui-btn sm edit-full" title="Abre o radial inteiro já em edição">Editar o radial inteiro</button></div>
 <label class="ui-switch" title="Clique da roda do mouse no mapa abre o radial inteiro no cursor; segurar e soltar em cima de um atalho escolhe"><input type="checkbox" name="middle"><i></i>Botão do meio do mouse abre o radial inteiro</label></div>
 <p class="hint grid-hint">Com o botão Atalhos, a lista abre a partir do canto: clique fora ou Esc fecha. As margens afastam a HUD de outras janelas.</p>
-<p class="hint radial-hint">Nos radiais valem as vagas escolhidas na edição (lápis no radial, ou segure um atalho). A tecla do radial inteiro fica em Esc → Atalhos de teclado.</p>
+<p class="hint radial-hint">Nos radiais valem as vagas escolhidas na edição (lápis no radial, ou segure um atalho).</p>
 </div>
 <div class="body botoes" hidden><div class="ui-seg qual">${MODOS.map(([v, t]) => `<button data-q="${v}">${{ open: 'Sempre aberta', grid: 'Grade', radial: 'Radial ¼', full: 'Radial inteiro' }[v]}</button>`).join('')}</div>
 <p class="hint diz"></p>
@@ -1238,6 +1283,7 @@ settings.init = function () {
 	root.querySelector('.close').addEventListener('click', () => this.remove());
 	root.querySelector('.edit-quarter').addEventListener('click', () => { this.remove(); openEdit('quarter'); });
 	root.querySelector('.edit-full').addEventListener('click', () => { this.remove(); openEdit('full'); });
+	root.querySelector('[name="tecla"]').addEventListener('change', event => { escolheTecla(event.target.value); this.refresh(); });
 	root.querySelector('.edit-lista').addEventListener('click', () => { this.remove(); openEdit('lista'); });
 	root.querySelector('.lista').addEventListener('change', event => {
 		const k = event.target.dataset.l, v = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
@@ -1249,7 +1295,7 @@ settings.init = function () {
 	for (const key of ['mode', 'pinOpen', 'middle', 'corner', 'flow', 'columns', 'rows', 'anchorX', 'anchorY']) {
 		root.querySelector(`[name="${key}"]`).addEventListener('change', event => {
 			const value = key === 'pinOpen' || key === 'middle' ? event.target.checked : ['flow', 'corner', 'mode'].includes(key) ? event.target.value : Number(event.target.value);
-			const changed = { [key]: value };
+			const changed = { [key]: value, __janela: true };
 			if (key === 'columns') changed.flow = 'rows';
 			if (key === 'rows') changed.flow = 'columns';
 			update(changed);
@@ -1287,7 +1333,7 @@ settings.init = function () {
 	this.solta = () => sorter.cancel();
 	root.querySelector('.reset').addEventListener('click', () => {
 		if (this.tab === 1) update(defaultProfile(prefs.corner));
-		else if (this.qual === 'open' || this.qual === 'grid') { prefs.listas[this.qual] = { order: [], hidden: [], shown: [], ...(this.qual === 'open' ? { fixos: [...FIXOS] } : {}) }; prefs.save(); layout(); }
+		else if (this.qual === 'open' || this.qual === 'grid') { prefs.listas[this.qual] = { order: [], hidden: [], shown: [], ...(this.qual === 'open' ? { fixos: [...FIXOS], cel: null, outra: 0 } : {}) }; prefs.save(); layout(); }
 		this.refresh();
 	});
 };
@@ -1302,8 +1348,13 @@ settings.refresh = function () {
 	const radialMode = mode() === 'radial' || mode() === 'full';
 	root.querySelector('.pin-open').hidden = mode() === 'open' || mode() === 'full';
 	const naTela = mode() === 'open', c = cfg();
-	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = radialMode || (naTela && k !== (c.lado === 'coluna' ? 'rows' : 'columns'));
+	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = radialMode || (naTela && k === 'flow');
 	root.querySelector('.lista').hidden = !naTela;
+	const t = Hotkeys.label(teclaRadial.key());
+	root.querySelector('[name="tecla"]').value = prefs.tecla || 'radial';
+	root.querySelector('.diz-tecla').textContent = t ? `A tecla ${t} abre` : 'A tecla abre (ainda sem tecla)';
+	root.querySelector('.tecla-hint').textContent = prefs.tecla !== 'lista' ? 'O radial inteiro abre com a tecla em qualquer tipo de menu. A tecla se escolhe em Esc → Atalhos de teclado.'
+		: teclaDaLista() ? 'Abre e recolhe a lista, como o clique no Menu. A tecla se escolhe em Esc → Atalhos de teclado.' : 'Agora não há lista que recolhe na tela: a tecla abre o radial inteiro.';
 	for (const n of root.querySelectorAll('.so-rec')) n.hidden = !c.recolhe;
 	for (const n of root.querySelectorAll('[data-l]')) { const v = n.dataset.l === 'ic' ? c.ic || FORMAS[c.forma].ic : c[n.dataset.l]; if (n.type === 'checkbox') n.checked = v; else n.value = v; }
 	root.querySelector('[data-l="folga"]').disabled = !FORMAS[c.forma].los;
@@ -1319,8 +1370,8 @@ settings.refresh = function () {
 	for (const key of ['flow', 'anchorX', 'anchorY']) root.querySelector(`[name="${key}"]`).value = active[key];
 	root.querySelector('.x-label').textContent = `Margem ${prefs.corner.endsWith('left') ? 'esquerda' : 'direita'} (px)`;
 	root.querySelector('.y-label').textContent = `Margem ${prefs.corner.startsWith('top') ? 'superior' : 'inferior'} (px)`;
-	root.querySelector('[name="columns"]').value = size.columns;
-	root.querySelector('[name="rows"]').value = size.rows;
+	root.querySelector('[name="columns"]').value = naTela ? dimensao('columns') : size.columns;
+	root.querySelector('[name="rows"]').value = naTela ? dimensao('rows') : size.rows;
 	const reset = root.querySelector('.reset'), conta = root.querySelector('.count');
 	reset.disabled = false;
 	reset.textContent = 'Restaurar este canto';
@@ -1409,4 +1460,4 @@ UIManager.addComponent(settings);
 export { settings };
 /** Aba extra na janela Atalhos da HUD; chame ao carregar o módulo, antes do prepare(). */
 function addPanel(label, build) { panels.push({ label, build }); }
-export default { config: cfg, configura, abre: abreLista, onde, vai, editar: openEdit, conta, menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), area, onLayout, setCatalog, setFiguras };
+export default { tecla: escolheTecla, config: cfg, configura, abre: abreLista, onde, vai, editar: openEdit, conta, menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), area, onLayout, setCatalog, setFiguras };

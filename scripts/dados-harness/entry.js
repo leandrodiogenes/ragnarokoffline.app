@@ -63,10 +63,10 @@ T.testa = async () => {
 	// opções e o menu do botão direito
 	for (const [k, s] of [['nome', '.nome'], ['fundo', '.fundo'], ['extra', '.extra']]) { Dados.configura({ [k]: false }); ck(`${k} esconde`, getComputedStyle(q(s)).display === 'none'); Dados.configura({ [k]: true }); ck(`${k} volta`, getComputedStyle(q(s)).display !== 'none'); }
 	Dados.configura({ num: 'pct' }); await quadro(); ck('percentual da vida', q('.hp em').textContent === '20%', q('.hp em').textContent); Dados.configura({ num: 'valor' }); ck('só o atual', q('.hp em').textContent === '20', q('.hp em').textContent);
-	const e = WidgetSize.entries('DadosBasicos').map(x => x.label); ck('menu', ['Nome e classe', 'Tema', 'Tamanho', 'Usar a janela do jogo'].every(x => e.includes(x)), e);
-	WidgetSize.entries('DadosBasicos').find(x => x.label === 'Usar a janela do jogo').action(); ck('volta a do jogo', !some() && Dados._host.style.display === 'none');
+	const e = WidgetSize.entries('DadosBasicos').map(x => x.label); ck('menu', ['Nome e classe', 'Tema', 'Tamanho', 'Lugar'].every(x => e.includes(x)), e);
+	WidgetSize.entries('DadosBasicos').find(x => x.label === 'Lugar').submenu[3].action(); ck('volta a do jogo', !some() && Dados._host.style.display === 'none');
 	BasicInfoV5.remove(); BasicInfoV5.append(); Dados.remove(); Dados.append(); ck('continua a do jogo depois do teleporte', !some() && Dados._host.style.display === 'none');
-	WidgetSize.entries('BasicInfo').find(x => /retrato/.test(x.label)).action(); await quadro(); ck('e volta a nossa', some() && Dados._host.style.display === '');
+	WidgetSize.entries('BasicInfo').find(x => x.label === 'Dados básicos').submenu[0].action(); await quadro(); ck('e volta a nossa', some() && Dados._host.style.display === '');
 	BasicInfoV5.remove(); BasicInfoV5.append(); Dados.remove(); Dados.append(); await quadro(); ck('teleporte', some() && q('.hp em').textContent !== '');
 	// o clique entre as peças é do jogo
 	const r = Dados._host.getBoundingClientRect(); ck('entre as peças o clique é do jogo', document.elementFromPoint(r.right - 4, r.top + 6) !== Dados._host && document.elementFromPoint(r.left + 200, r.top + 48 + 62) === Dados._host);

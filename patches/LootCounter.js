@@ -488,7 +488,7 @@ widget.init = function () {
 	root.addEventListener('contextmenu', e => {
 		if (!e.target.closest('.gw') || e.target.closest('.ls[data-id]:not([data-id=""])')) return;
 		e.preventDefault();
-		PopupMenu.open(e.clientX, e.clientY, [{ title: 'Contador de Loot' }, { label: 'Adicionar item fixo…', icon: '＋', action: () => dialogs.open('find') }, '-', ...WidgetSize.entries('LootCounter')]);
+		PopupMenu.open(e.clientX, e.clientY, () => [{ title: 'Contador de Loot' }, { label: 'Adicionar item fixo…', icon: '＋', action: () => dialogs.open('find') }, '-', ...WidgetSize.entries('LootCounter')]);
 	});
 	addEventListener('pointermove', onMove);
 	addEventListener('pointerup', onUp);

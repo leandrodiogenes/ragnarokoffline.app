@@ -860,7 +860,9 @@ globalThis.__lifeBadge = (life, canvas, show) => {
 	const [k, ico, txt] = BADGE[badgeState()] || BADGE[0];
 	if (badgeKey !== k) { badgeKey = k; badgeEl.dataset.k = k; badgeEl.innerHTML = `<i>${ico}</i>${txt}`; }
 	// à direita da barra, no meio da altura dela (embaixo fica o nome e o clã, que aparecem com o mouse em cima)
-	const t = `${(parseFloat(canvas.style.top) || 0) + Math.round((canvas.height - 12) / 2)}px`, l = `${(parseFloat(canvas.style.left) || 0) + canvas.width + 4}px`;
+	// a barra anda por `transform` (desde a atualização do roBrowser; antes era por top e left): o selo usa o mesmo, com a distância dela no top e no left
+	const t = `${(parseFloat(canvas.style.top) || 0) + Math.round((canvas.height - 12) / 2)}px`, l = `${(parseFloat(canvas.style.left) || 0) + canvas.width + 4}px`, m = canvas.style.transform;
+	if (badgeEl.style.transform !== m) badgeEl.style.transform = m;
 	if (badgeEl.style.top !== t) badgeEl.style.top = t;
 	if (badgeEl.style.left !== l) badgeEl.style.left = l;
 	if (badgeEl.style.display) badgeEl.style.display = '';

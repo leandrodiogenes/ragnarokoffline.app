@@ -1,0 +1,41 @@
+/* Dados básicos na barra de atalhos (DadosBarra.js, #1769). Entra na raiz da barra: usa --g, --gd, --tinta e --serif dela e segue o tema dela.
+ * Cada parte tem lugar fixo: número que muda ou AP que some não empurram nada. Só as peças pegam o mouse. */
+#ShortCut > .presa { --escuro: color-mix(in srgb, var(--ui-panel) 72%, black); --ceu: color-mix(in srgb, var(--ui-panel) 80%, black); --alto: white; --sm: 0 0 2px black, 0 0 3px black, 0 1px 2px black;
+	left: var(--x); top: 0; width: 0; height: 0; visibility: visible; pointer-events: none; cursor: default; }
+.presa > * { position: absolute; box-sizing: border-box; }
+.presa .peca { pointer-events: auto; }
+.presa .vida { width: var(--wd); padding: 1.5px; background: linear-gradient(color-mix(in srgb, var(--g) 45%, white), var(--gd)); }
+.presa .vida > i { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--ceu); }
+.presa .vida s { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% * var(--v, 0)); background: linear-gradient(color-mix(in srgb, var(--k) 62%, white), var(--k) 45%, color-mix(in srgb, var(--k) 70%, black)); transition: width .25s; }
+.presa .vida.volta s { left: auto; right: 0; }
+.presa .vida em { position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--ui-font); font-style: normal; color: white; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px black, 0 0 2px black, 0 1px 2px black; white-space: nowrap; }
+/* a ponta de dentro acompanha a inclinação do losango */
+.presa [data-b="hp"] { --k: var(--ui-hp); width: var(--we); right: var(--dentro); top: calc(var(--y) - 7px); height: 25px; clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+.presa [data-b="hp"] > i { clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.presa [data-b="hp"].pouco { --k: var(--ui-bad); }
+.presa [data-b="sp"] { --k: var(--ui-sp); left: var(--dentro); top: calc(var(--y) - 9px); height: 14px; padding: 1px; clip-path: polygon(0 0, 100% 0, 100% 100%, 6px 100%); }
+.presa [data-b="sp"] > i { clip-path: polygon(0 0, 100% 0, 100% 100%, 5px 100%); }
+.presa [data-b="hp"] em { font-size: 12px; } .presa [data-b="sp"] em { font-size: 10.5px; }
+.presa [data-b="ap"] { --k: var(--ui-trait); left: calc(var(--dentro) + 5px); top: calc(var(--y) + 5px); width: calc(var(--wd) - 5px); height: 14px; padding: 1px; clip-path: polygon(0 0, 100% 0, 100% 100%, 6px 100%); }
+.presa [data-b="ap"] > i { clip-path: polygon(0 0, 100% 0, 100% 100%, 5px 100%); }
+.presa [data-b="ap"] em { z-index: 1; font-size: 10.5px; }
+.presa [data-b="ap"] > i::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1.5px), var(--ceu) calc(10% - 1.5px) 10%); }
+.presa [data-b="ap"].cheio s { filter: brightness(1.25); }
+.presa [data-b="ap"].some { visibility: hidden; }
+.presa .lado { top: var(--ly); height: 38px; display: flex; flex-direction: column; gap: 1px; text-shadow: var(--sm); white-space: nowrap; }
+.presa .esq { right: calc(var(--esq) + 10px); align-items: flex-end; } .presa .dir { left: calc(var(--dir) + 10px); align-items: flex-start; }
+.presa .niv { display: inline-flex; align-items: baseline; gap: 5px; height: 22px; font: 700 10.5px/22px var(--serif); letter-spacing: .8px; color: var(--tinta); }
+.presa .niv b { font-size: 19px; letter-spacing: 0; color: color-mix(in srgb, var(--g) 82%, var(--alto)); font-variant-numeric: lining-nums tabular-nums; } .presa .niv b i { font-style: normal; } .presa .niv b small { font-size: 11px; opacity: .85; }
+.presa .extra { font: 600 11px/14px var(--ui-font); color: var(--ui-tx); font-variant-numeric: tabular-nums; }
+.presa .extra span { display: inline-flex; align-items: center; gap: 4px; } .presa .extra b { font-weight: 600; } .presa .extra small { display: none; }
+.presa .extra svg { width: 13px; height: 13px; fill: none; stroke: var(--g); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 1px black); }
+.presa .peso.alto b { color: var(--ui-warn); } .presa .peso.ruim b { color: var(--ui-bad); }
+.presa.sem-extra .extra { visibility: hidden; }
+#ShortCut.solta > .presa .peca { cursor: move; }
+
+/* tema claro: texto escuro com uma mancha de papel atrás, senão ele se perde no chão claro */
+:host([data-ui-theme="light"]) #ShortCut > .presa { --alto: black; --sm: 0 0 2px white, 0 0 3px white, 0 1px 1px white; --ceu: color-mix(in srgb, var(--g) 30%, var(--ui-bg)); }
+:host([data-ui-theme="light"]) .presa .vida { background: linear-gradient(color-mix(in srgb, var(--g) 65%, white), var(--gd)); }
+:host([data-ui-theme="light"]) .presa .lado::before { content: ""; position: absolute; z-index: -1; inset: 1px -5px 0; border-radius: 9px; background: color-mix(in srgb, var(--ui-bg) 78%, transparent); box-shadow: 0 0 5px 3px color-mix(in srgb, var(--ui-bg) 78%, transparent); }
+:host([data-ui-theme="light"]) .presa.sem-extra .lado::before { bottom: 15px; }
+:host([data-ui-theme="light"]) .presa .extra svg { filter: none; }

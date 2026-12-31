@@ -37,6 +37,8 @@ export function limpa(c = {}) {
 
 /** Célula do lugar k. `p` = quantos cabem na fileira do Menu (lado 'linha') ou na coluna dele (lado 'coluna'). */
 export const celula = (lado, p, k) => (lado === 'linha' ? [k % p, Math.floor(k / p)] : [Math.floor(k / p), k % p]);
+/** O contrário: o lugar k de uma célula. */
+export const numero = (lado, p, [c, l]) => (lado === 'linha' ? l * p + c : c * p + l);
 /** Distância do canto, em px sem escala, da ponta do botão mais perto do canto. */
 export function lugar(F, folga, [c, l]) {
 	const v = F.los ? folga : VAO;
@@ -50,8 +52,20 @@ export function leitura(dir, baixo) {
 /**
  * Quem fica em cada lugar: devolve ids[k]. `canto` = quem ocupa o canto (ou null: a lista começa nele). Os fixos vêm logo depois; na tela, cada grupo é
  * lido na ordem da lista (o resto em colunas, os fixos ao longo da fileira ou da coluna deles).
+ *
+ * Com `cel` (#1787) vale o lugar guardado de cada um, { id: [coluna, linha] }, e os vãos ficam (null em ids[k]). Quem não tem lugar, ou tem um que não cabe mais
+ * (menos colunas ou linhas), vai para a primeira vaga; o guardado não se perde. `outra` = quantas fileiras (ou colunas) o jogador quer; 0 = quantas precisar.
  */
-export function ocupa({ lado, p, dir, baixo, canto = null, fixos = [], ids }) {
+export function ocupa({ lado, p, dir, baixo, canto = null, fixos = [], ids, cel = null, outra = 0 }) {
+	if (cel) {
+		const out = canto ? [canto] : [], base = out.length, max = outra * p >= ids.length + base ? outra : Infinity, sem = [];
+		for (const id of ids) {
+			const c = cel[id], k = c ? numero(lado, p, c) : 0, cabe = c && (lado === 'linha' ? c[0] < p && c[1] < max : c[1] < p && c[0] < max);
+			if (cabe && k >= base && out[k] === undefined) out[k] = id; else sem.push(id);
+		}
+		for (const id of sem) { let k = base; while (out[k] !== undefined) k++; out[k] = id; }
+		return Array.from(out, x => x ?? null);
+	}
 	const out = canto ? [canto] : [], fx = fixos.filter(i => ids.includes(i)), rs = ids.filter(i => !fx.includes(i)), ler = leitura(dir, baixo);
 	const grupo = (lista, ordem) => {
 		const ini = out.length, ks = lista.map((_, i) => ini + i).sort((a, b) => ordem(celula(lado, p, a), celula(lado, p, b)));
@@ -71,6 +85,8 @@ export function resultado({ lado, p, dir, baixo, base = 1 }, vagas, antes) {
 	const velhos = ids(fx.filter(v => v.i < antes).sort(por(lado === 'linha' ? ler.linhas : ler.colunas))), novos = ids(fx.filter(v => v.i >= antes).sort(por(ler.colunas)));
 	return { fixos: longe(lado, dir, baixo) === 0 ? [...novos, ...velhos] : [...velhos, ...novos], resto: ids(lista.filter(v => !v.fixo).sort(por(ler.colunas))) };
 }
+/** Os lugares guardados de uma lista editada: { id: [coluna, linha] }. vagas[k] = { id } dos lugares `base`, `base` + 1... */
+export const guarda = ({ lado, p, base = 1 }, vagas) => Object.fromEntries(vagas.flatMap((v, i) => (v.id ? [[v.id, celula(lado, p, i + base)]] : [])));
 /** De que lado da lista de fixos fica a ponta longe do Menu: 0 = começo, 1 = fim. */
 export const longe = (lado, dir, baixo) => ((lado === 'linha' ? dir : baixo) ? 0 : 1);
 

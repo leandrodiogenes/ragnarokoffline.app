@@ -1,5 +1,5 @@
 """Dados básicos com retrato (#1768, patches/dados): widget no canto, no lugar da Basic Information do jogo, que continua viva e escondida.
-O BasicInfoCommon avisa cada número novo por globalThis.__dados. Depois de posicoes.py (WidgetSize), viagem.py e armario.py (Camadas)."""
+O BasicInfoCommon avisa cada número novo por globalThis.__dados. Depois de posicoes.py (WidgetSize), viagem.py, armario.py (Camadas) e hotbar.py (a versão na barra de atalhos, #1769)."""
 from pathlib import Path
 import shutil
 
@@ -9,7 +9,7 @@ from selo import add_after
 def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/DadosBasicos'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('DadosBasicos.js', 'DadosBasicos.css', 'DadosClasse.js'):
+    for name in ('DadosBasicos.js', 'DadosBasicos.css', 'DadosClasse.js', 'DadosBarra.js', 'DadosBarra.css'):
         shutil.copyfile(root / 'patches/dados' / name, dst / name)
     for file, edits in {
         'src/UI/Components/BasicInfo/BasicInfoCommon.js': [

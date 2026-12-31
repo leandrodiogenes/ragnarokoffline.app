@@ -75,7 +75,7 @@ export const extras = {};
 export function entries(name) {
 	return [
 		...(extras[name]?.() || []),
-		{ label: 'Tema', icon: '◐', submenu: TEMAS.map(([v, label]) => ({ label, checked: theme(name) === v, action: () => setTheme(name, v) })) },
+		{ label: 'Tema', icon: '◐', submenu: () => TEMAS.map(([v, label]) => ({ label, checked: theme(name) === v, stay: true, action: () => setTheme(name, v) })) },
 		{ label: 'Tamanho', disabled: !!off(name), hint: off(name), stepper: { ...SCALE, base: 100, suffix: '%', get: () => get(name), set: n => set(name, n) } },
 		{ label: 'Tema e tamanho de todos os widgets…', icon: '▦', action: () => UIManager.getComponent('PosicoesWindow').open() },
 	];
@@ -89,7 +89,7 @@ document.addEventListener('contextmenu', e => {
 	e.preventDefault();
 	if (UIManager.components[host.id]?._cancelDrag) return;   // dedo parado no meio de um arraste
 	const name = nameOf(host.id);
-	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[name] }, ...entries(name)]);
+	PopupMenu.open(e.clientX, e.clientY, () => [{ title: WIDGETS[name] }, ...entries(name)]);
 });
 
 const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, extras, TEMAS, theme, setTheme };

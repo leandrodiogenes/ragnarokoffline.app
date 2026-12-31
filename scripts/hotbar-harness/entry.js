@@ -23,6 +23,9 @@ import Config from 'UI/Components/ShortCut/HotBarConfig.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import BuffBar from 'UI/Components/StatusIcons/BuffBar.js';
 import Mesa, { SLOT } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
+import BasicInfoV5 from 'UI/Components/BasicInfo/BasicInfoV5/BasicInfoV5.js';
+import Dados from 'UI/Components/DadosBasicos/DadosBasicos.js';
+import { lugar } from 'UI/Components/DadosBasicos/DadosBarra.js';
 import ICONES from '../widgets-harness/icones.json';
 
 Configs.set?.('packetver', 20221005);
@@ -261,5 +264,59 @@ T.testa = async () => {
 	await vai(3440, 1300); ck('tela nova já nasce no centro', noCentro(), rc(ShortCut._host));
 	await vai(W0, H0); P.padrao(); await noPe();
 	return [...falhas, ...T.erros];
+};
+/** Dados básicos presos à barra (#1769): nada se cruza em nenhum formato, e a barra de buffs desvia. Devolve as falhas. */
+T.Dados = Dados; T.lugar = lugar;
+T.testaDados = async ({ rapido = false } = {}) => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; T.erros.length = 0; document.documentElement.append(Object.assign(document.createElement('style'), { textContent: '' }));
+	Session.Entity = { ...Session.Entity, display: { name: 'Dearlord' }, life: { hp: 133661, hp_max: 163001, sp: 8106, sp_max: 11580, ap: 120, ap_max: 200 } };
+	T.monta(); if (!BasicInfoV5.__active) { BasicInfoV5.prepare(); BasicInfoV5.append(); } if (!Dados.__active) Dados.append();
+	const num = (o = {}) => { for (const [k, x] of Object.entries({ name: 'Dearlord', job: 4257, blvl: 275, jlvl: 60, bexp: [2500, 10000], jexp: [63, 100], weight: [163990, 468300], zeny: 52226444, ...o })) BasicInfoV5.update(k, ...(Array.isArray(x) ? x : [x])); };
+	num(); T.buffs(26); HotBar.padrao(); HotBar.centraliza(); await espera(60);
+	const R = () => ShortCut.getRoot(), q = s => R().querySelector(`.presa ${s}`), ret = n => n.getBoundingClientRect(), cruza = (a, b, f = .6) => a.left < b.right - f && b.left < a.right - f && a.top < b.bottom - f && b.top < a.bottom - f;
+	Dados.configura({ modo: 'canto' }); ck('no canto não há peça', !R().querySelector('.presa')); const semPeca = HotBar.ancora().topo;
+	Dados.configura({ modo: 'barra' }); await espera(60);
+	ck('a do jogo some', getComputedStyle(BasicInfoV5._host).display === 'none'); ck('a do canto some', Dados._host.style.display === 'none');
+	ck('números', q('[data-b="hp"] em').textContent === '133.661 / 163.001' && q('[data-b="sp"] em').textContent === '8.106 / 11.580' && q('[data-n="base"] b').textContent === '275.25' && q('[data-n="classe"] b').textContent === '60.63' && q('.peso b').textContent === '35%' && q('.zeny b').textContent === '52.226.444', [q('.lado.esq').textContent, q('.lado.dir').textContent]);
+	ck('a âncora sobe para os buffs', HotBar.ancora().topo < semPeca, [HotBar.ancora().topo, semPeca]);
+	const formatos = []; for (const rows of [0, 1, 2, 3, 4]) for (const cresce of ['up', 'down']) for (const meio of ['auto', 'ap', 'nada']) for (const [cols, lado, tecla] of [[12, true, 'canto'], [9, false, 'baixo'], [4, true, 'baixo']]) formatos.push({ rows, cresce, meio, cols, lado, tecla });
+	for (const em of ['pe', 'topo']) for (const k of rapido ? [100] : [100, 140]) for (const f of formatos) {
+		const nm = `${em} ${k}% ${Object.values(f)} `; WidgetSize.set('ShortCut', k); HotBar.configura(f, { lugar: 'cima' }); HotBar.centraliza(); if (em === 'topo') { ShortCut._host.style.top = '0px'; } await espera(0); await espera(0);
+		const hp = ret(q('[data-b="hp"]')), sp = ret(q('[data-b="sp"]')), ap = ret(q('[data-b="ap"]')), e = ret(q('.lado.esq')), d = ret(q('.lado.dir')), meu = { hp, sp, ap, e, d }, vis = s => [...R().querySelectorAll(s)].filter(n => !n.hidden && getComputedStyle(n).visibility === 'visible').map(ret).filter(x => x.width);
+		const outros = vis('.container:not([data-index="50"]), .trava, .d'); for (const [n, x] of Object.entries(meu)) ck(`${nm}${n} livre dos espaços e botões`, !outros.some(o => cruza(x, o, n === 'e' || n === 'd' ? 1.5 : .6)), [x, outros.find(o => cruza(x, o))]);
+		ck(`${nm}as partes não se cruzam`, !cruza(hp, sp) && !cruza(hp, e) && !cruza(sp, d) && !cruza(sp, ap) && !cruza(ap, d), meu); const an = HotBar.ancora(); ck(`${nm}da ponta de um lado à do outro`, Math.abs(hp.left - an.esq) < 1.5 && Math.abs(sp.right - an.dir) < 1.5 && Math.abs((hp.right + sp.left) / 2 - an.centro) < 1.5, [hp, sp, an]);
+		const los = vis('.ac.meio, .ap-moldura')[0]; if (los && f.rows) { const cx = (los.left + los.right) / 2, cy = (los.top + los.bottom) / 2, m = los.width / 2, s = k / 100, fora = [[hp.right, hp.top], [hp.right - 7 * s, hp.bottom], [sp.left, sp.top], [sp.left + 6 * s, sp.bottom], [ap.left, ap.top], [ap.left + 6 * s, ap.bottom]].every(([x, y]) => Math.abs(x - cx) + Math.abs(y - cy) >= m * .94); ck(`${nm}não entra no losango`, fora, [hp, los]); }
+		ck(`${nm}na tela`, [hp, sp, ap, e, d].every(x => x.top >= -1 && x.bottom <= innerHeight + 1), [hp.top, d.bottom]);
+		const b = [...StatusIcons.getRoot().querySelectorAll('.state,.bb-seat')].map(ret).filter(x => x.width); ck(`${nm}os buffs desviam`, b.length > 0 && !b.some(x => Object.values(meu).some(m => cruza(x, m))), b.length);
+	}
+	WidgetSize.set('ShortCut', 100); HotBar.configura({ rows: 2, cresce: 'up', meio: 'auto', cols: 12, lado: true, tecla: 'canto' }); HotBar.centraliza(); await espera(20);
+	// número que muda, AP que some e zeny de um dígito não movem nada
+	const onde = () => ['[data-b="hp"]', '[data-b="sp"]', '.lado.esq'].map(s => { const x = ret(q(s)); return s.includes('lado') ? Math.round(x.right) : `${Math.round(x.left)},${Math.round(x.top)},${Math.round(x.width)}`; }).join(' ') + ` ${Math.round(ret(q('.lado.dir')).left)}`; const antes = onde();
+	num({ blvl: 9, bexp: [0, 0], zeny: 5, weight: [10, 100] }); Session.Entity.life = { hp: 20, hp_max: 100, sp: 0, sp_max: 0, ap: 0, ap_max: 0 }; num({ blvl: 9, bexp: [0, 0], zeny: 5 }); await espera(60);
+	ck('nada sai do lugar', onde() === antes, [antes, onde()]); ck('sem AP a linha some', getComputedStyle(q('[data-b="ap"]')).visibility === 'hidden'); ck('pouca vida', q('[data-b="hp"]').classList.contains('pouco')); await espera(300); const i = ret(q('[data-b="hp"] > i')), s = ret(q('[data-b="hp"] s')); ck('a vida enche a partir do losango', Math.abs(s.right - i.right) < 1.5 && Math.abs(s.width - i.width * .2) < 1.5, [s.width, i.width]);
+	Session.Entity.life = { hp: 133661, hp_max: 163001, sp: 8106, sp_max: 11580, ap: 120, ap_max: 200 }; num(); await espera(60);
+	const zx = Math.round(ret(q('.zeny')).left); for (const v of [0, 7, 200]) { Session.Entity.life.ap = v; num(); await espera(60); const e = q('[data-b="ap"] em'), c = document.createRange(); c.selectNodeContents(e); const r = c.getBoundingClientRect(), b = ret(q('[data-b="ap"]')); ck(`AP ${v}: número dentro da linha`, e.textContent === `${v} / 200` && getComputedStyle(e).visibility === 'visible' && r.left > b.left && r.right < b.right && r.height <= b.height + 4 && Math.round(ret(q('.zeny')).left) === zx, [e.textContent, r, b]); }
+	Session.Entity.life.ap = 120; num(); await espera(60);
+	// menus, opções e mouse
+	Dados.configura({ extra: false }); ck('AP continua sem peso e zeny', getComputedStyle(q('[data-b="ap"] em')).visibility === 'visible' && getComputedStyle(q('.zeny')).visibility === 'hidden'); ck('peso e zeny escondem sem mover', getComputedStyle(q('.extra')).visibility === 'hidden' && onde() === antes, onde()); Dados.configura({ extra: true, num: 'pct' }); ck('percentual', q('[data-b="hp"] em').textContent === '82%', q('[data-b="hp"] em').textContent); Dados.configura({ num: 'max' });
+	q('[data-b="hp"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 800, clientY: 400 })); await espera(30); const mh = document.getElementById('PopupMenuHost')?.shadowRoot.textContent || ''; ck('botão direito na peça', /Dados básicos/.test(mh) && /Lugar/.test(mh) && !/Nome e classe/.test(mh), mh.slice(0, 120)); PopupMenu.close();
+	const lug = WidgetSize.entries('ShortCut').find(x => x.label === 'Dados básicos'); ck('no menu da barra', lug?.submenu.length === 4 && lug.submenu[1].checked); ck('entre as peças o clique é do jogo', (() => { const h = ret(q('[data-b="hp"]')), e = ret(q('.lado.esq')); return document.elementFromPoint((h.left + e.right) / 2, h.top + 8) !== ShortCut._host; })());
+	T.teleporte(); Dados.remove(); Dados.append(); await espera(80); ck('depois do teleporte', !!q('[data-b="hp"]') && R().querySelectorAll('.presa').length === 1 && q('[data-b="hp"] em').textContent !== '');
+	lug.submenu[0].action(); await espera(40); ck('volta para o canto', !R().querySelector('.presa') && Dados._host.style.display === '' && Math.abs(HotBar.ancora().topo - ret(ShortCut._host).top) < 1); lug.submenu[2].action(); await espera(60); const canto = s => Dados.getRoot().querySelector(s);
+	ck('nos dois lugares', !!q('[data-b="hp"]') && Dados._host.style.display === '' && getComputedStyle(BasicInfoV5._host).display === 'none'); num(); Session.Entity.life = { ...Session.Entity.life, ap: 137, hp: 1000 }; num(); await espera(60);
+	ck('os dois com os mesmos números', q('[data-b="ap"] em').textContent === '137 / 200' && canto('.apn').textContent === '137' && canto('.ap em').textContent === '' && q('[data-b="hp"] em').textContent === canto('.hp em').textContent && q('.zeny b').textContent === canto('.zeny b').textContent, [q('[data-b="ap"] em').textContent, canto('.apn').textContent]);
+	T.teleporte(); Dados.remove(); Dados.append(); await espera(80); ck('nos dois depois do teleporte', !!q('[data-b="hp"]') && Dados._host.style.display === '' && canto('.apn').textContent === '137' && q('[data-b="ap"] em').textContent === '137 / 200');
+	lug.submenu[3].action(); ck('a do jogo', getComputedStyle(BasicInfoV5._host).display !== 'none'); Dados.configura({ modo: 'barra' });
+	return [...falhas, ...T.erros];
+};
+/** O selo do Auto Caça anda com a barra de HP do personagem (#1790). Devolve as falhas. */
+T.testaSelo = () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; const caixa = document.body.appendChild(document.createElement('div')), life = document.createElement('canvas'); caixa.append(life); life.width = 60; life.height = 13; Object.assign(life.style, { position: 'absolute', top: '0px', left: '0px' });
+	const selo = () => caixa.querySelector('.rc-life-badge'), meu = { entity: Session.Entity };
+	for (const [x, y] of [[400, 300], [401, 300], [120, 640], [900, 40]]) { life.style.transform = `translate3d(${x}px,${y}px,0)`; __lifeBadge(meu, life, true); const b = selo()?.getBoundingClientRect(), c = life.getBoundingClientRect(); ck(`em ${x}, ${y}`, b && Math.abs(b.left - c.right - 4) < 1 && Math.abs((b.top + b.bottom) / 2 - (c.top + c.bottom) / 2) < 2 && b.width > 10, [b, c]); }
+	__lifeBadge({ entity: {} }, life, true); ck('barra de outro personagem não o leva', selo().getBoundingClientRect().left > 900); __lifeBadge(meu, null, false); ck('sem barra, some', selo().style.display === 'none'); __lifeBadge(meu, life, true); ck('e volta', selo().style.display === ''); caixa.remove();
+	return falhas;
 };
 document.title = 'pronto';

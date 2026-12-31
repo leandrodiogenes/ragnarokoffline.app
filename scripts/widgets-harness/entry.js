@@ -310,6 +310,7 @@ T.testa3 = async () => {
 	return [...falhas, ...T.erros];
 };
 /** O tema de cada widget (#1775): cinco escolhas em todos, com as janelas nos quatro temas, o menu do botão direito, a lista e o que fica guardado. */
+const abreSub = e => (typeof e?.submenu === 'function' ? e.submenu() : e?.submenu);   // submenu em função (#1788)
 T.testa4 = async () => {
 	const falhas = [], ck = (nome, ok, extra) => { n++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
 	let n = 0;
@@ -344,8 +345,8 @@ T.testa4 = async () => {
 	for (const nome of Object.keys(W)) {
 		WidgetSize.setTheme(nome, 'obsidiana');
 		const e = WidgetSize.entries(nome).find(x => x.label === 'Tema');
-		ck(`${nome}: menu`, e?.submenu.length === 5 && e.submenu.filter(x => x.checked).map(x => x.label).join() === 'Obsidiana', e?.submenu);
-		e?.submenu[4].action(); ck(`${nome}: o menu muda`, le(nome) === amostra.marfim, le(nome));
+		ck(`${nome}: menu`, abreSub(e).length === 5 && abreSub(e).filter(x => x.checked).map(x => x.label).join() === 'Obsidiana', abreSub(e));
+		abreSub(e)[4].action(); ck(`${nome}: o menu muda`, le(nome) === amostra.marfim, le(nome));
 	}
 	// teleporte, e a lista de Janelas na tela
 	for (const c of Object.values(W)) c.remove();

@@ -1665,20 +1665,22 @@ ChatBox.openLineMenu = function openLineMenu(event, { name, row, message, log })
 		{ label: 'Buscar nesta aba', action: () => this.toggleSearch(true) },
 		{
 			label: 'Tamanho da letra',
-			submenu: [11, 12, 13, 14, 16, 18].map(size => ({
+			submenu: () => [11, 12, 13, 14, 16, 18].map(size => ({
 				label: `${size} px`,
+				stay: true,   // aparência: aplica na hora e o menu fica aberto (#1788)
 				checked: Number(this.tabSettings(tabId).fontSize) === size,
 				action: () => this.setTabLook(tabId, 'fontSize', size)
 			}))
 		},
 		{
 			label: 'Mostrar horário',
-			checked: !!this.tabSettings(tabId).timestamps,
+			stay: true,
+			get checked() { return !!ChatBox.tabSettings(tabId).timestamps; },
 			action: () => this.setTabLook(tabId, 'timestamps', !this.tabSettings(tabId).timestamps)
 		},
 		{ label: 'Limpar aba', action: () => log?.clear() }
 	);
-	menu.open(event.clientX, event.clientY, entries);
+	menu.open(event.clientX, event.clientY, () => entries);
 };
 
 /** "Esconder mensagens assim": regra pela forma da linha (números ignorados). */

@@ -5,6 +5,8 @@
  * zeny. A janela do jogo continua viva por baixo (é ela que o jogo atualiza, e outros módulos leem a EXP dela), só some da tela; volta pelo botão
  * direito → "Usar a janela do jogo".
  *
+ * Lugar, um por tela (`modo`): 'canto' (este widget, com o retrato), 'barra' (peça presa à barra de atalhos, DadosBarra.js, #1769), 'dois' (canto e barra) e 'jogo'.
+ *
  *   DadosBasicos.dados()       // { nome, job, base, classe, bexp: [tem, falta p/ subir], jexp, peso: [tem, limite], zeny, hp: [v, max], sp, ap }: fonte única, também da
  *                              // versão na barra de atalhos (#1769)
  *   DadosBasicos.onDados(fn)   // avisado no quadro seguinte a cada mudança; devolve a função que desliga
@@ -27,6 +29,9 @@ import WidgetSize from 'UI/WidgetSize.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { pinta } from 'UI/Components/CharRetrato/CharRetrato.js';
 import { emblema } from './DadosClasse.js';
+import HotBar from 'UI/Components/ShortCut/HotBar.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import { cria } from './DadosBarra.js';
 import css from './DadosBasicos.css?raw';
 
 // ---------------------------------------------------------------- dados
@@ -65,7 +70,7 @@ export const nomeClasse = job => String(MonsterTable[job] || '');
 
 // ---------------------------------------------------------------- configuração, uma por tela
 export const PADRAO = { modo: 'canto', nome: true, fundo: true, extra: true, icone: 'novo', num: 'max' };
-const VALE = { modo: ['canto', 'jogo'], icone: ['novo', 'jogo', 'nada'], num: ['max', 'valor', 'pct'] };
+const VALE = { modo: ['canto', 'barra', 'dois', 'jogo'], icone: ['novo', 'jogo', 'nada'], num: ['max', 'valor', 'pct'] };
 export function limpa(c = {}) {
 	const o = {};
 	for (const [k, v] of Object.entries(PADRAO)) o[k] = VALE[k] ? (VALE[k].includes(c?.[k]) ? c[k] : v) : typeof c?.[k] === 'boolean' ? c[k] : v;
@@ -85,6 +90,7 @@ export function configura(novo) {
 // ---------------------------------------------------------------- desenho
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const BALANCA = svg('<path d="M12 4v16M7 20h10M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z"/>'), MOEDA = svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M14.500 9.500c-.5-1-1.500-1.500-2.500-1.500-1.400 0-2.500.8-2.500 2s1.100 1.700 2.500 2 2.500.8 2.500 2-1.100 2-2.500 2c-1 0-2-.5-2.500-1.500"/>');
+const PESO = `<span class="peso">${BALANCA}<b></b><small></small></span>`, ZENY = `<span class="zeny">${MOEDA}<b></b></span>`;
 const ARO = 2 * Math.PI * 58, L = 452, A = 200, TOPO = 48;   // o retrato passa 48 px do alto da moldura
 const nivel = k => `<span class="niv" data-n="${k}">${k === 'base' ? 'BASE' : 'JOB'} <b><i></i><small></small></b></span>`;
 const barra = k => `<div class="vida ${k} peca" data-b="${k}"><i><s></s><em></em></i></div>`;
@@ -103,7 +109,7 @@ ${barra('hp')}${barra('sp')}${barra('ap')}
 <div class="pega peca"></div><div class="emblema peca"><img alt="" draggable="false"></div>
 <div class="nome peca"><b></b><i></i></div><div class="niveis peca">${nivel('base')}${nivel('classe')}</div>
 <span class="apn"></span>
-<div class="extra peca"><span class="peso">${BALANCA}<b></b><small></small></span><span class="zeny">${MOEDA}<b></b></span></div></div>`;
+<div class="extra peca">${PESO}${ZENY}</div></div>`;
 win.needFocus = false;
 win.escapeManaged = false;
 win.mouseMode = GUIComponent.MouseMode.STOP;
@@ -113,13 +119,15 @@ const raiz = () => win.getRoot?.(), $ = s => raiz()?.querySelector(s);
 const poe = (n, t) => { if (n.textContent !== t) n.textContent = t; };
 const dica = (n, t) => { if (n.title !== t) n.title = t; };
 const estilo = (n, k, v) => { if (n.style.getPropertyValue(k) !== v) n.style.setProperty(k, v); };
-const mostrando = () => win.__active && c.modo === 'canto';
+const noCanto = () => c.modo === 'canto' || c.modo === 'dois', presoNaBarra = () => c.modo === 'barra' || c.modo === 'dois';
+const mostrando = () => win.__active && noCanto();
 
 /** A janela do jogo some pela folha da página, e não por ela mesma: o jogo a remonta a cada mapa e a cada troca de classe. */
 function aplica() {
 	document.documentElement.dataset.dados = c.modo;
+	naBarra();
 	if (!win._host || !raiz()) return;
-	win._host.style.display = c.modo === 'canto' ? '' : 'none';
+	win._host.style.display = noCanto() ? '' : 'none';
 	const b = $('#DadosBasicos');
 	for (const [k, on] of [['sem-nome', !c.nome], ['sem-fundo', !c.fundo], ['sem-extra', !c.extra], ['sem-emblema', c.icone === 'nada']]) b.classList.toggle(k, on);
 	veste = classeVista = '';
@@ -128,43 +136,58 @@ function aplica() {
 }
 const folha = document.createElement('style');
 folha.id = 'dados-basicos-jogo';
-folha.textContent = 'html[data-dados="canto"] > body > :is(#BasicInfoV0, #BasicInfoV1, #BasicInfoV3, #BasicInfoV4, #BasicInfoV5) { display: none !important; }';
+folha.textContent = 'html:is([data-dados="canto"], [data-dados="barra"], [data-dados="dois"]) > body > :is(#BasicInfoV0, #BasicInfoV1, #BasicInfoV3, #BasicInfoV4, #BasicInfoV5) { display: none !important; }';
 document.head.append(folha);
 
 const texto = ([v, m]) => (c.num === 'pct' ? `${m ? Math.floor(v * 100 / m) : 0}%` : c.num === 'valor' ? milhar(v) : `${milhar(v)} / ${milhar(m)}`);
+// ---------------------------------------------------------------- na barra de atalhos (#1769)
+let peca = null;
+function naBarra() {
+	if (presoNaBarra() && !peca) peca = cria({ nivel, peso: PESO, zeny: ZENY, menu: (x, y) => PopupMenu.open(x, y, () => [{ title: 'Dados básicos' }, ...WidgetSize.extras.DadosBasicos()]) });
+	HotBar.prende(presoNaBarra() ? peca : null);
+	if (!presoNaBarra()) return;
+	peca.no.classList.toggle('sem-extra', !c.extra);
+	numeros(s => peca.no.querySelector(s), dados());
+}
+
 function desenha(d) {
+	if (presoNaBarra() && peca) numeros(s => peca.no.querySelector(s), d);
 	if (!mostrando()) return;
 	poe($('.nome b'), d.nome);
 	poe($('.nome i'), nomeClasse(d.job));
+	const pb = d.bexp[1] > 1 ? Math.min(1, d.bexp[0] / d.bexp[1]) : d.base ? 1 : 0;
+	estilo($('.exp'), 'stroke-dasharray', `${(ARO * pb).toFixed(1)} ${ARO.toFixed(1)}`);
+	estilo($('.exp'), 'opacity', pb < .005 ? '0' : '1');
+	numeros($, d);
+	classe(d.job);
+}
+/** Níveis, vida, peso e zeny: os mesmos números no canto e na barra. `$` procura dentro da versão que está na tela. */
+function numeros($, d) {
 	for (const [k, n, e, rot] of [['base', d.base, d.bexp, 'EXP de base'], ['classe', d.classe, d.jexp, 'EXP de classe']]) {
 		const p = pctExp(e), s = $(`[data-n="${k}"]`);
 		poe(s.querySelector('i'), String(n || ''));
 		poe(s.querySelector('small'), p === null ? '' : `.${String(p).padStart(2, '0')}`);
 		dica(s, p === null ? `${rot}: nível máximo` : `${rot}: ${milhar(e[0])} de ${milhar(e[1])}`);
 	}
-	const pb = d.bexp[1] > 1 ? Math.min(1, d.bexp[0] / d.bexp[1]) : d.base ? 1 : 0;
-	estilo($('.exp'), 'stroke-dasharray', `${(ARO * pb).toFixed(1)} ${ARO.toFixed(1)}`);
-	estilo($('.exp'), 'opacity', pb < .005 ? '0' : '1');
 	for (const k of ['hp', 'sp', 'ap']) {
 		const [v, m] = d[k], b = $(`[data-b="${k}"]`), p = m ? Math.min(100, v * 100 / m) : 0;
 		estilo(b, '--v', (p / 100).toFixed(3));
 		b.classList.toggle('pouco', k === 'hp' && m > 0 && p < 25);
 		b.classList.toggle('cheio', k === 'ap' && m > 0 && v >= m);
-		if (k !== 'ap') poe(b.querySelector('em'), texto(d[k]));
+		if (k !== 'ap' || b.classList.contains('texto')) poe(b.querySelector('em'), texto(d[k]));   // no canto o AP é fino e o número fica ao lado
 		dica(b, `${k.toUpperCase()}: ${milhar(v)} / ${milhar(m)}`);
 	}
 	// AP é só da quarta classe; sem ele a linha fica vazia e nada muda de lugar
 	const temAp = d.ap[1] > 0;
 	$('[data-b="ap"]').classList.toggle('some', !temAp);
-	poe($('.apn'), temAp ? String(d.ap[0]) : '');
+	if ($('.apn')) poe($('.apn'), temAp ? String(d.ap[0]) : '');
 	const [w, wm] = d.peso, pp = wm ? Math.floor(w * 100 / wm) : 0, pn = $('.peso');
 	poe(pn.querySelector('b'), `${pp}%`);
 	poe(pn.querySelector('small'), `${milhar(w)} / ${milhar(wm)}`);
 	pn.classList.toggle('alto', pp >= 70 && pp < 90);
 	pn.classList.toggle('ruim', pp >= 90);
-	dica(pn, pp >= 90 ? 'Peso: com 90% não dá para atacar nem usar habilidades' : pp >= 70 ? 'Peso: com 70% o HP e o SP param de se recuperar sozinhos' : 'Peso');
+	dica(pn, `Peso: ${milhar(w)} / ${milhar(wm)}${pp >= 90 ? '. Com 90% não dá para atacar nem usar habilidades' : pp >= 70 ? '. Com 70% o HP e o SP param de se recuperar sozinhos' : ''}`);
 	poe($('.zeny b'), milhar(d.zeny));
-	classe(d.job);
 }
 
 // ---------------------------------------------------------------- emblema da classe
@@ -228,15 +251,19 @@ win.onRemove = () => { clearInterval(relogio); relogio = 0; };
 win.onScale = () => retrato();
 onDados(desenha);
 
-const marca = (k, label) => ({ label, checked: c[k], action: () => configura({ [k]: !c[k] }) });
-const escolhe = (k, op) => op.map(([v, label]) => ({ label, checked: c[k] === v, action: () => configura({ [k]: v }) }));
+const marca = (k, label) => ({ label, stay: true, checked: c[k], action: () => configura({ [k]: !c[k] }) });
+const escolhe = (k, op) => op.map(([v, label]) => ({ label, stay: k !== 'modo', checked: c[k] === v, action: () => configura({ [k]: v }) }));
+const LUGARES = [['canto', 'No canto, com o retrato'], ['barra', 'Na barra de atalhos'], ['dois', 'No canto e na barra'], ['jogo', 'A janela do jogo']];
+const lugares = () => ({ label: 'Lugar', icon: '⇲', submenu: escolhe('modo', LUGARES) });
 WidgetSize.extras.DadosBasicos = () => [
-	marca('nome', 'Nome e classe'), marca('extra', 'Peso e zeny'), marca('fundo', 'Fundo atrás do texto'),
-	{ label: 'Números da vida', icon: '#', submenu: escolhe('num', [['max', 'Atual e máximo'], ['valor', 'Só o atual'], ['pct', 'Percentual']]) },
-	{ label: 'Ícone da classe', icon: '◈', submenu: escolhe('icone', [['novo', 'Emblema'], ['jogo', 'O do jogo'], ['nada', 'Esconder']]) },
-	{ label: 'Usar a janela do jogo', icon: '↩', hint: 'A Basic Information de sempre, com os botões; para voltar, botão direito nela', action: () => configura({ modo: 'jogo' }) },
-];
-WidgetSize.extras.BasicInfo = () => [{ label: 'Usar os dados com retrato', icon: '↪', action: () => configura({ modo: 'canto' }) }];
+	lugares(),
+	noCanto() && marca('nome', 'Nome e classe'), marca('extra', 'Peso e zeny'), noCanto() && marca('fundo', 'Fundo atrás do texto'),
+	{ label: 'Números da vida', icon: '#', submenu: () => escolhe('num', [['max', 'Atual e máximo'], ['valor', 'Só o atual'], ['pct', 'Percentual']]) },
+	noCanto() && { label: 'Ícone da classe', icon: '◈', submenu: () => escolhe('icone', [['novo', 'Emblema'], ['jogo', 'O do jogo'], ['nada', 'Esconder']]) },
+].filter(Boolean);
+WidgetSize.extras.BasicInfo = () => [{ ...lugares(), label: 'Dados básicos' }];
+const daBarra = WidgetSize.extras.ShortCut;   // o menu da barra também leva os dados para ela
+WidgetSize.extras.ShortCut = () => [...(daBarra?.() || []), { ...lugares(), label: 'Dados básicos' }];
 
 document.documentElement.dataset.dados = c.modo;
 win.dados = dados; win.onDados = onDados; win.config = config; win.configura = configura;

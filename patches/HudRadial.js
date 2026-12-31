@@ -145,6 +145,7 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .dragging-slot .tray .drophint{opacity:1}
 .tray .ft{display:flex;align-items:center;gap:6px;padding:10px 12px 12px 14px}
 .tray .ft .grow{flex:1}
+.tray .grade[hidden]{display:none}.grade .ui-row{display:flex;align-items:center;gap:7px;font-size:calc(var(--ui-fs) - 1px)}.grade output{min-width:18px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}.grade .ui-btn{min-width:26px;padding:0 7px}.grade small{color:var(--ui-tx-2);line-height:1.2}
 .it .art svg[data-c]{width:21px;height:21px}.tb .art svg[data-c]{width:20px;height:20px}
 ${LOSANGO_CSS}
 .it .ui-hudkey{font-size:9.5px!important}
@@ -191,6 +192,7 @@ export function createLayer(api) {
 <svg class="shift" aria-hidden="true"><line></line><circle r="4"></circle></svg>
 <div class="tray"><div class="hd" title="Arraste para mudar a lista de lugar"><h3>Disponíveis <em class="tcount">0</em><span class="cnt"></span></h3><p>Arraste para uma vaga, ou toque no botão e depois na vaga.</p></div>
 <div class="fi"><input class="busca" data-ui-search placeholder="Buscar um botão…"><div class="cats">${CATS.map(([c, l]) => `<button data-cat="${c}">${l}</button>`).join('')}</div></div>
+<div class="fi grade" hidden><div class="ui-row"><span class="eixo">Linhas</span><button class="ui-btn sm menos" title="Tirar a última, se estiver vazia">−</button><output></output><button class="ui-btn sm mais1" title="Mais uma, vazia">+</button><small>Solte cada botão onde quiser: os espaços vazios ficam.</small></div></div>
 <div class="bd"><div class="rol"></div><div class="empty"></div><div class="drophint">Solte aqui para tirar do radial</div></div>
 <div class="ft"><button class="ui-btn ghost b-reset" title="Volta as vagas ao padrão (na ordem de Esc → Atalhos da HUD)">Padrão</button><button class="ui-btn ghost b-fill" title="Põe nas vagas vazias os módulos que ainda não estão no radial">Completar</button><span class="grow"></span><button class="ui-btn b-cancel">Cancelar</button><button class="ui-btn pri b-save" title="Enter também salva">Salvar</button></div></div>
 <div class="hubtxt"><b></b><small></small></div>
@@ -243,7 +245,7 @@ export function createLayer(api) {
 		q('.b-reset').addEventListener('click', () => {
 			const e = S.edit;
 			if (!e) return;
-			if (ehLista()) { const p = api.listaPadrao(), g = api.lista(p.ids, p.fixos); e.draft = g.ids; e.fixo = g.fixo; e.antes = p.fixos.length; folga(); } else e.draft = api.defaults(e.kind);
+			if (ehLista()) { const p = api.listaPadrao(), g = api.lista(p.ids, p.fixos); e.draft = g.ids; e.fixo = g.fixo; e.antes = p.fixos.length; e.outra = 0; folga(); } else e.draft = api.defaults(e.kind);
 			e.sel = null;
 			render();
 		});
@@ -256,6 +258,7 @@ export function createLayer(api) {
 			e.sel = null;
 			render();
 		});
+		for (const [s, d] of [['.menos', -1], ['.mais1', 1]]) q(s).addEventListener('click', () => { if (ehLista()) { fileiras(d); render(); } });
 		q('.busca').addEventListener('input', () => { S.termo = limpo(q('.busca').value); lista(true); });
 		q('.cats').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { S.cat = b.dataset.cat; lista(true); } });
 		wireTray();
@@ -292,7 +295,15 @@ export function createLayer(api) {
 	/** Na lista há sempre vaga para pôr mais: a fileira de fora se completa e, se faltar, nasce outra depois dela. Nada do que já existe se move. */
 	function folga() {
 		const e = S.edit;
-		while (livres() < 3 || (e.draft.length + e.g.base) % e.g.p) { e.draft.push(null); e.fixo.push(false); }
+		while (livres() < 3 || (e.draft.length + e.g.base) % e.g.p || e.draft.length + e.g.base < e.outra * e.g.p) { e.draft.push(null); e.fixo.push(false); }
+	}
+	const quantas = () => Math.ceil((S.edit.draft.length + S.edit.g.base) / S.edit.g.p);
+	/** Mais uma fileira vazia por fora, ou menos uma, se a de fora estiver vazia. */
+	function fileiras(d) {
+		const e = S.edit, p = e.g.p;
+		if (d < 0) { if (quantas() < 2 || e.draft.slice(-p).some(id => id && has(id)) || livres() - p < 0) return; e.draft.length -= p; e.fixo.length -= p; }
+		e.outra = quantas() + (d > 0 ? 1 : 0);
+		if (d > 0) folga();
 	}
 	/** Põe na primeira vaga livre da lista. */
 	function poe(id) {
@@ -327,6 +338,7 @@ export function createLayer(api) {
 			el.classList.toggle('empty', !(id && has(id)));
 			el.classList.add('show');
 		});
+		while (slotEls.lista.length > e.draft.length) slotEls.lista.pop().remove();
 		if (!g.menu || cantoEl) return;
 		cantoEl = document.createElement('button');
 		cantoEl.className = 'it canto show';
@@ -596,6 +608,8 @@ export function createLayer(api) {
 			q('.cnt').innerHTML = li ? `<b>${placed.size}</b> na lista` : `<b>${placed.size}</b> de ${n} vagas`;
 			q('.hd p').innerHTML = !li ? 'Arraste para uma vaga, ou toque no botão e depois na vaga.'
 				: `Arraste para a lista, ou clique para pôr na primeira vaga. Na lista: ${e.g.recolhe ? '<b>clique</b> fixa ou solta, ' : ''}<b>−</b> tira, <b>arrastar</b> troca de lugar.`;
+			q('.grade').hidden = !li;
+			if (li) { q('.eixo').textContent = e.g.eixo; q('.grade output').textContent = quantas(); q('.menos').disabled = quantas() < 2 || e.draft.slice(-e.g.p).some(id => id && has(id)); }
 			q('.drophint').textContent = `Solte aqui para tirar ${li ? 'da lista' : 'do radial'}`;
 			q('.b-reset').title = li ? 'Volta à lista de fábrica: todos os módulos e os fixos de sempre' : 'Volta as vagas ao padrão (na ordem de Esc → Atalhos da HUD)';
 			q('.b-fill').title = `Põe nas vagas vazias os módulos que ainda não estão ${li ? 'na lista' : 'no radial'}`;
@@ -638,7 +652,7 @@ export function createLayer(api) {
 	}
 
 	// ---------- edição ----------
-	const dirty = () => !!S.edit && (S.edit.draft.some((v, i) => (v || null) !== (S.edit.saved[i] || null)) || (ehLista() && S.edit.draft.some((v, i) => v && !!S.edit.fixo[i] !== !!S.edit.eraFixo[i])));
+	const dirty = () => !!S.edit && (S.edit.draft.some((v, i) => (v || null) !== (S.edit.saved[i] || null)) || (ehLista() && (S.edit.outra !== S.edit.eraOutra || S.edit.draft.some((v, i) => v && !!S.edit.fixo[i] !== !!S.edit.eraFixo[i]))));
 	function enterEdit(kind, selId, center) {
 		if (S.edit) return;
 		items = api.items();
@@ -647,7 +661,7 @@ export function createLayer(api) {
 		tiles.clear();
 		const g = kind === 'lista' ? api.lista() : null, saved = g ? [...g.ids] : api.slots(kind);
 		const req = kind === 'full' ? (S.use?.kind === 'full' ? S.use.center : center || { x: W() / 2, y: H() / 2 }) : null;
-		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox(), g, fixo: g ? [...g.fixo] : null, eraFixo: g?.fixo, antes: g ? g.fixo.filter(Boolean).length : 0 };
+		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox(), g, fixo: g ? [...g.fixo] : null, eraFixo: g?.fixo, antes: g ? g.fixo.filter(Boolean).length : 0, outra: g?.outra || 0, eraOutra: g?.outra || 0 };
 		if (g) folga();
 		S.termo = ''; S.cat = '';
 		if (selId) {
@@ -682,7 +696,7 @@ export function createLayer(api) {
 		const e = S.edit;
 		if (!e || !dirty()) return;
 		if (ehLista()) {
-			api.salvaLista(e.draft.map((id, i) => ({ id: id && has(id) ? id : null, fixo: e.fixo[i] })), e.antes);
+			api.salvaLista(e.draft.map((id, i) => ({ id: id && has(id) ? id : null, fixo: e.fixo[i] })), e.antes, e.outra);
 			const n = e.draft.filter(id => id && has(id)).length;
 			leaveEdit(true);
 			api.toast(`Lista guardada · ${n} ${n === 1 ? 'atalho' : 'atalhos'}`);
@@ -713,12 +727,14 @@ export function createLayer(api) {
 	function applyMove(id, from, to) {
 		const d = S.edit.draft;
 		if (!to) return;
-		if (to.tray) { if (from.slot != null) d[from.slot] = null; return; }
+		const f = ehLista() ? S.edit.fixo : null;   // na lista, ser fixo vai com o botão, não com a vaga
+		if (to.tray) { if (from.slot != null) { d[from.slot] = null; if (f) f[from.slot] = false; } return; }
 		if (ehLista()) setTimeout(() => { if (ehLista()) { folga(); render(); } }, 0);
 		const i = to.slot;
 		if (from.slot === i) return;
 		const occ = d[i] && has(d[i]) ? d[i] : null;
 		d[i] = id;
+		if (f) { const era = f[i] && !!occ; f[i] = from.slot != null && f[from.slot]; if (from.slot != null) f[from.slot] = era; }
 		if (from.slot != null) d[from.slot] = occ;   // vazia: move; ocupada: troca. Vindo da bandeja, quem estava lá volta para ela.
 	}
 	const locOf = el => (el.dataset.slot != null ? { slot: +el.dataset.slot } : { tray: true });
@@ -767,6 +783,7 @@ export function createLayer(api) {
 			event.stopPropagation();
 			if (!S.edit || el.dataset.slot == null) return;
 			S.edit.draft[+el.dataset.slot] = null;
+			if (S.edit.fixo) S.edit.fixo[+el.dataset.slot] = false;
 			S.edit.sel = null;
 			render();
 		});

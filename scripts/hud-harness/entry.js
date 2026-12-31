@@ -11,6 +11,9 @@ import Escape from 'UI/Components/Escape/Escape.js';
 import MenuEsc from 'UI/Components/MenuEsc/MenuEsc.js';
 import HudButtonDock, { settings } from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import Cursor from 'UI/CursorManager.js';
+import { ensureDeps } from 'UI/GUI/GUIDeps.js';
 import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
 
 Configs.set?.('packetver', 20221005); PACKETVER.value = 20221005;
@@ -22,6 +25,8 @@ tela(); addEventListener('resize', tela);
 const T = window.T = { UiTheme, Escape, MenuEsc, HudButtonDock, JanelaHub, UIManager, PopupMenu, settings, erros: [], abriu: [] };
 addEventListener('error', e => T.erros.push(`${e.message} ${String(e.error?.stack).split('\n').slice(1, 4).join(' <')}`));
 addEventListener('unhandledrejection', e => T.erros.push(String(e.reason?.stack || e.reason)));
+T.Cursor = Cursor; T.Mouse = Mouse; ensureDeps();
+const abreSub = e => (typeof e?.submenu === 'function' ? e.submenu() : e?.submenu);   // submenu em função (#1788)
 const espera = ms => new Promise(ok => setTimeout(ok, ms));
 
 // janelas do jogo de mentira, onde a de verdade não veio junto: só contam que abriram
@@ -31,7 +36,7 @@ for (const n of NATIVAS) { UIManager.components[n] = { name: n, toggle() { T.abr
 const MODULOS = ['Auto Caça', 'Selos', 'Mercado Central', 'Oficina de afixos', 'Caçadas', 'Bounty', 'Auto Sell', 'Auto Store', 'Warehouse Manager · Kafra', 'Observatório', 'Central de Reciclagem', 'Oficina de Cartas', 'Forja', 'Bestiário',
 	'Legado de classes', 'Arsenal', 'Compêndio', 'Guia de Quests', 'Álbum de Cartas', 'Bossnia', 'Atlas de mapas', 'Campo de Treino', 'Medidor de DPS', 'Alquimia', 'Cozinha', 'Armário de visuais', 'Banco de itens', 'Ferreiro', 'Tecelão', 'Dungeons', 'Tudo que eu tenho', 'Viagem', 'Halloween Town'];
 T.mod = MODULOS.map((label, i) => {
-	const n = `Mod${i}Icon`, c = new GUIComponent(n, `:host{${i % 2 ? 'z-index:60;' : ''}width:48px;height:48px}`);
+	const n = `Mod${i}Icon`, c = new GUIComponent(n, `:host{${i % 2 ? 'z-index:60;' : ''}width:48px;height:48px}${i % 3 ? '' : 'svg{pointer-events:none}'}`);
 	// no jogo há dois tipos: uns embrulham o botão num #NomeIcon, os outros são o botão direto (#1783: só o primeiro mudava de tamanho)
 	const botao = `<button class="ui-hudbtn" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg></button>`;
 	c.render = () => i % 2 ? botao : `<div id="${n}">${botao}</div>`;
@@ -131,7 +136,7 @@ T.testa = async () => {
 	item('Mod4Icon', 'Mudar de lugar').submenu[2].action(); ck('um para a frente', HudButtonDock.ordered()[1].id === 'Mod4Icon', HudButtonDock.ordered().slice(0, 3).map(e => e.id));
 	item('Mod4Icon', 'Mudar de lugar').submenu[3].action(); ck('para o fim', !item('Mod4Icon', 'Mudar de lugar').submenu[0].disabled && item('Mod4Icon', 'Mudar de lugar').submenu[3].disabled);
 	item('Mod4Icon', 'Tirar da lista').action(); await espera(30); ck('esconder', icone.style.display === 'none'); marca('Caçadas'); await espera(30); ck('volta pela lista', icone.style.display === ''); settings.remove?.();
-	item('Mod4Icon', 'Tema').submenu.find(x => x.label === 'Marfim').action(); ck('tema em todos os botões', visiveis().every(h => h.dataset.uiSkin === 'ouro' && h.dataset.uiTheme === 'light')); item('Mod4Icon', 'Tema').submenu[0].action();
+	abreSub(item('Mod4Icon', 'Tema')).find(x => x.label === 'Marfim').action(); ck('tema em todos os botões', visiveis().every(h => h.dataset.uiSkin === 'ouro' && h.dataset.uiTheme === 'light')); abreSub(item('Mod4Icon', 'Tema'))[0].action();
 	// cada tipo de menu com os seus botões e a sua ordem
 	const lista = q => { settings.append(); settings.qual = q; settings.pick(0); return [...settings.getRoot().querySelectorAll('.entry[data-id]')].map(e => e.dataset.id); };
 	const g0 = lista('grid').join(), o0 = lista('open').join(), q0 = JSON.stringify(prefs().radial);
@@ -164,7 +169,7 @@ T.testaLista = async ({ formas = ['encaixe', 'losango', 'justo', 'icone', 'grand
 	const bt = h => h.shadowRoot.querySelector('button.ui-hudbtn'), ret = h => { const q = h.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom].map(v => Math.round(v * 10) / 10); }, menu = () => ic('AtalhosIcon');
 	const fim = () => document.getAnimations().forEach(a => { try { a.finish(); } catch { /* infinita */ } });
 	const some = id => getComputedStyle(ic(id)).visibility === 'hidden', na = () => D.conta().ids.slice(1), F0 = ['Mod2Icon', 'Mod5Icon', 'Mod8Icon', 'Mod11Icon'];
-	const zera = () => { const l = D.listas().open; l.fixos = [...F0]; l.order = []; l.hidden = []; l.shown = []; D.update({ mode: 'open', columns: 9, flow: 'rows', corner: 'bottom-right', anchorX: 15, anchorY: 17 }); D.configura({ forma: 'encaixe', lado: 'linha', recolhe: true, aberta: true, sozinha: false, fundo: false, anim: 'onda', vel: 280, folga: 4, ic: 0, tc: 11 }); };
+	const zera = () => { const l = D.listas().open; l.fixos = [...F0]; l.order = []; l.hidden = []; l.shown = []; l.cel = null; l.outra = 0; D.update({ mode: 'open', columns: 9, flow: 'rows', corner: 'bottom-right', anchorX: 15, anchorY: 17 }); D.configura({ forma: 'encaixe', lado: 'linha', recolhe: true, aberta: true, sozinha: false, fundo: false, anim: 'onda', vel: 280, folga: 4, ic: 0, tc: 11 }); };
 	zera(); await espera(60);
 	for (const forma of formas) for (const lado of ['linha', 'coluna']) for (const canto of ['bottom-right', 'top-left']) for (const k of [100, 140]) {
 		const nm = `${forma}, ${lado}, ${canto}, ${k}% `, los = /losango|encaixe/.test(forma);
@@ -200,7 +205,7 @@ T.testaLista = async ({ formas = ['encaixe', 'losango', 'justo', 'icone', 'grand
 	const selo = T.mod[9]._host.shadowRoot.querySelector('[id$="Icon"]') || T.mod[9]._host.shadowRoot.querySelector('.ui-component-root'); if (selo.id) { const s = document.createElement('small'); s.textContent = '3'; selo.append(s); D.abre(false); await espera(20); ck('aviso de escondido vai para o Menu', menu().shadowRoot.querySelector('small').textContent === '3'); D.abre(true); await espera(20); ck('aberta não repete', menu().shadowRoot.querySelector('small').textContent === ''); s.remove(); }
 	// ------------------------------------------------ edição na tela
 	await T.edita('full'); rq('.b-cancel').click(); await espera(30); const radial0 = JSON.stringify(prefs().radial.full);
-	const el = id => R().querySelector(`.it.li[data-id="${id}"]`), vagas = () => rqs('.slot.li.show.empty'), c = n => { const q = n.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; };
+	const el = id => R().querySelector(`.it.li.show[data-id="${id}"]`), vagas = () => rqs('.slot.li.show.empty'), c = n => { const q = n.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; };
 	const solta = async (n, x1, y1) => { const [x, y] = c(n); manda(n, 'pointerdown', x, y); for (let i = 1; i <= 5; i++) manda(n, 'pointermove', x + (x1 - x) * i / 5, y + (y1 - y) * i / 5, { buttons: 1 }); manda(n, 'pointerup', x1, y1); await espera(20); fim(); };
 	const toca = async n => { const [x, y] = c(n); manda(n, 'pointerdown', x, y); manda(n, 'pointerup', x, y); await espera(20); };
 	for (const [forma, lado, canto] of [['encaixe', 'linha', 'bottom-right'], ['justo', 'linha', 'top-left'], ['losango', 'coluna', 'bottom-left']]) {
@@ -218,13 +223,40 @@ T.testaLista = async ({ formas = ['encaixe', 'losango', 'justo', 'icone', 'grand
 		await solta(naLista('loot'), ...c(el('Mod10Icon'))); await espera(30); ck(`${nm}em cima de um ocupado entra no lugar dele`, !!el('loot') && !!naLista('Mod10Icon'));
 		await solta(el('Mod12Icon'), ...c(rq('.tray .bd'))); await espera(30); ck(`${nm}arrastar para fora tira`, !!naLista('Mod12Icon'));
 		await toca(el('Mod4Icon')); ck(`${nm}clique fixa`, el('Mod4Icon').classList.contains('fixo'));
-		ck(`${nm}nada gravado ainda`, JSON.stringify(D.listas().open) === g0); const longeDoMenu = lado === 'linha' ? canto.endsWith('right') : canto.startsWith('bottom');
+		ck(`${nm}nada gravado ainda`, JSON.stringify(D.listas().open) === g0); 
 		rq('.b-save').click(); await espera(60); fim(); const l = D.listas().open; ck(`${nm}grava`, ['Mod9Icon', 'Mod10Icon', 'Mod12Icon'].every(i => l.hidden.includes(i)) && ['nat:Bank:TOGGLE', 'nat:Rodex:TOGGLE', 'loot'].every(i => l.shown.includes(i) && ic(i)?.isConnected && !some(i)), l);
-		ck(`${nm}fixo novo na ponta longe do Menu`, l.fixos.join() === (longeDoMenu ? ['Mod4Icon', ...F0] : [...F0, 'Mod4Icon']).join(), l.fixos); ck(`${nm}os fixos de antes não mudaram de lugar`, F0.every(i => String(ret(ic(i))) === String(pos[i])), F0.map(i => [pos[i], ret(ic(i))]));
+		ck(`${nm}o fixo novo fica onde estava`, l.fixos.length === F0.length + 1 && l.fixos.includes('Mod4Icon') && String(ret(ic('Mod4Icon'))) === String(pos.Mod4Icon), [l.fixos, pos.Mod4Icon, ret(ic('Mod4Icon'))]); ck(`${nm}os fixos de antes não mudaram de lugar`, F0.every(i => String(ret(ic(i))) === String(pos[i])), F0.map(i => [pos[i], ret(ic(i))]));
 		const g1 = JSON.stringify(D.listas().open); D.editar('lista'); await espera(30); el('Mod5Icon').querySelector('.rm').click(); rq('.b-cancel').click(); rq('.b-cancel').click(); await espera(30); ck(`${nm}cancelar não grava`, JSON.stringify(D.listas().open) === g1 && !some('Mod5Icon') && ic('Mod5Icon').style.display === '');
-		D.editar('lista'); await espera(30); rq('.b-reset').click(); await espera(20); rq('.b-save').click(); await espera(40); ck(`${nm}Padrão volta todos`, !D.listas().open.hidden.length && !D.listas().open.shown.length && na().length === T.mod.length + 1, na().length);
+		D.editar('lista'); await espera(30); rq('.b-reset').click(); await espera(20); rq('.b-save').click(); await espera(40); ck(`${nm}Padrão não deixa lugar guardado`, D.listas().open.cel === null); ck(`${nm}Padrão volta todos`, !D.listas().open.hidden.length && !D.listas().open.shown.length && na().length === T.mod.length + 1, na().length);
 		ck(`${nm}o radial não mudou`, JSON.stringify(prefs().radial?.full) === radial0);
 	}
+	// ------------------------------------------------ cada um fica onde foi deixado, com os vãos, e linhas à escolha (#1787)
+	for (const [forma, lado, canto] of [['encaixe', 'linha', 'bottom-right'], ['grande', 'linha', 'top-left'], ['losango', 'coluna', 'bottom-left']]) {
+		const nm = `lugares ${forma}, ${lado}, ${canto}: `; zera(); D.configura({ forma, lado, anim: 'nada' }); D.update({ corner: canto, anchorX: 15, anchorY: 17, columns: 12, rows: 7, flow: lado === 'linha' ? 'rows' : 'columns' });
+		const N = na().filter(Boolean), todos = () => Object.fromEntries(['AtalhosIcon', ...D.conta().ids.slice(1).filter(Boolean)].map(i => [i, ret(ic(i)).join()]));
+		D.editar('lista'); await espera(30); semAnimar(UIManager.components.HudRadial); await espera(30);
+		const l0 = Number(rq('.grade output').textContent), v0 = vagas().length; rq('.mais1').click(); await espera(20); ck(`${nm}+ abre uma fileira`, Number(rq('.grade output').textContent) === l0 + 1 && vagas().length === v0 + D.conta().p, [l0, v0, vagas().length]);
+		rq('.menos').click(); await espera(20); ck(`${nm}− tira a vazia`, Number(rq('.grade output').textContent) === l0 && rqs('.slot.li').length === rqs('.slot.li.show').length); rq('.mais1').click(); await espera(20);
+		// três botões soltos na fileira de fora, separados
+		const destino = [1, 4, 6].map(i => vagas()[vagas().length - i]).map(n => ret(n).join()), leva = ['Mod10Icon', 'Mod20Icon', 'Mod5Icon']; for (let i = 0; i < 3; i++) { await solta(el(leva[i]), ...c(rqs('.slot.li').find(n => ret(n).join() === destino[i]))); await espera(20); }
+		const editado = Object.fromEntries(N.map(i => [i, ret(el(i)).join()])); ck(`${nm}soltos onde larguei`, leva.every((i, k) => editado[i] === destino[k]), [leva.map(i => editado[i]), destino]);
+		rq('.b-save').click(); await espera(60); fim(); let p = todos(); const perto = (a, b) => a.split(',').every((v, i) => Math.abs(v - b.split(',')[i]) < 1.2); ck(`${nm}salvar guarda o lugar exato`, N.every(i => perto(p[i], editado[i])), N.filter(i => !perto(p[i], editado[i])).slice(0, 4).map(i => [i, p[i], editado[i]])); ck(`${nm}com os vãos`, D.conta().ids.includes(null));
+		const g1 = JSON.stringify(p), igual = () => JSON.stringify(todos()) === g1; D.abre(false); fim(); ck(`${nm}recolhe só os que não são fixos`, some('Mod10Icon') && !some('Mod5Icon')); D.abre(true); fim(); ck(`${nm}abre igual`, igual()); T.teleporte(); await espera(60); ck(`${nm}depois do teleporte`, igual());
+		D.editar('lista'); await espera(30); ck(`${nm}reabre como ficou`, N.every(i => perto(ret(el(i)).join(), editado[i])) && rq('.b-save').disabled); rq('.b-cancel').click(); await espera(30);
+		const minha = lado === 'linha' ? 'Colunas' : 'Linhas', n0 = it(undefined, minha).stepper.get(); it(undefined, minha).stepper.set(n0 - 4); ck(`${nm}com menos ${minha.toLowerCase()} todos aparecem`, D.conta().ids.filter(Boolean).length === N.length + 1 && new Set(Object.values(todos())).size === N.length + 1); it(undefined, minha).stepper.set(n0); ck(`${nm}e voltam ao lugar`, igual());
+		// tirar deixa o vão; pôr de volta usa a primeira vaga
+		it('Mod7Icon', 'Tirar da lista').action(); await espera(20); p = todos(); ck(`${nm}tirar um não move os outros`, Object.entries(p).every(([i, v]) => v === JSON.parse(g1)[i])); D.vai('Mod7Icon', 'recolhe'); ck(`${nm}quem volta não empurra ninguém`, Object.entries(todos()).every(([i, v]) => i === 'Mod7Icon' || v === JSON.parse(g1)[i]));
+		const a = todos(); it('Mod12Icon', 'Mudar de lugar').submenu[1].action(); const b = todos(), mudou = Object.keys(a).filter(i => a[i] !== b[i]); ck(`${nm}mudar de lugar troca dois`, mudou.length === 2 && mudou.includes('Mod12Icon') && a[mudou[0]] === b[mudou[1]], mudou);
+		it(undefined, 'Fechar os espaços vazios').action(); fim(); ck(`${nm}fechar os espaços`, !D.conta().ids.includes(null) && D.listas().open.cel === null && F0.every(i => D.conta().ids.indexOf(i) <= F0.length));
+	}
+	zera(); D.configura({ anim: 'nada' }); for (const n of [2, 4, 5, 3]) { it(undefined, 'Linhas').stepper.set(n); ck(`${n} linhas`, Math.max(...na().map((_, i) => Math.floor((i + 1) / D.conta().p))) + 1 === n && it(undefined, 'Linhas').stepper.get() === n, [D.conta().p, D.conta().n]); }
+	settings.append(); settings.pick(1); const camp = k => settings.getRoot().querySelector(`[name="${k}"]`); ck('linhas e colunas na janela', !camp('rows').closest('label').hidden && !camp('columns').closest('label').hidden && camp('rows').value === '3'); camp('rows').value = 4; camp('rows').dispatchEvent(new Event('change', { bubbles: true })); ck('linhas pela janela', D.conta().outra === 4 && camp('rows').value === '4', [D.conta().outra, camp('rows').value]); settings.remove?.();
+	// ------------------------------------------------ o menu continua aberto ao trocar formato e animação (#1788)
+	zera(); await espera(30); bt(ic('Mod5Icon')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 700, clientY: 500 })); await espera(30);
+	const pm = () => [...document.getElementById('PopupMenuHost').shadowRoot.querySelectorAll('.cm')], op = (n, l) => [...pm()[n].querySelectorAll(':scope > .mi')].find(x => x.querySelector('.lb').textContent === l), marcado = (n, l) => op(n, l).querySelector('.ic').textContent === '✓';
+	op(0, 'Formato').click(); const caixaM = pm()[1].getBoundingClientRect(); op(1, 'Quadrado justo, com nome').click(); ck('trocar o formato não fecha', pm().length === 2 && D.config().forma === 'justo' && marcado(1, 'Quadrado justo, com nome') && !marcado(1, 'Losangos desencontrados')); const cx2 = pm()[1].getBoundingClientRect(); ck('o menu não sai do lugar', caixaM.left === cx2.left && caixaM.top === cx2.top && Math.abs(caixaM.width - cx2.width) < 1 && caixaM.height === cx2.height, [caixaM, cx2]); ck('folga apagada no quadrado', op(1, 'Folga').classList.contains('off'));
+	op(0, 'Abrir e recolher').click(); op(1, 'Animação: Virar').click(); ck('trocar a animação não fecha e já mostra', pm().length === 2 && marcado(1, 'Animação: Virar') && !D.config().aberta); await espera(620); fim(); ck('e a lista volta', D.config().aberta && pm().length === 2);
+	op(1, 'Fundo atrás dos botões').click(); ck('liga e desliga com o menu aberto', marcado(1, 'Fundo atrás dos botões') && D.config().fundo); op(1, 'Fundo atrás dos botões').click(); op(0, 'Tema').click(); ck('tema', pm().length === 2); op(0, 'Editar a lista…').click(); await espera(40); ck('as outras opções fecham', !pm().length); rq('.b-cancel').click(); await espera(30);
 	// a edição do radial continua a de antes
 	await T.edita('full'); ck('o radial não herda a lista', !rqs('.li').length && rqs('.slot.show').length === 42 && /vagas/.test(rq('.cnt').textContent), rqs('.li').length); rq('.b-cancel').click(); await espera(30);
 	// ------------------------------------------------ configuração
@@ -234,6 +266,19 @@ T.testaLista = async ({ formas = ['encaixe', 'losango', 'justo', 'icone', 'grand
 	settings.pick(1); const campo = k => raiz.querySelector(`[data-l="${k}"]`), poeC = (k, v) => { const n = campo(k); if (n.type === 'checkbox') n.checked = v; else n.value = v; n.dispatchEvent(new Event('change', { bubbles: true })); };
 	ck('campos da lista à mostra', !raiz.querySelector('.lista').hidden && campo('forma').value === 'encaixe'); poeC('forma', 'icone'); ck('formato', D.config().forma === 'icone' && ic('Mod4Icon').dataset.hudForma === 'icone'); ck('folga só nos losangos', campo('folga').disabled); poeC('tc', '99'); ck('limite', D.config().tc === 14);
 	poeC('lado', 'coluna'); ck('lado', D.config().lado === 'coluna' && D.conta().p > 1); poeC('recolhe', false); await espera(30); ck('sem recolher: o Menu Esc fica no canto e tudo aparece', D.conta().ids[0] === 'MenuEscIcon' && !document.getElementById('AtalhosIcon') && !some('Mod4Icon')); settings.remove?.();
+	// ------------------------------------------------ a tecla é só do radial inteiro, em qualquer modo (#1785)
+	const tecla = Hotkeys.get('hud.radial'), aperta = async () => { tecla.entry.run({ code: 'Backquote' }); dispatchEvent(new KeyboardEvent('keyup', { code: 'Backquote' })); await espera(260); fim(); }, redondos = () => Object.values(UIManager.components).filter(x => x?._host?.isConnected && x._host.hasAttribute('data-hud-round') && x._host.style.display !== 'none' && getComputedStyle(x._host).visibility === 'visible');
+	ck('não há tecla para o botão do canto', !Hotkeys.get('hud.atalhos')); zera(); D.configura({ anim: 'onda' });
+	for (const [nm, liga] of [['aberta', () => D.configura({ aberta: true })], ['recolhida', () => D.configura({ aberta: false })], ['sem recolher', () => D.configura({ recolhe: false })], ['grade', () => D.update({ mode: 'grid' })], ['radial ¼', () => D.update({ mode: 'radial' })], ['radial inteiro', () => D.update({ mode: 'full' })]]) {
+		zera(); liga(); await espera(40); fim(); const foto = () => JSON.stringify([D.config(), Object.values(UIManager.components).filter(x => x?._host?.isConnected && /Icon$/.test(x.name)).map(x => [x.name, x._host.style.display, getComputedStyle(x._host).visibility, x._host.style.display === 'none' ? '' : ret(x._host).join()]).sort()]), antes = foto();
+		await aperta(); const abertos = redondos(); ck(`${nm}: a tecla abre o radial inteiro`, abertos.length > 30 && abertos.every(x => x._host.style.width === '56px' && !x._host.hasAttribute('data-hud-forma')), abertos.length); ck(`${nm}: em círculo no cursor`, R().querySelector('.fan').classList.contains('show'));
+		await aperta(); ck(`${nm}: fecha e tudo volta como estava`, !redondos().length && foto() === antes, redondos().length);
+	}
+	// escolha do que a tecla abre
+	D.tecla('lista'); zera(); await espera(40); await aperta(); ck('tecla na lista: recolhe', !D.config().aberta && !redondos().length); await aperta(); ck('tecla na lista: abre', D.config().aberta && !redondos().length);
+	tecla.set({ code: 'Backquote' }); await espera(30); ck('o Menu mostra a tecla', !!menu().shadowRoot.querySelector('.ui-hudkey')); D.configura({ recolhe: false }); await espera(30); await aperta(); ck('sem o que recolher, abre o radial', redondos().length > 30); await aperta();
+	D.update({ mode: 'grid' }); await espera(40); await aperta(); ck('na grade também', redondos().length > 30); await aperta(); zera(); D.tecla('radial'); await espera(40); ck('no radial o Menu não mostra a tecla', !menu().shadowRoot.querySelector('.ui-hudkey')); await aperta(); ck('de volta ao radial', redondos().length > 30 && D.config().aberta); await aperta(); tecla.set(null);
+	settings.append(); settings.pick(1); const sel = settings.getRoot().querySelector('[name="tecla"]'); sel.value = 'lista'; sel.dispatchEvent(new Event('change', { bubbles: true })); ck('escolha na janela', prefs().tecla === 'lista' && /recolhe a lista/.test(settings.getRoot().querySelector('.tecla-hint').textContent)); abreSub(it(undefined, 'A tecla abre'))[0].action(); ck('escolha no menu', prefs().tecla === 'radial'); settings.remove?.();
 	zera(); await espera(40); return [...falhas, ...T.erros];
 };
 document.title = 'pronto';
