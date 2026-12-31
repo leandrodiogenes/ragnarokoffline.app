@@ -154,7 +154,8 @@ function use(slot, id) {
 	if (item) ui.useItem(item); else fromKafra(slot, id);
 }
 let asked = 0;   // só o último clique abre o menu
-async function menu(slot, seat) {
+/** `at` = { x, y, bottom } (#1749): abre ali, e não à esquerda do espaço; a barra do Grupo usa no personagem que você joga. */
+async function menu(slot, seat, at = null) {
 	tip.hide();
 	const turn = ++asked, wait = readKafra(slot);
 	// A lista abre completa, para nada pular depois; se a Kafra demorar, abre com o que há na mochila.
@@ -164,7 +165,7 @@ async function menu(slot, seat) {
 	if (turn !== asked || !seat.isConnected) return;
 	const rect = seat.getBoundingClientRect(), now = Mesa.active(slot), list = ready(slot);
 	const note = !kafra ? 'A Kafra demorou a responder: pode faltar item' : kafra.error ? 'Não deu para ver a Kafra: só a mochila' : kafra.busy ? 'Kafra ocupada: pode faltar item' : '';
-	PopupMenu.open(0, rect.top, [
+	PopupMenu.open(at?.x ?? 0, at?.y ?? rect.top, [
 		{ title: now ? `${SLOTS[slot]}: ${nameOf(now.item)}, faltam ${long(now.end - Date.now())}` : `${SLOTS[slot]}: espaço livre` },
 		...list.map(s => ({ label: `${now ? s.id === now.item ? 'Renovar' : 'Trocar por' : 'Usar'} ${nameOf(s.id)}`, item: s.id, detail: effectOf(s.id), note: amounts(s), action: () => use(slot, s.id) })),
 		!list.length && { label: note ? 'Nada na mochila para este espaço' : 'Nada na mochila nem na Kafra para este espaço', disabled: true },
@@ -172,7 +173,7 @@ async function menu(slot, seat) {
 		'-',
 		{ label: `Abrir a ${place(slot)}`, icon: alchemy(slot) ? '⚗' : '🍲', action: () => openWindow(slot) },
 		{ label: 'Avisar quando um efeito acabar', checked: !!Mesa.prefs.warn, action: () => { Mesa.prefs.warn = !Mesa.prefs.warn; Mesa.prefs.save?.(); } },
-	], { wide: true, right: rect.left - 8 });
+	], { wide: true, ...(at ? { bottom: at.bottom } : { right: rect.left - 8 }) });
 }
 
 // ---------------------------------------------------------------- ícones do jogo
@@ -341,5 +342,5 @@ addCss(`
 .bf-lv>b{flex:none;color:var(--ui-ac)}
 `);
 
-globalThis.__buffBar = { draw, tip };
+globalThis.__buffBar = { draw, tip, menu };
 export default { mount, draw };

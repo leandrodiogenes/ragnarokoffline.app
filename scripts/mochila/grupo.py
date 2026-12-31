@@ -2,6 +2,7 @@
 
 Copia para src/UI/Components/:
 - GrupoTroca/GrupoTroca.js (#786): troca o "eu" depois do `@grupo trocar` (aviso `@@event grupo troca`).
+- GrupoWidget/GrupoDesenhos.{js,css}, GrupoMesa.js, GrupoBarraConfig.js e CharRetrato/ (#1749): desenhos da barra, comida dos membros, configuração e retratos.
 - GrupoWindow/GrupoTelas.js e GrupoLounge/ (épico 95): telas novas da janela, lounge, conversa e menu do item.
 - GrupoWidget/GrupoWidget.{js,css} (#799): widget de troca com um clique, pela ponte @grupoui (aviso `@@event grupoui`).
 E liga:
@@ -24,8 +25,12 @@ def apply(root: Path, rb: Path):
     shutil.copyfile(root / 'patches' / 'GrupoTroca.js', dst / 'GrupoTroca.js')
     dst = rb / 'src/UI/Components/GrupoWidget'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js'):   # cartões (#843), também usados pela prévia
+    for name in ('GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js',   # cartões (#843), também usados pela prévia
+                 'GrupoDesenhos.js', 'GrupoDesenhos.css', 'GrupoMesa.js', 'GrupoBarraConfig.js'):   # desenhos, comida e configuração (#1749)
         shutil.copyfile(root / 'patches' / name, dst / name)
+    dst = rb / 'src/UI/Components/CharRetrato'   # retrato parado de personagem, compartilhado (#1749)
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / 'patches' / 'CharRetrato.js', dst / 'CharRetrato.js')
     dst = rb / 'src/UI/Components/GrupoWindow'
     dst.mkdir(parents=True, exist_ok=True)
     for name in ('GrupoWindow.js', 'GrupoWindow.css', 'GrupoTelas.js'):   # telas de visão geral, missões e composições (épico 95)
@@ -45,7 +50,11 @@ def apply(root: Path, rb: Path):
             ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
              "\nimport 'UI/Components/GrupoWindow/GrupoWindow.js'; // janela do Grupo (#792): registra o componente",
              "UI/Components/GrupoWindow/GrupoWindow.js"),
+            ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
+             "\nimport GrupoBarraConfig from 'UI/Components/GrupoWidget/GrupoBarraConfig.js'; // configurar a barra do Grupo (#1749)",
+             "UI/Components/GrupoWidget/GrupoBarraConfig.js"),
             ("\t\t\tLootCounter.prepare();", "\n\t\t\tGrupoWidget.prepare();", "GrupoWidget.prepare();"),
+            ("\t\t\tGrupoWidget.prepare();", "\n\t\t\tGrupoBarraConfig.prepare();", "GrupoBarraConfig.prepare();"),
             ("\t\tLootCounter.append();", "\n\t\tGrupoWidget.append();", "GrupoWidget.append();"),
             ("\t\tTrocaPersonagem.onMapReady(); // fim de uma troca rápida (#435)",
              "\n\t\tUIManager.getComponent('GrupoTroca')?.onMapReady?.(); // direção de antes da troca do grupo (#786)",
@@ -86,6 +95,7 @@ def apply(root: Path, rb: Path):
         'src/UI/UIScale.js': [
             ('\tLootCounter: TOP_LEFT,', '\n\tGrupoWidget: TOP_LEFT,', 'GrupoWidget: TOP_LEFT'),
             ('\tLootCounter: TOP_LEFT,', '\n\tGrupoWindow: TOP_LEFT,', 'GrupoWindow: TOP_LEFT'),
+            ('\tLootCounter: TOP_LEFT,', '\n\tGrupoBarraConfig: TOP_LEFT,', 'GrupoBarraConfig: TOP_LEFT'),
         ],
     }.items():
         path = rb / file

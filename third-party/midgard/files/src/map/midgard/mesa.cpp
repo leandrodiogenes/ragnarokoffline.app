@@ -152,36 +152,50 @@ std::string mesa_estoque(map_session_data& sd, const std::string& ids) {
 	return "ok|{\"k\":" + stock_json(stock) + ",\"b\":" + (busy ? "1" : "0") + "}";
 }
 
-std::string mesa_usar(map_session_data& sd, t_itemid id) {
+std::string mesa_usar(map_session_data& sd, t_itemid id, map_session_data* dono) {
+	map_session_data& cofre = dono != nullptr ? *dono : sd;
+	const std::string quem = dono != nullptr ? std::string(sd.status.name) : "";   // membro do grupo: a mensagem diz de quem fala
 	const std::shared_ptr<item_data> data = item_db.find(id);
 	if (data == nullptr || mesa_slot_of(id) == 0)
 		return "err|Este item não é de um espaço de buff.";
-	auto bag = [&]() {
+	auto bag = [&](const map_session_data& s) {
 		for (int32 i = 0; i < MAX_INVENTORY; ++i)
-			if (const item& it = sd.inventory.u.items_inventory[i]; it.nameid == id && it.amount > 0 && it.equip == 0)
+			if (const item& it = s.inventory.u.items_inventory[i]; it.nameid == id && it.amount > 0 && it.equip == 0)
 				return i;
 		return -1;
 	};
 	const std::string name = data->ename;
-	int32 slot = bag();
+	int32 slot = bag(sd);
 	const bool stored = slot < 0;
+	bool sua = false;
 	if (stored) {
 		// Conferido antes de tirar: o que não dá para usar agora continua na Kafra.
 		if (itemdb_isNoEquip(data.get(), sd.m) || map_getmapflag(sd.m, MF_NOITEMCONSUMPTION))
 			return "err|" + name + " não pode ser usado neste mapa.";
 		if (sd.sc.cant.consume)
-			return "err|Um efeito impede você de usar itens agora.";
-		const int64 got = kafra_para(&sd, &sd, id, 1);
+			return "err|Um efeito impede " + (quem.empty() ? "você" : quem) + " de usar itens agora.";
+		const int64 got = kafra_para(&cofre, &sd, id, 1);
 		if (got < 0)
-			return "err|A mochila está cheia ou pesada demais: " + name + " passa por ela antes de ser usado.";
-		slot = bag();
-		if (got == 0 || slot < 0)
-			return kafra_busy(&sd) ? "err|A Kafra está ocupada com outro movimento. Tente de novo em alguns segundos." : "err|Não há mais " + name + " na Kafra.";
+			return "err|A mochila" + (quem.empty() ? "" : " de " + quem) + " está cheia ou pesada demais: " + name + " passa por ela antes de ser usado.";
+		if (got == 0 && dono != nullptr) {
+			// Nem ele nem a Kafra têm: sai da mochila de quem você controla. Entra num e só então sai do outro, no mesmo instante.
+			if (const int32 i = bag(*dono); i >= 0 && dono->inventory.u.items_inventory[i].bound <= BOUND_ACCOUNT) {
+				item um = dono->inventory.u.items_inventory[i];
+				um.favorite = 0;
+				if (pc_additem(&sd, &um, 1, LOG_TYPE_TRADE) == ADDITEM_SUCCESS) {
+					pc_delitem(dono, i, 1, 0, 6, LOG_TYPE_TRADE);
+					sua = true;
+				}
+			}
+		}
+		slot = bag(sd);
+		if ((got == 0 && !sua) || slot < 0)
+			return kafra_busy(&cofre) ? "err|A Kafra está ocupada com outro movimento. Tente de novo em alguns segundos." : "err|Não há mais " + name + (dono != nullptr ? " nas mochilas nem na Kafra." : " na Kafra.");
 	}
 	sd.canuseitem_tick = 0;   // os 100 ms entre itens: com o bot bebendo poção, o clique falharia à toa
 	if (!pc_useitem(&sd, slot))
-		return stored ? "err|" + name + " saiu da Kafra e ficou na mochila: não deu para usar agora." : "err|Não deu para usar " + name + " agora.";
-	return stored ? "ok|1" : "ok|0";
+		return stored ? "err|" + name + (sua ? " saiu da sua mochila" : " saiu da Kafra") + " e ficou na mochila" + (quem.empty() ? "" : " de " + quem) + ": não deu para usar agora." : "err|Não deu para usar " + name + " agora.";
+	return sua ? "ok|2" : stored ? "ok|1" : "ok|0";
 }
 
 void mesa_map_loaded(map_session_data& sd) {

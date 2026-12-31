@@ -41,6 +41,7 @@
 #include "grupo_extra.hpp"
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
+#include "mesa.hpp"  // espaços de comida (#1749)
 #include "midgard.hpp"
 #include "missao.hpp"
 #include "morador.hpp"
@@ -1098,12 +1099,18 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
 			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
 	};
+	std::string cm;   // #1749: os seis espaços de comida de cada um ("espaço:item:faltam:ao todo,..."), só de quem tem algo
+	const auto come = [&cm](const map_session_data& s) {
+		if (const std::string t = mesa_text(s); t != "-")
+			cm += (cm.empty() ? "\"" : ",\"") + std::to_string(s.status.char_id) + "\":\"" + t + "\"";
+	};
 	for (uint32 cid : membros) {
 		map_session_data* s = map_charid2sd(cid);
 		if (s == nullptr)
 			continue;
 		contas_no_mapa.insert(s->status.account_id);
 		g += (g.empty() ? "" : ",") + linha(s);
+		come(*s);
 	}
 	std::string mm;   // #1738: moradores que estão no mundo, no formato de `g` (missão, tempo, vida, mochila)
 	for (map_session_data* s : morador_todos(sd))
@@ -1113,6 +1120,8 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	if (principal != nullptr && !principal->state.active)
 		principal = nullptr;
 	const bool fora = visita(sd);   // #1604: você joga com um morador; a linha dele vai à parte
+	if (fora)
+		come(sd);
 	if (conta)
 		ler_contas();   // lista completa (janela aberta): relê as contas ligadas; Ligar/Desligar mudam elas na seleção, no char-server
 	const std::string contas = contas_sql(conta_de(sd));
@@ -1161,7 +1170,8 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		+ ",\"loot\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMLOOT")) ? 0 : 1)   // #1548
 		+ ",\"lootc\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_LOOTCHEFE")) ? 1 : 0)   // #1551 em diante: segurar, avisos desligados e as opções das missões
 		+ ",\"segura\":" + std::to_string(g_segura.count(chave_de(sd)) ? 1 : 0) + ",\"avisos\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_AVISOS")))
-		+ missao_opcoes_json() + "},\"mr\":" + morador_json(sd) + ",\"mm\":[" + mm + "]" + ",\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
+		+ missao_opcoes_json() + "},\"mr\":" + morador_json(sd) + ",\"mm\":[" + mm + "]" + ",\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "")
+		+ ",\"cm\":{" + cm + "}}";   // no fim: os tempos mudam a cada pedido, e o client compara o resto (GrupoWidget.js)
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -2049,7 +2059,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		return 0;
 	}
 	std::string out;
-	static const char* const SO_DO_GRUPO[] = { "chamar", "sozinho", "segurar", "alvo", "usar", "carregar", "adicionar", "desfazer" };
+	static const char* const SO_DO_GRUPO[] = { "chamar", "sozinho", "segurar", "alvo", "usar", "comida", "carregar", "adicionar", "desfazer" };
 	if (visita(*sd) && ((verbo == "comp" && alvo.rfind("usa ", 0) == 0) || std::any_of(std::begin(SO_DO_GRUPO), std::end(SO_DO_GRUPO), [&](const char* v) { return verbo == v; }))) {
 		out = "err|" + recusa_visita(*sd);   // #1604
 	} else if (verbo == "entrar") {

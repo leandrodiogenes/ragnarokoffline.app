@@ -162,6 +162,42 @@ std::string usar(map_session_data& sd, t_itemid id, bool sempre) {
 	return (usou.empty() && tinha.empty() ? "err|" : "ok|") + t;
 }
 
+// ---------------------------------------------------------------- comida de um membro, pela barra (#1749)
+
+std::string comida(map_session_data& sd, std::istringstream& in) {
+	uint32 cid = 0;
+	std::string faz, ids;
+	in >> cid >> faz >> ids;
+	map_session_data* s = grupo_achar(sd, cid);
+	if (s == nullptr || s == &sd)
+		return "err|Esse personagem não está no grupo agora.";
+	if (faz == "estoque") {
+		const std::string kafra = mesa_estoque(sd, ids);   // ok|{"k":...}: a Kafra é a mesma para todos
+		if (kafra.rfind("ok|{", 0) != 0)
+			return kafra;
+		auto conta = [&](const map_session_data& p) {
+			std::string t;
+			std::istringstream l(ids);
+			for (std::string um; std::getline(l, um, ',');)
+				if (const t_itemid id = static_cast<t_itemid>(std::strtoul(um.c_str(), nullptr, 10)); mesa_slot_of(id) != 0)
+					if (const int64 n = count_material(&p, id); n > 0)
+						t += (t.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
+			return "{" + t + "}";
+		};
+		return "ok|{\"m\":" + conta(*s) + ",\"s\":" + conta(sd) + "," + kafra.substr(4);
+	}
+	if (faz != "usar")
+		return "err|Pedido inválido.";
+	const std::string nome = s->status.name;
+	if (s->prev == nullptr || !s->state.pc_loaded)
+		return "err|" + nome + " ainda está entrando no mapa.";
+	if (pc_isdead(s))
+		return "err|" + nome + " está caído.";
+	if (pc_cant_act(&sd) || sd.mail.item[0].nameid != 0)
+		return "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
+	return mesa_usar(*s, static_cast<t_itemid>(std::strtoul(ids.c_str(), nullptr, 10)), &sd);
+}
+
 // ---------------------------------------------------------------- arrumar (#1559)
 
 /// Um por vez: as páginas extras da Kafra chegam do char-server uma de cada vez, e o cofre é o mesmo para todos.
@@ -307,6 +343,8 @@ bool extra_verbo(map_session_data& sd, const std::string& verbo, const std::stri
 		int64 id = 0, sempre = 0;
 		in >> id >> sempre;
 		out = usar(sd, static_cast<t_itemid>(id), sempre != 0);
+	} else if (verbo == "comida") {
+		out = comida(sd, in);
 	} else if (verbo == "arrumar") {
 		out = arrumar(sd);
 	} else if (verbo == "geral") {

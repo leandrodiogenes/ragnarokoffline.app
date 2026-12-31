@@ -4,6 +4,8 @@
 // @grupoui <req> levantar <cid>          Ressurreição de quem tiver no mapa, o Token dele ou o seu
 //                mandar <cid> <idx> <n>  item da sua mochila (índice do servidor) para o membro
 //                usar <item> [1]         cada um usa o seu; a Kafra completa. 1 = também em quem já está com o efeito
+//                comida <cid> estoque <id,id,...>  (#1749) ok|{"m":{item:qtd na mochila dele},"s":{item:qtd na sua},"k":{item:[[página,qtd]]},"b":1 = Kafra ocupada}
+//                comida <cid> usar <id>  dá a comida ou poção a um membro: a da mochila dele, a da Kafra ou a sua, nesta ordem
 //                arrumar                 Auto Sell e Auto Store de todos agora
 //                alvo                    todos que estão com você atacam o seu alvo
 //                geral                   ok|{"cid":[gum em s,comidas ativas,poções,EXP/h],...}

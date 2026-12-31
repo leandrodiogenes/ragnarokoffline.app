@@ -15,6 +15,7 @@
  *   ], { wide: true });                                  // wide: menu largo (até 480 px), para entradas com `detail`
  *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
  *   PopupMenu.open(0, y, lista, { right: x });            // a borda DIREITA do menu fica em x (menu à esquerda de um botão, sem cobri-lo; #1645)
+ *   PopupMenu.open(x, 0, lista, { bottom: y });           // a borda DE BAIXO do menu fica em y (menu em cima de um widget no pé da tela; #1749)
  *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu
  *   PopupMenu.close(); PopupMenu.isOpen();
  * Sem import: `globalThis.__popupMenu.open(...)`.
@@ -206,7 +207,7 @@ function show(entries, x, y, level, flipX, wide, opts = {}) {
 	stack[level] = box;
 	const W = window.innerWidth, H = window.innerHeight;
 	const w = box.offsetWidth, h = box.offsetHeight;
-	let left = opts.right === undefined ? x : opts.right - w, top = y;
+	let left = opts.right === undefined ? x : opts.right - w, top = opts.bottom === undefined ? y : opts.bottom - h;
 	if (left + w > W - 4) left = flipX !== undefined ? flipX - w : W - w - 4;
 	if (top + h > H - 4) top = H - h - 4;
 	box.style.left = Math.max(4, left) + 'px';
@@ -240,7 +241,7 @@ export function open(x, y, entries, options = {}) {
 	const list = (entries || []).filter(Boolean);
 	if (!list.some(e => e !== '-' && e.title === undefined)) return false;
 	ensureHost();
-	show(list, x, y, 0, undefined, !!options.wide, { search: !!options.search, max: options.max || 0, right: options.right });
+	show(list, x, y, 0, undefined, !!options.wide, { search: !!options.search, max: options.max || 0, right: options.right, bottom: options.bottom });
 	onCloseCb = options.onClose || null;
 	globalThis.__itemTooltip?.hide?.();
 	window.addEventListener('mousedown', outside, true);

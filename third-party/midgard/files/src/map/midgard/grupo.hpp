@@ -102,6 +102,7 @@ map_session_data* grupo_conexao_de(const map_session_data& sd);
 /// estado: ok|{"me":cid,"g":[[cid,"nome",classe,base,job,hp,hpmax,sp,spmax,"mapa",controlado,morto],...],
 ///                     "c":[[cid,"nome",classe,base,online,pode],...]}  (c = personagens da conta principal fora do grupo).
 /// Membro tem mais dois campos no fim: modo (0 seguir, 1 solo, 2 parado; MG_GRUPO_MODO do personagem) e o que o bot faz.
+/// "cm":{"cid":"<espaço>:<item>:<ms que faltam>:<ms ao todo>,..."} no fim (#1749): os seis espaços de comida de cada um (mesa_text), só de quem tem algo.
 /// Avisos `@@event grupoui mudou` (alguém entrou ou saiu) e `ok|erro <texto>` (resultado de carregar, depois de pôr ao lado). Só GM 99.
 int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message);
 

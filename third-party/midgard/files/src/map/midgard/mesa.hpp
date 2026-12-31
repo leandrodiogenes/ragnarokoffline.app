@@ -33,8 +33,9 @@ int32 mesa_slot_of(t_itemid id);
 std::string mesa_text(const map_session_data& sd);
 /// O que há na Kafra destes itens da mesa ("<id>,<id>,..."), em todas as páginas (#1645): ok|{"k":{item:[[página,qtd]]},"b":1 = Kafra ocupada, lista incompleta}.
 std::string mesa_estoque(map_session_data& sd, const std::string& ids);
-/// Usa um item da mesa: o da mochila; sem ele, tira 1 da Kafra e usa na hora. ok|<0 mochila, 1 Kafra> ou err|motivo.
-std::string mesa_usar(map_session_data& sd, t_itemid id);
+/// Usa um item da mesa: o da mochila; sem ele, tira 1 da Kafra e usa na hora. ok|<0 mochila, 1 Kafra, 2 mochila do dono> ou err|motivo.
+/// `dono` (#1749): quem você controla dando a comida a um membro do grupo. É a Kafra dele, e a mochila dele quando não há em mais nenhum lugar.
+std::string mesa_usar(map_session_data& sd, t_itemid id, map_session_data* dono = nullptr);
 /// Mapa carregado, ou efeitos que chegaram do char-server no login: ícones e estado.
 void mesa_map_loaded(map_session_data& sd);
 /// pc_dead (apply-midgard.py): desconta o tempo da morte de cada efeito e avisa o client.

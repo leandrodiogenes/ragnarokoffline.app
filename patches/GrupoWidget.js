@@ -11,6 +11,9 @@
  * Desempenho (DESEMPENHO.md): sem grupo não pede nada (espera o `mudou`). Com grupo e a barra visível, `estado g` (sem ir ao
  * banco) a cada `intervalo()` (0,5 / 1 / 2 / 3 s, padrão 3 s, escolhido na engrenagem do rastreador das Caçadas, #904); um pedido não
  * começa antes do anterior responder; os cartões só são refeitos quando a resposta muda.
+ * Desenhos (#1749): o jogador escolhe entre seis, cada um com as suas opções, e a escolha é de cada tamanho de tela (placeSize). O Clássico é o
+ * #GrupoWidget de sempre (GrupoWidgetCard.js); os outros são o #GrupoNovo (GrupoDesenhos.js e .css). `box()` é o que está em uso. Configurar:
+ * GrupoBarraConfig.js, por `config()` e `configura()`. Comida dos membros: GrupoMesa.js; retratos: CharRetrato.js.
  * Instalado por scripts/mochila/grupo.py.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -25,7 +28,13 @@ import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import Client from 'Core/Client.js';
+import Mesa from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
+import { pinta, lookDe } from 'UI/Components/CharRetrato/CharRetrato.js';
 import css from './GrupoWidget.css?raw';
+import cssNovo from './GrupoDesenhos.css?raw';
+import { DESENHOS, opcoesDe, barra, aplicar } from './GrupoDesenhos.js';
+import * as Comida from './GrupoMesa.js';
 import { esc, pct, MODOS, LUGARES, lugarDe, dura, lista, comFaltas, faltaTexto } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
@@ -33,7 +42,10 @@ const POLL = 3000;
 export const INTERVALOS = [500, 1000, 2000, 3000];
 // horiz: #843 (cartões lado a lado); baixo: cabeçalho embaixo do painel; lado: 'auto' (pela posição na tela), 'cima' ou 'baixo'
 // aviso: onde aparece o resultado das ações ('baixo' ou 'cima' do painel, flutuando: não mexe nos cartões)
-const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo' }, 2.0);
+// #1749: d = desenho; cor dele ('escura', 'clara' ou 'tema'); zoom em %; cols = por linha, deitada (h) e em pé (v), 0 = automático; op = opções mudadas de cada desenho
+const PADRAO = { d: 'e', cor: 'escura', zoom: 100, cols: { h: 0, v: 0 }, op: {} };
+const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo', ...structuredClone(PADRAO) }, 2.0);
+if (!DESENHOS[prefs.d]) prefs.d = PADRAO.d;
 const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.lado : '');
 const save = () => prefs.save();
 export { esc, pct, MODOS, LUGARES, lugarDe, dura, comFaltas, faltaTexto };
@@ -50,8 +62,8 @@ export function grupoEstado() { return state; }
 export function aoMudar(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); }
 function avisarOuvintes() { for (const fn of ouvintes) { try { fn(state); } catch (e) { console.error('[Grupo]', e); } } }
 
-const widget = new GUIComponent('GrupoWidget', css);
-widget.render = () => `<div id="GrupoWidget" hidden>
+const widget = new GUIComponent('GrupoWidget', css + cssNovo);
+widget.render = () => `<div id="GrupoBarra" class="ui-widget"><div id="GrupoWidget" hidden>
 	<div class="gw-bar"><b>Grupo</b><span class="gw-n"></span><span class="grow"></span>
 		<button data-a="comps" class="txt" title="Composições">▤<span class="tx"> Composições</span></button>
 		<button data-a="solo" class="txt" title="Ir sozinho: quem está com você vai descansar. Quem está em missão continua.">☾<span class="tx"> Ir sozinho</span></button>
@@ -59,9 +71,11 @@ widget.render = () => `<div id="GrupoWidget" hidden>
 		<button data-a="win" title="Janela do Grupo (Alt+Y)">☰</button>
 		<button data-a="horiz" title="Horizontal / vertical">⇆</button>
 		<button data-a="compact" title="Compacta / normal">▭</button></div>
-	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
+	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>
+	<div id="GrupoNovo" hidden><div class="gn-z"></div><div class="gw-foot" hidden></div></div></div>`;
 widget.needFocus = false;
-const box = () => widget.getRoot()?.querySelector('#GrupoWidget');
+const classico = () => prefs.d === 'classico';
+const box = () => widget.getRoot()?.querySelector(classico() ? '#GrupoWidget' : '#GrupoNovo');
 /** #1604: você joga com um morador do lounge, fora do grupo (a visita): a linha dele, no formato de `g`, ou null. O grupo segue em `g`, sem você. */
 export const visita = () => (Array.isArray(state?.v) && state.v[0] === state.me ? Object.assign([...state.v], { visita: true }) : null);
 export const FORA_DO_GRUPO = 'Você está com um personagem de fora do grupo. Volte para alguém do grupo, ou entre no grupo';
@@ -78,7 +92,14 @@ function teclaDe(i) {
 function draw() {
 	const b = box();
 	if (!b) return;
+	const outro = widget.getRoot().querySelector(classico() ? '#GrupoNovo' : '#GrupoWidget');   // #1749
+	if (!outro.hidden) outro.hidden = true;
 	b.hidden = !visivel();
+	// a cor da barra vale só no host dela; "Sem painel" é sempre a escura, porque o texto fica direto no jogo
+	const tema = classico() || (prefs.cor === 'tema' && prefs.d !== 'c') ? '' : prefs.cor === 'clara' && prefs.d !== 'c' ? 'light' : 'dark';
+	if ((widget._host.dataset.uiTheme || '') !== tema) { if (tema) widget._host.dataset.uiTheme = tema; else delete widget._host.dataset.uiTheme; }
+	Comida.sou(state?.me || 0);
+	if (!classico()) return drawNovo(b);
 	b.classList.toggle('compact', !!prefs.compact);
 	b.classList.toggle('horiz', !!prefs.horiz);
 	if (ladoFixo()) prefs.baixo = ladoFixo() === 'baixo';   // posição fixa escolhida nas opções do Grupo
@@ -94,17 +115,68 @@ function draw() {
 	const eu = visita();   // no fim da lista: os cartões do grupo não mudam de lugar
 	const html = lista({ me: state.me, g: [...comFaltas(state), ...(eu ? [eu] : [])], classe: jobName, tecla: teclaDe, missao: textoMissao });
 	const list = b.querySelector('.gw-list');
-	if (list.innerHTML !== html) {
-		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
-		const pe0 = prefs.baixo ? widget._host.getBoundingClientRect().bottom : NaN;
-		list.innerHTML = html;
-		if (Number.isFinite(pe0)) {
-			const d = widget._host.getBoundingClientRect().bottom - pe0;
-			if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
-		}
-	}
+	if (list.innerHTML !== html) peParado(() => { list.innerHTML = html; });
 	if (!arrasto) cabecalhoNaTela();
 }
+/** Na metade de baixo da tela a barra cresce para cima: o pé dela fica parado. */
+function peParado(muda) {
+	const pe0 = prefs.baixo ? widget._host.getBoundingClientRect().bottom : NaN;
+	muda();
+	if (!Number.isFinite(pe0)) return;
+	const d = widget._host.getBoundingClientRect().bottom - pe0;
+	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+}
+
+// ---------------------------------------------------------------- #1749: os desenhos novos
+const iconesJob = new Map();   // classe -> endereço ('' enquanto não chega)
+function iconeJob(job) {
+	if (!iconesJob.has(job)) {
+		iconesJob.set(job, '');
+		Client.loadFile(`${DB.INTERFACE_PATH}renewalparty/icon_jobs_${job}.bmp`, url => { iconesJob.set(job, url); logo(); });
+	}
+	return iconesJob.get(job);
+}
+let marcado = 0;
+/** Uma imagem chegou: redesenha uma vez só, no próximo quadro. */
+function logo() { if (!marcado) marcado = requestAnimationFrame(() => { marcado = 0; draw(); }); }
+/** O que os desenhos precisam saber (GrupoDesenhos.js). */
+function contexto() {
+	const eu = visita();   // no fim da lista: os cartões do grupo não mudam de lugar
+	return { me: state.me, g: [...comFaltas(state), ...(eu ? [eu] : [])], op: opcoesDe(prefs.d, prefs.op?.[prefs.d]), pe: !prefs.horiz, cols: prefs.cols?.[prefs.horiz ? 'h' : 'v'] || 0,
+		classe: jobName, icone: iconeJob, tecla: teclaDe, missao: textoMissao, item: id => Comida.icone(id, logo), mesa: Comida.de, semSozinho: !podeSozinho(), semChamar: !podeChamar() };
+}
+function drawNovo(b) {
+	if (ladoFixo()) prefs.baixo = ladoFixo() === 'baixo';
+	b.classList.toggle('baixo', !!prefs.baixo);
+	b.classList.toggle('aviso-cima', prefs.aviso === 'cima');
+	if (b.hidden) return;
+	const ctx = contexto(), z = b.querySelector('.gn-z'), zoom = Math.max(70, Math.min(160, prefs.zoom || 100));
+	peParado(() => {
+		if (z.style.zoom !== String(zoom / 100)) z.style.zoom = String(zoom / 100);
+		aplicar(z, barra(prefs.d, ctx));
+	});
+	// o retrato segue a aparência que o servidor manda: trocou de chapéu ou de visual, ele muda junto
+	const nitidez = uiScale() * zoom / 100 * (window.devicePixelRatio || 1);
+	for (const c of z.querySelectorAll('canvas[data-r]')) {
+		const m = ctx.g.find(x => x[0] === +c.dataset.r);
+		if (m?.[14]) pinta(c, lookDe(m[2], m[14]), { w: +c.dataset.w, h: +c.dataset.h, zoom: +c.dataset.z, y: +c.dataset.y, nitidez });
+	}
+}
+/** A configuração desta tela: { d, horiz, compact, cor, zoom, cols, op }. */
+const CONFIG = ['d', 'horiz', 'compact', 'cor', 'zoom', 'cols', 'op'];
+export const config = () => structuredClone(Object.fromEntries(CONFIG.map(k => [k, prefs[k]])));
+/** Muda o que vier em `novo` e guarda para o tamanho de tela de agora. `opcao`: [nome, valor] do desenho em uso. */
+export function configura(novo = {}, opcao = null) {
+	for (const k of CONFIG) if (novo[k] !== undefined) prefs[k] = structuredClone(novo[k]);
+	if (opcao) prefs.op = { ...prefs.op, [prefs.d]: { ...prefs.op?.[prefs.d], [opcao[0]]: opcao[1] } };
+	save();
+	draw();
+	syncTimer();
+	WindowPlace.sizeChanged(widget);
+	requestAnimationFrame(() => { ladoPelaPosicao(); cabecalhoNaTela(); });
+}
+/** Volta o desenho em uso ao padrão, nesta tela. */
+export function configuraPadrao() { const op = { ...prefs.op }; delete op[prefs.d]; configura({ cor: PADRAO.cor, zoom: PADRAO.zoom, cols: PADRAO.cols, op }); }
 
 // ---------------------------------------------------------------- lugares, missões e composições (épico 95)
 const outros = () => (state?.g || []).filter(m => m[0] !== state.me);
@@ -261,9 +333,12 @@ export async function pedir(completo = false) {
 	if (!completo && state?.c) novo.c = state.c;   // a lista da conta só vem no pedido completo (janela)
 	if (!completo && state?.cp) novo.cp = state.cp;   // as composições também
 	for (const x of novo.ms || []) nomeDoServidor(x.mob, x.mn);
-	const mudou = body !== last || completo;
-	last = body;
+	// #1749: os tempos da comida mudam a cada pedido; eles vão no fim, fora da comparação
+	const corte = body.lastIndexOf(',"cm":{'), agora = (corte > 0 ? body.slice(0, corte) : body) + Comida.chave(novo.cm);
+	const mudou = agora !== last || completo;
+	last = agora;
 	state = novo;
+	Comida.recebe(novo.cm, novo.me);
 	if (mudou) { draw(); avisarOuvintes(); }
 	syncTimer();
 	return state;
@@ -452,10 +527,13 @@ export function setIntervalo(ms) {
 	save();
 	syncTimer();
 }
+let relogio = 0;   // #1749: os tempos da comida andam sozinhos na barra, sem pedir nada
 let emVoo = false;   // com 0,5 s, o pedido seguinte não sai antes do anterior responder
 function syncTimer() {
 	clearInterval(timer);
 	timer = null;
+	const anda = widget.__active && visivel() && !classico();
+	if (anda !== !!relogio) { clearInterval(relogio); relogio = anda ? setInterval(draw, 5000) : 0; }   // não recomeça a cada pedido: com o estado de 3 em 3 s, nunca chegaria aos 5
 	if (widget.__active && (visivel() || moradores().length)) timer = setInterval(() => {
 		if (emVoo) return;
 		emVoo = true;
@@ -493,6 +571,7 @@ function menu(e, cid) {
 		mine && { label: 'Chamar todos', icon: '⤓', disabled: !podeChamar(), action: chamarTodos },
 		mine && { label: 'Todos no meu alvo', icon: '⌖', disabled: !!fora, action: () => acao('alvo') },
 		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
+		mine && { label: 'Configurar a barra…', icon: '⚙', action: () => UIManager.getComponent('GrupoBarraConfig')?.open?.() },
 		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
@@ -505,13 +584,15 @@ function menu(e, cid) {
 widget.init = function () {
 	// #843: arrasta por qualquer parte da barra. Só vira arrasto depois de 6 px (antes disso é clique); o clique que vem no fim
 	// de um arrasto (mouse ou toque) é engolido, para não trocar de personagem nem mudar o modo sem querer.
-	this.draggable('#GrupoWidget');
+	this.draggable('#GrupoBarra');
 	this.dragThreshold = 6;
-	this.placeSize = {   // #1370: compacta/normal e horizontal/vertical de cada tela
-		get: () => ({ compact: !!prefs.compact, horiz: !!prefs.horiz }),
+	this.placeSize = {   // #1370: compacta/normal e horizontal/vertical de cada tela; #1749: o desenho e as opções também
+		get: config,
 		set: s => {
-			prefs.compact = !!s.compact;
-			prefs.horiz = !!s.horiz;
+			for (const k of CONFIG) if (s[k] !== undefined) prefs[k] = structuredClone(s[k]);
+			if (!DESENHOS[prefs.d]) prefs.d = PADRAO.d;
+			if (CONFIG.some(k => s[k] === undefined)) queueMicrotask(() => WindowPlace.sizeChanged(this));   // tela guardada antes da #1749: completa o que falta
+			syncTimer();
 			const baixo = prefs.baixo;
 			draw();
 			// ainda fora do lugar (o WindowPlace põe em seguida): o lado do cabeçalho não pode mudar por causa desta posição
@@ -536,6 +617,14 @@ widget.init = function () {
 		if (a === 'call') return chamarTodos();
 		if (a === 'solo') return irSozinho();
 		if (a === 'comps') return menuComps(e);
+		if (a === 'cfg') return UIManager.getComponent('GrupoBarraConfig')?.open?.();   // #1749
+		const lugar = e.target.closest('[data-mesa]');   // #1749: espaço de comida: o que dar
+		if (lugar) {
+			e.stopPropagation();
+			lugar.blur();
+			const [cid, slot] = lugar.dataset.mesa.split(':').map(Number), quem = [...(state?.g || []), visita()].find(m => m?.[0] === cid);
+			return quem && Comida.menu({ cid, nome: quem[1], slot, seat: lugar, ask, aviso, depois: () => { last = ''; pedir(); } });
+		}
 		const lug = e.target.closest('[data-lugar]');   // #1551: o selo do lugar
 		if (lug) { e.stopPropagation(); return +lug.dataset.l === 2 ? janela()?.verMissao?.(state?.g?.find(m => m[0] === +lug.dataset.lugar)?.[23]) : acao(`chamar ${lug.dataset.lugar}`); }
 		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); WindowPlace.sizeChanged(widget); return; }
@@ -546,7 +635,7 @@ widget.init = function () {
 		const modo = e.target.closest('[data-modo]');
 		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
 		const m = e.target.closest('.gw-m');
-		if (m && !m.classList.contains('me') && !m.classList.contains('dead') && !m.classList.contains('falta')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
+		if (m && !m.classList.contains('me') && !m.classList.contains('dead') && !m.classList.contains('morto') && !m.classList.contains('falta')) trocar(+m.dataset.cid, [...(state?.g || []), visita()].find(x => x?.[0] === +m.dataset.cid)?.[1] || '');
 	});
 	// toque e caneta: não há hover; o cabeçalho acende por 4 s
 	let toque = 0;
@@ -556,8 +645,9 @@ widget.init = function () {
 		clearTimeout(toque);
 		toque = setTimeout(() => box()?.classList.remove('acesa'), 4000);
 	});
+	Comida.ligaDicas(r, cid => { const ctx = state && contexto(), m = ctx?.g.find(x => x[0] === cid); return m ? { m, ctx, mapa: nomeMapa(m[9]) } : null; });
 	r.addEventListener('contextmenu', e => {
-		const m = e.target.closest('.gw-m');
+		const m = e.target.closest('.gw-m,.gr');
 		if (!m) return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -574,7 +664,7 @@ widget.onAppend = function () {
 	pedir();
 	try { dispatchEvent(new CustomEvent('ro-grupo-barra-montada')); } catch { /* sem janela */ }
 };
-widget.onRemove = () => { clearInterval(timer); timer = null; };
+widget.onRemove = () => { clearInterval(timer); clearInterval(relogio); timer = null; relogio = 0; Comida.dica.hide(); };
 /** `@@event grupoui mudou` (alguém entrou ou saiu) ou `ok <texto>` / `erro <texto>`: avisa e pede o estado. */
 widget.serverEvent = function (text) {
 	const t = String(text).trim();
@@ -653,6 +743,7 @@ atalho('segurar', 'Grupo: segurem a posição (liga e desliga)', () => acao('seg
 atalho('arrumar', 'Grupo: arrumar as mochilas de todos', () => acao('arrumar'));
 const teclasComp = [];
 for (let i = 0; i < 6; i++) teclasComp.push(atalho(`comp${i + 1}`, `Usar a ${i + 1}ª composição do grupo`, async () => { if (!state?.cp) await pedir(true); const c = comps()[i]; if (c) usarComp(c[0]); }));
+Mesa.onChange(() => { if (widget.__active && !classico()) draw(); });   // a sua comida, na hora
 addEventListener('ro-hotkey-changed', e => { if (String(e.detail?.id || '').startsWith('grupo.membro')) { last = ''; draw(); } });
 
 export default UIManager.addComponent(widget);

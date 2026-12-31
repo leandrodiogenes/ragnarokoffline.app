@@ -20,6 +20,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { lookDe } from 'UI/Components/CharRetrato/CharRetrato.js';
 import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, tirar, desfazer, podeDesfazer, adicionar as porNoGrupo, comFaltas, faltaTexto, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara, LUGARES, lugarDe, irSozinho, podeSozinho, podeChamar, comps, usarComp, teclaComp, missaoDe, ondeMissao, dura, moradores, missaoDoMorador, visita, entrarNoGrupo, FORA_DO_GRUPO } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import * as Telas from './GrupoTelas.js';   // Visão geral, Missões e Composições (épico 95)
 import { editor as editorLounge } from 'UI/Components/GrupoLounge/GrupoLounge.js';   // #1565
@@ -71,7 +72,8 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<label class="ui-switch" title="Drops e prêmio de MVP vão para o personagem que você está jogando, com o bônus de drop dele (Gum, cartas, equipamento), seja quem for do grupo que matou. Vale no mesmo mapa e com você de pé. EXP e crédito das caçadas não mudam."><input type="checkbox" data-o="loot"><i></i>Loot de MVP vai para quem você controla</label>
 				<label class="ui-switch" title="A mesma regra para os chefões (mini-bosses)."><input type="checkbox" data-o="lootchefe"><i></i>Incluir chefões na regra do loot</label>
 				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
-				<span class="gwn-note">Cabeçalho da barra</span>
+				<button class="ui-btn sm" data-a="barra-cfg" title="Desenho, tamanho, cor e o que aparece, para cada tamanho de tela">Configurar a barra…</button>
+				<span class="gwn-note">Cabeçalho da barra (só no desenho Clássico)</span>
 				<span class="ui-seg gwn-lado" title="Automático: em cima do painel na metade de cima da tela e embaixo na metade de baixo (troca ao arrastar)."><button data-lado="auto">Automático</button><button data-lado="cima">Sempre em cima</button><button data-lado="baixo">Sempre embaixo</button></span>
 				<span class="gwn-note">Diferença máxima de nível no grupo</span>
 				<span class="gwn-nivel" title="Ninguém novo entra se o grupo passar desta diferença entre o menor e o maior nível base. Quem já está no grupo continua.">
@@ -126,8 +128,6 @@ function toast(texto, tipo = 'ok') { try { UiTheme.winToast(win, texto, tipo); }
 
 // ---------------------------------------------------------------- desenho dos personagens (CharSprite, como a janela Personagens)
 const FRAME = 120;          // ~8 quadros por segundo, só com a janela aberta (DESEMPENHO.md)
-const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'weapon', 'shield', 'accessory', 'accessory2', 'accessory3', 'robe'];
-const lookDe = (job, v) => { const o = { job }; LOOK.forEach((k, i) => { o[k] = Number(v?.[i]) || 0; }); o.pile = String(v?.[LOOK.length] || ''); return o; };   // pile: camadas do Armário (#1297)
 const pessoas = new Map();  // aparência -> { entity, ready, loading, retryAt }
 let pessoasN = 0;
 function pessoa(look) {
@@ -742,6 +742,7 @@ win.init = function () {
 		}
 		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
+		if (a === 'barra-cfg') return UIManager.getComponent('GrupoBarraConfig')?.open?.();   // #1749
 		if (a === 'guia') return UIManager.getComponent('GuiaClasseWindow')?.open?.();
 		const car = t.closest('[data-carrega]')?.dataset.carrega;
 		if (car) return adicionar([Number(car)]);
