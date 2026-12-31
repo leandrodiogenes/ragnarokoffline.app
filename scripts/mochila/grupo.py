@@ -26,7 +26,8 @@ def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/GrupoWidget'
     dst.mkdir(parents=True, exist_ok=True)
     for name in ('GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js',   # cartões (#843), também usados pela prévia
-                 'GrupoDesenhos.js', 'GrupoDesenhos.css', 'GrupoMesa.js', 'GrupoBarraConfig.js'):   # desenhos, comida e configuração (#1749)
+                 'GrupoDesenhos.js', 'GrupoDesenhos.css', 'GrupoMesa.js', 'GrupoBarraConfig.js',   # desenhos, comida e configuração (#1749)
+                 'MissaoParadas.js'):   # quando a missão para (#1819)
         shutil.copyfile(root / 'patches' / name, dst / name)
     dst = rb / 'src/UI/Components/CharRetrato'   # retrato parado de personagem, compartilhado (#1749)
     dst.mkdir(parents=True, exist_ok=True)

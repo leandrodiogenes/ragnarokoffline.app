@@ -23,7 +23,9 @@
 // @grupoui <req> missao nova <cid[:modo],...> <especificação>   | missao ver <id> | missao encerrar <id> | missao apagar <id>
 //               missao aqui <cid,...>      -> ok|<id>: começa já, no mapa em que o primeiro está; os outros vão no Seguir (#1809)
 //               missao sair                -> ok|0 nada a perguntar | ok|1|<segundos que ele tem>|<mapa> pode ficar em missão | ok|2|<motivo>
-//               trocar <cid> missao        -> troca, e o morador que você deixa fica em missão no mapa em que está
+//               trocar <cid> missao [paradas] -> troca, e o morador que você deixa fica em missão no mapa em que está
+//               missao para <id> <paradas> -> muda quando uma missão em andamento para (#1819); recusa o limite que já passou
+//               paradas = <segundos>;<quedas|-1>;<item>;<n>, os mesmos campos da especificação, contados desde o começo da missão
 //               tempo                      -> ok|{"cid":[segundos,por dia em segundos],...} de todos da conta
 //               cfg <missao_max|missao_hora|missao_niveis|missao_horas> <n>
 //               comp salva <id|0> <nome em hex> <dados> | comp apaga <id> | comp usa <id> | comp ordem <id,...>
@@ -60,8 +62,9 @@ bool missao_party(const map_session_data& s);
 /// #1809: o mapa em que ele está serve para missão? 0 serve, 1 cidade, 2 dungeon.
 int32 missao_mapa(const map_session_data& s);
 /// Por que `s` não pode ficar em missão onde está, sem olhar se você o controla ("" = pode); e deixá-lo lá ("" = começou).
-std::string missao_deixa_nao(const map_session_data& s);
-std::string missao_deixa(map_session_data& dono, map_session_data& s);
+/// `paradas` (#1819): quando ela para; vazio = só com o tempo dele ou quando você chamar.
+std::string missao_deixa_nao(const map_session_data& s, const std::string& paradas = "");
+std::string missao_deixa(map_session_data& dono, map_session_data& s, const std::string& paradas = "");
 /// Sai da missão, sem parar os outros. Não mexe no lugar dele.
 void missao_tira(map_session_data& s, const std::string& porque);
 

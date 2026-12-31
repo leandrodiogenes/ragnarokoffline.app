@@ -143,6 +143,29 @@ std::string spec_txt(const s_spec& s) {
 	return std::to_string(s.tipo) + ";" + s.alvo + ";" + std::to_string(s.bot) + ";" + (s.reserva ? "1" : "0") + ";" + std::to_string(s.segundos) + ";"
 		+ std::to_string(s.quedas) + ";" + std::to_string(s.item) + ";" + std::to_string(s.item_n) + (s.mobs.empty() ? "" : ";" + s.mobs);
 }
+/// Quando para: `f` a partir de `i` = segundos, quedas, item, quantidade. "" = boas, senão o motivo.
+std::string paradas_campos(const std::vector<std::string>& f, size_t i, s_spec& s) {
+	if (f.size() < i + 4)
+		return "Pedido de missão incompleto.";
+	s.segundos = static_cast<int32>(std::clamp<int64>(num(f[i]), 0, 30 * 86400));
+	s.quedas = static_cast<int32>(std::clamp<int64>(num(f[i + 1]), -1, 50));
+	s.item = static_cast<uint32>(std::max<int64>(0, num(f[i + 2])));
+	s.item_n = static_cast<int32>(std::clamp<int64>(num(f[i + 3]), 0, 1000000));
+	return s.item != 0 && (s.item_n < 1 || item_db.find(s.item) == nullptr) ? "Item inválido para parar a missão." : "";
+}
+/// #1819: só as paradas, "<segundos>;<quedas|-1>;<item>;<n>"; vazio = sem limite.
+std::string paradas_le(const std::string& t, s_spec& s) { return t.empty() ? "" : paradas_campos(parte(t, ';'), 0, s); }
+std::string paradas_txt(const s_spec& s) {
+	std::string o;
+	const auto mais = [&o](const std::string& t) { o += (o.empty() ? "" : ", ") + t; };
+	if (s.segundos > 0)
+		mais("depois de " + dur(s.segundos));
+	if (s.item != 0)
+		mais("ao juntar " + std::to_string(s.item_n) + " " + item_nome(s.item));
+	if (s.quedas >= 0)
+		mais("se passar de " + std::to_string(s.quedas) + (s.quedas == 1 ? " queda" : " quedas"));
+	return o.empty() ? "só quando você chamar" : o;
+}
 /// Lê e confere. "" = boa, senão o motivo.
 std::string spec_le(const std::string& t, s_spec& s) {
 	const std::vector<std::string> f = parte(t, ';');
@@ -152,12 +175,8 @@ std::string spec_le(const std::string& t, s_spec& s) {
 	s.alvo = f[1];
 	s.bot = num(f[2]) == 1 ? 1 : 2;
 	s.reserva = num(f[3]) != 0;
-	s.segundos = static_cast<int32>(std::clamp<int64>(num(f[4]), 0, 30 * 86400));
-	s.quedas = static_cast<int32>(std::clamp<int64>(num(f[5]), -1, 50));
-	s.item = static_cast<uint32>(std::max<int64>(0, num(f[6])));
-	s.item_n = static_cast<int32>(std::clamp<int64>(num(f[7]), 0, 1000000));
-	if (s.item != 0 && (s.item_n < 1 || item_db.find(s.item) == nullptr))
-		return "Item inválido para parar a missão.";
+	if (const std::string por = paradas_campos(f, 4, s); !por.empty())
+		return por;
 	if (s.tipo < 0 || s.tipo > 3 || s.alvo.empty() || s.alvo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-@,") != std::string::npos)
 		return "Escolha o que a equipe vai caçar.";
 	s.mobs = s.tipo == 0 && f.size() > 8 ? f[8] : "";
@@ -547,8 +566,31 @@ std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const 
 	return "";
 }
 
-/// #1809: a missão "aqui": o mapa em que ele está, até você encerrar ou o tempo acabar. "" = serve.
-std::string spec_aqui(const map_session_data& s, s_spec& spec) {
+/// #1819: muda quando uma missão em andamento para. O que já passou do limite novo é recusado: ela acabaria na hora. "" = mudou.
+std::string muda_paradas(s_missao& m, const std::string& t) {
+	if (m.fim != 0)
+		return "Essa missão já terminou.";
+	if (t.empty())
+		return "Pedido de missão incompleto.";
+	s_spec s = m.spec;
+	if (const std::string por = paradas_le(t, s); !por.empty())
+		return por;
+	if (s.segundos > 0 && m.seg >= s.segundos)
+		return "A missão já dura " + dur(m.seg) + ": ponha um tempo maior, contado desde o começo.";
+	if (s.quedas >= 0 && m.quedas > s.quedas)
+		return "A equipe já teve " + std::to_string(m.quedas) + (m.quedas == 1 ? " queda" : " quedas") + ": ponha " + std::to_string(m.quedas) + " ou mais.";
+	if (const auto it = m.itens.find(s.item); s.item != 0 && it != m.itens.end() && it->second >= s.item_n)
+		return "A equipe já juntou " + std::to_string(it->second) + " " + item_nome(s.item) + ": ponha um número maior.";
+	if (spec_txt(s) == spec_txt(m.spec))
+		return "";
+	m.spec = s;
+	diz(m, "Você mudou quando para: " + paradas_txt(s));
+	salva(m);
+	return "";
+}
+
+/// #1809: a missão "aqui": o mapa em que ele está, até você encerrar, o tempo acabar ou uma das `paradas` (#1819). "" = serve.
+std::string spec_aqui(const map_session_data& s, s_spec& spec, const std::string& paradas = "") {
 	const map_data* md = map_getmapdata(s.m);
 	if (md == nullptr || !mapa_aberto(s.m))
 		return "Dungeon não serve para missão.";
@@ -556,6 +598,8 @@ std::string spec_aqui(const map_session_data& s, s_spec& spec) {
 		return "O lounge não serve para missão.";
 	spec = s_spec();
 	spec.alvo = md->name;
+	if (const std::string por = paradas_le(paradas, spec); !por.empty())
+		return por;
 	return spec_le(spec_txt(spec), spec);
 }
 
@@ -969,20 +1013,20 @@ int32 missao_mapa(const map_session_data& s) {
 	return md == nullptr || !mapa_aberto(s.m) ? 2 : md->getMapFlag(MF_TOWN) || s.m == lounge_mapa(s) ? 1 : 0;
 }
 
-std::string missao_deixa_nao(const map_session_data& s) {
+std::string missao_deixa_nao(const map_session_data& s, const std::string& paradas) {
 	if (missao_de(s.status.char_id) != nullptr)
 		return std::string(s.status.name) + " já está em missão.";
 	s_spec spec;
-	if (const std::string por = spec_aqui(s, spec); !por.empty())
+	if (const std::string por = spec_aqui(s, spec, paradas); !por.empty())
 		return por;
 	if (const std::string por = cheio(conta_de(s), 1); !por.empty())
 		return por;
 	return sem_tempo(s);
 }
 
-std::string missao_deixa(map_session_data& dono, map_session_data& s) {
+std::string missao_deixa(map_session_data& dono, map_session_data& s, const std::string& paradas) {
 	s_spec spec;
-	const std::string por = spec_aqui(s, spec);
+	const std::string por = spec_aqui(s, spec, paradas);
 	return !por.empty() ? por : nova(dono, { { s.status.char_id, MODO_SEGUIR, "" } }, spec);
 }
 
@@ -1089,7 +1133,7 @@ void missao_abate(const map_session_data& s, const mob_data& md) {
 
 std::string missao_opcoes_json() {
 	return ",\"max\":" + std::to_string(cfg("missao_max")) + ",\"hora\":" + std::to_string(cfg("missao_hora")) + ",\"niveis\":" + std::to_string(cfg("missao_niveis"))
-		+ ",\"horas\":" + std::to_string(cfg("missao_horas"));
+		+ ",\"horas\":" + std::to_string(cfg("missao_horas")) + ",\"para\":1";   // para: aceita escolher e mudar as paradas (#1819)
 }
 std::string missao_resumo_json(map_session_data& sd) {
 	const uint32 p = conta_de(sd);
@@ -1153,6 +1197,9 @@ bool missao_verbo(map_session_data& sd, const std::string& verbo, const std::str
 			out = "err|Essa missão não existe mais.";
 		} else if (acao == "ver") {
 			out = "ok|" + missao_json(it->second, true);
+		} else if (acao == "para") {   // #1819
+			const std::string r = muda_paradas(it->second, spec);
+			out = r.empty() ? "ok|Mudou quando a missão para." : "err|" + r;
 		} else if (acao == "encerrar") {
 			if (it->second.fim == 0)
 				encerra(sd, it->second, "Você encerrou");

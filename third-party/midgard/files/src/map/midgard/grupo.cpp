@@ -490,14 +490,21 @@ std::string recusa_visita(const map_session_data& sd) {
 
 /// #1809: no `data` da troca, acima do char_id: quem você deixa fica em missão.
 constexpr int64 TROCA_MISSAO = 1LL << 40;
+/// #1819: quando essa missão para (char_id de quem você deixa -> paradas). O timer da troca consome.
+std::unordered_map<uint32, std::string> g_troca_paradas;
 /// A troca de verdade. Roda num timer: o clif_parse que leu o @grupo continua no laço com o sd antigo.
 TIMER_FUNC(grupo_troca_timer) {
 	map_session_data* cur = map_charid2sd(id);
 	map_session_data* nxt = map_charid2sd(static_cast<int32>(data));
+	const bool fica_missao = (static_cast<int64>(data) & TROCA_MISSAO) != 0;
+	std::string paradas;
+	if (const auto p = g_troca_paradas.find(static_cast<uint32>(id)); fica_missao && p != g_troca_paradas.end()) {
+		paradas = p->second;
+		g_troca_paradas.erase(p);
+	}
 	if (cur == nullptr || nxt == nullptr || cur->fd <= 0)
 		return 0;
 	const int32 fd = cur->fd;
-	const bool fica_missao = (static_cast<int64>(data) & TROCA_MISSAO) != 0;
 	std::string why = nxt->fd != 0 ? std::string(nxt->status.name) + " já está com uma conexão." : "";
 	// #1604: ida para um morador do lounge, e volta dele para alguém do grupo.
 	const bool ida = morador_e(nxt->status.char_id) && conta_de(*cur) == conta_de(*nxt);
@@ -513,7 +520,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	if (why.empty())
 		why = impedimento(*nxt);
 	if (why.empty() && fica_missao)
-		why = missao_deixa_nao(*cur);   // #1809: sem a missão, você continua com ele
+		why = missao_deixa_nao(*cur, paradas);   // #1809: sem a missão, você continua com ele
 	if (!why.empty()) {
 		avisar_widget(cur, "erro Não troquei: " + why);
 		return 0;
@@ -662,7 +669,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	if ((ida || volta) && chave_de(*cur) == 0)
 		morador_chegou(*cur);   // volta para o lounge; se não é da lista dos moradores, sai do jogo
 	if (fica_missao)
-		if (const std::string por = missao_deixa(*nxt, *cur); !por.empty()) {
+		if (const std::string por = missao_deixa(*nxt, *cur, paradas); !por.empty()) {
 			ShowWarning("Midgard grupo: %s nao ficou em missao: %s\n", cur->status.name, por.c_str());
 			grupo_notifica(nxt, "missao", cur->status.char_id, std::string(cur->status.name) + " não ficou em missão. " + por);
 		}
@@ -822,8 +829,8 @@ std::string lista(map_session_data& sd) {
 // ---------------------------------------------------------------- ações (comando @grupo e widget @grupoui)
 
 /// Troca para `alvo` (nome ou char_id do grupo). "" = pedida; senão o motivo.
-/// `missao` (#1809): o morador que você deixa fica em missão no mapa em que está.
-std::string acao_trocar(map_session_data& sd, const std::string& alvo, bool missao = false) {
+/// `missao` (#1809): o morador que você deixa fica em missão no mapa em que está, até uma das `paradas` (#1819).
+std::string acao_trocar(map_session_data& sd, const std::string& alvo, bool missao = false, const std::string& paradas = "") {
 	map_session_data* nxt = achar_membro(sd, alvo);
 	if (nxt == nullptr)
 		nxt = morador_achar(sd, std::strtoul(alvo.c_str(), nullptr, 10));   // #1604
@@ -836,8 +843,9 @@ std::string acao_trocar(map_session_data& sd, const std::string& alvo, bool miss
 	if (missao) {
 		if (!visita(sd))
 			return "só quem mora no lounge fica em missão na troca.";
-		if (const std::string por = missao_deixa_nao(sd); !por.empty())
+		if (const std::string por = missao_deixa_nao(sd, paradas); !por.empty())
 			return por;
+		g_troca_paradas[sd.status.char_id] = paradas;
 	}
 	add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(nxt->status.char_id | (missao ? TROCA_MISSAO : 0)));
 	return "";
@@ -1959,7 +1967,9 @@ std::string acao_entrar(map_session_data& sd) {
 	salvar_grupo(sd);
 	return "";
 }
-void grupo_test_troca(map_session_data& cur, map_session_data& nxt, bool missao) {
+void grupo_test_troca(map_session_data& cur, map_session_data& nxt, bool missao, const std::string& paradas) {
+	if (missao)
+		g_troca_paradas[cur.status.char_id] = paradas;
 	grupo_troca_timer(INVALID_TIMER, gettick(), static_cast<int32>(cur.status.char_id), static_cast<intptr_t>(nxt.status.char_id | (missao ? TROCA_MISSAO : 0)));
 }
 
@@ -2182,8 +2192,8 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	} else if (verbo == "estado") {
 		out = "ok|" + estado_json(*sd, alvo != "g");
 	} else if (verbo == "trocar" && !alvo.empty()) {
-		const size_t fim = alvo.find(" missao");   // "trocar <cid> missao" (#1809)
-		const std::string why = acao_trocar(*sd, alvo.substr(0, fim), fim != std::string::npos);
+		const size_t fim = alvo.find(" missao");   // "trocar <cid> missao [paradas]" (#1809, #1819)
+		const std::string why = acao_trocar(*sd, alvo.substr(0, fim), fim != std::string::npos, fim != std::string::npos && alvo.size() > fim + 8 ? alvo.substr(fim + 8) : "");
 		out = why.empty() ? "ok|Trocando..." : "err|" + why;
 	} else if (verbo == "carregar" && !alvo.empty()) {
 		const std::string r = carregar(*sd, alvo);

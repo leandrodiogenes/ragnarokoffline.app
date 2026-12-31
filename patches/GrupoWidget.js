@@ -37,6 +37,7 @@ import css from './GrupoWidget.css?raw';
 import cssNovo from './GrupoDesenhos.css?raw';
 import { DESENHOS, opcoesDe, barra, aplicar } from './GrupoDesenhos.js';
 import * as Comida from './GrupoMesa.js';
+import * as Paradas from './MissaoParadas.js';   // quando a missão para (#1819)
 import { esc, pct, MODOS, LUGARES, lugarDe, dura, lista, comFaltas, faltaTexto } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
@@ -448,8 +449,9 @@ function menuFica(m) {
 }
 /**
  * Saindo de um morador do lounge que está caçando: ele fica em missão, volta para o lounge ou você desiste da troca? O servidor diz se cabe
- * perguntar. Devolve { ir, missao, motivo } (motivo = queria, mas não dá).
+ * perguntar. Devolve { ir, missao, motivo } (motivo = queria, mas não dá; missao = o fim do pedido de troca, com quando ela para, #1819).
  */
+const ultima = Preferences.get('MissaoParadas', { seg: 120, segOn: false, qd: 5, qdOn: false }, 1.0);   // a última escolha; o item depende do mapa, não fica
 async function perguntarDeixar() {
 	const eu = visita();
 	if (!eu) return { ir: true };
@@ -458,10 +460,14 @@ async function perguntarDeixar() {
 	const [ok, como, a, mapa] = r.split('|');
 	if (ok !== 'ok' || como === '0') return { ir: true };
 	if (como === '2') return { ir: true, motivo: a };
+	const v = state?.o?.para ? { seg: { on: ultima.segOn, n: ultima.seg }, qd: { on: ultima.qdOn, n: ultima.qd }, item: { on: false, id: 0, n: 100 } } : null;   // servidor antigo: sem escolher
 	const x = await UiTheme.gameConfirm({ title: `Deixar ${eu[1]} em missão aqui?`,
 		text: [`Continua caçando em ${nomeMapa(mapa)} enquanto você joga com outro personagem. Gasta o tempo de missão: tem ${dura(+a)}.`],
+		...(v && { corpo: Paradas.bloco(v, { mapa }), nota: 'Ligue o que deve encerrar a missão. Ela para também quando você chamar ou quando o tempo acabar.', confirma: () => Paradas.falta(v) }),
 		ok: 'Deixar em missão', alt: 'Voltar para o lounge' });
-	return { ir: !!x, missao: x === true };
+	if (x !== true) return { ir: !!x, missao: '' };
+	if (v) { Object.assign(ultima, { seg: v.seg.n, segOn: v.seg.on, qd: v.qd.n, qdOn: v.qd.on }); ultima.save?.(); }
+	return { ir: true, missao: ` missao${v ? ` ${Paradas.texto(v)}` : ''}` };
 }
 
 /** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido). */
@@ -475,7 +481,7 @@ export async function trocar(cid, nome) {
 	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
 	busy = false;
 	cancelarAssumir();   // #806: uma troca nova cancela a pergunta da anterior (o bot seria ligado no personagem errado)
-	const r = await acao(`trocar ${cid}${deixa.missao ? ' missao' : ''}`, `Trocando para ${nome}...${deixa.missao ? ` ${de} fica em missão.` : ''}`);
+	const r = await acao(`trocar ${cid}${deixa.missao || ''}`, `Trocando para ${nome}...${deixa.missao ? ` ${de} fica em missão.` : ''}`);
 	if (r.ok && deixa.motivo) try { NotifyCenter.aviso({ icon: '☾', title: `${de} parou de caçar`, text: `Voltou para o lounge. ${deixa.motivo}` }); } catch { /* só o aviso */ }
 	if (!r.ok || !cacava) return;
 	const como = assumirDe(cid);

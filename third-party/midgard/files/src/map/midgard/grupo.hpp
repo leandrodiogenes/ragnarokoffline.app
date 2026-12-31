@@ -134,7 +134,7 @@ map_session_data* grupo_loot_livre(map_session_data* sd, const item& it);
 void grupo_exp_limite(bool conectou = false);
 
 /// Só o autoteste: a troca na hora, sem o temporizador.
-void grupo_test_troca(map_session_data& cur, map_session_data& nxt, bool missao = false);
+void grupo_test_troca(map_session_data& cur, map_session_data& nxt, bool missao = false, const std::string& paradas = "");
 void grupo_test_sair(map_session_data& sd);
 void grupo_test_tique();
 

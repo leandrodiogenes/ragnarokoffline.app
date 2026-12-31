@@ -7,10 +7,8 @@
  * próprio MapTooltip (embed). Os nós de imagem são guardados e reaproveitados: a tela se redesenha a cada poucos segundos sem piscar.
  */
 import Preferences from 'Core/Preferences.js';
-import DB from 'DB/DBManager.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
-import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
@@ -19,6 +17,7 @@ import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import { grupoEstado, pedir, perguntar, acao, trocar, esc, pct, jobName, MODOS, LUGARES, lugarDe, dura, nomeMapa, nomeMob, nomeDoServidor, missaoDe, ondeMissao, comps, usarComp, teclaComp, moradores, moradoresNoMundo } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 
 import { curto } from 'UI/Components/GrupoWidget/GrupoWidgetCard.js';
+import * as Paradas from 'UI/Components/GrupoWidget/MissaoParadas.js';   // quando a missão para (#1819)
 
 const n = v => Math.round(Number(v) || 0).toLocaleString('pt-BR');
 const nomes = v => (v.length < 2 ? v[0] || '' : `${v.slice(0, -1).join(', ')} e ${v.at(-1)}`);
@@ -220,11 +219,9 @@ function detalhe(x) {
 				: `<table class="ui-table"><tbody>${itens.slice(0, 60).map(([i, q]) => `<tr><td><span class="junto">${item(i)}${esc(itemName(i) || `Item #${i}`)}</span></td><td class="r">${n(q)}${s.item === i ? ` de ${n(s.n)}` : ''}</td></tr>`).join('') || '<tr><td class="ui-muted">Nada ainda.</td></tr>'}</tbody></table>`}</div>
 			<div class="mi-bloco"><h4 class="mi-h">O que aconteceu</h4>${d ? `<div class="mi-log">${d.lg.slice(-25).reverse().map(([seg, t]) => `<span><b class="tn">${dura(seg)}</b> ${esc(t)}</span>`).join('')}</div>` : sk}</div></div>`, 'md');
 	poe($('.mi-pe'), x.fim ? '<span class="t">Os itens estão com cada um, ou na Kafra quando a mochila encheu.</span><button class="ui-btn" data-g="ms-apaga">Apagar relatório</button><button class="ui-btn pri" data-g="ms-denovo">Mandar de novo</button>'
-		: `<span class="t">${esc(quando(s))}</span><button class="ui-btn" data-g="ms-visita" title="Você entra no mapa deles; a equipe continua a missão">➜ Ir até lá</button><button class="ui-btn danger" data-g="ms-fim" title="A missão acaba e todos vão descansar">Encerrar</button>`, 'mp');
+		: `<span class="t">${esc(quando(s))}</span><button class="ui-btn" data-g="ms-visita" title="Você entra no mapa deles; a equipe continua a missão">➜ Ir até lá</button>${op().para ? '<button class="ui-btn" data-g="ms-para" title="Tempo, quedas ou item que encerram esta missão">Mudar quando para</button>' : ''}<button class="ui-btn danger" data-g="ms-fim" title="A missão acaba e todos vão descansar">Encerrar</button>`, 'mp');
 }
 
-const num = (k, max, suf = '') => `<span class="ui-num ${F[k].on ? '' : 'off'}"><button data-g-num="${k}" data-d="-1" ${F[k].on ? '' : 'disabled'}>−</button><input type="text" inputmode="numeric" value="${F[k].n}" data-g-campo="${k}" data-max="${max}" ${F[k].on ? '' : 'disabled'}>${suf ? `<span class="suf">${suf}</span>` : ''}<button data-g-num="${k}" data-d="1" ${F[k].on ? '' : 'disabled'}>+</button></span>`;
-const chave = (k, t) => `<label class="ui-switch"><input type="checkbox" data-g-liga="${k}" ${F[k].on ? 'checked' : ''}><i></i>${t}</label>`;
 /** Por que ele não pode ir ('' = pode). */
 const impede = m => (m[0] === eu() ? 'você está com ele' : (mora(m[0]) ? m[23] : lugarDe(m) === 2) ? 'já está em missão' : saldo(m) <= 0 ? `mais tempo às ${hora()}` : '');
 /** #1738: os moradores do lounge fora do grupo. A lista é a de quem mora lá: quem ainda está entrando no jogo já ocupa o lugar dele. */
@@ -247,21 +244,21 @@ function expDaEquipe() {
 const lider = () => P(F.quem[0]) || P(eu()) || st()?.v || [];
 function formulario() {
 	F.quem = F.quem.filter(c => P(c) && !impede(P(c)));
-	const vagas = (op().max || 4) - emMissao();
+	const vagas = (op().max || 4) - emMissao(), cheio = F.quem.length >= vagas;
+	// #1821: lotado diz por quê; com uma vaga só, clicar em outro troca quem está marcado
+	const lotado = vagas < 1 ? `já são ${emMissao()} em missão, o limite` : vagas > 1 ? `só cabem mais ${vagas}: desmarque um` : '';
 	const pessoa = m => {
-		const i = F.quem.indexOf(m[0]), on = i >= 0, por = impede(m) || (!on && F.quem.length >= vagas ? 'limite de missões' : '');
+		const i = F.quem.indexOf(m[0]), on = i >= 0, por = impede(m) || (!on && cheio ? lotado : '');
 		return `<div class="mi-p ${on ? 'on' : ''} ${por ? 'off' : ''}" ${por ? '' : `data-g-quem="${m[0]}"`}>${pj(m[0])}<span class="n"><b>${esc(m[1])}</b><small>Nv ${m[3]} · ${esc(jobName(m[2]))}</small><small class="${saldo(m) > 0 ? 'tempo' : 'falta'}" title="Tempo de missão guardado. Ganha ${dura(porDia(m))} por dia, às ${hora()}, e guarda até ${op().horas || 12} h.">⏳ ${saldoTx(m)}</small></span>
 			<button class="ui-iconbtn mi-cap ${on && !i ? 'on' : ''}" data-g-cap="${m[0]}" style="visibility:${on ? 'visible' : 'hidden'}" title="${i ? 'Fazer capitão' : 'Capitão: escolhe o caminho; o loot de MVP da missão vai para ele, com o bônus dele'}">♛</button>
-			<div class="pe">${por || (!on ? 'clique para mandar' : !i ? 'Capitão' : `<span class="ui-seg">${['Segue', 'Solo', 'Parado'].map((t, k) => `<button data-g-emodo="${m[0]}" data-v="${k}" class="${(F.modos[m[0]] || 0) === k ? 'on' : ''}">${t}</button>`).join('')}</span>`)}</div></div>`;
+			<div class="pe">${por || (!on ? (cheio ? `trocar com ${esc(P(F.quem[0])?.[1])}` : 'clique para mandar') : !i ? 'Capitão' : `<span class="ui-seg">${['Segue', 'Solo', 'Parado'].map((t, k) => `<button data-g-emodo="${m[0]}" data-v="${k}" class="${(F.modos[m[0]] || 0) === k ? 'on' : ''}">${t}</button>`).join('')}</span>`)}</div></div>`;
 	};
 	const quem = g().filter(m => !m.falta).map(pessoa).join(''), lounge = doLounge(vagas, pessoa);
-	const pi = F.item.id ? itemName(F.item.id) || `Item #${F.item.id}` : 'Escolher item';
 	const mudou = poe($('.mi-rol'), `<div class="mi-bloco"><h4 class="mi-h">Quem vai <small class="corta" title="${esc(expDaEquipe())}">${esc(expDaEquipe() || 'um ou vários; o primeiro é o capitão')}</small></h4><div class="mi-quem">${quem}</div>
 			${lounge ? `<div class="gwn-h5">☾ Moradores do lounge <small>vão sem entrar no grupo; o limite de nível do grupo não vale</small></div><div class="mi-quem">${lounge}</div>` : ''}</div>
 		<div class="mi-bloco cresce"><h4 class="mi-h">O que faz <span class="ui-seg">${TIPOS.map(([t, d], k) => `<button data-g-tipo="${k}" class="${F.tipo === k ? 'on' : ''}" title="${d}">${t}</button>`).join('')}</span></h4><div class="mi-que">${F.tipo === 0 ? mapas() : chefes()}</div></div>
 		<div class="mi-bloco"><h4 class="mi-h">Quando para <small>além de quando você chamar ou o tempo de missão de cada um acabar</small></h4><div class="mi-para">
-			<div class="mi-linha">${chave('seg', 'Depois de')}${num('seg', 14400, 'min')}</div><div class="mi-linha">${chave('qd', 'Se passar de')}${num('qd', 50, 'quedas')}</div>
-			<div class="mi-linha">${chave('item', 'Ao juntar')}${num('item', 30000)}<button class="ui-btn mi-item" data-g="item" ${F.item.on ? '' : 'disabled'}>${F.item.id ? item(F.item.id) : ''}<span>${esc(pi)}</span> ▾</button></div></div></div>`, 'mf');
+			${Paradas.linhas(F, item)}</div></div>`, 'mf');
 	if (F.tipo === 0) fichaDoMapa(mudou); else lerAlvos();
 	peForma();
 }
@@ -319,27 +316,18 @@ function chefes() {
 	return `${topo}<div class="ui-panel"><div class="ui-list">${v.map(a => `<div class="ui-li" data-g-alvo="${esc(a.id)}"><span class="ui-check"><input type="checkbox" ${l.has(a.id) ? 'checked' : ''}><i></i></span>${mob(a.mob, 34)}<span class="nm" data-tip-mob="${a.mob}">${esc(nomeMob(a.mob))} <small>${a.lv ? `Nv ${a.lv} · ` : ''}${esc(a.maps.map(nomeMapa).slice(0, 2).join(', '))}${a.maps.length > 2 ? ` e mais ${a.maps.length - 2}` : ''}</small></span><span class="q">${cace.has(String(a.mob)) ? '<span class="falta" title="A equipe pula este alvo e vai ao próximo">outra equipe</span>' : a.vivo ? '<span class="ui-ok-tx">vivo</span>' : longo(a) ? `<span class="ui-warn-tx" title="A missão deixa este mapa para o fim e pode passar horas nele, até o tempo de missão acabar">leva horas · ${esc(a.texto || '')}</span>` : esc(a.texto || '')}</span></div>`).join('') || '<div class="ui-empty">Nada por aqui.</div>'}</div></div>`;
 }
 
-// ---------------------------------------------------------------- escolher o item que encerra
-function menuItem(e) {
-	const ids = [];
-	if (F.tipo === 0 && F.mapa) for (const [it] of WorldData.mapPeek(F.mapa)?.drops || []) if (!ids.includes(it)) ids.push(it);
-	PopupMenu.open(e.clientX, e.clientY, [{ title: 'Parar ao juntar' }, ...ids.map(id => ({ label: itemName(id) || `Item #${id}`, item: id, checked: F.item.id === id, action: () => { F.item.id = id; desenharM(); } })),
-		!ids.length && { label: F.tipo ? 'Escolha um mapa para ver os drops, ou digite o ID' : 'Escolha o mapa primeiro', disabled: true }, '-',
-		{ label: 'Pelo ID do item…', icon: '#', action: () => pedeId() }], { search: ids.length > 8, max: 420 });
-}
-function pedeId() {
-	const box = $('.mi-r');
-	const d = document.createElement('div');
-	d.className = 'ui-dialog';
-	d.innerHTML = '<div class="box"><h3>Item que encerra a missão</h3><p>O ID aparece no tooltip do item.</p><p><input class="ui-input" type="number" min="1" style="width:100%"></p><div class="acts"><button class="ui-btn ghost">Cancelar</button><button class="ui-btn pri">Escolher</button></div></div>';
-	box.style.position = 'relative';
-	box.append(d);
-	const i = d.querySelector('input'), [nao, sim] = d.querySelectorAll('button');
-	i.focus({ preventScroll: true });
-	const fim = ok => { const id = +i.value; d.remove(); if (!ok) return; if (!DB.getItemInfo?.(id)?.identifiedDisplayName) return cx.toast('Não achei um item com esse ID.', 'bad'); F.item.id = id; desenharM(); };
-	nao.onclick = () => fim(false);
-	sim.onclick = () => fim(true);
-	i.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') fim(true); if (ev.key === 'Escape') fim(false); });
+/** Mudar quando uma missão em andamento para (#1819). O servidor recusa o limite que ela já passou, e a pergunta fica aberta com o motivo. */
+async function mudarParadas(x) {
+	const s = lerSpec(x.sp), v = Paradas.deSpec(s, paraJa()), d = det?.id === x.id ? det : null;
+	const ok = await UiTheme.winConfirm(R, { title: 'Quando esta missão para', text: `${nomes(x.nm.split(', '))}, em missão há ${dura(x.s)}, com ${x.qd} queda${x.qd === 1 ? '' : 's'}.`,
+		corpo: Paradas.bloco(v, { mapa: s.tipo ? '' : s.alvo, juntou: [...(d?.it || [])].sort((a, b) => b[1] - a[1]) }),
+		nota: 'Conta desde o começo da missão. Ela para também quando você chamar ou quando o tempo acabar.', ok: 'Mudar',
+		confirma: async () => { const r = Paradas.falta(v) || await perguntar(`missao para ${x.id} ${Paradas.texto(v)}`); return !r.startsWith('ok|') ? r.replace(/^err\|/, '') : ''; } });
+	if (!ok) return;
+	cx.toast('Mudou quando a missão para.', 'ok');
+	detEm = 0;   // o "O que aconteceu" ganha a linha da mudança
+	await pedir();
+	desenharM();
 }
 
 // ================================================================ Composições
@@ -423,7 +411,8 @@ async function clique(e) {
 		if (d === 'arrumar') return diz(await acao('arrumar'));
 		if (d === 'nova') { novaMissao(); return desenharM(); }
 		if (d === 'mais') { mostra += 60; return desenharM(); }
-		if (d === 'item') return menuItem(e);
+		if (d === 'item') return Paradas.menuItem(e, { F, mapa: F.tipo ? '' : F.mapa, onde: $('.mi-r'), pronto: desenharM });
+		if (d === 'ms-para' && x) return mudarParadas(x);
 		if (d === 'todosmobs') { F.mobs = []; return desenharM(); }
 		if (d === 'atlas') return WorldData.actions?.open?.(F.mapa);
 		if (d === 'bot') { const m = lider(); return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]); }
@@ -453,7 +442,7 @@ async function clique(e) {
 		if (d === 'ms-denovo' && x) {
 			const s = lerSpec(x.sp);
 			novaMissao({ quem: x.q.split(',').map(y => +y.split(':')[0]), mapa: s.tipo ? '' : s.alvo, mobs: s.mobs, tipo: s.tipo, alvos: s.tipo ? s.alvo.split(',') : null });
-			Object.assign(F, { bot: s.bot, reserva: s.reserva, modos: Object.fromEntries(x.q.split(',').map(y => y.split(':').map(Number))), seg: { on: s.seg > 0, n: s.seg ? s.seg / 60 : F.seg.n }, qd: { on: s.qd >= 0, n: s.qd >= 0 ? s.qd : F.qd.n }, item: { on: s.item > 0, id: s.item, n: s.n || 100 } });
+			Object.assign(F, { bot: s.bot, reserva: s.reserva, modos: Object.fromEntries(x.q.split(',').map(y => y.split(':').map(Number))), ...Paradas.deSpec(s, F) });
 			return desenharM();
 		}
 		if (d === 'comp-usa') return diz(await usarComp(compSel));
@@ -470,12 +459,12 @@ async function clique(e) {
 	if ((q = a('ms'))) { verMissao(q.gMs); return desenharM(); }
 	if ((q = a('cap'))) { F.quem = [+q.gCap, ...F.quem.filter(c => c !== +q.gCap)]; return desenharM(); }
 	if ((q = a('emodo'))) { F.modos[q.gEmodo] = +q.v; return desenharM(); }
-	if ((q = a('quem'))) { const c = +q.gQuem; F.quem = F.quem.includes(c) ? F.quem.filter(y => y !== c) : [...F.quem, c]; return desenharM(); }
+	if ((q = a('quem'))) { const c = +q.gQuem; F.quem = F.quem.includes(c) ? F.quem.filter(y => y !== c) : F.quem.length === 1 && (op().max || 4) - emMissao() === 1 ? [c] : [...F.quem, c]; return desenharM(); }
 	if ((q = a('tipo'))) { F.tipo = +q.gTipo; F.listas ||= {}; if (F.tipo) { F.listas[F.tipo] ||= alvos ? new Set(alvos.marcados[F.tipo]) : null; } return desenharM(); }
 	if ((q = a('grp'))) { const v = gruposOn(WorldData.acct()), k = +q.gGrp; prefs.grupos = v.includes(k) ? v.filter(y => y !== k) : [...v, k]; prefs.save?.(); return desenharM(); }
 	if ((q = a('mapa'))) { if (F.mapa !== q.gMapa) F.mobs = []; F.mapa = q.gMapa; return desenharM(); }
 	if ((q = a('alvo'))) { e.preventDefault(); const l = lista(); if (!F.listas[F.tipo]) F.listas[F.tipo] = l; if (!l.delete(q.gAlvo)) l.add(q.gAlvo); return desenharM(); }
-	if ((q = a('num'))) { const k = q.gNum; F[k].n = Math.max(1, F[k].n + (k === 'seg' ? 10 : k === 'item' ? 10 : 1) * +q.d); return desenharM(); }
+	if ((q = a('num'))) { Paradas.passo(F, q.gNum, +q.d); return desenharM(); }
 	if ((q = a('comp'))) { compSel = +q.gComp; return desenharC(); }
 	if ((q = a('co'))) return mudaComp(c => { const antes = c.m[q.gCo] || {}; let k = antes.k || 0; if (+q.v === 2) { const sp = c.specs[k] || specsDe(c)[0]; k = c.specs.indexOf(sp); if (k < 0) k = c.specs.push(sp) - 1; } c.m[q.gCo] = { modo: 0, segue: 0, ...antes, lugar: +q.v, k }; });
 	if ((q = a('ficha'))) cx.ficha(+q.gFicha);
@@ -483,7 +472,7 @@ async function clique(e) {
 function mudou(e) {
 	const t = e.target, d = t.dataset;
 	if (d.gLiga) { F[d.gLiga].on = t.checked; return desenharM(); }
-	if (d.gCampo) { F[d.gCampo].n = Math.max(1, Math.min(+d.max, parseInt(t.value.replace(/\D/g, ''), 10) || 1)); return desenharM(); }
+	if (d.gCampo) { Paradas.campo(F, d.gCampo, t.value); return desenharM(); }
 	if (d.gSel) { F[d.gSel] = +t.value; return desenharM(); }
 	if (d.gComi) return mudaComp(c => { const sp = specsDe(c)[+t.value]; let k = c.specs.indexOf(sp); if (k < 0) k = c.specs.push(sp) - 1; c.m[d.gComi].k = k; });
 	if (d.gComodo) { const [modo, segue] = t.value.split(':').map(Number); return mudaComp(c => { c.m[d.gComodo] = { ...(c.m[d.gComodo] || {}), lugar: 0, modo, segue }; }); }

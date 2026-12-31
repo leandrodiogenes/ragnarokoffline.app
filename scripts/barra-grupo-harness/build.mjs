@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 const H = path.dirname(fileURLToPath(import.meta.url)), APP = path.resolve(H, '../..'), RB = path.join(APP, 'vendor/roBrowserLegacy');
 const { build } = await import(pathToFileURL(path.join(RB, 'node_modules/vite/dist/node/index.js')).href);
 const { dirs } = JSON.parse(fs.readFileSync(path.join(RB, 'aliases.json'), 'utf8'));
-const P = path.join(APP, 'patches'), NOSSOS = new Set(['GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js', 'GrupoDesenhos.js', 'GrupoDesenhos.css', 'GrupoMesa.js', 'GrupoBarraConfig.js', 'CharRetrato.js', 'BuffBar.js', 'PopupMenu.js', 'WindowPlace.js']);
+const P = path.join(APP, 'patches'), NOSSOS = new Set(['GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js', 'GrupoDesenhos.js', 'GrupoDesenhos.css', 'GrupoMesa.js', 'GrupoBarraConfig.js', 'MissaoParadas.js', 'CharRetrato.js', 'BuffBar.js', 'PopupMenu.js', 'WindowPlace.js']);
 const PASTA = { 'CharRetrato.js': 'CharRetrato' };
 const nossos = { name: 'patches', enforce: 'pre',
 	// os arquivos de patches/ entram no lugar dos do vendor (os novos ainda nem estão lá)

@@ -7925,7 +7925,7 @@ void midgard_selftest() {
 					const auto gid0 = sd->group_id;
 					sd->group_id = 99;
 					sd->state.pc_loaded = true;
-					auto troca = [&](map_session_data* de, map_session_data* para, bool missao = false) {
+					auto troca = [&](map_session_data* de, map_session_data* para, bool missao = false, const char* paradas = "") {
 						for (map_session_data* q : { de, para }) {
 							q->state.warping = q->state.changemap = 0;
 							q->battle_status.hp = std::max<uint32>(q->battle_status.hp, 1);
@@ -7933,7 +7933,7 @@ void midgard_selftest() {
 								map_addblock(q);
 						}
 						g_s.wdata_size = 0;
-						grupo_test_troca(*de, *para, missao);
+						grupo_test_troca(*de, *para, missao, paradas);
 						const bool foi = para->fd == g_fd && de->fd == 0 && g_s.session_data == para;
 						para->state.warping = para->state.changemap = 0;   // o "mapa carregado" do client não existe aqui
 						if (para->prev == nullptr)
@@ -8131,13 +8131,19 @@ void midgard_selftest() {
 							gv("346 trocar 150999 missao");
 							const bool nega = has("err|O limite") && !troca(m2, sd, true) && m2->fd == g_fd && grupo_visita(*m2) && missao_id(*m2) == 0;
 							gv("347 cfg missao_max 4");
+							gv("347 trocar 150999 missao 0;-1;1;0");   // #1819: parada ruim não troca
+							const bool ruim = has("err|Item inv") && m2->fd == g_fd && missao_id(*m2) == 0;
+							gv("347 trocar 150999 missao 60");
+							check("quando para: parada invalida nao troca de personagem", ruim && has("err|Pedido de miss"));
 							gv(("348 missao encerrar " + std::to_string(outra)).c_str());
 							ShowInfo("MGT deixar: cidade %d parado %d pode %d dele %d limite %d nega %d\n", recusa, parado2, pode, dele, limite, nega);
 							check("deixar em missao: so pergunta com o Auto Caca ligado, e diz por que nao da", recusa && parado2 && pode && limite && nega);
 							check("deixar em missao: pelo menu, comeca no mapa em que ele esta", dele);
 
-							const bool foi = troca(m2, sd, true);
+							const bool foi = troca(m2, sd, true, "7200;3;909;50");
 							const int32 id = missao_id(*m2);
+							gu("349 estado g");
+							check("quando para: a missao nasce com as paradas escolhidas na troca", has(";2;0;7200;3;909;50\"") && has("\"para\":1"));
 							const int64 saldo = tempo_saldo(*m2);
 							const bool ficou = foi && id > 0 && m2->m == campo && m2->fd == 0 && morador_e(150998) && grupo_lugar(*m2) == LUGAR_MISSAO;
 							morador_tique(true);
@@ -8146,6 +8152,36 @@ void midgard_selftest() {
 							ShowInfo("MGT deixar: foi %d missao %d ficou %d caca %d em %s\n", foi, id, ficou, caca, map_getmapdata(m2->m)->name);
 							check("deixar em missao: o morador continua cacando ali, gastando o tempo dele", ficou && caca);
 							sd->group_id = 99;
+							{   // #1819: mudar com ela em andamento
+								const std::string para = "349 missao para " + std::to_string(id) + " ";
+								item it{};
+								it.nameid = 909;
+								it.amount = 5;
+								obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 5, &it);
+								gu((para + "0;-1;909;5").c_str());
+								const bool item_nao = has("err|A equipe j");
+								gu((para + "1;-1;0;0").c_str());
+								const bool tempo_nao = has("err|A miss");
+								gu((para + "0").c_str());
+								const bool torto = has("err|Pedido");
+								gu("349 estado g");
+								const bool igual = has(";2;0;7200;3;909;50\"");
+								gu((para + "3600;-1;909;6").c_str());
+								const bool mudou = has("ok|");
+								gu("349 estado g");
+								const bool novo = has(";2;0;3600;-1;909;6\"");
+								missao_tique(*sd);
+								const bool segue = missao_id(*m2) == id;
+								it.amount = 1;
+								obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 1, &it);
+								missao_tique(*sd);
+								const bool parou = missao_id(*m2) == 0;
+								gu((para + "0;-1;0;0").c_str());
+								const bool acabou = has("err|Essa miss");
+								ShowInfo("MGT para: item %d tempo %d torto %d igual %d mudou %d novo %d segue %d parou %d acabou %d\n", item_nao, tempo_nao, torto, igual, mudou, novo, segue, parou, acabou);
+								check("quando para: recusa limite que ja passou e pedido torto, sem mudar nada", item_nao && tempo_nao && torto && igual);
+								check("quando para: muda com a missao em andamento, e ela para no limite novo", mudou && novo && segue && parou && acabou);
+							}
 							gu(("349 missao encerrar " + std::to_string(id)).c_str());
 							morador_tique(true);
 

@@ -2,7 +2,7 @@
 const LOOK = [1, 5, 2, 0, 0, 0, 0, 0, 0, 0, 0, ''];
 const T = { 150001: ['Dearlord', 4257, 274], 150010: ['TiffaCura', 4256, 258], 150006: ['Feiticeira', 4255, 255], 150008: ['Emperor', 4302, 265], 150012: ['Linker', 4240, 152], 150002: ['Vendedora', 4064, 151],
 	150009: ['Bandit', 4215, 150], 150007: ['Chemical', 4078, 149], 150015: ['Aeris', 4351, 85], 150013: ['Sinner', 12, 84], 150014: ['Shura', 25, 84] };
-export const srv = { me: 150001, g: [150001, 150010, 150006, 150008], f: [], salva: [150001, 150010, 150006, 150008], o: { max: 4, hora: 240, niveis: 80, horas: 12, segura: 0, avisos: 0, volta: 1, exp: 0, party: 1, nivel: 0, expnivel: 15, revive: 1, loot: 1, lootc: 0 }, lugar: {}, saldo: {}, ms: [], cp: [[1, 'MVP', '150010:0:0:0:0,150006:0:0:0:0,150008:0:1:0:0'], [2, 'Upar o Linker', '150010:0:0:150012:0,150012:0:1:0:0']], proxima: 1, lounge: { m: 'arpg_hub', p: [] }, recusa: {}, demora: 900, solto: {} };
+export const srv = { me: 150001, g: [150001, 150010, 150006, 150008], f: [], salva: [150001, 150010, 150006, 150008], o: { para: 1, max: 4, hora: 240, niveis: 80, horas: 12, segura: 0, avisos: 0, volta: 1, exp: 0, party: 1, nivel: 0, expnivel: 15, revive: 1, loot: 1, lootc: 0 }, lugar: {}, saldo: {}, ms: [], cp: [[1, 'MVP', '150010:0:0:0:0,150006:0:0:0:0,150008:0:1:0:0'], [2, 'Upar o Linker', '150010:0:0:150012:0,150012:0:1:0:0']], proxima: 1, lounge: { m: 'arpg_hub', p: [] }, recusa: {}, demora: 900, solto: {} };
 window.LOG = [];
 let evento = () => {};
 export const liga = fn => { evento = fn; };
@@ -100,6 +100,13 @@ export async function servidor(cmd, line) {
 			return `ok|${id}`;
 		}
 		if (a === 'ver') return 'ok|' + JSON.stringify({ ...x, it: [[985, 12 + (srv.visto = (srv.visto || 0) + 1)], [932, 4518], [1097, 12345], [4133, 1]], ca: x.nc ? [[20381, 2, 600], [3074, 2, 1800], [1645, 1, 3000]] : [], lg: [[0, 'Saíram para a missão'], [900, 'Feiticeira caiu e voltou'], [3600, '1 hora de caça']] });
+		if (a === 'para') {   // #1819: as mesmas recusas do servidor
+			const p = resto[2].split(';').map(Number);
+			if (p[0] && x.s >= p[0]) return 'err|A missão já dura 1 h 08 min: ponha um tempo maior, contado desde o começo.';
+			if (p[1] >= 0 && x.qd > p[1]) return 'err|A equipe já teve 1 queda: ponha 1 ou mais.';
+			x.sp = [...x.sp.split(';').slice(0, 4), ...p, ...x.sp.split(';').slice(8)].join(';');
+			return nota('Mudou quando a missão para.');
+		}
 		if (a === 'encerrar') { fim(x); return nota('Missão encerrada.'); }
 		if (a === 'apagar') { srv.ms = srv.ms.filter(y => y !== x); return nota('Relatório apagado.'); }
 	}
