@@ -33,6 +33,7 @@ import StatusTable from 'DB/Status/StatusInfo.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import BasicInfo from 'UI/Components/BasicInfo/BasicInfoV5/BasicInfoV5.js';
 import ShortCut from 'UI/Components/ShortCut/ShortCut.js';
+import HotBar from 'UI/Components/ShortCut/HotBar.js';
 import ICONES from './icones.json';
 
 Configs.set?.('packetver', 20221005);
@@ -89,6 +90,8 @@ T.monta = async (...nomes) => {
 	await espera(250);
 };
 Posicoes.prepare(); Config.prepare();
+// estes testes são do tamanho dos widgets: barra de atalhos destravada e buffs na lateral (o resto é do hotbar-harness)
+T.solta = () => HotBar.configura({ trava: false }, { lugar: 'lado' });
 
 // ---------------------------------------------------------------- mouse de mentira (os eventos que o jogo escuta)
 const alvoEm = (x, y) => { let n = document.elementFromPoint(x, y); while (n?.shadowRoot) { const d = n.shadowRoot.elementFromPoint(x, y); if (!d || d === n) break; n = d; } return n; };
@@ -116,6 +119,7 @@ T.testa = async (...quais) => {
 	const W0 = innerWidth, H0 = innerHeight, perto = (a, b, d = 1.6) => Math.abs(a - b) <= d;
 	for (const [nome, c] of Object.entries(W).filter(([k]) => !quais.length || quais.includes(k))) {
 		await T.monta(nome);
+		if (nome === 'ShortCut' || nome === 'StatusIcons') { await T.monta('ShortCut', 'StatusIcons'); T.solta(); }
 		WidgetSize.set(nome, 100);
 		await espera(30);
 		if (nome === 'AlvoWidget' || nome === 'StatusIcons') {   // lugar fixo
@@ -274,7 +278,7 @@ const NA_HUD = [dpsIcon, halloweenIcon, dungeonIcon];
 T.buffs = async (n = 40) => {
 	const art = StatusTable[22917].icon, ids = Object.keys(StatusTable).map(Number).filter(i => StatusTable[i]?.icon && (i < 22900 || i > 22917)).slice(0, n);
 	for (const i of ids) StatusTable[i].icon = art;
-	await T.monta('StatusIcons', 'DpsStrip');
+	await T.monta('StatusIcons', 'DpsStrip', 'ShortCut'); T.solta(); await espera(60);
 	for (const i of NA_HUD) { i.prepare(); HudButtonDock.register({ icon: i, label: i.name.replace('Icon', '') }); if (!i.__active) i.append(); }
 	for (const i of ids) StatusIcons.update(i, 1, 9e5, 9e5);
 	await espera(500);

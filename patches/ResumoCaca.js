@@ -626,6 +626,8 @@ widget.onRemove = () => { clearInterval(timer); lift = null; rz = null; endDragW
 widget.onTrocaPersonagem = function () {
 	live = {}; liveAt = 0; det = null; detRev = -1; detAt = 0; hist = [null, null, null]; spark.length = 0;
 	errText = ''; errUntil = 0; readyAt = 0; subbed = false;
+	avisaEstado();
+	setTimeout(() => autoCaca.pergunta(), 1500);
 	draw(); drawReport();
 	if (visible()) { sub(); if (wantLists()) fetchDetail(true); }
 };
@@ -638,6 +640,7 @@ widget.serverEvent = function (text) {
 	const wasOn = !!live.on;
 	live = { ...live, ...data };
 	liveAt = Date.now();
+	avisaEstado();
 	if (live.x != null && live.t != null && (!spark.length || live.t - spark[spark.length - 1][0] >= 60)) spark.push([+live.t, +live.x]);
 	if (live.t != null && spark.length && live.t < spark[spark.length - 1][0]) spark.length = 0;   // zerou
 	if ('on' in data && !wasOn && data.on && prefs.auto && !prefs.open) { prefs.open = true; save(); }
@@ -815,6 +818,34 @@ function badgeState() {
 	if (live.cs != null) return +live.cs;
 	return live.s === 'morto' ? 3 : live.s === 'suspenso-manual' ? 2 : 1;
 }
+/**
+ * O Auto Caça do seu personagem, para quem mostra o estado fora daqui (o losango da barra de atalhos, #1760).
+ * `estado()`: 0 desligado, 1 ligado, 2 pausado (você no controle), 3 caído. `onMuda(fn)` avisa a cada mudança; `alterna()` liga ou desliga, e a falha
+ * aparece na tela; `pergunta()` busca o estado de quem acabou de entrar.
+ */
+const ouvintes = new Set();
+let ultimoEstado = -1;
+function avisaEstado() {
+	const e = badgeState();
+	if (e === ultimoEstado) return;
+	ultimoEstado = e;
+	for (const fn of ouvintes) fn(e);
+}
+export const autoCaca = {
+	estado: badgeState,
+	onMuda(fn) { ouvintes.add(fn); },
+	async alterna() {
+		try { await req(on() ? 'off' : 'on'); } catch (e) { screenToast({ title: 'Auto Caça', text: String(e?.message || 'Sem resposta do servidor.'), cls: 'warn' }); }
+	},
+	/** O servidor avisa cada mudança, mas não o estado de quando você entrou: pergunta uma vez por personagem. */
+	async pergunta() {
+		if (live.on !== undefined || !ask) return;
+		try {
+			const st = (await req('get'))?.st;
+			if (st && live.on === undefined) { live = { ...live, on: st.on, s: st.s }; avisaEstado(); draw(); }
+		} catch { /* sem resposta: o próximo mapa tenta de novo */ }
+	},
+};
 globalThis.__lifeBadge = (life, canvas, show) => {
 	if (!life || life.entity !== Session.Entity) return;
 	if (!show || !prefs.badge || !canvas?.parentNode) { if (badgeEl) badgeEl.style.display = 'none'; return; }

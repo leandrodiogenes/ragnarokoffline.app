@@ -9,7 +9,8 @@
  *   1. ponha o componente no SCALABLE do UIScale.js (o instalador dele) e em WIDGETS, com o nome que o jogador reconhece;
  *   2. toda conta que passa de pixels da tela para dentro do widget (clientX, getBoundingClientRect → width, colunas) divide por
  *      `component.scale`. O left/top do host é em pixels da tela e NÃO se divide;
- *   3. widget com clique direito próprio no fundo junta `...WidgetSize.entries('MeuWidget')` ao menu dele.
+ *   3. entradas próprias no menu do botão direito: `WidgetSize.extras.MeuWidget = () => [...]`;
+ *   4. widget com clique direito próprio no fundo junta `...WidgetSize.entries('MeuWidget')` ao menu dele.
  * Widget que já guarda o próprio tamanho (barra do Grupo): WidgetSize.adapt(nome, { get, set, off }).
  */
 import UIManager from 'UI/UIManager.js';
@@ -56,9 +57,12 @@ export function set(name, value) {
 /** Todos de volta a 100%, nesta tela. */
 export function resetAll() { for (const name of Object.keys(WIDGETS)) set(name, 100); }
 
+/** Entradas a mais no menu de um widget: `extras.MeuWidget = () => [...]`, antes das de tamanho (#1761). */
+export const extras = {};
 /** As entradas de tamanho para o menu do botão direito (PopupMenu). */
 export function entries(name) {
 	return [
+		...(extras[name]?.() || []),
 		{ label: 'Tamanho', disabled: !!off(name), hint: off(name), stepper: { ...SCALE, base: 100, suffix: '%', get: () => get(name), set: n => set(name, n) } },
 		{ label: 'Tamanho de todos os widgets…', icon: '▦', action: () => UIManager.getComponent('PosicoesWindow').open() },
 	];
@@ -75,5 +79,5 @@ document.addEventListener('contextmenu', e => {
 	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[name] }, ...entries(name)]);
 });
 
-const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries };
+const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, extras };
 export default WidgetSize;

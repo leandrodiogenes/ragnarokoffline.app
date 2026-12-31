@@ -355,6 +355,25 @@ const WindowPlace = {
 		refreshScales();
 		save();
 	},
+	/**
+	 * Copia o que é de tamanho destes widgets (`placeSize` e o tamanho em %) da tela de agora para as outras lembradas (#1759). A posição de cada
+	 * tela fica. Devolve quantas telas mudaram.
+	 */
+	shareSize(names) {
+		const key = state.on && state.porTela ? nearestScreen(state.telas, ...screen) : null, from = key && state.telas[key];
+		if (!from) return 0;
+		const others = Object.entries(state.telas).filter(([k]) => k !== key);
+		for (const name of names) {
+			const size = from.tamanhos[name], scale = from.escalas[name];
+			for (const [, t] of others) {
+				if (size) t.tamanhos[name] = structuredClone(size);
+				if (scale) t.escalas[name] = scale; else delete t.escalas[name];
+			}
+			if (scale) state.escalas[name] = scale; else delete state.escalas[name];
+		}
+		save();
+		return others.length;
+	},
 	/** Esquece uma tela lembrada (a âncora geral fica). */
 	forget(key) { delete state.telas[key]; refreshScales(); save(); },
 	/**

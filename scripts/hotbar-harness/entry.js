@@ -1,0 +1,252 @@
+import Configs from 'Core/Configs.js';
+import PACKETVER from 'Network/PacketVerManager.js';
+import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
+import SkillInfo from 'DB/Skills/SkillInfo.js';
+import StatusTable from 'DB/Status/StatusInfo.js';
+import Mouse from 'Controls/MouseEventHandler.js';
+import BattleMode from 'Controls/BattleMode.js';
+import Session from 'Engine/SessionStorage.js';
+import Renderer from 'Renderer/Renderer.js';
+import MapRenderer from 'Renderer/MapRenderer.js';
+import UIManager from 'UI/UIManager.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WindowPlace from 'UI/WindowPlace.js';
+import WidgetSize from 'UI/WidgetSize.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
+import Resumo, { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
+import ShortCut from 'UI/Components/ShortCut/ShortCut.js';
+import HotBar from 'UI/Components/ShortCut/HotBar.js';
+import * as M from 'UI/Components/ShortCut/HotBarMath.js';
+import Config from 'UI/Components/ShortCut/HotBarConfig.js';
+import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
+import BuffBar from 'UI/Components/StatusIcons/BuffBar.js';
+import Mesa, { SLOT } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
+import ICONES from '../widgets-harness/icones.json';
+
+Configs.set?.('packetver', 20221005);
+PACKETVER.value = 20221005;
+const espera = ms => new Promise(ok => setTimeout(ok, ms)), ids = Object.keys(ICONES).map(Number), D = window.HOTBAR;
+const info = DB.getItemInfo.bind(DB);
+DB.getItemInfo = id => (ICONES[id] ? { slotCount: 0, identifiedDisplayName: `Item ${id}`, unidentifiedDisplayName: `Item ${id}`, identifiedResourceName: `x${id}`, unidentifiedResourceName: `x${id}` } : info(id));
+Client.loadFile = (nome, ok, nao) => {
+	const id = /item\/x(\d+)\.bmp$/.exec(nome)?.[1], sk = /item\/([A-Za-z_]+)\.bmp$/.exec(nome)?.[1];
+	if (ICONES[id]) ok?.(ICONES[id]); else if (sk) ok?.(`../../../docs/habilidades/icons/${sk.toLowerCase()}.png`); else if (/item\/x?\d*/.test(nome)) ok?.(D.seat[4].img); else nao?.('sem arquivo');
+	return null;
+};
+Session.AID = 2000000; Session.GID = 150001;
+Session.Entity = { job: 4257, _job: 4257, clevel: 260, sex: 1, weight: 100, max_weight: 9999, GID: 150001, position: [100, 100, 0], life: { ap: 140, ap_max: 200 } };
+MapRenderer.currentMap = 'bl_depth2.gat';
+const tela = () => { Renderer.width = Mouse.screen.width = innerWidth; Renderer.height = Mouse.screen.height = innerHeight; };
+tela();
+addEventListener('resize', () => { tela(); UIManager.fixResizeOverflow(innerWidth, innerHeight); });
+const real = UIManager.getComponent.bind(UIManager);
+UIManager.getComponent = n => { try { return real(n); } catch { return null; } };
+UiTheme.apply?.();
+Inventory.selectUIVersion?.();
+const ui = Inventory.getUI();
+ui.prepare?.();
+ui.list.length = 0;
+ids.forEach((id, i) => ui.list.push({ index: i + 2, ITID: id, count: [1, 25, 897, 5][i % 4], IsIdentified: 1, type: 2 }));
+const T = window.T = { usados: [], pacotes: [], pedidos: [], erros: [], M, HotBar, ShortCut, StatusIcons, BuffBar, WindowPlace, WidgetSize, PopupMenu, Config, UiTheme, Mesa, BattleMode, autoCaca, UIManager, espera, Session };
+addEventListener('error', e => T.erros.push(`${e.message} ${String(e.error?.stack).split('\n').slice(1, 5).join(' <')}`));
+addEventListener('unhandledrejection', e => T.erros.push(String(e.reason?.stack || e.reason)));
+Inventory.useItem = ui.useItem = it => T.usados.push(`item ${it.ITID}`);
+ShortCut.useSkill = (id, lv) => T.usados.push(`skill ${id} ${lv}`);
+ShortCut.getSkillById = id => ({ SKID: id, level: 10 });
+ShortCut.onChange = (...a) => T.pacotes.push(a);
+const servidor = async (cmd, linha) => {
+	T.pedidos.push(`${cmd} ${linha}`);
+	await espera(5);
+	if (cmd === 'botui' && linha === 'get') return 'ok|{"st":{"on":0,"s":"desligado"}}';
+	if (cmd === 'botui' && /^o(n|ff)$/.test(linha)) { T.bot({ on: linha === 'on' ? 1 : 0, s: linha === 'on' ? 'atacando' : 'desligado', cs: linha === 'on' ? 1 : 0 }); return 'ok|'; }
+	return 'err|página de teste';
+};
+T.bot = d => Resumo.serverEvent(JSON.stringify(d));
+Resumo.setTransport(servidor); StatusIcons.setTransport(servidor);
+
+// ---------------------------------------------------------------- atalhos: 38 da primeira aba e 38 da segunda, como o servidor manda
+const S = id => ({ isSkill: 1, ID: id, count: 5 }), I = id => ({ isSkill: 0, ID: id, count: 0 }), N = () => ({ isSkill: 0, ID: 0, count: 0 });
+T.aba = () => { const a = Array.from({ length: 38 }, N); [I(ids[0]), I(ids[1]), S(5326), I(ids[2]), I(ids[3]), I(ids[4]), 0, 0, S(5330), S(5334), S(2233), S(5330), S(5002), S(46), S(45), 0, I(ids[5])].forEach((x, i) => { if (x) a[i] = x; }); for (let i = 18; i < 30; i++) a[i] = I(ids[6 + i % 12]); return a; };
+T.aba1 = () => { const a = Array.from({ length: 38 }, N); a[3] = S(5332); a[4] = S(380); a[0] = I(ids[7]); a[12] = S(5329); return a; };
+T.recebe = () => { ShortCut.setList(T.aba()); ShortCut.setExtra(T.aba1()); };
+T.monta = () => { for (const c of [StatusIcons, ShortCut]) { c.prepare(); if (!c.__active) c.append(); } if (!Config.__loaded) Config.prepare(); T.recebe(); };
+T.teleporte = () => { ShortCut.remove(); StatusIcons.remove(); T.monta(); };
+const comIcone = Object.keys(StatusTable).map(Number).filter(i => StatusTable[i]?.icon && (i < 22900 || i > 22917));
+D.buff.forEach((b, i) => { StatusTable[comIcone[i]].icon = b.img; });
+for (let i = D.buff.length; i < 60; i++) StatusTable[comIcone[i]].icon = D.buff[i % D.buff.length].img;
+T.buffIds = comIcone.slice(0, 60);
+T.buffs = n => { T.buffIds.forEach((id, i) => { const tem = !!StatusIcons.look(id); if (i < n && !tem) StatusIcons.update(id, 1, [58, 29, 18, 9, 4, .9, .5][i % 7] * 60000, 3600000); if (i >= n && tem) StatusIcons.update(id, 0, 0); }); };
+Mesa.read(Object.keys(SLOT).slice(0, 2).map(id => `${SLOT[id]}:${id}:${47 * 60000}:3600000`).join(','));
+Renderer.tick = Date.now();
+T.monta();
+T.buffs(10);
+
+// ---------------------------------------------------------------- mouse de mentira (os eventos que o jogo escuta)
+const alvoEm = (x, y) => { let n = document.elementFromPoint(x, y); while (n?.shadowRoot) { const d = n.shadowRoot.elementFromPoint(x, y); if (!d || d === n) break; n = d; } return n; };
+const manda = (n, tipo, x, y, mais = {}) => { Mouse.screen.x = x; Mouse.screen.y = y; const C = tipo.startsWith('pointer') ? PointerEvent : MouseEvent; const e = new C(tipo, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, ...mais }); if (!mais.button) Object.defineProperty(e, 'which', { value: 1 }); return n.dispatchEvent(e); };
+const quadro = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+T.arrasta = async (n, x0, y0, x1, y1) => {
+	manda(n, 'pointerdown', x0, y0); manda(n, 'mousedown', x0, y0); await quadro();
+	for (let i = 1; i <= 6; i++) { const x = x0 + (x1 - x0) * i / 6, y = y0 + (y1 - y0) * i / 6, m = alvoEm(x, y) || document.body; manda(m, 'pointermove', x, y); manda(m, 'mousemove', x, y); await quadro(); }
+	const f = alvoEm(x1, y1) || document.body;
+	manda(f, 'pointerup', x1, y1); manda(f, 'mouseup', x1, y1); await espera(60);
+};
+T.alvoEm = alvoEm;
+const vai = async (w, h) => { for (const [k, v] of [['innerWidth', w], ['innerHeight', h]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true }); tela(); UIManager.fixResizeOverflow(w, h); StatusIcons.onResize?.(); await espera(15); };
+T.vai = vai;
+const hb = s => ShortCut.getRoot().querySelector(s), hbs = s => [...ShortCut.getRoot().querySelectorAll(s)].filter(n => !n.hidden && n.getClientRects().length), rc = n => n.getBoundingClientRect();
+const icones = () => [...StatusIcons.getRoot().querySelectorAll('.state, .bb-seat')].filter(n => n.getClientRects().length), slot = i => hb(`.container[data-index="${i}"]`);
+const cruza = (a, b, e = 1) => a.left < b.right - e && b.left < a.right - e && a.top < b.bottom - e && b.top < a.bottom - e, perto = (a, b, d = 1.6) => Math.abs(a - b) <= d;
+const noPe = async () => { const h = ShortCut._host, r = rc(h); h.style.left = `${(innerWidth - r.width) / 2}px`; h.style.top = `${innerHeight - r.height}px`; WindowPlace.dragStop(ShortCut, true, innerWidth, innerHeight); await espera(20); };
+const mao = async (sel, x, y) => { const n = typeof sel === 'string' ? hb(sel) : sel, r = rc(n); await T.arrasta(n, r.left + r.width / 2, r.top + r.height / 2, r.left + r.width / 2 + x, r.top + r.height / 2 + y); };
+
+/** Tudo da barra de atalhos e da barra de buffs. Devolve as falhas. */
+T.testa = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0;
+	const W0 = innerWidth, H0 = innerHeight, P = HotBar;
+	T.bot({ on: 0, s: 'desligado', cs: 0 });
+	P.padrao(); await noPe();
+
+	// 1. lugar de tudo, em várias formas, tamanhos e telas: nada se cobre e nada sai da tela
+	T.buffs(22);
+	for (const [w, h] of [[1280, 720], [2560, 1369], [5120, 1392]]) {
+		await vai(w, h); await noPe();
+		for (const tam of [100, 150]) for (const rows of [1, 2, 4]) for (const meio of ['auto', 'ap', 'nada']) for (const cresce of ['up', 'down']) for (const lugar of ['cima', 'solta', 'lado']) {
+			if (lugar === 'lado' && w < W0) continue;   // na lateral a barra usa a janela de verdade, maior que a simulada
+			WidgetSize.set('ShortCut', tam);
+			P.configura({ rows, meio, cresce, cols: 12 }, { lugar, ini: 'meio', com: rows === 4 ? 'linha' : 'junto', a: { h: 'C', dx: 0, v: 'T', dy: 90 } });
+			await espera(2);
+			const nome = `${w} ${tam}% ${rows}l ${meio} ${cresce} ${lugar}`, a = hbs('.container:not([data-index="50"])').map(rc), b = icones().map(rc);
+			ck(`${nome}: dentro da tela`, [...a, ...b].every(r => r.left >= -1 && r.top >= -1 && r.right <= w + 1 && r.bottom <= h + 1), [...a, ...b].filter(r => !(r.left >= -1 && r.top >= -1 && r.right <= w + 1 && r.bottom <= h + 1)).slice(0, 2));
+			const tudo = lugar === 'cima' ? [...a, ...b] : b;
+			let bate = null;
+			for (let i = 0; i < tudo.length && !bate; i++) for (let j = i + 1; j < tudo.length; j++) if (cruza(tudo[i], tudo[j])) { bate = [i, j, tudo[i], tudo[j]]; break; }
+			ck(`${nome}: nada se cobre`, !bate, bate);
+			ck(`${nome}: ${rows * 12} espaços`, a.length === rows * 12, a.length);
+			const m = meio === 'nada' ? null : rc(hb(meio === 'auto' ? '.ac.meio' : '.ap-moldura')), c = m && (m.left + m.right) / 2;
+			ck(`${nome}: losango no centro`, !m || perto(c, w / 2, 2), [c, w / 2]);
+		}
+		WidgetSize.set('ShortCut', 100);
+	}
+	await vai(W0, H0); P.padrao(); await noPe();
+
+	// 2. presa no pé da tela, a linha principal não anda quando entram linhas para cima
+	P.configura({ rows: 2 }); await espera(30);
+	const y2 = rc(slot(9)).top;
+	for (const rows of [3, 4, 2]) { P.configura({ rows }); await espera(30); ck(`${rows} linhas: a principal fica parada`, perto(rc(slot(9)).top, y2), [y2, rc(slot(9)).top]); }
+	const x9 = rc(slot(9)).left; P.configura({ tecla: 'canto', enf: 'asas' }); ck('mesma coluna no mesmo lugar', perto(rc(slot(9)).left, x9), x9);
+
+	// 3. atalhos: o que há em cada espaço não muda com as colunas; as colunas a mais vêm da segunda aba
+	const tem = i => slot(i).getAttribute('data-tip-skill') || slot(i).querySelector('[data-tip-item]')?.dataset.tipItem || '';
+	const antes = [...Array(36).keys(), 38, 41, 42, 50].map(tem);
+	P.configura({ cols: 5 }); P.configura({ cols: 12 });
+	ck('mudar as colunas não mexe nos atalhos', antes.join() === [...Array(36).keys(), 38, 41, 42, 50].map(tem).join(), antes);
+	ck('segunda aba nos espaços a mais', tem(41) === '5332' && tem(42) === '380' && tem(50) === '5329' && !!tem(38), [tem(38), tem(41), tem(42), tem(50)]);
+	T.usados.length = 0;
+	const f1 = !!slot(0).querySelector('.icon');
+	BattleMode.process(48); BattleMode.process(189); BattleMode.process(49); ShortCut.onShortCut({ cmd: 'EXECUTE50' });
+	ck('teclas 0, - e 1, e o do losango', f1 && T.usados.join() === 'skill 5332 5,skill 380 5,skill 5334 5,skill 5329 5', T.usados);
+	ck('rótulos das teclas', slot(9).dataset.k === '1' && slot(41).dataset.k === '0' && slot(0).dataset.k === 'F1', [slot(9).dataset.k, slot(41).dataset.k, slot(0).dataset.k]);
+
+	// 4. soltar: a cópia da mesma barra sai, a de outra fica; e o pacote leva o espaço certo
+	const solta = (i, data) => { const dt = new DataTransfer(); dt.setData('Text', JSON.stringify(data)); slot(i).dispatchEvent(new DragEvent('drop', { bubbles: true, composed: true, cancelable: true, dataTransfer: dt })); };
+	T.pacotes.length = 0;
+	solta(43, { type: 'skill', from: 'SkillList', data: { SKID: 5334, level: 5 } }); await espera(30);
+	ck('soltar na coluna 12 tira a cópia da coluna 1', !slot(9).querySelector('.icon') && tem(43) === '5334' && T.pacotes.map(p => p[0]).join() === '9,43', T.pacotes);
+	ck('espaço vazio sem dica da skill que saiu', !slot(9).hasAttribute('data-tip-skill'), '');
+	ShortCut.removeAt(43); T.recebe();
+
+	// 5. um clique ou dois, travada e destravada
+	T.usados.length = 0;
+	const clique = n => { n.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true })); }, dois = n => n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true, cancelable: true }));
+	clique(slot(10).querySelector('.icon')); const um0 = T.usados.length; dois(slot(10).querySelector('.icon'));
+	ck('dois cliques, como sempre', um0 === 0 && T.usados.length === 1, T.usados);
+	P.configura({ clique: true }); clique(slot(10).querySelector('.icon')); dois(slot(10).querySelector('.icon')); ck('com um clique, usa uma vez só', T.usados.length === 2, T.usados);
+	P.configura({ clique: false });
+	const h0 = rc(ShortCut._host), arrastaIcone = () => { const e = new DragEvent('dragstart', { bubbles: true, composed: true, cancelable: true, dataTransfer: new DataTransfer() }); slot(10).querySelector('.icon').dispatchEvent(e); slot(10).querySelector('.icon').dispatchEvent(new DragEvent('dragend', { bubbles: true, composed: true })); return e.defaultPrevented; };
+	await mao(slot(17), -80, -120);
+	ck('travada: a barra não anda', perto(rc(ShortCut._host).left, h0.left) && perto(rc(ShortCut._host).top, h0.top), rc(ShortCut._host));
+	ck('travada: o ícone não sai', arrastaIcone(), '');
+	clique(hb('.trava')); ck('o cadeado destrava', P.config().trava === false, '');
+	ck('destravada: o ícone sai', !arrastaIcone(), '');
+	await mao(slot(17), -80, -120);
+	const h1 = rc(ShortCut._host);
+	ck('destravada: a barra anda', perto(h1.left, h0.left - 80, 11) && perto(h1.top, h0.top - 120, 11), [h0, h1]);
+	const b1 = icones().map(rc), topo = Math.max(...b1.map(r => r.bottom));
+	ck('os buffs vão junto', topo <= h1.top + 6 && topo > h1.top - 40, [topo, h1.top]);
+	await espera(200); T.teleporte(); await espera(60);
+	ck('teleporte: no mesmo lugar', perto(rc(ShortCut._host).left, h1.left) && perto(rc(ShortCut._host).top, h1.top), [h1, rc(ShortCut._host)]);
+	ck('teleporte: as linhas do jogo', ShortCut.getSize() === P.config().rows && JSON.parse(localStorage.getItem('ShortCut')).size === P.config().rows, localStorage.getItem('ShortCut'));
+	P.configura({ trava: true });
+	// na metade de cima da tela, os buffs vão para baixo dela
+	ShortCut._host.style.top = '20px'; await espera(20);
+	ck('barra no alto: buffs embaixo', Math.min(...icones().map(n => rc(n).top)) >= rc(ShortCut._host).bottom - 1, '');
+	await noPe();
+
+	// 6. F12 esconde e traz de volta; escondida não pega o mouse
+	const cheio = [2, 3, 4, 0, 1, 2]; P.configura({ rows: 2 });
+	for (const r of cheio.slice(1)) { ShortCut.onShortCut({ cmd: 'EXTEND' }); ck(`F12: ${r} linhas`, P.config().rows === r && ShortCut.getSize() === r, P.config().rows); if (!r) { await espera(10); const q = rc(ShortCut._host); ck('escondida: o clique é do jogo', !alvoEm(q.left + q.width / 2, q.top + q.height / 2)?.closest?.('#ShortCut'), ''); } }
+
+	// 7. Auto Caça: estado, clique e os dois lugares
+	const ac = () => hbs('[data-ac]')[0];
+	for (const [cs, e, t] of [[1, 'on', 'AUTO'], [2, 'pausa', 'PAUSA'], [3, 'caido', 'CAÍDO'], [0, 'off', 'OFF']]) { T.bot({ on: cs ? 1 : 0, s: 'atacando', cs }); ck(`Auto Caça ${e}`, ac().dataset.e === e && ac().querySelector('.tx').textContent === t && hb('#ShortCut').dataset.auto === e, ac().dataset.e); }
+	const q = rc(hb('.ac.meio')), alvo = alvoEm(q.left + q.width / 2, q.top + q.height * .3);
+	T.pedidos.length = 0; clique(alvo); await espera(30); ck('clique no losango liga', T.pedidos.includes('botui on') && ac().dataset.e === 'on', T.pedidos); clique(alvo); await espera(30); ck('e desliga', ac().dataset.e === 'off', T.pedidos);
+	ck('o canto do quadrado do losango é do espaço vizinho', alvoEm(rc(slot(14)).right - 1, rc(slot(14)).bottom - 2)?.closest('.container')?.dataset.index === '14', alvoEm(rc(slot(14)).right - 1, rc(slot(14)).bottom - 2)?.className);
+	P.configura({ meio: 'nada' }); ck('sem losango, o botão vai para o lado', hbs('[data-ac]').length === 1 && ac().matches('.d'), hbs('[data-ac]').length);
+	P.configura({ meio: 'ap' }); await espera(30); ck('atalho com AP', slot(50).getClientRects().length === 1 && hb('.ap-moldura').style.getPropertyValue('--ap') === '70', hb('.ap-moldura').style.cssText); P.configura({ meio: 'auto' });
+
+	// 8. recarga: número só nas longas
+	ShortCut.setSkillDelay(5330, 9000); ShortCut.setSkillDelay(2233, 400); await espera(80);
+	const capa = i => slot(i).querySelector('.cooldown-overlay');
+	ck('recarga longa mostra os segundos', capa(11)?.dataset.t === '9', capa(11)?.dataset.t); ck('a curta só escurece', !!capa(10) && !capa(10).dataset.t, capa(10)?.dataset.t);
+	ShortCut.setSkillDelay(5330, 0); ck('recarga zerada some', !capa(11), '');
+
+	// 9. buffs: novo na ponta sem mexer nos outros; quem sai mexe em um só
+	for (const ini of ['meio', 'inicio', 'fim']) {
+		P.configura({}, { lugar: 'cima', ini, com: 'junto', por: 20 }); T.buffs(7); await espera(40);
+		const onde = () => new Map([...StatusIcons.getRoot().querySelectorAll('.state')].map(n => [n.dataset.icon, `${Math.round(rc(n).left)},${Math.round(rc(n).top)}`])), a = onde();
+		StatusIcons.update(T.buffIds[7], 1, 6e5, 6e5); await espera(60);
+		const b = onde(); ck(`${ini}: buff novo não mexe nos outros`, b.size === 8 && [...a].every(([k, v]) => b.get(k) === v), [[...a], [...b]]);
+		StatusIcons.update(T.buffIds[2], 0, 0); await espera(30);
+		const d = onde(), andou = [...d].filter(([k, v]) => b.get(k) !== v).length; ck(`${ini}: um que acaba mexe em um só`, d.size === 7 && andou === 1, andou);
+		StatusIcons.update(T.buffIds[2], 1, 6e5, 6e5); T.buffs(7); await espera(30);
+	}
+	ck('tempo embaixo', [...StatusIcons.getRoot().querySelectorAll('.bb-tm')].filter(n => /^\d+[ms]$/.test(n.textContent)).length >= 7, '');
+	// solta: arrasta por um ícone e volta no mesmo ponto; travada não
+	P.configura({ trava: false }, { lugar: 'solta', dir: 'v', por: 8, ini: 'inicio', novas: 'up', a: { h: 'C', dx: 100, v: 'T', dy: 100 } }); T.buffs(12); await espera(40);
+	const s0 = icones().map(rc)[0]; await mao(icones()[0], -200, 60); const s1 = icones().map(rc)[0];
+	ck('solta: segue o mouse', perto(s1.left, s0.left - 200, 3) && perto(s1.top, s0.top + 60, 3), [s0, s1]);
+	T.teleporte(); await espera(60); ck('solta: teleporte não anda', perto(icones().map(rc)[0].left, s1.left, 3), [s1, icones().map(rc)[0]]);
+	P.configura({ trava: true }); await mao(icones()[0], 150, 0); ck('solta e travada: parada', perto(icones().map(rc)[0].left, s1.left, 3), icones().map(rc)[0]);
+	// lateral: igual a antes desta tarefa
+	P.configura({}, { lugar: 'lado' }); await espera(30);
+	const l = [...StatusIcons.getRoot().querySelectorAll('.state')].map(rc), k = StatusIcons.scale, bs = rc(StatusIcons.getRoot().querySelector('.bb-seat'));
+	ck('lateral: canto de sempre', perto(bs.right, W0 - 20) && perto(bs.top, 166) && l.length === 12 && perto(l[0].right, W0 - 20) && perto(l[0].top, 166 + (6 * 36 + 10) * k) && perto(l[1].top - l[0].top, 36 * k), [bs, l[0], l[1]]);
+	P.padrao();
+
+	// 10. cada tela com a sua
+	await vai(1902, 991); P.configura({ cols: 8, rows: 3 }, { lugar: 'solta' }); const pequena = JSON.stringify(P.config());
+	await vai(W0, H0); ck('a outra tela não mudou', P.config().cols === 12 && P.config().b.lugar === 'cima', P.config());
+	await vai(1902, 991); ck('a pequena volta com a dela', JSON.stringify(P.config()) === pequena, P.config());
+	await vai(W0, H0); P.poeIgual(true); P.configura({ cols: 9 }); await vai(1902, 991); ck('igual em todas', P.config().cols === 9 && P.config().b.lugar === 'cima', P.config()); P.poeIgual(false); await vai(W0, H0);
+	// tela guardada antes desta barra: só tinha as linhas
+	WindowPlace.state.telas['3000x1000'] = { usada: 1, janelas: {}, tamanhos: { ShortCut: { rows: 3 } }, escalas: { StatusIcons: 140 } };
+	await vai(3000, 1000); await espera(30); ck('tela antiga: linhas ficam e o resto entra', P.config().rows === 3 && P.config().b.t.lado === 140 && WidgetSize.get('StatusIcons') === 85 && !!WindowPlace.state.telas['3000x1000'].tamanhos.ShortCut.b, [P.config(), WidgetSize.get('StatusIcons')]);
+	P.configura({}, { lugar: 'lado' }); ck('de volta à lateral, o tamanho de antes', WidgetSize.get('StatusIcons') === 140, WidgetSize.get('StatusIcons')); P.configura({}, { lugar: 'cima' }); ck('e na barra, o dela', WidgetSize.get('StatusIcons') === 85, '');
+	P.padrao(); ck('voltar ao padrão guarda o tamanho da lateral', P.config().b.t.lado === 140, P.config().b.t);
+	await vai(W0, H0); P.padrao(); await noPe();
+
+	// 11. a janela: nada anda ao mudar as opções, e cada controle muda a barra
+	Config.open(); await espera(60);
+	const linhas = () => JSON.stringify([...Config.getRoot().querySelectorAll('.ui-row, .ui-switch, .ui-card')].map(n => { const r = rc(n); return [r.left, r.top, r.width, r.height].map(Math.round); })), j0 = linhas(), bt = (k2, v) => Config.getRoot().querySelector(`[data-k="${k2}"][data-v="${v}"]`);
+	for (const [k2, v] of [['rows', 3], ['meio', 'nada'], ['tecla', 'baixo'], ['enf', 'nada'], ['cor', 'tema'], ['cresce', 'down'], ['linha', 'f'], ['b.lugar', 'solta'], ['b.dir', 'v'], ['b.novas', 'down'], ['b.com', 'off'], ['b.ini', 'fim'], ['b.lugar', 'lado']]) { bt(k2, v).click(); const c = P.config(), agora = k2.startsWith('b.') ? c.b[k2.slice(2)] : c[k2]; ck(`janela: ${k2} = ${v}`, String(agora) === String(v) && bt(k2, v).classList.contains('on') && linhas() === j0, agora); }
+	Config.getRoot().querySelector('[data-m="seu"]').click(); ck('modelo Seu ajuste', P.config().rows === 1 && P.config().meio === 'auto', P.config());
+	Config.getRoot().querySelector('[data-a="padrao"]').click(); ck('voltar ao padrão', JSON.stringify(P.config()) === JSON.stringify(M.limpa({ ...M.PADRAO, b: { ...M.PADRAO.b, t: P.config().b.t } })), P.config());
+	Config.close(); T.buffs(10);
+	return [...falhas, ...T.erros];
+};
+document.title = 'pronto';

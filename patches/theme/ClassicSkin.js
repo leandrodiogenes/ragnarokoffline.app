@@ -9,14 +9,13 @@
  * - registra qual arquivo cada imagem do jogo é (watchClient): o elemento ganha data-cs-bm="nome_do_bmp", e o CSS sabe
  *   o estado que o jogo só mostrava pelo bitmap (caixinha marcada, barra vermelha, aba ativa);
  * - observa a janela: o que o jogo acrescenta ou muda depois (lista, texto do NPC) passa pela mesma passada;
- * - DECOR: o pouco que o CSS não faz sozinho (nome do NPC no título, tecla de cada atalho, número com ponto).
+ * - DECOR: o pouco que o CSS não faz sozinho (nome do NPC no título, número com ponto).
  * A opção "Janelas clássicas: Originais do jogo" só tira o data-classic do host: as marcas ficam e não valem.
  *
  * Não importa janela nenhuma. Guia: UI-PADROES.md → "Janelas clássicas do jogo no tema".
  */
 import BASE from './ClassicSkin.css?raw';
 import BASIC from './classic/BasicInfo.css?raw';
-import SHORTCUT from './classic/ShortCut.css?raw';
 import NPC from './classic/Npc.css?raw';
 import SKILL from './classic/SkillList.css?raw';
 import PARTY from './classic/PartyFriends.css?raw';
@@ -38,7 +37,6 @@ const BASIC_V4 = BASIC.replaceAll('#BasicInfoV5', '#BasicInfoV4').replaceAll('.b
 /** CSS sob medida por janela (nome do componente). */
 const EXTRA = {
 	BasicInfoV5: BASIC, BasicInfoV4: BASIC_V4,
-	ShortCut: SHORTCUT,
 	NpcBox: NPC, NpcMenu: NPC, InputBox: NPC, WinPopup: NPC, WinPrompt: NPC, WinMSG: NPC, WinError: NPC, Error: NPC,
 	SkillListV2: SKILL, SkillListHOM: SKILL, SkillListMER: SKILL,
 	PartyFriendsV1: PARTY,
@@ -49,13 +47,14 @@ const EXTRA = {
 };
 
 /** Clássicas sem .titlebar que também ganham a pele. */
-const INCLUDE = new Set(['BasicInfoV5', 'BasicInfoV4', 'ShortCut', 'NpcBox', 'NpcMenu', 'InputBox', 'WinPopup', 'WinPrompt', 'WinMSG', 'WinError',
+const INCLUDE = new Set(['BasicInfoV5', 'BasicInfoV4', 'NpcBox', 'NpcMenu', 'InputBox', 'WinPopup', 'WinPrompt', 'WinMSG', 'WinError',
 	'Error', 'Quest', 'QuestHelper', 'PartyFriendsV1', 'FPS']);
 
 /** Têm tema próprio (família C, chat) ou são do app/fora do escopo. */
 const EXCLUDE = new Set(['InventoryV3', 'EquipmentV4', 'StorageV3', 'Storage', 'ChatBox', 'ChatBoxSettings', 'Stylist',
 	'CompanionPanel', 'CashShop', 'CharSelectV4', 'CharCreate', 'WinLogin', 'Intro', 'MiniMapV2', 'MobileUI', 'JoystickUI',
-	'QuestWindow', 'Announce', 'MapName', 'EntitySignboard', 'EntityRoom', 'CardIllustration', 'Roulette', 'StatusIcons']);
+	'QuestWindow', 'Announce', 'MapName', 'EntitySignboard', 'EntityRoom', 'CardIllustration', 'Roulette', 'StatusIcons',
+	'ShortCut']);   // a barra de atalhos é a do HotBar.js (#1759)
 
 /** Bitmap de botão com texto desenhado → [rótulo, principal]. Chave = nome do arquivo sem pasta e sem extensão. */
 const LABELS = {
@@ -338,35 +337,6 @@ function npcDecor(c) {
 	else if (!first) root.removeAttribute('data-cs-title');
 }
 
-/** Tecla de cada atalho (preferência do próprio jogo) no canto do slot. */
-let keysCache = { raw: null, map: null };
-const KEYNAME = code => (code >= 112 && code <= 123) ? 'F' + (code - 111) : (code >= 48 && code <= 57) || (code >= 65 && code <= 90)
-	? String.fromCharCode(code) : ({ 32: 'Esp', 192: '\'', 189: '-', 187: '=', 186: 'Ç', 188: ',', 190: '.', 191: ';' }[code] || '');
-function shortcutKeys() {
-	let raw = null;
-	try { raw = localStorage.getItem('ShortCutControls'); } catch { /* sem localStorage */ }
-	if (raw === keysCache.raw) return keysCache.map;
-	const map = {};
-	try {
-		for (const v of Object.values(JSON.parse(raw || '{}').ShortCuts || {})) {
-			const m = /^EXECUTE(\d+)$/.exec(v?.cmd || '');
-			const k = v && (v.cust || v.init);
-			if (!m || v.component !== 'ShortCut' || !k || !k.key) continue;
-			const name = KEYNAME(k.key);
-			if (name) map[m[1]] = (k.ctrl ? 'C+' : '') + (k.alt ? 'A+' : '') + (k.shift ? 'S+' : '') + name;
-		}
-	} catch { /* preferência estranha: sem teclas */ }
-	keysCache = { raw, map };
-	return map;
-}
-function shortcutDecor(c) {
-	const map = shortcutKeys();
-	c.querySelectorAll('.container[data-index]').forEach(el => {
-		const k = map[el.dataset.index] || '';
-		if (k) setAttr(el, 'data-cs-key', k); else el.removeAttribute('data-cs-key');
-	});
-}
-
 /** Quests: a aba ligada é a da lista que está à mostra (o jogo só trocava o bitmap da coluna). */
 function questDecor(c) {
 	c.querySelectorAll('.quest-menu-item[id]').forEach(li => {
@@ -408,7 +378,6 @@ const DECOR = {
 	BasicInfoV5: basicDecor,
 	BasicInfoV4: basicDecor,
 	NpcBox: npcDecor,
-	ShortCut: shortcutDecor,
 	Quest: questDecor,
 };
 

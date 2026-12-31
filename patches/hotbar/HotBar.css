@@ -1,0 +1,94 @@
+/* Barra de atalhos (HotBar.js). Fica sobre o jogo: sempre no tema escuro (data-ui-theme no host). Os tamanhos são os do HotBarMath.js.
+ * --g: cor da moldura; --ec: cor do estado do Auto Caça. O host não pega o mouse: entre as peças o clique é do jogo. */
+:host { position: absolute; overflow: visible; pointer-events: none; }
+#ShortCut { --g: var(--ui-gold); --gd: color-mix(in srgb, var(--g) 55%, black); --tinta: color-mix(in srgb, var(--ui-tx) 88%, var(--ui-gold)); --serif: "Palatino Linotype", "Book Antiqua", Georgia, serif; position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
+#ShortCut.tema { --g: var(--ui-ac); }
+#ShortCut.fechada { visibility: hidden; }
+#ShortCut > * { position: absolute; pointer-events: auto; }
+#ShortCut [hidden] { display: none !important; }
+#ShortCut .arte, #ShortCut .ap-moldura { left: 0; top: 0; pointer-events: none; }
+#ShortCut .arte svg { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+#ShortCut.solta .fundo { cursor: move; }
+
+/* espaço */
+#ShortCut .container { box-sizing: border-box; width: 34px; height: 34px; border: 1px solid color-mix(in srgb, var(--g) 46%, transparent); background: linear-gradient(color-mix(in srgb, var(--ui-bg) 80%, transparent), color-mix(in srgb, var(--ui-panel) 90%, transparent)); box-shadow: 0 0 0 1px rgba(0, 0, 0, .62), 0 2px 5px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(0, 0, 0, .55); cursor: pointer; }
+#ShortCut .container:hover { border-color: var(--g); box-shadow: 0 0 0 1px rgba(0, 0, 0, .62), 0 0 9px color-mix(in srgb, var(--g) 45%, transparent); }
+#ShortCut .container:empty::before { content: ""; position: absolute; inset: 7px; background: color-mix(in srgb, var(--g) 70%, transparent); opacity: .55; clip-path: polygon(50% 4%, 55.5% 44.500%, 96% 50%, 55.5% 55.500%, 50% 96%, 44.5% 55.500%, 4% 50%, 44.5% 44.500%); }
+#ShortCut.solta .container:not([data-index="50"]) { border-style: dashed; border-color: var(--g); }
+#ShortCut .icon { position: absolute; inset: 0; overflow: hidden; }
+#ShortCut .icon::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10), inset 0 -8px 9px -5px rgba(0, 0, 0, .55); pointer-events: none; }
+#ShortCut .icon .img { display: none; }
+#ShortCut .icon .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+#ShortCut .icon.item .art { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); filter: drop-shadow(0 1px 1px black); }
+#ShortCut .icon.hide { opacity: .25; }
+#ShortCut .icon:active .art { transform: scale(.93); }
+#ShortCut .icon .amount { position: absolute; right: 2px; bottom: 1px; z-index: 2; font: 700 10.5px/1 var(--ui-font); color: white; text-shadow: 0 0 2px black, 0 0 2px black, 0 1px 2px black; font-variant-numeric: tabular-nums; }
+#ShortCut .cooldown-overlay { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; pointer-events: none; }
+#ShortCut .cooldown-overlay::after { content: attr(data-t); font: 700 14px/1 var(--serif); color: white; text-shadow: 0 0 3px black, 0 1px 2px black, 0 0 5px black; font-variant-numeric: tabular-nums lining-nums; }
+#ShortCut .container.pronto { animation: hb-pronto .5s ease-out; }
+@keyframes hb-pronto { 0% { box-shadow: 0 0 0 1px var(--g), 0 0 18px 3px var(--g); } }
+
+/* tecla */
+#ShortCut .container[data-k]::after { content: attr(data-k); position: absolute; z-index: 3; font: 700 10.5px/1 var(--serif); color: var(--tinta); text-shadow: 0 0 2px black, 0 0 2px black, 0 0 3px black, 0 1px 2px black; white-space: nowrap; font-variant-numeric: lining-nums; pointer-events: none; }
+#ShortCut[data-tecla="canto"] .container::after { left: 2px; top: 1px; font-size: 9px; }
+#ShortCut[data-tecla="baixo"] .container::after { left: 50%; bottom: -6px; transform: translateX(-50%); }
+#ShortCut[data-tecla="baixo"] .icon .amount { bottom: 6px; }
+#ShortCut[data-tecla="off"] .container::after, #ShortCut[data-tecla="off"] .d::after { display: none; }
+
+/* botões */
+#ShortCut button { margin: 0; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+#ShortCut .trava { width: 20px; height: 20px; color: var(--g); filter: drop-shadow(0 0 2px black) drop-shadow(0 1px 1px black); }
+#ShortCut .trava svg { display: block; width: 15px; height: 15px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#ShortCut .trava:hover { color: color-mix(in srgb, var(--g) 60%, white); }
+#ShortCut .d { width: 44px; height: 44px; }
+#ShortCut .d svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .55)); }
+#ShortCut .d .fd { fill: color-mix(in srgb, var(--ui-panel) 90%, transparent); stroke: color-mix(in srgb, var(--g) 62%, black); stroke-width: 1.5; }
+#ShortCut .d .fi { fill: none; stroke: color-mix(in srgb, var(--g) 30%, transparent); stroke-width: .8; }
+#ShortCut .d .g { fill: none; stroke: var(--tinta); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#ShortCut .d:hover .fd { stroke: var(--g); }
+#ShortCut .d:active svg, #ShortCut .meio:active svg { transform: scale(.97); }
+#ShortCut .d .tx { position: absolute; left: 50%; top: -8px; width: 38px; transform: translateX(-50%); border-radius: 3px; font: 700 8.5px/11px var(--ui-font); letter-spacing: .4px; text-align: center; color: var(--ui-on-mod); background: var(--ec); }
+#ShortCut .d.ac[data-e="off"] .tx { color: var(--ui-tx-2); background: var(--ui-panel); }
+#ShortCut .d.ac::after { content: attr(data-k); position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; font: 700 10.5px/1 var(--serif); color: var(--tinta); text-shadow: 0 0 2px black, 0 0 3px black, 0 1px 2px black; }
+
+/* losango do meio */
+#ShortCut .meio svg, #ShortCut .ap-moldura svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+/* só o losango pega o mouse: os cantos do quadrado dele ficam por cima dos espaços vizinhos */
+#ShortCut .meio { pointer-events: none; }
+#ShortCut .meio svg .caixa { pointer-events: auto; cursor: pointer; }
+#ShortCut .caixa { fill: var(--ui-panel); }
+#ShortCut .ac { --ec: var(--ui-tx-3); }
+#ShortCut .ac[data-e="on"] { --ec: var(--ui-ok); }
+#ShortCut .ac[data-e="pausa"] { --ec: var(--ui-warn); }
+#ShortCut .ac[data-e="caido"] { --ec: var(--ui-bad); }
+#ShortCut .ac .fig path { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#ShortCut .ac text { text-anchor: middle; fill: white; paint-order: stroke; stroke: rgba(0, 0, 0, .75); stroke-width: 2.5px; }
+#ShortCut .ac text.tx { font: 700 12.5px var(--ui-font); letter-spacing: .6px; }
+#ShortCut .ac text.tk { font: 700 14px var(--serif); }
+#ShortCut .ac[data-e="off"] .fig, #ShortCut .ac[data-e="off"] text.tx { opacity: .6; }
+#ShortCut .aura, #ShortCut .giro { opacity: 0; }
+#ShortCut .giro { stroke-dasharray: 15 10; fill: none; stroke: var(--ec); }
+#ShortCut .d .giro { stroke-width: 2.2; }
+#ShortCut .ac:is([data-e="on"], [data-e="pausa"], [data-e="caido"]) .giro { opacity: 1; }
+#ShortCut .ac:is([data-e="pausa"], [data-e="caido"]) .giro { stroke-dasharray: none; }
+#ShortCut .ac:is([data-e="pausa"], [data-e="caido"]) .aura { opacity: .3; }
+#ShortCut .ac[data-e="on"] .aura { opacity: .75; animation: hb-aura 1.8s steps(12) infinite; }
+/* em passos (uns 15 quadros por segundo): o Auto Caça fica horas ligado, e cada quadro redesenha o losango (DESEMPENHO.md) */
+#ShortCut .ac[data-e="on"] .giro { animation: hb-volta 2.4s steps(36) infinite; }
+#ShortCut .ac[data-e="on"] .gira { animation: hb-gira 3.2s steps(48) infinite; }
+@keyframes hb-aura { 50% { opacity: .5; } }
+@keyframes hb-volta { to { stroke-dashoffset: -100; } }
+@keyframes hb-gira { to { transform: rotate(360deg); } }
+#ShortCut[data-auto="on"] .arte svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)) drop-shadow(0 0 4px var(--ui-ok)); }
+#ShortCut[data-auto="off"] .arte svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)) saturate(.45) brightness(.8); }
+#ShortCut .ap { stroke-dasharray: var(--ap, 0) 100; transition: stroke-dasharray .3s; }
+#ShortCut .ap-moldura .aura { opacity: .25; }
+#ShortCut .ap-moldura.cheio .aura { opacity: 1; animation: hb-aura 1.8s steps(12) infinite; }
+#ShortCut .container[data-index="50"] { border: 0; background: none; box-shadow: none; z-index: 1; }
+#ShortCut .container[data-index="50"] .icon { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+#ShortCut .container[data-index="50"] .amount { display: none; }
+#ShortCut .container[data-index="50"]::after { left: 50% !important; top: auto !important; bottom: -13px !important; transform: translateX(-50%); font-size: 12px !important; }
+#ShortCut.parado * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #ShortCut * { animation: none !important; } }
+
+.shortcut-tooltip { display: none !important; } /* a dica do jogo; a skill usa o SkillTooltip e o item o ItemTooltip */

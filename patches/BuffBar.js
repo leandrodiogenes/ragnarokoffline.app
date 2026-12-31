@@ -9,9 +9,12 @@
  * 3. Efeito que o jogo esconde ganha ícone e texto nossos: a cabeça de orc (#1740).
  *
  * 4. Os ícones param em cima do botão Atalhos (ou da grade sempre aberta) e continuam na coluna ao lado (#1757).
+ * 5. Três lugares (#1761), escolhidos em Esc → Barra de atalhos ou no botão direito: na lateral, como sempre; presa em cima da barra de atalhos (embaixo
+ *    dela, se ela estiver na metade de cima da tela); ou solta, deitada ou em pé, que se arrasta com a barra destravada. Fora da lateral quem põe cada
+ *    ícone é o `arruma()`, pela conta do HotBarMath.js, e o tempo aparece embaixo. A configuração é a do HotBar.js, uma por tamanho de tela.
  *
  * O StatusIcons continua sendo o do jogo: o instalador (scripts/mochila/buffs.py) só lhe dá o `reserved` (altura guardada no alto da primeira
- * coluna), o `floor` (até onde os ícones descem) e o número do ícone em cada elemento. Caixa do tooltip: HoverCard. Contas: AtributosConta (as mesmas da comparação de presets).
+ * coluna), o `floor` (até onde os ícones descem), o `place` (quem põe os ícones fora da lateral) e o número do ícone em cada elemento. Caixa do tooltip: HoverCard. Contas: AtributosConta (as mesmas da comparação de presets).
  */
 import DB from 'DB/DBManager.js';
 import StatusTable from 'DB/Status/StatusInfo.js';
@@ -28,6 +31,9 @@ import Mesa, { SLOT, SLOTS } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
 import { EFFECT as COZINHA } from 'UI/Components/CozinhaWindow/CozinhaDados.js';
 import { EFFECT as ALQUIMIA } from 'UI/Components/AlquimiaWindow/AlquimiaDados.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
+import HotBar from 'UI/Components/ShortCut/HotBar.js';
+import { B, dentro, lugarBuff, ordena, passoBuff } from 'UI/Components/ShortCut/HotBarMath.js';
+import { anchorOf, placeOf } from 'UI/WindowPlaceMath.js';
 import StatusIcons from './StatusIcons.js';
 import css from './BuffBar.css?raw';
 
@@ -72,7 +78,7 @@ function mount() {
 			b.append(art, pie, time);
 			box.append(b);
 			seats.set(slot, { root: b, art, pie, time, item: -1 });
-			b.addEventListener('click', () => { b.blur(); menu(slot, b); });   // sem foco: Espaço e Enter continuam do jogo
+			b.addEventListener('click', () => { b.blur(); menu(slot, b, onde(b)); });   // sem foco: Espaço e Enter continuam do jogo
 		});
 		const line = el('i', 'bb-line');
 		line.style.top = `${ORDER.length * STEP}px`;
@@ -80,9 +86,11 @@ function mount() {
 		// O clique no ícone é da interface: o personagem não anda.
 		for (const name of ['mousedown', 'mouseup']) box.addEventListener(name, event => event.stopImmediatePropagation());
 		StatusIcons._host?.setAttribute('data-ui-touch', '');
+		arrastavel(root);
 		tip.delegate(root, '[data-seat], .state[data-icon]', n => n.dataset.seat ? `seat:${n.dataset.seat}` : Number(n.dataset.icon));
 	}
 	if (box.parentNode !== root) root.append(box);
+	arruma();
 	draw();
 }
 function draw() {
@@ -100,6 +108,7 @@ function draw() {
 		const deg = now ? Math.round((1 - Math.min(1, left / now.total)) * 64) * 360 / 64 : 0;
 		if (s.deg !== deg) { s.deg = deg; s.pie.style.setProperty('--deg', `${deg}deg`); }
 	}
+	tempos();
 	if (liveTime?.node.isConnected) liveTime.node.textContent = liveTime.text();
 }
 
@@ -195,7 +204,99 @@ StatusIcons.update = function (icon, ...rest) {
 	mark(icon);
 	return out;
 };
-StatusIcons.reserved = ORDER.length * STEP + GAP;
+const GUARDA = ORDER.length * STEP + GAP;
+StatusIcons.reserved = GUARDA;
+// ---------------------------------------------------------------- lugar da barra (#1761)
+const barra = () => HotBar.config();
+const naLateral = () => barra().b.lugar === 'lado';
+let fila = [], arrumando = false;   // quem está em cada lugar, para um efeito que acaba não mexer nos outros
+/** O jogo quer pôr um ícone: fora da lateral, todos são postos juntos, com ele já na página. */
+StatusIcons.place = () => { if (naLateral()) return false; pede(); return true; };
+function pede() { if (!arrumando) { arrumando = true; queueMicrotask(() => { arrumando = false; arruma(); }); } }
+function arruma() {
+	const host = StatusIcons._host;
+	if (!box || !host) return;
+	const { b, trava } = barra(), root = StatusIcons.getRoot(), corpo = root.querySelector('#StatusIcons'), lateral = b.lugar === 'lado', com = b.com !== 'off', reserva = com ? GUARDA : 0;
+	const states = [...root.querySelectorAll('.state')];
+	box.hidden = !com;
+	corpo.classList.toggle('livre', !lateral);
+	corpo.classList.toggle('tempo', !lateral && b.tempo);
+	corpo.classList.toggle('pega', b.lugar === 'solta' && !trava);
+	box.classList.toggle('livre', !lateral);
+	box.classList.toggle('tempo', !lateral && b.tempo);
+	box.classList.toggle('pega', b.lugar === 'solta' && !trava);
+	if (lateral) {
+		const veio = host.style.left || StatusIcons.reserved !== reserva;
+		StatusIcons.reserved = reserva;
+		if (!veio && !fila.length) return;
+		fila = [];
+		for (const p of ['left', 'top', 'right']) host.style.removeProperty(p);
+		host.removeAttribute('data-ui-theme');
+		ORDER.forEach((slot, k) => { const s = seats.get(slot).root; s.style.left = ''; s.style.top = `${k * STEP}px`; });
+		for (const n of states) n.style.removeProperty('left');
+		fit();
+		if (StatusIcons.__active) arrange();
+		return;
+	}
+	host.dataset.uiTheme = 'dark';   // sobre o jogo, como a barra de atalhos
+	fila = ordena(fila, states);
+	const k = StatusIcons.scale, W = innerWidth, H = innerHeight, tempo = b.tempo, alto = passoBuff(tempo).alto, cima = b.lugar === 'cima', A = HotBar.ancora();
+	const porCima = (A.topo + A.pe) / 2 > H / 2;   // presa na barra: do lado que tem mais tela
+	const pos = lugarBuff({ com: com ? ORDER.length : 0, n: fila.length, dir: cima ? 'h' : b.dir, por: b.por, ini: b.ini, junto: b.com === 'junto', tempo, novas: cima ? porCima ? -1 : 1 : b.novas === 'up' ? -1 : 1 });
+	let [x, y] = cima ? [b.ini === 'inicio' ? A.esq : b.ini === 'fim' ? A.dir - B * k : A.centro - B * k / 2, porCima ? A.topo - 5 - alto * k : A.pe + 6] : placeOf(b.a, B * k, B * k, W, H);
+	[x, y] = dentro(x, y, pos, k, alto, W, H);
+	for (const [p, v] of [['left', `${x}px`], ['top', `${y}px`], ['right', 'auto']]) if (host.style[p] !== v) host.style[p] = v;
+	const poe = (n, p) => { n.style.left = `${p.x}px`; n.style.top = `${p.y}px`; };
+	if (com) ORDER.forEach((slot, i) => poe(seats.get(slot).root, pos[i]));
+	fila.forEach((n, i) => { n.style.right = 'auto'; poe(n, pos[(com ? ORDER.length : 0) + i]); });
+	tempos();
+}
+/** Quanto falta de cada efeito, embaixo do ícone. Escreve só o que mudou. */
+function tempos() {
+	const { b } = barra();
+	if (b.lugar === 'lado' || !b.tempo) return;
+	for (const n of fila) {
+		let t = n.querySelector('.bb-tm');
+		if (!t) { t = el('span', 'bb-tm'); n.append(t); }
+		const look = StatusIcons.look?.(n.dataset.icon), left = look && look.end !== Infinity ? look.end - Renderer.tick : 0, text = left > 0 ? short(left) : '';
+		if (t.textContent !== text) { t.textContent = text; n.classList.toggle('pouco', left > 0 && left < 60000); }
+	}
+}
+/** Onde abre o menu de um espaço: fora da lateral, em cima dele (ou embaixo, na metade de cima da tela); na lateral, à esquerda (nulo). */
+function onde(seat) {
+	if (naLateral()) return null;
+	const r = seat.getBoundingClientRect();
+	return r.top > innerHeight / 2 ? { x: r.left, y: 0, bottom: r.top - 6 } : { x: r.left, y: r.bottom + 6 };
+}
+/** Solta e destravada: arrasta por qualquer ícone. O ponto guardado é o do primeiro ícone, preso à borda ou ao centro mais perto. */
+function arrastavel(root) {
+	let andou = false;
+	root.addEventListener('pointerdown', e => {
+		andou = false;
+		const { b, trava } = barra(), n = e.target.closest('.state, [data-seat]'), host = StatusIcons._host;
+		if (b.lugar !== 'solta' || trava || !n || e.button) return;
+		const x0 = e.clientX, y0 = e.clientY, hx = parseFloat(host.style.left), hy = parseFloat(host.style.top);
+		const move = m => {
+			if (!andou && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return;
+			if (!andou) { andou = true; tip.hide(); n.setPointerCapture?.(e.pointerId); }
+			host.style.left = `${hx + m.clientX - x0}px`;
+			host.style.top = `${hy + m.clientY - y0}px`;
+		};
+		const fim = () => {
+			for (const t of ['pointerup', 'pointercancel']) removeEventListener(t, fim, true);
+			removeEventListener('pointermove', move, true);
+			if (!andou) return;
+			const k = StatusIcons.scale;
+			HotBar.configura({}, { a: anchorOf(parseFloat(host.style.left), parseFloat(host.style.top), B * k, B * k, innerWidth, innerHeight) });
+		};
+		addEventListener('pointermove', move, true);
+		for (const t of ['pointerup', 'pointercancel']) addEventListener(t, fim, true);
+	});
+	root.addEventListener('click', e => { if (andou) { andou = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+	// o clique que arrasta é da interface: o personagem não anda
+	for (const name of ['mousedown', 'mouseup']) root.addEventListener(name, e => { if (e.target.closest('.state') && root.querySelector('#StatusIcons.pega')) e.stopImmediatePropagation(); });
+}
+HotBar.onMuda(arruma);
 /**
  * Até onde os ícones descem: 6 px em cima do que a HUD ocupa, quando está no caminho das três primeiras colunas e sobra lugar para os
  * espaços fixos e um ícone. Só refaz os lugares quando o limite muda (cada ícone lê o número pronto, sem medir a tela).
@@ -203,12 +304,12 @@ StatusIcons.reserved = ORDER.length * STEP + GAP;
 const arrange = StatusIcons.onScale, TOP = 166, SIDE = 20;   // o canto do StatusIcons.css
 function fit() {
 	const a = HudButtonDock.area(), k = StatusIcons.scale, right = innerWidth - SIDE, left = right - 122 * k;
-	const floor = a && a.right > left && a.left < right && a.top - 6 >= TOP + (StatusIcons.reserved + STEP) * k ? a.top - 6 : 0;
+	const floor = naLateral() && a && a.right > left && a.left < right && a.top - 6 >= TOP + (StatusIcons.reserved + STEP) * k ? a.top - 6 : 0;
 	const changed = floor !== StatusIcons.floor;
 	StatusIcons.floor = floor;
 	return changed;
 }
-StatusIcons.onScale = StatusIcons.onResize = () => { fit(); if (StatusIcons.__active) arrange(); };
+StatusIcons.onScale = StatusIcons.onResize = () => { fit(); if (StatusIcons.__active) arrange(); if (!naLateral()) arruma(); };
 HudButtonDock.onLayout(() => { if (fit() && StatusIcons.__active) arrange(); });
 StatusIcons.onAppend = function (...args) { fit(); onAppend?.apply(this, args); mount(); clearInterval(clock); clock = setInterval(draw, 1000); };
 StatusIcons.onRemove = function (...args) { clearInterval(clock); tip.hide(); return onRemove?.apply(this, args); };

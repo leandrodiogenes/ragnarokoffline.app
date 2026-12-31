@@ -14,5 +14,23 @@
 .bb-seat.low .time { color: var(--ui-warn); }
 .bb-seat.wait .art { opacity: .4; }
 .bb-line { position: absolute; right: 4px; width: 24px; height: 1px; margin-top: 1px; background: var(--ui-line-2); }
+/* fora da lateral (#1761): moldura da barra de atalhos e o tempo embaixo; quem põe cada ícone no lugar é o arruma() */
+.bb.livre { width: 0; }
+.bb.livre .bb-seat { right: auto; overflow: visible; border-radius: 0; border-color: color-mix(in srgb, var(--ui-gold) 40%, transparent); background: color-mix(in srgb, var(--ui-panel) 58%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+.bb.livre .bb-seat.on { border-color: color-mix(in srgb, var(--ui-gold) 60%, transparent); background: color-mix(in srgb, var(--ui-panel) 84%, transparent); }
+.bb.livre .bb-seat.low { border-color: var(--ui-warn); }
+.bb.livre .bb-seat:hover { border-color: var(--ui-gold); }
+.bb.livre .bb-line { display: none; }
+#StatusIcons.livre .state { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-gold) 50%, black), 0 1px 4px rgba(0, 0, 0, .45); background: color-mix(in srgb, var(--ui-panel) 78%, transparent); }
+#StatusIcons.livre .state.debuff { box-shadow: 0 0 0 1px var(--ui-bad), 0 0 6px color-mix(in srgb, var(--ui-bad) 60%, transparent); }
+#StatusIcons.livre .state.debuff canvas { box-shadow: none; }
+.bb-tm { display: none; }
+#StatusIcons.tempo .bb-tm { display: block; }
+#StatusIcons.tempo .bb-tm, .bb.livre .bb-seat .time { position: absolute; left: -4px; right: -4px; top: 32px; bottom: auto; height: 12px; font: 600 10.5px/13px var(--ui-font); text-align: center; color: white; background: none; text-shadow: 0 0 2px black, 0 0 2px black, 0 1px 2px black; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.bb.livre:not(.tempo) .bb-seat .time { top: 21px; }
+.bb.livre.tempo .bb-seat.on .art { bottom: 0; }
+#StatusIcons.tempo .state .pie { display: none !important; }   /* o tempo escrito diz mais que a sombra */
+#StatusIcons.tempo .state.pouco .bb-tm, .bb.livre .bb-seat.low .time { color: color-mix(in srgb, var(--ui-warn) 65%, white); }
+#StatusIcons.pega .state, .bb.pega .bb-seat { cursor: grab; touch-action: none; }
 #StatusIcons .state.debuff canvas { box-sizing: border-box; border-radius: 3px; box-shadow: 0 0 0 2px var(--ui-bad); }
 #StatusIcons .state .description { display: none !important; } /* a caixa antiga; quem explica é o tooltip novo */

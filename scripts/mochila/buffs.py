@@ -1,5 +1,5 @@
-"""Barra de buffs (épico 87, patches/BuffBar.*): espaços fixos de Cozinha e Alquimia e tooltip que explica cada efeito.
-Aplicado depois de atributos.py (StatusIcons.look), tooltips.py (SkillTooltip), alquimia.py e cozinha.py (dados, CozinhaMesa e a ponte).
+"""Barra de buffs (épicos 87 e 104, patches/BuffBar.*): espaços fixos de Cozinha e Alquimia e tooltip que explica cada efeito.
+Aplicado depois de hotbar.py (configuração e lugar, #1761), atributos.py (StatusIcons.look), tooltips.py (SkillTooltip), alquimia.py e cozinha.py (dados, CozinhaMesa e a ponte).
 Servidor: `@statui efeito` (attributes_edit.cpp) e o ícone 22917 da cabeça de orc (#1740, apply-midgard.py, no status.cpp)."""
 from pathlib import Path
 import shutil
@@ -12,7 +12,10 @@ PLACE = '''/** Espaço guardado no alto da primeira coluna (BuffBar.js, #1428). 
 StatusIcons.reserved = 0;
 /** Até que altura da tela os ícones descem, em px; 0 = até o pé (BuffBar.js: para em cima do botão Atalhos, #1757). */
 StatusIcons.floor = 0;
+/** Fora da lateral, quem põe os ícones é o BuffBar.js (#1761): devolve verdadeiro. */
+StatusIcons.place = null;
 function placeIcon(element, i) {
+	if (StatusIcons.place?.(element, i)) return;
 	// The screen height left below the icons, in window units (UI/UIScale.js)
 	const height = ((StatusIcons.floor || Renderer.height) - 166) / StatusIcons.scale;
 	const rows = Math.max(1, Math.floor(height / 36)), first = Math.max(1, Math.floor((height - StatusIcons.reserved) / 36));
