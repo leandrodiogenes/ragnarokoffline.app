@@ -171,13 +171,19 @@ static void laboratorio(const char* quais) {
 		for (int32 grau = 0; grau < 5; ++grau) {
 			if (strstr(quais, (std::to_string(pv.id) + "." + std::to_string(grau)).c_str()) == nullptr)
 				continue;
-			const Cl* cl = std::find_if(std::begin(CL), std::end(CL), [&](const Cl& c) { return c.id == pv.id; });
+			Cl classe = *std::find_if(std::begin(CL), std::end(CL), [&](const Cl& c) { return c.id == pv.id; });
+			const bool campo = strstr(quais, "campo") != nullptr;   // MGT_LAB="campo 91004.0": alvo parado e bando que renasce, na ordem da lista e pelo dano (#1730)
+			if (campo && strstr(quais, "warlock") != nullptr) classe.job = JOB_WARLOCK_T;
+			if (campo && strstr(quais, "wizard") != nullptr) classe.job = JOB_HIGH_WIZARD;
+			const Cl* cl = &classe;
 			map_session_data* p = new map_session_data();
 			p->status.account_id = 2000100 + serie;
 			p->status.char_id = 151100 + serie++;
 			safestrncpy(p->status.name, "Laboratorio", NAME_LENGTH);
 			p->status.base_level = 260;
 			p->status.job_level = 55;
+			if (cl->job == JOB_WARLOCK_T) { p->status.base_level = 200; p->status.job_level = 70; }
+			if (cl->job == JOB_HIGH_WIZARD) { p->status.base_level = 99; p->status.job_level = 70; }
 			p->status.class_ = static_cast<int16>(cl->job);
 			p->class_ = pc_jobid2mapid(cl->job);
 			p->status.sex = SEX_MALE;
@@ -256,17 +262,25 @@ static void laboratorio(const char* quais) {
 			status_calc_pc(p, static_cast<uint8>(SCO_FIRST | SCO_FORCE));
 			ShowInfo("MGT lab atributos ok\n");
 			status_data& bs = p->battle_status;
-			const int16 m = midgard::motor_teste(*p, pv.id, grau);
+			const int16 m = campo ? map_mapname2mapid("prt_fild08") : midgard::motor_teste(*p, pv.id, grau);
 			int32 ex = 0, ey = 0;
 			for (const auto& d : midgard::DUNGEON_PROPRIAS)
 				if (d.id == pv.id)
 					sscanf(strstr(d.texto, "entra=") + 6, "%d,%d", &ex, &ey);
+			for (int16 y = 100; campo && y < 300 && ex < 100; ++y)   // um quadrado livre de 21 células
+				for (int16 x = 60; x < 300; ++x) {
+					bool livre = true;
+					for (int16 d = -10; d <= 10 && livre; ++d)
+						for (int16 e = -10; e <= 10 && livre; ++e) livre = map_getcell(m, x + d, y + e, CELL_CHKPASS);
+					if (livre) { ex = x; ey = y; y = 300; break; }
+				}
 			p->m = m;
 			p->x = static_cast<int16>(ex);
 			p->y = static_cast<int16>(ey);
 			map_addblock(p);
 			map_getmapdata(m)->users = 1;
-			instance_addusers(map_getmapdata(m)->instance_id);   // senão ela fecha por estar vazia
+			if (!campo)
+				instance_addusers(map_getmapdata(m)->instance_id);   // senão ela fecha por estar vazia
 			ShowInfo("MGT lab elemento do golpe %d, arma %d\n", bs.rhw.ele, p->status.weapon);
 			p->status.hp = bs.hp = bs.max_hp;
 			p->status.sp = bs.sp = bs.max_sp;
@@ -292,12 +306,74 @@ static void laboratorio(const char* quais) {
 					o.pop_back();
 				return o;
 			};
-			const std::string sk = lista("sk"), sup = lista("sup");
+			const std::string sk = lista("sk") + (campo && strstr(quais, "storm") != nullptr ? "|5234:0:1" : ""), sup = lista("sup");   // "storm": com a Storm Cannon na lista
 			int32 rev = 0;   // cada gravação sobe a revisão
-			for (const std::string& t : { "modo=" + std::string(sug.compare(0, 9, "{\"modo\":2") == 0 ? "2" : "1"), "sk=" + sk, "sup=" + sup })
+			for (const std::string& t : { "modo=" + std::string(sug.compare(0, 9, "{\"modo\":2") == 0 ? "2" : "1"), "sk=" + sk, "sup=" + sup, "dano=" + std::string(sug.find("\"dano\":1") != std::string::npos && strstr(quais, "ordem") == nullptr ? "1" : "0") })
 				autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(rev++) + " " + t).c_str());
 			if (autocaca_rotation(p).empty())
 				ShowInfo("MGT lab: a configuracao nao entrou: %s\n", midgard::ui_last_reply.substr(0, 200).c_str());
+			if (campo) {
+				std::vector<mob_data*> fora;
+				s_mapiterator* it = mapit_geteachmob();
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == m) fora.push_back(reinterpret_cast<mob_data*>(bl));
+				mapit_free(it);
+				for (mob_data* v : fora) unit_free(v, CLR_OUTSIGHT);
+				static const uint8 ELES[] = { ELE_NEUTRAL, ELE_DARK, ELE_FIRE, ELE_WATER, ELE_EARTH, ELE_WIND, ELE_HOLY, ELE_UNDEAD };
+				ShowInfo("MGT campo %d: sk %s, sup %s\n", cl->job, sk.c_str(), sup.c_str());
+				for (const uint32 vida : { 2000000000u, 20000000u, 2300000u })   // alvo parado; bando forte; bando fraco
+					for (int32 rodada = 0; rodada < 4; ++rodada) {
+						const bool dano = rodada % 2 != 0, saco = vida == 2000000000u;
+						autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(rev++) + " dano=" + (dano ? "1" : "0")).c_str());
+						autocaca_test_begin(p, 1063, {}, true);
+						autocaca_test_want(p, { 1063 });
+						std::vector<int32> vivos;
+						int64 tirou = 0;
+						int32 mortos = 0, nasceu = 0;
+						const t_tick t0 = gettick_nocache();
+						for (int32 n = 0; n < 180 * 20; ++n) {
+							*rel += 50;
+							do_timer(gettick_nocache());
+							p->special_state.no_castcancel = 1;
+							bs.hp = bs.max_hp;
+							bs.sp = bs.max_sp;
+							for (size_t i = 0; i < vivos.size();) {
+								mob_data* md = map_id2md(vivos[i]);
+								if (md == nullptr || md->status.hp == 0) {
+									++mortos;
+									vivos.erase(vivos.begin() + i);
+									continue;
+								}
+								if (saco) {
+									tirou += md->status.max_hp - md->status.hp;
+									md->status.hp = md->status.max_hp;
+									if (n % 450 == 0) md->status.def_ele = ELES[n / 450 % 8];
+								}
+								++i;
+							}
+							for (; vivos.size() < (saco ? 1u : 5u); ++nasceu) {   // o bando nasce junto, a 7 células, de lados alternados
+								if (!saco && !vivos.empty() && nasceu % 5 == 0) break;
+								const int32 lado = nasceu / 5 % 4;
+								const int16 nx = static_cast<int16>(std::clamp<int32>(p->x + (saco ? 4 : lado == 0 ? 7 : lado == 1 ? -7 : nasceu % 5 - 2), 5, 395)), ny = static_cast<int16>(std::clamp<int32>(p->y + (saco ? 0 : lado == 2 ? 7 : lado == 3 ? -7 : nasceu % 5 - 2), 5, 395));
+								const int32 gid = mob_once_spawn(nullptr, m, map_getcell(m, nx, ny, CELL_CHKPASS) ? nx : p->x, map_getcell(m, nx, ny, CELL_CHKPASS) ? ny : p->y, "--ja--", 1063, 1, "", SZ_SMALL, AI_NONE);
+								mob_data* md = map_id2md(gid);
+								if (md == nullptr) break;
+								md->status.max_hp = md->status.hp = vida;
+								md->status.def_ele = ELES[saco ? 0 : nasceu / 5 % 8];
+								vivos.push_back(gid);
+							}
+						}
+						const double s = DIFF_TICK(gettick_nocache(), t0) / 1000.0;
+						ShowInfo("MGT campo %d vida %u %s: %.2f mi/s, %.1f abates/min | %s\n", cl->job, vida, dano ? "pelo dano" : "na ordem", tirou / s / 1e6, mortos * 60 / s, autocaca_test_diag(p).c_str());
+						autocaca_test_end(p);
+						if (p->ud.skilltimer != INVALID_TIMER) unit_skillcastcancel(p, 0);
+						unit_stop_walking(p, USW_NONE);
+						skill_clear_unitgroup(p);
+						for (const int32 g : vivos)
+							if (mob_data* md = map_id2md(g); md != nullptr) unit_free(md, CLR_OUTSIGHT);
+					}
+				return;   // o processo do laboratório acaba aqui
+			}
 			autocaca_test_begin(p, 1002, {}, true);
 			autocaca_test_want(p, {});
 			const t_tick ini = gettick_nocache();
@@ -364,6 +440,8 @@ static void laboratorio(const char* quais) {
 				}
 				if (n % 1200 == 0)
 					ShowInfo("MGT lab %d.%d rodizio: %s\n", pv.id, grau, autocaca_test_diag(p).c_str());
+				if (n % 1200 == 200)
+					ShowInfo("MGT lab %d.%d pesos: %s\n", pv.id, grau, autocaca_test_peso(p).c_str());
 				if (n % 1200 == 0)
 					ShowInfo("MGT lab %d.%d %d s etapa %d em %d,%d hp %d%% ap %d chefe %lld: %s\n", pv.id, grau, seg, et, p->x, p->y, static_cast<int32>(bs.hp * 100LL / bs.max_hp), bs.ap, static_cast<long long>(v.total), pl.c_str());
 			}
@@ -9090,6 +9168,92 @@ void midgard_selftest() {
 				++rev;
 				climax("");
 				bs.ap = ap0;
+				if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				volta();
+			}
+			{  // #1730: escolher a magia pelo dano por segundo
+				int32 rev = 0;   // a revisão deste personagem já subiu nos testes de cima: a primeira gravação passa por todas até 30
+				const auto liga = [&](const char* v) {
+					do autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(rev) + " dano=" + v).c_str());
+					while (++rev <= 30);
+				};
+				std::vector<mob_data*> fora;   // monstro do mapa na área muda a conta
+				s_mapiterator* it = mapit_geteachmob();
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == m && distance_xy(bl->x, bl->y, x0, y0) <= 30) fora.push_back(reinterpret_cast<mob_data*>(bl));
+				mapit_free(it);
+				for (mob_data* v : fora) unit_free(v, CLR_OUTSIGHT);
+				for (const uint16 id : { AG_SOUL_VC_STRIKE, AG_ALL_BLOOM, AG_VIOLENT_QUAKE, WL_COMET, AG_STORM_CANNON, AG_MYSTERY_ILLUSION }) learn(id, 5);
+				const uint16 mm0 = bs.matk_min, mm1 = bs.matk_max;
+				bs.matk_min = bs.matk_max = 1000;
+				mob_data* md = nasce(1063, 3);
+				uint16 ignora = 0;   // skill marcada para ignorar o elemento
+				const auto usa = [&](const std::vector<uint16>& sk, uint32 hp) {
+					volta();
+					autocaca_test_end(p);
+					autocaca_test_begin(p, 1063, sk, false);
+					autocaca_test_want(p, { 1063 });
+					autocaca_test_noele(p, ignora);
+					md->status.hp = md->status.max_hp = hp;
+					p->ud.skill_id = 0;
+					turnos(4);
+					const uint16 id = p->ud.skill_id;
+					ShowInfo("MGT bot 1730 pesos: %s\n", autocaca_test_peso(p).c_str());
+					para();
+					return static_cast<int32>(id);
+				};
+				const auto marca = [&](sc_type t, bool on) {
+					if (on) md->sc.createSCE(t)->timer = add_timer(gettick() + 15000, status_change_timer, md->id, t);
+					else { delete_timer(md->sc.getSCE(t)->timer, status_change_timer); md->sc.deleteSCE(t); }
+				};
+				const std::vector<uint16> par = { AG_STORM_CANNON, AG_ALL_BLOOM }, quatro = { AG_STORM_CANNON, AG_ALL_BLOOM, AG_VIOLENT_QUAKE, AG_MYSTERY_ILLUSION, AG_SOUL_VC_STRIKE, WL_COMET };
+				liga("0");
+				const int32 lista = usa(par, 1000000000);
+				liga("1");
+				const int32 forte = usa(par, 1000000000), fraco = usa({ AG_ALL_BLOOM, AG_STORM_CANNON }, 48), cometa = usa(quatro, 1000000000);
+				marca(SC_MAGIC_POISON, true);
+				const int32 marcado = usa(quatro, 1000000000);
+				marca(SC_MAGIC_POISON, false);
+				marca(SC_AETERNA, true);
+				usa(quatro, 1000000000);
+				const bool intacto = md->sc.getSCE(SC_AETERNA) != nullptr && md->status.hp == 1000000000;
+				marca(SC_AETERNA, false);
+				const uint8 ele0 = md->status.def_ele;
+				md->status.def_ele = ELE_DARK;
+				const int32 nula = usa({ AG_MYSTERY_ILLUSION, AG_STORM_CANNON }, 1000000000);
+				const int32 parada = usa({ AG_MYSTERY_ILLUSION }, 1000000000);
+				ignora = AG_MYSTERY_ILLUSION;
+				const int32 mandada = usa({ AG_MYSTERY_ILLUSION }, 1000000000);
+				ignora = 0;
+				check("bot 1730: a que nao fere so sai se voce mandou ignorar o elemento", parada != AG_MYSTERY_ILLUSION && mandada == AG_MYSTERY_ILLUSION);
+				learn(AG_ASTRAL_STRIKE, 10);
+				const uint32 ap0 = bs.ap;
+				const auto peso = [&](uint32 hp) {   // quanto vale a Mystery Illusion (0 de dano contra Dark) com a Astral Strike na lista
+					usa({ AG_MYSTERY_ILLUSION, AG_SOUL_VC_STRIKE, AG_ASTRAL_STRIKE }, hp);
+					const std::string w = autocaca_test_peso(p);
+					const size_t i = w.find(" 5217:0/");
+					return i == std::string::npos ? -1LL : std::atoll(w.c_str() + i + 8);
+				};
+				bs.ap = 0;
+				const int64 vale = peso(1000000000), fraca = peso(48);
+				bs.ap = bs.max_ap;
+				const int64 sobra = peso(1000000000);
+				bs.ap = ap0;
+				learn(AG_ASTRAL_STRIKE, 0);
+				md->status.def_ele = ele0;
+				ShowInfo("MGT bot 1730: AP vale %lld, em monstro fraco %lld, com o AP cheio %lld\n", static_cast<long long>(vale), static_cast<long long>(fraca), static_cast<long long>(sobra));
+				check("bot 1730: quem da AP vale o dano da Astral Strike, menos em monstro fraco ou com o AP cheio", vale > 0 && fraca == 0 && sobra == 0);
+				ShowInfo("MGT bot 1730: lista %d forte %d fraco %d cometa %d marcado %d nula %d intacto %d\n", lista, forte, fraco, cometa, marcado, nula, intacto);
+				check("bot 1730: desligado vale a ordem da lista; ligado, a que mais tira por segundo", lista == AG_STORM_CANNON && forte == AG_ALL_BLOOM);
+				check("bot 1730: monstro que morre num golpe leva a mais rapida", fraco == AG_STORM_CANNON);
+				check("bot 1730: a Comet vale pelo que deixa no alvo, e so quando ele nao tem", cometa == WL_COMET && marcado != WL_COMET && marcado != 0);
+				check("bot 1730: magia que nao fere fica de fora", nula == AG_STORM_CANNON);
+				check("bot 1730: o ensaio nao mexe no alvo", intacto);
+				liga("0");
+				autocaca_test_end(p);
+				bs.matk_min = mm0;
+				bs.matk_max = mm1;
+				for (const uint16 id : { AG_SOUL_VC_STRIKE, AG_ALL_BLOOM, AG_VIOLENT_QUAKE, WL_COMET, AG_STORM_CANNON, AG_MYSTERY_ILLUSION }) learn(id, 0);
 				if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
 				volta();
 			}

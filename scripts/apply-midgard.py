@@ -1443,6 +1443,9 @@ for name, edits in {
         ('midgard::dps_scope midgard_dps(', 'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n',
          'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n'
          '\tmidgard::dps_scope midgard_dps(bl, target, skill_id); // Midgard: Medidor de DPS\n'),
+        # Ensaio de dano do Auto Caça (#1730): sem mexer nos status do alvo.
+        ('midgard::g_ensaio', '\tif( !damage )\n\t\treturn 0;\n\tif( battle_config.ksprotection && mob_ksprotected(src, bl) )\n',
+         '\tif( !damage )\n\t\treturn 0;\n\tif( midgard::g_ensaio ) // Midgard: ensaio do Auto Caca (#1730)\n\t\treturn damage;\n\tif( battle_config.ksprotection && mob_ksprotected(src, bl) )\n'),
         ('#include "midgard/efeitos.hpp"', '#include "battle.hpp"\n', '#include "battle.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
         ('midgard::efeito_golpe(', '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n',
          '\tmidgard::efeito_golpe(bl, target, d); // Midgard: mais dano em monstro com pouca vida (#1490)\n'

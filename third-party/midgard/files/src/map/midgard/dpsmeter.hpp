@@ -52,6 +52,9 @@ void dps_attr(block_list* src, int32 atk_elem, int32 ratio);
 /// skill_consume_requirement: um uso de skill e o SP/AP gasto.
 void dps_cast(map_session_data& sd, uint16 skill_id, int32 sp, int32 ap);
 
+/// #1730: ensaio de dano do Auto Caça. Ligado, o battle_calc_damage devolve o dano sem gastar os status do alvo.
+extern bool g_ensaio;
+
 /// #605: dano médio por uso medido (0 = sem medida suficiente) da skill contra monstros desta raça e tamanho.
 int64 dps_measured(uint32 char_id, uint16 skill_id, int32 race, int32 size, int32* uses = nullptr);
 /// #605: raça e tamanho do último monstro em que o personagem bateu (o tipo que o Sugerir usa). false = nenhum ainda.

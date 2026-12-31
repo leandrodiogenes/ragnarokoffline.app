@@ -201,7 +201,7 @@ function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
 		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, chefeprio: !!cfg?.chefeprio, volta: Number(cfg?.volta ?? 2), defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
-		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
+		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), dano: atk?.dano === undefined ? null : !!atk.dano, sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(supFrom),
 		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
@@ -268,7 +268,7 @@ function slotKey(s) {
 	while (v.length > 1 && v[v.length - 1] === def[v.length - 1]) v.pop();
 	return v.join(':');
 }
-const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};sk=${d.sk.map(slotKey).join('|')}`;
+const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};${d.dano === null ? '' : `dano=${d.dano ? 1 : 0};`}sk=${d.sk.map(slotKey).join('|')}`;
 // "id:nv:on:destino:hp"; no fim, ":1" quando o buff é só em chefe/MVP e ":0:1" ou ":1:1" quando junta AP (#1745).
 const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}${x.fill ? `:${x.boss ? 1 : 0}:1` : x.boss ? ':1' : ''}`).join('|')}`;
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0};raio=${d.raio};ajuda=${d.ajuda ? 1 : 0};luta=${d.luta};protege=${d.protege ? 1 : 0}`;
@@ -650,6 +650,7 @@ async function suggest(part) {
 		if (part !== 'sup') {
 			draft.sk = (d.sk || []).map(slotFrom);
 			draft.modo = Number(d.modo ?? draft.modo);
+			if (draft.dano !== null) draft.dano = !!d.dano;   // #1730
 		}
 		if (part !== 'atk') draft.sup = (d.sup || []).map(supFrom);
 		draft.sugcls = Number(d.cls || draft.sugcls);
@@ -910,6 +911,8 @@ function drawAtk() {
 		? 'Em "Só habilidades" o bot não usa o ataque básico, e nenhuma habilidade ligada da lista causa dano: ele vai ficar sem ação. Ponha uma habilidade de dano ou mude o modo.'
 		: '';
 
+	$('.bw-dano-on').checked = !!draft.dano;
+	$('.bw-dano-on').disabled = draft.dano === null;   // servidor de antes da #1730
 	$('.bw-ele-on').checked = draft.ele > 0;
 	const eleSlider = $('.bw-ele');
 	eleSlider.value = String(draft.ele > 0 ? draft.ele : Number(eleSlider.value) || 50);
@@ -1879,6 +1882,7 @@ BotWindow.init = function () {
 		drawAtk();
 		drawFoot();
 	}));
+	$('.bw-dano-on').addEventListener('change', e => { draft.dano = e.target.checked; drawFoot(); });
 	$('.bw-ele-on').addEventListener('change', e => {
 		draft.ele = e.target.checked ? (Number($('.bw-ele').value) || 50) : 0;
 		drawAtk();

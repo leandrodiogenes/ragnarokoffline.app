@@ -193,6 +193,8 @@ TIMER_FUNC(dps_timer) {
 
 }  // namespace
 
+bool g_ensaio = false;
+
 void dpsmeter_init() {
 	if (!g_timer) {
 		add_timer_func_list(dps_timer, "dps_timer");

@@ -37,6 +37,10 @@ void autocaca_test_want(map_session_data* sd, const std::vector<int32>& want);
 std::string autocaca_test_placar(map_session_data* sd);
 /// Testes: o diagnostico do rodizio, "skill:vezes(motivo xN ...)" (#1745).
 std::string autocaca_test_diag(map_session_data* sd);
+/// Testes: o que cada habilidade vale contra o alvo, "skill:dano/aproveitado/preso/recarga" (#1730).
+std::string autocaca_test_peso(map_session_data* sd);
+/// Testes: liga "ignorar o elemento" numa habilidade do bot (#1730).
+void autocaca_test_noele(map_session_data* sd, uint16 id);
 /// Autoteste (#1626): grava `nova` na lista do mapa como as cacadas faziam e devolve "desmarcados|alvos da cacada|Cacar MVPs".
 std::string autocaca_test_lista(map_session_data* sd, const char* nova = nullptr);
 std::string autocaca_test_sugerir(map_session_data* sd, bool measured, bool prep);

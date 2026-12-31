@@ -100,6 +100,9 @@
 #include "autocaca_nav.hpp"
 #include "autoitens.hpp"
 
+/// battle.cpp (nao esta no battle.hpp): o calculo da magia, para o ensaio (#1730).
+struct Damage battle_calc_magic_attack(block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv, int32 mflag);
+
 namespace autocaca {
 namespace {
 
@@ -265,6 +268,7 @@ struct Bot {
 	int32 guard_sp = 0;                          // % de SP guardado para os buffs (0 = desligado)
 	int32 ele_thr = 50;                          // #129: eficacia abaixo disto = Fraca (0 = sem prioridade por elemento)
 	std::vector<SkillSlot> skills;
+	bool by_dmg = false;                         // #1730: escolhe pelo dano por segundo, nao pela ordem da lista
 	size_t rot = 0;
 	bool ap_turn = false;             // #1745: a ultima habilidade saiu para juntar AP: a proxima e de dano
 	std::unordered_map<uint16, t_tick> skill_retry;
@@ -1348,6 +1352,163 @@ int32 try_amp(map_session_data* sd, Bot& b, mob_data* md, uint16 heavy, uint16 h
 	return 0;
 }
 
+/// #1610: quanto um uso prende o personagem (conjuracao + atraso), em ms, com o equipamento e os buffs de agora.
+int32 skill_busy_ms(map_session_data* sd, uint16 id, uint16 lv) {
+	int32 t = skill_castfix(sd, id, lv);
+#ifdef RENEWAL_CAST
+	t = skill_vfcastfix(sd, t, id, lv);
+#endif
+	return std::max(0, t) + std::max(0, skill_delayfix(sd, id, lv));
+}
+
+/// #1729: o que as magias que pulsam no chao dao alem do golpe da propria skill. A formula via um golpe so e punha a Astral Strike e a
+/// All Bloom atras de magia bem mais fraca. `filha` = o golpe interno de cada pulso (0 = a propria skill); `pct` = quantos pulsos pegam
+/// um alvo parado (os botoes da All Bloom e as pedras da Violent Quake caem em celulas sorteadas da area).
+struct Pulso { uint16 id; uint16 filha; int32 pct; };
+constexpr Pulso PULSOS[] = {
+	{ WZ_STORMGUST, 0, 100 }, { WZ_METEOR, 0, 50 }, { AG_RAIN_OF_CRYSTAL, 0, 100 }, { AG_MYSTERY_ILLUSION, 0, 100 }, { AG_STRANTUM_TREMOR, 0, 100 }, { AG_TORNADO_STORM, 0, 100 },
+	{ AG_FLORAL_FLARE_ROAD, 0, 100 }, { AG_ASTRAL_STRIKE, AG_ASTRAL_STRIKE_ATK, 100 }, { AG_ALL_BLOOM, AG_ALL_BLOOM_ATK, 60 }, { AG_VIOLENT_QUAKE, AG_VIOLENT_QUAKE_ATK, 60 },
+};
+/// #1730: quanto falta (ms) para a habilidade sair da recarga. 0 = pronta.
+t_tick cooldown_left(const map_session_data* sd, const Bot& b, uint16 id, t_tick now) {
+	t_tick left = 0;
+	if (const auto rt = b.skill_retry.find(id); rt != b.skill_retry.end())
+		left = std::max<t_tick>(left, DIFF_TICK(rt->second, now));
+	if (const auto cd = sd->scd.find(id); cd != sd->scd.end())
+		if (const TimerData* t = get_timer(cd->second); t != nullptr)
+			left = std::max<t_tick>(left, DIFF_TICK(t->tick, now));
+	return left;
+}
+
+/// #1730: um golpe da magia neste alvo, com o equipamento, os buffs, o elemento e a MDEF de agora. E um ensaio: com g_ensaio ligado, o
+/// battle_calc_damage volta antes de mexer nos status do alvo (Lex Aeterna, sono, Kyrie), e o Medidor de DPS nao conta.
+int64 rehearse(map_session_data* sd, mob_data* md, uint16 id, uint16 lv, int32 targets) {
+	const auto arrow = sd->state.arrow_atk;
+	midgard::g_ensaio = true;
+	const Damage d = battle_calc_magic_attack(sd, md, id, lv, std::max(1, targets));
+	midgard::g_ensaio = false;
+	sd->state.arrow_atk = arrow;
+	return std::max<int64>(0, d.damage);
+}
+
+/// #1730: o que cada habilidade da lista vale contra este alvo.
+struct Worth {
+	int64 dmg = 0;      // dano de um uso no alvo
+	int64 val = 0;      // o que esse uso aproveita: no maximo a vida de cada monstro na area
+	int32 busy = 1;     // quanto prende o personagem (ms), mais o que falta para o golpe matar
+	int32 cd = 0;
+	bool known = false; // tem dano calculado
+	/// Tempo que ela cobra na comparacao. A de recarga curta e a que preenche: conta a recarga junto. Sem isto a Soul Vulcan Strike (0,5 s
+	/// presa, 0,7 s de recarga) passava na frente da All Bloom e da Violent Quake sem a Climax, e as fortes saiam menos.
+	int64 price() const { return busy + (cd <= QUICK_CD_MS ? cd : 0); }
+};
+/// Debuff que aumenta o dano das outras: a Comet deixa o Magic Poison (+50% em toda magia por 20 s).
+struct Mark { uint16 id; sc_type sc; int32 pct; int32 ms; };
+constexpr Mark MARKS[] = { { WL_COMET, SC_MAGIC_POISON, 50, 20000 } };
+constexpr int32 WORTH_TICK_MS = 200;   // o passo do bot: nenhum uso custa menos que isto
+
+void weigh(map_session_data* sd, const Bot& b, mob_data* md, size_t n, Worth* w) {
+	// Os monstros em volta do alvo (e de voce, para as que saem em volta), de uma vez.
+	struct Near { int32 at, me; int64 hp; };
+	std::vector<Near> near;
+	MobScan it(sd->m);
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
+		const mob_data* o = reinterpret_cast<const mob_data*>(bl);
+		if (o->m == sd->m && o->status.hp > 0 && o != md && o->master_id != sd->id && cheb(o->x, o->y, md->x, md->y) <= 10)
+			near.push_back({ cheb(o->x, o->y, md->x, md->y), cheb(o->x, o->y, sd->x, sd->y), static_cast<int64>(o->status.hp) });
+	}
+	int64 hp = std::max<int64>(1, md->status.hp);
+	if (int32 done = 0, total = 0; midgard::treino_waves(*md, done, total) && total > done)   // dummy com vida xN: conta as ondas que faltam
+		hp *= total - done;
+	const status_change_entry* climax = sd->sc.getSCE(SC_CLIMAX);
+	const int32 clv = climax != nullptr ? climax->val1 : 0;
+	int64 per_s = 0;   // dano por segundo das outras, para saber quanto vale um debuff
+	for (size_t k = 0; k < n; ++k) {
+		const SkillSlot& sl = b.skills[k];
+		const uint16 lv = slot_level(sd, sl);
+		Worth& x = w[k];
+		if (!sl.on || lv == 0)
+			continue;
+		x.busy = std::max(WORTH_TICK_MS, skill_busy_ms(sd, sl.id, lv));
+		if (!skill_damages(sl.id))
+			continue;
+		const int32 kind = skill_kind(sl.id), splash = skill_get_splash(sl.id, lv);
+		const int32 area = kind == 1 ? std::max(splash, 2) : splash;
+		int32 hits = 1;
+		for (const Near& o : near)
+			hits += (kind == 2 ? o.me : o.at) <= area;
+		int32 lasts = 0;
+		if (skill_get_type(sl.id) != BF_MAGIC) {
+			x.dmg = midgard::dps_measured(sd->status.char_id, sl.id, md->status.race, md->status.size);
+			if (x.dmg <= 0)
+				continue;
+		} else {
+			const auto p = std::find_if(std::begin(PULSOS), std::end(PULSOS), [&](const Pulso& q) { return q.id == sl.id; });
+			const int32 every = p != std::end(PULSOS) ? skill_get_unit_interval(sl.id) : 0;
+			const int32 n_pulse = every > 0 ? skill_get_time(sl.id, lv) / every : 0;
+			if (n_pulse <= 0)
+				x.dmg = rehearse(sd, md, sl.id, lv, hits);
+			else {
+				lasts = skill_get_time(sl.id, lv);
+				x.dmg = rehearse(sd, md, p->filha != 0 ? p->filha : sl.id, lv, hits) * n_pulse * p->pct / 100;
+				if (sl.id == AG_ASTRAL_STRIKE)
+					x.dmg += rehearse(sd, md, sl.id, lv, hits);
+				// A Climax muda quantos golpes caem (battle.cpp ja conta o que muda no dano): no 4 nao ferem, so deixam o status.
+				if ((sl.id == AG_ALL_BLOOM && clv == 2) || (sl.id == AG_VIOLENT_QUAKE && clv == 1))
+					x.dmg *= 2;
+				else if ((sl.id == AG_ALL_BLOOM || sl.id == AG_VIOLENT_QUAKE) && clv == 4)
+					x.dmg = 0;
+				else if (sl.id == AG_ALL_BLOOM && clv == 5)
+					x.dmg += rehearse(sd, md, AG_ALL_BLOOM_ATK2, lv, hits);
+			}
+		}
+		x.known = true;
+		x.val = std::min(x.dmg, hp);
+		for (const Near& o : near)
+			if ((kind == 2 ? o.me : o.at) <= area)
+				x.val += std::min(x.dmg, o.hp);
+		x.cd = std::max(0, pc_get_skillcooldown(sd, sl.id, lv));
+		per_s += x.dmg * 1000 / (x.busy + x.cd);
+		if (lasts > 0 && x.dmg >= hp)   // so a parte do efeito que ele precisa para morrer
+			x.busy += static_cast<int32>(lasts * hp / x.dmg);
+	}
+	for (const Mark& m : MARKS)
+		for (size_t k = 0; k < n; ++k) {
+			Worth& x = w[k];
+			if (b.skills[k].id != m.id || !x.known)
+				continue;
+			const status_change_entry* e = md->sc.getSCE(m.sc);
+			const TimerData* t = e != nullptr && e->timer != INVALID_TIMER ? get_timer(e->timer) : nullptr;
+			if (e != nullptr && (t == nullptr || DIFF_TICK(t->tick, gettick()) > 1500))
+				continue;   // ja tem
+			x.val += std::min(per_s * m.ms / 1000, hp) * m.pct / 100;
+		}
+	// O AP vale o que a habilidade que o gasta tira com ele, menos o que a de recarga curta tiraria no tempo dela. Sem isto a Mystery
+	// Illusion (0 contra Dark, 5 AP) nao saia mais depois da Climax, e a Astral Strike (15 AP) ficava sem AP.
+	const status_data* st = status_get_status_data(*sd);
+	int64 fill_val = 0, fill_ms = 1;   // quem quase nao tem recarga: o que aproveita e em quanto tempo
+	for (size_t k = 0; k < n; ++k)
+		if (w[k].known && w[k].cd <= QUICK_CD_MS && w[k].val * fill_ms > fill_val * w[k].price()) {
+			fill_val = w[k].val;
+			fill_ms = w[k].price();
+		}
+	int64 per_ap = 0;
+	for (size_t k = 0; k < n; ++k) {
+		const int32 cost = w[k].known ? ap_cost(sd, b.skills[k].id, slot_level(sd, b.skills[k])) : 0;
+		if (cost > 0)
+			per_ap = std::max(per_ap, (w[k].val - fill_val * w[k].busy / fill_ms) / cost);
+	}
+	if (per_ap <= 0 || st == nullptr)
+		return;
+	for (size_t k = 0; k < n; ++k) {
+		const SkillSlot& sl = b.skills[k];
+		const uint16 lv = slot_level(sd, sl);
+		const int32 give = w[k].known ? skill_get_giveap(sl.id, lv) : 0;
+		if (give > 0 && st->ap + give <= st->max_ap && skill_eff(sd, sl.id, lv, md) >= 0)
+			w[k].val += per_ap * give;
+	}
+}
+
 /// Tenta uma habilidade do rodizio no alvo. 1 = lancou, 2 = ocupado conjurando, 0 = nenhuma serve agora
 /// (b.skill_why diz por que).
 int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
@@ -1420,15 +1581,6 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 	auto in_combo = [&](const ClassRule* r) {
 		return combo_from != 0 && r != nullptr && (r->after[0] == combo_from || r->after[1] == combo_from || r->after[2] == combo_from);
 	};
-	// #482: a habilidade de dano mais cara da lista e a "forte" (o amplificador sai logo antes dela).
-	int32 heavy_sp = 0;
-	for (size_t k = 0; k < n; ++k) {
-		const SkillSlot& sl = b.skills[k];
-		const ClassRule* r = class_rule(sl.id);
-		const uint16 lv = slot_level(sd, sl);
-		if (sl.on && lv > 0 && !(r && (r->roles & ROLE_AMP)) && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK))))
-			heavy_sp = std::max(heavy_sp, skill_get_sp(sl.id, lv));
-	}
 	bool has_amp = false;
 	for (size_t k = 0; k < n; ++k) {
 		const ClassRule* r = class_rule(b.skills[k].id);
@@ -1451,6 +1603,35 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		tiers[k] = lv == 0 ? 1 : skill_tier(sd, b, sl, lv, md);
 		if (sl.on && tiers[k] == 3)
 			mark(sl.id, SkillWhy::Element);
+	}
+	// #1730: pelo dano: a ordem e o que cada uma aproveita por ms preso. Elemento, MDEF, buffs e area ja entram na conta; a faixa vira
+	// so "fere" (1) ou "nao fere" (3).
+	Worth worth[MAX_ATK_SKILLS];
+	size_t by_worth[MAX_ATK_SKILLS];
+	int64 top_dmg = 0;
+	if (b.by_dmg) {
+		weigh(sd, b, md, n, worth);
+		for (size_t k = 0; k < n; ++k) {
+			by_worth[k] = k;
+			top_dmg = std::max(top_dmg, worth[k].dmg);
+			if (worth[k].known && tiers[k] != 4)
+				tiers[k] = worth[k].val <= 0 && !b.skills[k].noele ? 3 : 1;   // "ignorar o elemento": sai mesmo sem ferir
+			else if (tiers[k] < 3)
+				tiers[k] = 1;
+		}
+		std::stable_sort(by_worth, by_worth + n, [&](size_t x, size_t y) { return worth[x].val * worth[y].price() > worth[y].val * worth[x].price(); });
+	}
+	// #482: a habilidade de dano mais cara da lista e a "forte" (o amplificador sai logo antes dela). So conta a
+	// que pode sair neste alvo (#1728): a cara que nao fere, sem AP ou em volta de voce com o alvo longe prendia o amplificador para sempre.
+	int32 heavy_sp = 0;
+	for (size_t k = 0; k < n; ++k) {
+		const SkillSlot& sl = b.skills[k];
+		const ClassRule* r = class_rule(sl.id);
+		const uint16 lv = slot_level(sd, sl);
+		if (sl.on && lv > 0 && !(r && (r->roles & ROLE_AMP)) && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK)))
+			&& tiers[k] < 3 && slot_ready(sd, sl.id, lv) != SkillWhy::NoAp
+			&& (skill_kind(sl.id) != 2 || cheb(sd->x, sd->y, md->x, md->y) <= slot_reach(sd, sl.id, lv)))
+			heavy_sp = std::max(heavy_sp, skill_get_sp(sl.id, lv));
 	}
 	// #1745: juntando AP para um buff. Quem gasta AP espera, a menos que seja a unica habilidade que fere este alvo; quem da AP
 	// passa na frente, uma sim, outra nao, para o dano nao parar (a Storm Cannon tem recarga de 0,3 s).
@@ -1484,7 +1665,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			continue;
 	}
 	for (size_t k = 0; k < n; ++k) {
-		const size_t idx = pass == 0 ? k : pass == FILL ? by_ap[k] : (b.rot + k) % n;
+		const size_t idx = pass == 0 ? k : pass == FILL ? by_ap[k] : b.by_dmg ? by_worth[k] : (b.rot + k) % n;
 		const SkillSlot& sl = b.skills[idx];
 		if (!sl.on)
 			continue;
@@ -1611,6 +1792,26 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				continue;
 			}
 		}
+		// #1730: a fraca so entra se couber na recarga das fortes. Atrasar uma forte custa a parte dela que se perde nesse tempo.
+		// Sem dano (debuff): so se nao atrasar nenhuma. Marcada para ignorar o elemento: voce mandou sair, entao nao espera.
+		if (b.by_dmg && pass != 0 && pass != FILL && !(sl.noele && worth[idx].dmg <= 0) && (worth[idx].known || !skill_damages(sl.id))) {
+			int64 loss = 0;
+			for (size_t j = 0; j < n; ++j) {
+				const SkillSlot& o = b.skills[j];
+				if (j == idx || !o.on || !worth[j].known || worth[j].val * worth[idx].price() <= worth[idx].val * worth[j].price())
+					continue;
+				const uint16 olv = slot_level(sd, o);
+				const t_tick left = cooldown_left(sd, b, o.id, now);
+				if (left <= 0 || left >= worth[idx].busy || slot_ready(sd, o.id, olv) != SkillWhy::None
+					|| (goal.need > 0 && spare && ap_cost(sd, o.id, olv) > 0))
+					continue;
+				loss += worth[j].val * (worth[idx].busy - left) / (worth[j].cd + worth[j].busy);
+			}
+			if (loss > worth[idx].val) {
+				mark(sl.id, SkillWhy::Cooldown);
+				continue;
+			}
+		}
 		if (!danger_ok(sd, sl.id, md)) {
 			mark(sl.id, SkillWhy::Danger);  // #486: Grand Cross com HP baixo, Asura fora de chefe...
 			continue;
@@ -1649,7 +1850,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			return 2;
 		}
 		// #482: o amplificador (Lex Aeterna...) sai logo antes da habilidade de dano mais cara da lista.
-		if (has_amp && !quiet && heavy_sp > 0 && skill_get_sp(sl.id, lv) >= heavy_sp && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK)))) {
+		if (has_amp && !quiet && (b.by_dmg && top_dmg > 0 ? worth[idx].dmg * 10 >= top_dmg * 8 : heavy_sp > 0 && skill_get_sp(sl.id, lv) >= heavy_sp) && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK)))) {
 			if (const int32 a = try_amp(sd, b, md, sl.id, lv, now)) {
 				b.skill_why = a == 1 ? SkillWhy::None : SkillWhy::Casting;
 				return a;
@@ -1673,7 +1874,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		b.refused_now.clear();
 		b.refused_targets = 0;
 		// #1609: quem morre no primeiro golpe nunca aparece com menos HP: o abate conta pela habilidade de dano que saiu nele.
-		if (tiers[idx] < 3 && (skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK))))
+		if (tiers[idx] < 3 && !(b.by_dmg && worth[idx].known && worth[idx].dmg <= 0) && (skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK))))
 			b.target_hit = true;
 		{
 			// A recarga so e registrada no fim da conjuracao: ja conta ela aqui.
@@ -1724,13 +1925,7 @@ int32 wait_in_reach(map_session_data* sd, const Bot& b, const mob_data* md, t_ti
 		const auto d = b.diag.find(sl.id);
 		if (!sl.on || d == b.diag.end() || d->second.last != SkillWhy::Cooldown || !battle_check_range(sd, md, slot_reach(sd, sl.id, slot_level(sd, sl))))
 			continue;
-		t_tick left = 0;
-		if (const auto rt = b.skill_retry.find(sl.id); rt != b.skill_retry.end())
-			left = std::max<t_tick>(left, DIFF_TICK(rt->second, now));
-		if (const auto cd = sd->scd.find(sl.id); cd != sd->scd.end())
-			if (const TimerData* t = get_timer(cd->second); t != nullptr)
-				left = std::max<t_tick>(left, DIFF_TICK(t->tick, now));
-		least = std::min(least, static_cast<int32>(left));
+		least = std::min(least, static_cast<int32>(cooldown_left(sd, b, sl.id, now)));
 	}
 	return least;
 }
@@ -5419,6 +5614,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.atk_mode = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.modo", 0), 0, 2));
 	b.guard_sp = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.gsp", 0), 0, 95));
 	b.ele_thr = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.ele", 50), 0, 100));
+	b.by_dmg = cfg_int(sd, "atk.dano", 0) != 0;
 	b.skills = saved_skills(sd);
 	if (b.rot >= b.skills.size())
 		b.rot = 0;
@@ -5455,7 +5651,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.dano", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.kafra", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "chf.lista", "chf.max", "chf.modo", "abt.lista", "abt.max", "abt.volta", "mvp.lista", "mvp.max", "mvp.modo",
 	"cls.zeny", "cls.endow", "cls.hide", "cls.hom", "cls.hate", "cls.feel" };
 
@@ -5983,14 +6179,6 @@ std::string catalog_json(map_session_data* sd) {
 // habilidades entre si. 0 = sem formula conhecida.
 int64 skill_power(map_session_data* sd, uint16 id, uint16 lv);
 
-/// #1729: o que as magias que pulsam no chao dao alem do golpe da propria skill. A formula via um golpe so e punha a Astral Strike e a
-/// All Bloom atras de magia bem mais fraca. `filha` = o golpe interno de cada pulso (0 = a propria skill); `pct` = quantos pulsos pegam
-/// um alvo parado (os botoes da All Bloom e as pedras da Violent Quake caem em celulas sorteadas da area).
-struct Pulso { uint16 id; uint16 filha; int32 pct; };
-constexpr Pulso PULSOS[] = {
-	{ WZ_STORMGUST, 0, 100 }, { AG_RAIN_OF_CRYSTAL, 0, 100 }, { AG_MYSTERY_ILLUSION, 0, 100 }, { AG_STRANTUM_TREMOR, 0, 100 }, { AG_TORNADO_STORM, 0, 100 },
-	{ AG_FLORAL_FLARE_ROAD, 0, 100 }, { AG_ASTRAL_STRIKE, AG_ASTRAL_STRIKE_ATK, 100 }, { AG_ALL_BLOOM, AG_ALL_BLOOM_ATK, 60 }, { AG_VIOLENT_QUAKE, AG_VIOLENT_QUAKE_ATK, 60 },
-};
 int64 pulse_power(map_session_data* sd, uint16 id, uint16 lv, int64 one) {
 	for (const Pulso& p : PULSOS) {
 		if (p.id != id)
@@ -6055,21 +6243,13 @@ int64 map_mob_hp(map_session_data* sd, std::vector<int32>* fit, std::map<std::pa
 	return 0;
 }
 
-/// #1610: quanto um uso prende o personagem (conjuracao + atraso), em ms, com o equipamento e os buffs de agora.
-int32 skill_busy_ms(map_session_data* sd, uint16 id, uint16 lv) {
-	int32 t = skill_castfix(sd, id, lv);
-#ifdef RENEWAL_CAST
-	t = skill_vfcastfix(sd, t, id, lv);
-#endif
-	return std::max(0, t) + std::max(0, skill_delayfix(sd, id, lv));
-}
-
 /// measured (#605, Medidor de DPS): ordena o dano pelo dano real medido por uso contra o tipo do último alvo (raça e tamanho).
 /// Skill sem medida suficiente (menos de 5 usos) fica na fórmula, convertida para dano pela razão das que têm as duas.
 std::string suggest_json(map_session_data* sd, bool measured) {
 	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; int64 pow; bool kills = false; int32 cost = 0; bool ap = false; };
 	std::vector<C> combos, debuffs, single, area, amp, heal;
 	std::vector<uint16> risky;
+	const bool magic_line = (sd->class_ & MAPID_FIRSTMASK) == MAPID_MAGE;   // #1730: linha do Mage: tudo e magia, a escolha pelo dano vale
 	bool magic = false;
 	for (int32 i = 0; i < MAX_SKILL; ++i) {
 		const uint16 id = sd->status.skill[i].id;
@@ -6226,7 +6406,9 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	// nenhum ajuda.
 	debuffs.erase(std::remove_if(debuffs.begin(), debuffs.end(), [&](const C& c) {
 		const sc_type sc = skill_get_sc(c.id);
-		return one_hit || sc == SC_SILENCE || sc == SC_BLIND || sc == SC_CONFUSION || sc == SC_DECREASEAGI;
+		// #1730: a White Imprison protege o alvo de tudo que nao e Ghost. E na linha do Mage nenhum debuff sem dano (Quagmire, Marsh of
+		// Abyss) aumenta o dano da magia: so tomava o tempo.
+		return one_hit || magic_line || sc == SC_SILENCE || sc == SC_BLIND || sc == SC_CONFUSION || sc == SC_DECREASEAGI || sc == SC_WHITEIMPRISON;
 	}), debuffs.end());
 	// #1570: combo de uma classe de antes, com menos de 1/10 do poder da melhor, so tomava o turno (chutes do Taekwon no Soul Ascetic).
 	if (!ske)
@@ -6278,6 +6460,13 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				sk.push_back(s);
 			}
 		}
+	}
+	// #1730: pelo dano, a Comet vale os +50% que deixa no alvo, mesmo com golpe fraco: entra sempre.
+	if (magic_line && pc_checkskill(sd, WL_COMET) > 0 && slot_gear(sd, WL_COMET, pc_checkskill(sd, WL_COMET)) == SkillWhy::None && sk.size() < MAX_ATK_SKILLS
+		&& std::none_of(sk.begin(), sk.end(), [](const SkillSlot& s) { return s.id == WL_COMET; })) {
+		SkillSlot s;
+		s.id = WL_COMET;
+		sk.push_back(s);
 	}
 	// #1610: quem gasta AP vem depois de quem nao gasta (as outras e que geram). O Sky Emperor tem a ordem dele (#634).
 	if (!ske)
@@ -6424,7 +6613,7 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	std::string rk;
 	for (uint16 id : risky)
 		rk += (rk.empty() ? "" : ",") + std::to_string(id);
-	return "{\"modo\":" + std::to_string(modo) + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
+	return "{\"modo\":" + std::to_string(modo) + ",\"dano\":" + (magic_line ? "1" : "0") + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
 		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_) + ",\"hp1\":" + std::to_string(one_hit ? mob_hp : 0)
 		+ ",\"npc\":" + std::to_string(given.size())
 		+ (measured ? ",\"med\":{\"race\":" + std::to_string(mrace) + ",\"size\":" + std::to_string(msize) + ",\"sk\":[" + med + "]}" : std::string()) + "}";
@@ -6669,6 +6858,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
 		+ ",\"gsp\":" + std::to_string(cfg_int(sd, "atk.gsp", 0))
 		+ ",\"ele\":" + std::to_string(cfg_int(sd, "atk.ele", 50))
+		+ ",\"dano\":" + std::to_string(cfg_int(sd, "atk.dano", 0))
 		+ ",\"sk\":[" + skills_text(saved_skills(sd), ',', true) + "]}"
 		+ ",\"learn\":[" + learn + "]"
 		+ ",\"cat\":[" + catalog_json(sd) + "]"
@@ -6685,7 +6875,7 @@ std::string state_json(map_session_data* sd) {
 
 /// Valida tudo antes de gravar qualquer coisa. Formato: semdano=0;rota=1;ign=1002,1063
 bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
-	int32 semdano = -1, rota = -1, modo = -1, gsp = -1, ele = -1, token = -1;
+	int32 semdano = -1, rota = -1, modo = -1, gsp = -1, ele = -1, dano = -1, token = -1;
 	std::string ign, sk;
 	bool has_ign = false, has_sk = false;
 	std::vector<std::pair<std::string, std::string>> f5;  // chave do mod store -> valor ja validado
@@ -6991,6 +7181,12 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			modo = atoi(v.c_str());
+		} else if (k == "dano") {   // #1730
+			if (v != "0" && v != "1") {
+				problem = "escolher pelo dano tem que ser 0 ou 1";
+				return false;
+			}
+			dano = atoi(v.c_str());
 		} else if (k == "ele") {
 			for (char c : v)
 				if (!ISDIGIT(c)) {
@@ -7100,6 +7296,8 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "atk.gsp", gsp);
 	if (ele >= 0)
 		cfg_put_int(sd, "atk.ele", ele);
+	if (dano >= 0)
+		cfg_put_int(sd, "atk.dano", dano);
 	if (has_sk)
 		cfg_put_str(sd, "atk.sk", sk);
 	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
@@ -9393,6 +9591,27 @@ std::string autocaca_test_lista(map_session_data* sd, const char* nova) {
 std::string autocaca_test_placar(map_session_data* sd) {
 	const auto it = autocaca::g_bots.find(sd->status.char_id);
 	return it == autocaca::g_bots.end() ? "" : std::to_string(it->second.kills) + "|" + std::to_string(it->second.target) + "|" + it->second.state;
+}
+
+void autocaca_test_noele(map_session_data* sd, uint16 id) {
+	if (const auto it = autocaca::g_bots.find(sd->status.char_id); it != autocaca::g_bots.end())
+		for (autocaca::SkillSlot& s : it->second.skills)
+			s.noele = s.noele || s.id == id;
+}
+
+std::string autocaca_test_peso(map_session_data* sd) {
+	const auto it = autocaca::g_bots.find(sd->status.char_id);
+	mob_data* md = it != autocaca::g_bots.end() ? map_id2md(it->second.target) : nullptr;
+	if (md == nullptr)
+		return "sem alvo";
+	const autocaca::Bot& b = it->second;
+	autocaca::Worth w[autocaca::MAX_ATK_SKILLS];
+	const size_t n = std::min(b.skills.size(), autocaca::MAX_ATK_SKILLS);
+	autocaca::weigh(sd, b, md, n, w);
+	std::string o = b.by_dmg ? "dano" : "lista";
+	for (size_t k = 0; k < n; ++k)
+		o += " " + std::to_string(b.skills[k].id) + ":" + std::to_string(w[k].dmg) + "/" + std::to_string(w[k].val) + "/" + std::to_string(w[k].busy) + "ms/" + std::to_string(w[k].cd) + (w[k].known ? "" : "?");
+	return o;
 }
 
 std::string autocaca_test_diag(map_session_data* sd) {
