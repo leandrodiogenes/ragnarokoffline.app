@@ -15,6 +15,7 @@ import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
+import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Resumo, { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
 import ShortCut from 'UI/Components/ShortCut/ShortCut.js';
 import HotBar from 'UI/Components/ShortCut/HotBar.js';
@@ -48,6 +49,7 @@ const real = UIManager.getComponent.bind(UIManager);
 UIManager.getComponent = n => { try { return real(n); } catch { return null; } };
 UiTheme.apply?.();
 Inventory.selectUIVersion?.();
+Equipment.selectUIVersion?.();
 const ui = Inventory.getUI();
 ui.prepare?.();
 ui.list.length = 0;
@@ -278,7 +280,7 @@ T.testaDados = async ({ rapido = false } = {}) => {
 	Dados.configura({ modo: 'canto' }); ck('no canto não há peça', !R().querySelector('.presa')); const semPeca = HotBar.ancora().topo;
 	Dados.configura({ modo: 'barra' }); await espera(60);
 	ck('a do jogo some', getComputedStyle(BasicInfoV5._host).display === 'none'); ck('a do canto some', Dados._host.style.display === 'none');
-	ck('números', q('[data-b="hp"] em').textContent === '133.661 / 163.001' && q('[data-b="sp"] em').textContent === '8.106 / 11.580' && q('[data-n="base"] b').textContent === '275.25' && q('[data-n="classe"] b').textContent === '60.63' && q('.peso b').textContent === '35%' && q('.zeny b').textContent === '52.226.444', [q('.lado.esq').textContent, q('.lado.dir').textContent]);
+	ck('números', q('[data-b="hp"] em').textContent === '133.661 / 163.001' && q('[data-b="sp"] em').textContent === '8.106 / 11.580' && q('[data-n="base"] b').textContent === '275.250' && q('[data-n="classe"] b').textContent === '60.630' && q('.peso b').textContent === '35%' && q('.zeny b').textContent === '52.226.444', [q('.lado.esq').textContent, q('.lado.dir').textContent]);
 	ck('a âncora sobe para os buffs', HotBar.ancora().topo < semPeca, [HotBar.ancora().topo, semPeca]);
 	const formatos = []; for (const rows of [0, 1, 2, 3, 4]) for (const cresce of ['up', 'down']) for (const meio of ['auto', 'ap', 'nada']) for (const [cols, lado, tecla] of [[12, true, 'canto'], [9, false, 'baixo'], [4, true, 'baixo']]) formatos.push({ rows, cresce, meio, cols, lado, tecla });
 	for (const em of ['pe', 'topo']) for (const k of rapido ? [100] : [100, 140]) for (const f of formatos) {
@@ -318,5 +320,44 @@ T.testaSelo = () => {
 	for (const [x, y] of [[400, 300], [401, 300], [120, 640], [900, 40]]) { life.style.transform = `translate3d(${x}px,${y}px,0)`; __lifeBadge(meu, life, true); const b = selo()?.getBoundingClientRect(), c = life.getBoundingClientRect(); ck(`em ${x}, ${y}`, b && Math.abs(b.left - c.right - 4) < 1 && Math.abs((b.top + b.bottom) / 2 - (c.top + c.bottom) / 2) < 2 && b.width > 10, [b, c]); }
 	__lifeBadge({ entity: {} }, life, true); ck('barra de outro personagem não o leva', selo().getBoundingClientRect().left > 900); __lifeBadge(meu, null, false); ck('sem barra, some', selo().style.display === 'none'); __lifeBadge(meu, life, true); ck('e volta', selo().style.display === ''); caixa.remove();
 	return falhas;
+};
+/** Item que acabou continua na barra, esmaecido (#1792). Devolve as falhas. */
+T.testaFalta = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; T.erros.length = 0; const guarda = ui.list.slice(); HotBar.configura({ rows: 4, cols: 12, clique: true, trava: true }); T.recebe(); await espera(80);
+	const L = ShortCut.getList(), i = L.findIndex(s => s && !s.isSkill && s.ID === ids[0]), extra = L.findIndex((s, k) => k >= 38 && s && !s.isSkill && s.ID === ids[7]), ic = k => slot(k)?.querySelector('.icon'), falta = k => !!ic(k)?.classList.contains('falta'), qt = k => ic(k)?.querySelector('.amount').textContent, op = k => Number(getComputedStyle(ic(k).querySelector('.art')).opacity);
+	const tira = async id => { const it = ui.list.find(x => x.ITID === id); ui.list.splice(ui.list.indexOf(it), 1); ui.onUpdateItem(id, 0); await espera(100); return it; }, poe = async it => { ui.list.push(it); ui.onUpdateItem(it.ITID, it.count); await espera(100); };
+	ck('com o item, normal', i >= 0 && ic(i) && !falta(i) && op(i) === 1, i); T.pacotes.length = 0; T.usados.length = 0;
+	let it = await tira(ids[0]); ck('acabou: continua no lugar', !!ic(i) && falta(i) && qt(i) === '0' && op(i) < .5 && ShortCut.getList()[i].ID === ids[0], [qt(i), falta(i)]); ck('nada foi avisado ao servidor', !T.pacotes.length, T.pacotes);
+	const icone = ic(i); icone.click(); ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('usar o que acabou não faz nada', !T.usados.length, T.usados); ck('a dica do item continua', icone.getAttribute('data-tip-item') === String(ids[0]));
+	icone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 600, clientY: 400 })); await espera(20); const mh = () => document.getElementById('PopupMenuHost')?.shadowRoot; ck('botão direito: menu próprio', /Tirar da barra/.test(mh()?.textContent || ''), mh()?.textContent.slice(0, 80)); PopupMenu.close();
+	T.teleporte(); await espera(120); ck('depois do teleporte continua', falta(i) && qt(i) === '0', [falta(i), qt(i)]);
+	it.count = 12; await poe(it); ck('chegou mais: volta ao normal', !falta(i) && qt(i) === '12' && op(i) === 1 && slot(i).querySelectorAll('.icon').length === 1, [falta(i), qt(i)]); T.usados.length = 0; ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('e volta a usar', T.usados.length === 1, T.usados);
+	// some e volta no mesmo instante (a mochila é refeita a cada mapa)
+	ui.list.splice(ui.list.indexOf(it), 1); ui.onUpdateItem(ids[0], 0); ui.list.push(it); ui.onUpdateItem(ids[0], 12); await espera(120); ck('mochila refeita não esmaece', !falta(i) && qt(i) === '12', [falta(i), qt(i)]);
+	const ex = await tira(ids[7]); ck('nas colunas a mais também', extra >= 38 && falta(extra) && qt(extra) === '0', extra); await poe(ex);
+	// entrar no jogo: os atalhos chegam antes da mochila
+	const todos = ui.list.splice(0); T.recebe(); await espera(200); ck('antes da mochila chegar, nada esmaecido', !hbs('.icon.falta').length, hbs('.icon.falta').length); ui.list.push(...todos); for (const x of todos) ui.onUpdateItem(x.ITID, x.count); await espera(1700); ck('com a mochila, tudo normal', !hbs('.icon.falta').length && qt(i) === '12', hbs('.icon.falta').length);
+	// equipamento vestido sai da mochila, mas não acabou
+	const eq = Equipment.getUI(), antes = eq.getEquippedItems; it = await tira(ids[0]); eq.getEquippedItems = () => [{ ITID: ids[0] }]; ShortCut.setElement(false, ids[0], 0); await espera(120); ck('vestido não esmaece', !falta(i) && !!ic(i) && qt(i) === '', [falta(i), qt(i)]); eq.getEquippedItems = antes;
+	T.recebe(); await espera(120); T.pacotes.length = 0; ShortCut.removeAt(i); ck('tirar da barra esvazia e avisa', !ic(i) && T.pacotes.length === 1, T.pacotes);
+	ck('habilidade nunca esmaece', hbs('.icon:not(.item)').length > 0 && !hbs('.icon.falta:not(.item)').length); ui.list.length = 0; ui.list.push(...guarda); it.count = 1; T.recebe(); HotBar.padrao(); await espera(60);
+	return [...falhas, ...T.erros];
+};
+/** Arrastar esconde a dica do item e a da skill (#1794). Devolve as falhas. */
+T.testaArrasto = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; T.erros.length = 0; HotBar.configura({ rows: 2, cols: 12, trava: false }); T.recebe(); await espera(100);
+	const L = ShortCut.getList(), it = slot(L.findIndex(s => s && !s.isSkill && s.ID === ids[0])).querySelector('.icon'), sk = slot(L.findIndex(s => s?.isSkill)).querySelector('.icon');
+	const di = () => { const b = document.getElementById('ItemTooltip')?.shadowRoot.querySelector('.group'); return !!b && b.style.display === 'block'; }, ds = () => !!document.getElementById('HoverCard')?.shadowRoot.querySelector('.hc.on:not(.pin)');
+	const ev = (no, tipo, buttons = 0) => { const r = no.getBoundingClientRect(), o = { bubbles: true, composed: true, cancelable: true, clientX: r.left + 9, clientY: r.top + 9, buttons, button: 0 }; no.dispatchEvent(tipo.startsWith('pointer') ? new PointerEvent(tipo, { ...o, pointerType: 'mouse' }) : tipo.startsWith('drag') || tipo === 'drop' ? new DragEvent(tipo, { ...o, dataTransfer: new DataTransfer() }) : new MouseEvent(tipo, o)); };
+	const passa = (no, b = 0) => { ev(no, 'pointermove', b); ev(no, 'mouseover', b); ev(no, 'mousemove', b); }, aperta = no => { ev(no, 'pointerdown', 1); ev(no, 'mousedown', 1); }, solta = no => { ev(no, 'pointerup'); ev(no, 'mouseup'); }, sai = () => { passa(document.body); };
+	for (const [nome, no, dica, outra] of [['item', it, di, sk], ['skill', sk, ds, it]]) {
+		sai(); passa(no); ck(`${nome}: a dica abre`, dica()); aperta(no); if (nome === 'skill') ck('skill: some ao apertar', !dica()); passa(no.querySelector('.img'), 1); if (nome === 'skill') ck('skill: não reabre com o botão apertado', !dica());
+		ev(no, 'dragstart', 1); ck(`${nome}: arrastando, some`, !di() && !ds()); passa(no.querySelector('.img'), 1); passa(outra, 1); ck(`${nome}: nenhuma abre no caminho`, !di() && !ds()); ev(no, 'dragend'); sai(); passa(no); ck(`${nome}: depois de soltar, volta`, dica());
+		sai(); ev(no, 'dragstart', 1); passa(no); ck(`${nome}: sem dragend, o mouse solto libera`, dica()); ev(no, 'dragend'); sai();
+	}
+	HotBar.configura({ trava: true }); aperta(it); ev(it, 'dragstart', 1); solta(it); sai(); passa(it); ck('barra travada: a dica volta', di()); sai(); HotBar.padrao(); await espera(60);
+	return [...falhas, ...T.erros];
 };
 document.title = 'pronto';

@@ -8,7 +8,7 @@ import WidgetSize from 'UI/WidgetSize.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import BasicInfoV5 from 'UI/Components/BasicInfo/BasicInfoV5/BasicInfoV5.js';
-import Dados, { pctExp, limpa, PADRAO } from 'UI/Components/DadosBasicos/DadosBasicos.js';
+import Dados, { milExp, limpa, PADRAO } from 'UI/Components/DadosBasicos/DadosBasicos.js';
 import { emblema } from 'UI/Components/DadosBasicos/DadosClasse.js';
 import JobId from 'DB/Jobs/JobConst.js';
 
@@ -34,9 +34,10 @@ T.testa = async () => {
 	T.casos = 0;
 	const some = k => getComputedStyle(BasicInfoV5._host).display === 'none', nivel = k => q(`[data-n="${k}"] b`).textContent;
 	Dados.configura({ ...PADRAO }); T.manda(); await quadro();
-	ck('nível com percentual', nivel('base') === '59.25' && nivel('classe') === '40.63', [nivel('base'), nivel('classe')]);
-	for (const [e, r] of [[[0, 100], 0], [[1, 100], 1], [[999, 1000], 99], [[100, 100], null], [[5, 0], null], [[4e12, 1.6e13], 25]]) ck(`percentual ${e}`, pctExp(e) === r, pctExp(e));
-	T.manda({ bexp: [700, 10000] }); await quadro(); ck('casa com zero na frente', nivel('base') === '59.07', nivel('base'));
+	ck('nível com percentual', nivel('base') === '59.250' && nivel('classe') === '40.630', [nivel('base'), nivel('classe')]);
+	for (const [e, r] of [[[0, 100], 0], [[1, 100], 10], [[999, 1000], 999], [[12345, 100000], 123], [[1e13 - 1, 1e13], 999], [[100, 100], null], [[5, 0], null], [[4e12, 1.6e13], 250]]) ck(`milésimos ${e}`, milExp(e) === r, milExp(e));
+	T.manda({ bexp: [700, 10000] }); await quadro(); ck('casa com zero na frente', nivel('base') === '59.070', nivel('base'));
+	const jx = () => Math.round(q('[data-n="classe"]').getBoundingClientRect().left * 10); T.manda({ blvl: 275, bexp: [0, 100] }); await quadro(); const jx0 = jx(); T.manda({ blvl: 275, bexp: [888, 1000] }); await quadro(); ck('3 casas cabem e o JOB não anda', nivel('base') === '275.888' && jx() === jx0, [nivel('base'), jx0, jx()]);
 	T.manda({ blvl: 275, bexp: [0, 0] }); await quadro(); ck('nível máximo sem casas', nivel('base') === '275', nivel('base'));
 	T.manda(); await quadro();
 	ck('vida', q('.hp em').textContent === '133.661 / 163.001' && q('.sp em').textContent === '8.106 / 11.580' && q('.apn').textContent === '120', [q('.hp em').textContent, q('.apn').textContent]);

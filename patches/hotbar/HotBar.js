@@ -9,6 +9,7 @@
  *   WindowPlace, como a da barra do Grupo. "Igual em todas" copia cada mudança para as outras telas lembradas. O tamanho em % é do WidgetSize.
  *   A janela é o HotBarConfig.js. O que há em cada espaço é do personagem e não muda com a tela.
  * - Espaços além dos 36 do jogo: segunda aba de atalhos do servidor (hotbar.py liga a leitura e a gravação em Engine/MapEngine/Skill.js).
+ * - Item que acabou continua no espaço, esmaecido e com 0 (#1792): o jogo só deixava de desenhar o ícone; o atalho nunca saiu da lista, nem do servidor.
  * - Travada (padrão), nem a barra nem os ícones saem do lugar; soltar uma skill ou um item nela continua valendo.
  * - Auto Caça: estado e liga/desliga vêm do `autoCaca` (ResumoCaca.js), o mesmo do selo ao lado da barra de vida.
  * - Peça presa: `prende(peca)` põe um elemento junto da barra, que anda, aumenta e muda de tema com ela (dados básicos, #1769). Ela conta no `ancora()`.
@@ -16,7 +17,12 @@
  * Instalado por scripts/mochila/hotbar.py. Guia: UI-PADROES.md → "Barra de atalhos".
  */
 import Preferences from 'Core/Preferences.js';
+import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
+import ItemType from 'DB/Items/ItemType.js';
 import Session from 'Engine/SessionStorage.js';
+import Equipment from 'UI/Components/Equipment/Equipment.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Renderer from 'Renderer/Renderer.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UIManager from 'UI/UIManager.js';
@@ -235,12 +241,48 @@ function nitido(url, pronto) {
 	img.onerror = () => nitidos.delete(url);
 	img.src = url;
 }
+// ---------------------------------------------------------------- item que acabou (#1792)
+const EQUIPAVEL = new Set([ItemType.WEAPON, ItemType.ARMOR, ItemType.SHADOWGEAR]);
+const vestidos = () => Equipment.getUI?.()?.getEquippedItems?.() || [];
+/** Há como usar: na mochila, ou vestido (o equipamento vestido sai da mochila, mas não acabou). */
+const tem = ID => { const it = Inventory.getItemById(ID); return it ? EQUIPAVEL.has(it.type) || it.count > 0 : vestidos().some(x => x.ITID === ID); };
+/** Esmaece ou acende o ícone. Vestir tira da mochila antes de pôr no corpo: confere de novo logo depois. */
+function acabou(icon, ID, denovo = true) {
+	const falta = !tem(ID), n = icon.querySelector('.amount');
+	icon.classList.toggle('falta', falta);
+	if (falta) n.textContent = '0'; else if (n.textContent === '0') n.textContent = '';
+	if (falta && denovo) setTimeout(() => { if (icon.isConnected) acabou(icon, ID, false); }, 60);
+}
+const poeAtalho = ShortCut.addElement;
+ShortCut.addElement = function (index, isSkill, ID, count) {
+	poeAtalho.call(this, index, isSkill, ID, count);
+	if (isSkill || !ID || Inventory.getItemById(ID)?.count > 0 || !espaco.has(index)) return;
+	// ao entrar, os atalhos podem chegar antes da mochila: espera um pouco para a barra não piscar esmaecida
+	if (Inventory.getUI?.()?.list?.length) semItem(index, ID); else setTimeout(() => semItem(index, ID), 1500);
+};
+function semItem(index, ID) {
+	const vale = () => { const s = ShortCut.getList()[index]; return s && !s.isSkill && s.ID === ID && !espaco.get(index).querySelector('.icon'); }, nome = vale() && DB.getItemInfo(ID)?.identifiedResourceName;
+	if (!nome) return;
+	Client.loadFile(`${DB.INTERFACE_PATH}item/${nome}.bmp`, url => {
+		if (!vale()) return;   // o item chegou, ou o espaço mudou, enquanto a figura carregava
+		const ui = espaco.get(index);
+		ui.innerHTML = '<div draggable="true" class="icon"><div class="img"></div><div class="amount"></div></div>';
+		ShortCut.onIcon(ui, url, false, ID);
+	});
+}
+/** Tentou usar o que acabou: o ícone pisca e nada vai para o servidor. */
+function semNada(index) {
+	const icon = espaco.get(index)?.querySelector('.icon.falta');
+	icon?.querySelector('.art')?.animate([{ opacity: .32 }, { opacity: .9 }, { opacity: .32 }], { duration: 320, easing: 'ease-out' });
+	return !!icon;
+}
+
 ShortCut.onIcon = (ui, url, isSkill, ID) => {
 	const icon = ui.querySelector('.icon');
 	icon.classList.toggle('item', !isSkill);
 	// a quantidade 1 não diz nada; o nível da skill fica
 	if (!isSkill && ui.querySelector('.amount').textContent === '1') ui.querySelector('.amount').textContent = '';
-	if (!isSkill) icon.setAttribute('data-tip-item', ID);
+	if (!isSkill) { icon.setAttribute('data-tip-item', ID); acabou(icon, ID); }
 	nitido(url, g => {
 		if (!icon.isConnected) return;
 		const art = document.createElement('canvas');
@@ -317,6 +359,14 @@ ShortCut.init = function () {
 	UiTheme.widget('ShortCut', this._host, 'escuro');   // fica sobre o jogo: nasce escura; o jogador troca no botão direito → Tema
 	this._host.setAttribute('data-ui-touch', '');
 	// antes dos ouvintes do jogo
+	box.addEventListener('contextmenu', e => {   // a janela do item só abre para o que está na mochila
+		const icon = e.target.closest('.icon.falta');
+		if (!icon) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		const i = Number(icon.parentNode.dataset.index), ID = this.getList()[i]?.ID;
+		if (ID) PopupMenu.open(e.clientX, e.clientY, [{ title: DB.getItemInfo(ID)?.identifiedDisplayName || 'Item' }, { label: 'Acabou: volta sozinho quando você tiver mais', disabled: true }, '-', { label: 'Tirar da barra', icon: '✕', action: () => this.removeAt(i) }]);
+	}, true);
 	box.addEventListener('dragstart', e => {
 		if (!c.trava) return;
 		e.preventDefault();
@@ -365,6 +415,8 @@ ShortCut.onRemove = function () {
 };
 ShortCut.onShortCut = function (key) {
 	if (/^EXTEND/.test(key.cmd)) return configura({ rows: (c.rows + 1) % (LINHAS + 1) });   // F12: 0 a 4 linhas
+	const n = /^EXECUTE(\d+)$/.exec(key.cmd);
+	if (n && semNada(Number(n[1]))) return;
 	return atalho.call(this, key);
 };
 ShortCut.updateAllTooltips = function () { dicas.call(this); teclas(); };

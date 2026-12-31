@@ -9,6 +9,21 @@
  * Quem chama guarda a classe original em `dataset.base` (cada chamada recomeça dela).
  */
 
+/**
+ * Arrastando algo (item, skill, atalho)? Nenhuma dica aparece no caminho (#1794). No arrasto do navegador não chega movimento do mouse, que é o que as esconderia.
+ * `arrasto.ativo()` e `arrasto.comeca(fn)`: o ItemTooltip e o HoverCard se escondem no começo e não abrem até soltar.
+ */
+const aoArrastar = [];
+let arrastando = false;
+export const arrasto = { ativo: () => arrastando, comeca: fn => aoArrastar.push(fn) };
+if (typeof document !== 'undefined') {
+	document.addEventListener('dragstart', () => { arrastando = true; for (const fn of aoArrastar) fn(); }, true);
+	const solta = () => { arrastando = false; };
+	for (const ev of ['dragend', 'drop', 'pointerup', 'pointerdown']) document.addEventListener(ev, solta, true);
+	// a origem saiu da página no meio do arrasto (lista refeita): não vem dragend, mas o mouse volta a andar sem botão
+	document.addEventListener('pointermove', e => { if (arrastando && !(e.buttons & 1)) solta(); }, true);
+}
+
 const SLOT_MAX = 80;   // maior slot que ainda conta como vizinho a deixar à vista
 
 /**

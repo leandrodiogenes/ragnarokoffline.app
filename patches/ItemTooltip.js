@@ -42,7 +42,7 @@ import EquipmentProps from 'DB/EquipmentProperties/EquipmentPropertiesManager.js
 import SkillInfo from 'DB/Skills/SkillInfo.js';   // nome da skill -> id (#999)
 import MonsterTable from 'DB/Monsters/MonsterTable.js';   // nome da classe do personagem (#999)
 import Session from 'Engine/SessionStorage.js';
-import { placeBoxes } from 'UI/Components/Tooltips/HoverPlace.js';
+import { placeBoxes, arrasto } from 'UI/Components/Tooltips/HoverPlace.js';
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 
 let host = null;
@@ -1342,6 +1342,7 @@ function layout(tip) {
 
 /** Show the tooltip for `item` at the mouse position (client coordinates). */
 export function show(item, x, y, options = {}) {
+	if (arrasto.ativo()) return;   // #1794
 	const it = asItem(item);
 	const node = ensure();
 	if (!it) { hide(); return; }
@@ -1431,10 +1432,12 @@ export function hide() {
  * tooltip ao lado do slot `el` do item; some quando o mouse sai do slot.
  */
 export function showAt(item, slotEl, text) {
+	if (arrasto.ativo()) return;
 	const r = slotEl.getBoundingClientRect();
 	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0, anchorRect: r });   // #313: nunca por cima do slot
 	current = slotEl;
 }
+arrasto.comeca(hide);   // #1794: a dica cobria o lugar de soltar
 // Esc → Tooltips mudou, ou Shift no modo "Equipado só com Shift": redesenha o que está na tela.
 TooltipPrefs.onChange(what => { if (what === 'prefs' || TooltipPrefs.prefs.item.compare === 'shift') redraw(); });
 // show/move/attach também: o chat (#323) usa sem import, por causa do ciclo ChatBox <-> janelas.
@@ -1473,6 +1476,7 @@ export function delegate(root, { attr = 'data-tip-item', options = {} } = {}) {
 	if (!root) return () => {};
 	let cur = null;
 	const over = event => {
+		if (arrasto.ativo()) { cur = null; return; }
 		const el = event.target.closest?.(`[${attr}]`);
 		if (el === cur) return;
 		cur = el && root.contains(el) ? el : null;
@@ -1487,8 +1491,9 @@ export function delegate(root, { attr = 'data-tip-item', options = {} } = {}) {
 	root.addEventListener('mouseleave', leave);
 	root.addEventListener('mousedown', leave);
 	root.addEventListener('contextmenu', leave);
+	root.addEventListener('dragstart', leave);   // solto no mesmo lugar, a dica volta na próxima passada (#1794)
 	return () => {
-		for (const [ev, fn] of [['mouseover', over], ['mousemove', mv], ['mouseleave', leave], ['mousedown', leave], ['contextmenu', leave]]) root.removeEventListener(ev, fn);
+		for (const [ev, fn] of [['mouseover', over], ['mousemove', mv], ['mouseleave', leave], ['mousedown', leave], ['contextmenu', leave], ['dragstart', leave]]) root.removeEventListener(ev, fn);
 	};
 }
 

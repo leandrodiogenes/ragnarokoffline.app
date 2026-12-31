@@ -63,8 +63,8 @@ globalThis.__dados = (tipo, a, b) => {
 	else if (tipo === 'zeny') D.zeny = num(a);
 	avisa();
 };
-/** Percentual de EXP, de 0 a 99; null = nível máximo ou ainda sem dado. */
-export const pctExp = ([v, m]) => (m > 1 && v < m ? Math.floor(v * 100 / m) : null);
+/** Quanto do nível já andou, em milésimos (0 a 999, as 3 casas do nível, #1793); null = nível máximo ou ainda sem dado. */
+export const milExp = ([v, m]) => (m > 1 && v < m ? Math.min(999, Math.floor(v * 1000 / m)) : null);
 export const milhar = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 export const nomeClasse = job => String(MonsterTable[job] || '');
 
@@ -164,9 +164,9 @@ function desenha(d) {
 /** Níveis, vida, peso e zeny: os mesmos números no canto e na barra. `$` procura dentro da versão que está na tela. */
 function numeros($, d) {
 	for (const [k, n, e, rot] of [['base', d.base, d.bexp, 'EXP de base'], ['classe', d.classe, d.jexp, 'EXP de classe']]) {
-		const p = pctExp(e), s = $(`[data-n="${k}"]`);
+		const p = milExp(e), s = $(`[data-n="${k}"]`);
 		poe(s.querySelector('i'), String(n || ''));
-		poe(s.querySelector('small'), p === null ? '' : `.${String(p).padStart(2, '0')}`);
+		poe(s.querySelector('small'), p === null ? '' : `.${String(p).padStart(3, '0')}`);
 		dica(s, p === null ? `${rot}: nível máximo` : `${rot}: ${milhar(e[0])} de ${milhar(e[1])}`);
 	}
 	for (const k of ['hp', 'sp', 'ap']) {

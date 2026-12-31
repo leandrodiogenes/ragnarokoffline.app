@@ -13,7 +13,7 @@
  * ou tip.attach(elemento, id, opts). Posição: HoverPlace.placeBoxes, a mesma do ItemTooltip.
  */
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
-import { placeBoxes } from 'UI/Components/Tooltips/HoverPlace.js';
+import { placeBoxes, arrasto } from 'UI/Components/Tooltips/HoverPlace.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { hotkeyLabel, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
@@ -153,6 +153,7 @@ function clampPin() {
 }
 
 function showLive(tip, id, x, y, info) {
+	if (arrasto.ativo()) return;   // #1794
 	ensure();
 	owner = tip; cur = { id, ...info }; at = { x, y };
 	fill(live, tip.render(id, info.opts || {}, false), 'hc');
@@ -246,6 +247,7 @@ function wirePinBox() {
 	});
 }
 
+arrasto.comeca(() => hideLive());   // #1794: arrastar uma skill ou um item esconde a dica dele
 // Viva: some quando o mouse sai do elemento dela (lista redesenhada some com ele, sem mouseleave).
 document.addEventListener('mousemove', e => {
 	mouse = { x: e.clientX, y: e.clientY };
@@ -446,7 +448,7 @@ export function createTip(kind, { selector, idOf, follow = false }) {
 			};
 			const idOf2 = t => { const id = getId(t); return id === '' || id == null || Number.isNaN(id) ? null : id; };
 			const onMove = e => {
-				if (e.pointerType !== 'mouse') return;
+				if (e.pointerType !== 'mouse' || e.buttons & 1) return;   // com o botão apertado pode ser o começo de um arrasto: não reabre
 				// em cima de um ícone de item (ItemSlot) dentro do cartão: vale o tooltip de item, não este
 				if (e.composedPath().some(n => n.classList?.contains('islot'))) { if (owner === tip && cur?.root === root) hideLive(); return; }
 				const t = find(e);

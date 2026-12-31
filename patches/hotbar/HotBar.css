@@ -21,6 +21,9 @@
 #ShortCut .icon .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 #ShortCut .icon.item .art { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); filter: drop-shadow(0 1px 1px black); }
 #ShortCut .icon.hide { opacity: .25; }
+/* acabou: continua no lugar, apagado e sem cor (#1792) */
+#ShortCut .icon.falta .art { opacity: .32; filter: grayscale(1); }
+#ShortCut .icon.falta .amount { opacity: .75; }
 #ShortCut .icon:active .art { transform: scale(.93); }
 #ShortCut .icon .amount { position: absolute; right: 2px; bottom: 1px; z-index: 2; font: 700 10.5px/1 var(--ui-font); color: white; text-shadow: 0 0 2px black, 0 0 2px black, 0 1px 2px black; font-variant-numeric: tabular-nums; }
 #ShortCut .cooldown-overlay { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; pointer-events: none; }
