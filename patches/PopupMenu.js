@@ -20,7 +20,8 @@
  *   PopupMenu.open(x, 0, lista, { bottom: y });           // a borda DE BAIXO do menu fica em y (menu em cima de um widget no pé da tela; #1749)
  *   { label: 'Tamanho', stepper: { min: 50, max: 200, step: 5, base: 100, suffix: '%', get, set } }  // − valor + na própria linha: muda na
  *                                                        // hora e o menu continua aberto; `base` põe o ↺ que volta ao padrão (#1753)
- *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu
+ *   { label: 'Tecla', hotkey: Hotkeys.get(id), detail: '…' }  // grava a tecla de um registro do HotkeyHub na própria linha (#1795); repetida, a 2ª linha diz de quem é
+ *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu (`tip: false` = só o ícone)
  *   PopupMenu.close(); PopupMenu.isOpen();
  * Sem import: `globalThis.__popupMenu.open(...)`.
  *
@@ -36,6 +37,7 @@
  */
 
 import { setupShadowCursorEvents } from 'UI/GUI/MouseMode.js';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 
 const CSS = `
 :host { all: initial; }
@@ -79,6 +81,13 @@ const CSS = `
 .cm .st .up { border-radius: 0 min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) 0; }
 .cm .st output { box-sizing: border-box; width: 46px; height: 24px; border: 1px solid var(--ui-line-2); border-width: 1px 0; font: calc(var(--ui-fs) - 1px)/22px var(--ui-font); text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-tx); }
 .cm .st .bk { margin-left: 5px; border-radius: min(5px, var(--ui-r-max, 99px)); }
+/* gravar tecla: tudo com tamanho fixo, a pergunta de tecla repetida cabe na 2ª linha */
+.cm .mi.hk { flex-wrap: wrap; row-gap: 3px; width: 300px; box-sizing: border-box; }
+.cm:has(.mi.hk) { max-width: 320px; }
+.cm .hk .av { flex: 0 0 100%; box-sizing: border-box; padding-left: 21px; height: 14px; line-height: 14px; font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-3); overflow: hidden; text-overflow: ellipsis; }
+.cm .hk .av.dono { color: var(--ui-warn); }
+.cm .hk button.hk-record { flex: none; box-sizing: border-box; width: 158px; height: 24px; padding: 0 6px; font: calc(var(--ui-fs) - 1.5px)/22px var(--ui-font); overflow: hidden; text-overflow: ellipsis; }
+.cm .hk button.hk-clear { flex: none; box-sizing: border-box; width: 24px; height: 24px; padding: 0; font: calc(var(--ui-fs) - 1.5px)/22px var(--ui-font); }
 .cm .mi .lb .dt { display: block; font: calc(var(--ui-fs) - 3px) var(--ui-mono, Consolas, monospace); color: var(--ui-tx-3); overflow: hidden; text-overflow: ellipsis; }
 .cm .mi .nt { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); font-variant-numeric: tabular-nums; margin-left: 8px; align-self: flex-start; padding-top: 1px; }
 `;
@@ -138,8 +147,8 @@ function build(entries, level, wide, opts = {}) {
 			lastSep = true;
 			continue;
 		}
-		if (e.stepper) {
-			const row = stepperRow(e);
+		if (e.stepper || e.hotkey) {
+			const row = e.hotkey ? hotkeyRow(e, box) : stepperRow(e);
 			row.addEventListener('mouseenter', () => { closeFrom(level + 1); box.querySelectorAll('.mi.open').forEach(x => x.classList.remove('open')); });
 			box.appendChild(row);
 			continue;
@@ -152,7 +161,7 @@ function build(entries, level, wide, opts = {}) {
 			const img = globalThis.__itemSlot?.img?.(e.item);
 			if (img) ic.appendChild(img);
 			mi.appendChild(ic);
-			mi.addEventListener('mouseenter', () => {
+			if (e.tip !== false) mi.addEventListener('mouseenter', () => {
 				const r = mi.getBoundingClientRect();
 				const m = box.getBoundingClientRect();   // ao lado do menu inteiro (largura 0: colado nele, sem pular uma largura)
 				globalThis.__itemTooltip?.show?.(e.item, r.right, r.top, { offsetY: 0, anchorRect: { left: m.left, right: m.right, top: m.top, bottom: m.bottom, width: 0, height: m.height } });
@@ -200,7 +209,10 @@ function refaz(level) {
 	if (typeof box?.__fonte !== 'function') return;
 	const y = box.scrollTop;
 	box.style.minWidth = `${box.getBoundingClientRect().width}px`;
-	box.replaceChildren(...build(box.__fonte, level, box.classList.contains('wide')).childNodes);
+	acaba(box);
+	const novo = build(box.__fonte, level, box.classList.contains('wide'));
+	box.__fim = novo.__fim;
+	box.replaceChildren(...novo.childNodes);
 	box.scrollTop = y;
 	const sobra = box.offsetTop + box.offsetHeight - (window.innerHeight - 4);
 	if (sobra > 0) box.style.top = `${Math.max(4, box.offsetTop - sobra)}px`;
@@ -229,6 +241,23 @@ function stepperRow({ label, icon, hint, disabled, stepper: s }) {
 	draw();
 	return row;
 }
+
+/** Linha que grava uma tecla (#1795): o mesmo gravador das janelas. Fechar o menu no meio da gravação desiste dela. */
+function hotkeyRow({ label, icon, hint, detail, hotkey: h }, box) {
+	const row = el('div', 'mi st hk'), record = el('button'), clear = el('button', '', '✕'), av = el('span', 'av');
+	clear.title = 'Deixar sem tecla';
+	if (hint) row.title = hint;
+	row.append(el('span', 'ic', icon || '⌨'), el('span', 'lb', label), record, clear, av);
+	const control = mountHotkeyControl({ root: shadow, record, clear, get: h.key, set: h.set, emptyLabel: 'sem tecla', note: dono => {
+		av.textContent = dono || detail || '';
+		av.title = av.textContent;
+		av.classList.toggle('dono', !!dono);
+	} });
+	for (const b of [record, clear]) b.addEventListener('click', () => b.blur());   // sem foco: Espaço e Enter continuam do jogo
+	(box.__fim ||= []).push(() => control.cancel());
+	return row;
+}
+function acaba(box) { for (const fn of box?.__fim || []) fn(); if (box) box.__fim = null; }
 
 /** Campo que filtra as opções (só o 1º nível). O teclado não chega ao jogo; Enter escolhe a primeira opção visível. */
 function addSearch(box) {
@@ -275,6 +304,7 @@ function show(entries, x, y, level, flipX, wide, opts = {}) {
 
 function closeFrom(level) {
 	for (let i = stack.length - 1; i >= level; i--) {
+		acaba(stack[i]);
 		stack[i]?.dispatchEvent(new Event('x_remove'));   // menu fechado sob o mouse: o cursor volta ao que era
 		stack[i]?.remove();
 	}

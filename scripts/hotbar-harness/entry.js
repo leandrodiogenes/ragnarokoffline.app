@@ -14,6 +14,9 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import ItemMenu from 'UI/Components/ItemMenu/ItemMenu.js';
+import HubTeclas from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import { installHotkeyCapture, isRecordingHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Resumo, { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
@@ -282,7 +285,7 @@ T.testaDados = async ({ rapido = false } = {}) => {
 	ck('a do jogo some', getComputedStyle(BasicInfoV5._host).display === 'none'); ck('a do canto some', Dados._host.style.display === 'none');
 	ck('números', q('[data-b="hp"] em').textContent === '133.661 / 163.001' && q('[data-b="sp"] em').textContent === '8.106 / 11.580' && q('[data-n="base"] b').textContent === '275.250' && q('[data-n="classe"] b').textContent === '60.630' && q('.peso b').textContent === '35%' && q('.zeny b').textContent === '52.226.444', [q('.lado.esq').textContent, q('.lado.dir').textContent]);
 	ck('a âncora sobe para os buffs', HotBar.ancora().topo < semPeca, [HotBar.ancora().topo, semPeca]);
-	const formatos = []; for (const rows of [0, 1, 2, 3, 4]) for (const cresce of ['up', 'down']) for (const meio of ['auto', 'ap', 'nada']) for (const [cols, lado, tecla] of [[12, true, 'canto'], [9, false, 'baixo'], [4, true, 'baixo']]) formatos.push({ rows, cresce, meio, cols, lado, tecla });
+	const formatos = []; for (const rows of [0, 1, 2, 3, 4]) for (const cresce of ['up', 'down']) for (const meio of ['auto', 'ap', 'nada']) for (const [cols, lado, tecla] of [[12, true, 'canto'], [9, false, 'baixo'], [4, true, 'baixo'], [18, true, 'canto'], [15, true, 'baixo']]) formatos.push({ rows, cresce, meio, cols, lado, tecla });
 	for (const em of ['pe', 'topo']) for (const k of rapido ? [100] : [100, 140]) for (const f of formatos) {
 		const nm = `${em} ${k}% ${Object.values(f)} `; WidgetSize.set('ShortCut', k); HotBar.configura(f, { lugar: 'cima' }); HotBar.centraliza(); if (em === 'topo') { ShortCut._host.style.top = '0px'; } await espera(0); await espera(0);
 		const hp = ret(q('[data-b="hp"]')), sp = ret(q('[data-b="sp"]')), ap = ret(q('[data-b="ap"]')), e = ret(q('.lado.esq')), d = ret(q('.lado.dir')), meu = { hp, sp, ap, e, d }, vis = s => [...R().querySelectorAll(s)].filter(n => !n.hidden && getComputedStyle(n).visibility === 'visible').map(ret).filter(x => x.width);
@@ -330,7 +333,7 @@ T.testaFalta = async () => {
 	ck('com o item, normal', i >= 0 && ic(i) && !falta(i) && op(i) === 1, i); T.pacotes.length = 0; T.usados.length = 0;
 	let it = await tira(ids[0]); ck('acabou: continua no lugar', !!ic(i) && falta(i) && qt(i) === '0' && op(i) < .5 && ShortCut.getList()[i].ID === ids[0], [qt(i), falta(i)]); ck('nada foi avisado ao servidor', !T.pacotes.length, T.pacotes);
 	const icone = ic(i); icone.click(); ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('usar o que acabou não faz nada', !T.usados.length, T.usados); ck('a dica do item continua', icone.getAttribute('data-tip-item') === String(ids[0]));
-	icone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 600, clientY: 400 })); await espera(20); const mh = () => document.getElementById('PopupMenuHost')?.shadowRoot; ck('botão direito: menu próprio', /Tirar da barra/.test(mh()?.textContent || ''), mh()?.textContent.slice(0, 80)); PopupMenu.close();
+	icone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 600, clientY: 400 })); await espera(20); const mh = () => document.getElementById('PopupMenuHost')?.shadowRoot; ck('botão direito: menu do espaço', /Remover da barra/.test(mh()?.textContent || ''), mh()?.textContent.slice(0, 80)); PopupMenu.close();
 	T.teleporte(); await espera(120); ck('depois do teleporte continua', falta(i) && qt(i) === '0', [falta(i), qt(i)]);
 	it.count = 12; await poe(it); ck('chegou mais: volta ao normal', !falta(i) && qt(i) === '12' && op(i) === 1 && slot(i).querySelectorAll('.icon').length === 1, [falta(i), qt(i)]); T.usados.length = 0; ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('e volta a usar', T.usados.length === 1, T.usados);
 	// some e volta no mesmo instante (a mochila é refeita a cada mapa)
@@ -359,5 +362,48 @@ T.testaArrasto = async () => {
 	}
 	HotBar.configura({ trava: true }); aperta(it); ev(it, 'dragstart', 1); solta(it); sai(); passa(it); ck('barra travada: a dica volta', di()); sai(); HotBar.padrao(); await espera(60);
 	return [...falhas, ...T.erros];
+};
+/** Menu do botão direito no espaço: tecla, opções do item e remover (#1795). Devolve as falhas. */
+T.testaEspaco = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	HubTeclas.install(); installHotkeyCapture();
+	const ret = n => n.getBoundingClientRect();
+	T.casos = 0; T.erros.length = 0; HotBar.configura({ rows: 2, cols: 12, clique: false, trava: true }); T.recebe(); await espera(100); ItemMenu.registrar((it, onde) => [{ label: `extra ${onde}`, action() {} }], { lugar: 'meio' });
+	const L = () => ShortCut.getList(), iItem = L().findIndex(s => s && !s.isSkill && s.ID === ids[1]), iSk = L().findIndex(s => s?.isSkill), iVazio = [...Array(9).keys()].find(k => !L()[k]?.ID), sh = () => document.getElementById('PopupMenuHost')?.shadowRoot, nivel = n => sh()?.querySelectorAll('.cm')[n], linhas = n => [...nivel(n)?.querySelectorAll('.mi') || []], acha = (n, re) => linhas(n).find(m => re.test(m.textContent));
+	const abre = async (k, o = {}) => { const no = slot(k).querySelector('.icon .img, .icon') || slot(k), r = no.getBoundingClientRect(); no.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: r.left + 8, clientY: r.top + 8, button: 2, ...o })); await espera(20); }, entra = async m => { m.dispatchEvent(new MouseEvent('mouseenter')); await espera(10); };
+	const tecla = async (code, o = {}) => { window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true, ...o })); await espera(20); }, h = k => HubTeclas.get(`nat.${M.tecla(k)}`), caixa = n => { const r = ret(nivel(n)); return [r.left, r.top, r.width, r.height].map(Math.round).join(); };
+	await abre(iItem); ck('item: abre o menu do espaço', PopupMenu.isOpen() && /slot/.test(nivel(0).querySelector('.t').textContent) && !!acha(0, /Tecla/) && !!acha(0, /Remover da barra/) && !!acha(0, /Barra de atalhos/), nivel(0)?.textContent); ck('cabe na tela e não cobre o mouse', ret(nivel(0)).bottom <= innerHeight && ret(nivel(0)).top >= 0, caixa(0));
+	await entra(linhas(0)[0]); const sub = linhas(1).map(m => m.querySelector('.lb').textContent); ck('submenu do item', ['Ver detalhe', 'Usar', 'Favoritar', 'extra inventory', 'Guardar na Kafra', 'Regra de Auto Store…', 'Copiar'].every(x => sub.includes(x)), sub); ck('sem o que tira o item', !sub.some(x => /Descartar|Reciclar|Vender|lixo|Forja|Afixos/.test(x)), sub);
+	T.usados.length = 0; acha(1, /^✋Usar/).click(); ck('Usar usa', T.usados.length === 1 && !PopupMenu.isOpen(), T.usados);
+	// tecla
+	await abre(iItem); const antes = h(iItem).key(), c0 = caixa(0), bt = () => sh().querySelector('.hk-record'), lp = () => sh().querySelector('.hk-clear'), av = () => sh().querySelector('.hk .av').textContent; ck('mostra a tecla de agora', bt().textContent === HubTeclas.label(antes, 'sem tecla'), bt().textContent);
+	bt().click(); ck('gravando', isRecordingHotkey() && caixa(0) === c0, [c0, caixa(0)]); await tecla('F11', { ctrlKey: true }); ck('gravou', h(iItem).key()?.code === 'F11' && h(iItem).key().ctrl && bt().textContent === 'Ctrl+F11' && PopupMenu.isOpen(), [h(iItem).key(), bt().textContent]); ck('a barra mostra na hora', slot(iItem).dataset.k === 'C+F11', slot(iItem).dataset.k);
+	bt().click(); await tecla('Escape'); ck('Esc só desiste da gravação', PopupMenu.isOpen() && !isRecordingHotkey() && h(iItem).key()?.code === 'F11'); PopupMenu.close();
+	const outro = L().findIndex((s, k) => k < 9 && k !== iItem); h(outro).set({ code: 'F10', alt: false, ctrl: true, shift: false }); await abre(iItem); bt().click(); await tecla('F10', { ctrlKey: true }); ck('repetida: pergunta, sem mudar de tamanho', /já é de/.test(av()) && h(iItem).key().code === 'F11' && caixa(0) === c0, [av(), c0, caixa(0)]); bt().click(); ck('2º clique troca', h(iItem).key().code === 'F10' && !h(outro).key(), [h(iItem).key(), h(outro).key()]);
+	lp().click(); ck('limpar', !h(iItem).key() && bt().textContent === 'sem tecla' && !slot(iItem).dataset.k && caixa(0) === c0, bt().textContent); bt().click(); PopupMenu.close(); ck('fechar o menu desiste da gravação', !isRecordingHotkey()); h(iItem).reset?.(); h(outro).reset?.();
+	// skill, vazio, acabou, vestido, losango
+	await abre(iSk); await entra(linhas(0)[0]); ck('skill: Usar e Ver descrição', !!acha(1, /Usar/) && !!acha(1, /Ver descrição/), nivel(1)?.textContent); PopupMenu.close();
+	await abre(iVazio); ck('vazio: tecla e as da barra, sem Remover', !!acha(0, /Tecla/) && !acha(0, /Remover/) && !!acha(0, /Tema/), nivel(0)?.textContent); acha(0, /Travada/).click(); ck('opção da barra não fecha', PopupMenu.isOpen() && !HotBar.config().trava && sh().querySelectorAll('.hk-record').length === 1); PopupMenu.close();
+	const ix = ui.list.findIndex(x => x.ITID === ids[1]), it = ui.list.splice(ix, 1)[0]; ui.onUpdateItem(ids[1], 0); await espera(120); await abre(iItem); await entra(linhas(0)[0]); ck('acabou: opções sem usar', /acabou/.test(linhas(0)[0].textContent) && !!acha(1, /extra slot/) && !acha(1, /Usar/), nivel(1)?.textContent); PopupMenu.close(); await abre(iItem, { shiftKey: true }); ck('Shift no que acabou abre o menu', PopupMenu.isOpen()); PopupMenu.close();
+	const eq = Equipment.getUI(), eqs = eq.getEquippedItems; eq.getEquippedItems = () => [{ ...it, WearState: 2 }]; await abre(iItem); await entra(linhas(0)[0]); ck('vestido: Desequipar', !!acha(1, /Desequipar/) && !acha(1, /Kafra/), nivel(1)?.textContent); PopupMenu.close(); eq.getEquippedItems = eqs; ui.list.splice(ix, 0, it); ui.onUpdateItem(ids[1], it.count); await espera(100);
+	HotBar.configura({ meio: 'ap' }); await espera(40); await abre(M.MEIO); ck('losango também tem', /losango/.test(nivel(0)?.querySelector('.t').textContent || '') && !!acha(0, /Tecla/), nivel(0)?.textContent); PopupMenu.close(); HotBar.configura({ meio: 'auto' });
+	// remover
+	T.pacotes.length = 0; await abre(iItem); acha(0, /Remover/).click(); ck('remover esvazia, avisa o servidor e deixa o item', !L()[iItem].ID && !slot(iItem).querySelector('.icon') && T.pacotes.length === 1 && ui.list.includes(it), T.pacotes); await abre(iItem); ck('depois, menu de vazio', !acha(0, /Remover/)); PopupMenu.close();
+	await abre(iSk); acha(0, /Remover/).click(); ck('remover skill', !L()[iSk].ID && !slot(iSk).hasAttribute('data-tip-skill')); globalThis.__itemMenuExtras.pop(); T.recebe(); HotBar.padrao(); await espera(60);
+	return [...falhas, ...T.erros];
+};
+/** Até 18 colunas (#1796). Devolve as falhas. */
+T.testaColunas = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; T.erros.length = 0; HotBar.padrao(); HotBar.configura({ rows: 4, cols: 18, trava: false }); const cheia = Array.from({ length: 38 }, (_, k) => (k < 37 ? { isSkill: true, ID: 46, count: k % 10 + 1 } : { isSkill: 0, ID: 0, count: 0 })), nada = Array.from({ length: 38 }, () => ({ isSkill: 0, ID: 0, count: 0 }));
+	ShortCut.setList(nada); ShortCut.setExtra(cheia); await espera(150); const vis = () => [...ShortCut.getRoot().querySelectorAll('.container')].filter(n => !n.hidden), L = ShortCut.getList();
+	ck('72 espaços à vista', vis().length === 72, vis().length); ck('cada posição do servidor no seu espaço', cheia.slice(0, 37).every((s, k) => L[38 + k].ID === 46 && L[38 + k].count === s.count)); ck('todos com ícone', vis().filter(n => Number(n.dataset.index) >= 38).every(n => n.querySelector('.icon')));
+	const r = vis().map(n => n.getBoundingClientRect()); ck('nada se cobre', !r.some((a, i) => r.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)));
+	T.pacotes.length = 0; ShortCut.removeAt(74); ck('o último avisa o servidor', T.pacotes.length === 1 && !L[74].ID, T.pacotes);
+	HubTeclas.install(); const h = HubTeclas.get('nat.F5_37'), h1 = HubTeclas.get('nat.F5_14'); ck('teclas com o nome certo', h?.entry.label === 'Barra 4, slot 18' && h1?.entry.label === 'Barra 1, slot 13' && !h.key(), [h?.entry.label, h1?.entry.label]); h.set({ code: 'F9', alt: true, ctrl: false, shift: false }); await espera(30); ck('tecla aparece no espaço', vis().find(n => n.dataset.index === '74').dataset.k === 'A+F9', vis().find(n => n.dataset.index === '74').dataset.k); h.reset();
+	ShortCut.setList(nada); ShortCut.setExtra(cheia); HotBar.configura({ cols: 12 }); await espera(40); ck('voltar a 12 só esconde', vis().length === 48 && L[60].ID === 46, vis().length); HotBar.configura({ cols: 18 }); await espera(40); ck('e o atalho está lá', vis().length === 72 && !!vis().find(n => n.dataset.index === '60').querySelector('.icon'));
+	const no = vis().find(n => n.dataset.index === '74'), q = no.getBoundingClientRect(); no.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: q.left + 4, clientY: q.top + 4, button: 2 })); await espera(20); const sh = document.getElementById('PopupMenuHost').shadowRoot, barra = [...sh.querySelectorAll('.mi')].find(m => /Barra de atalhos/.test(m.textContent)); if (barra) { barra.dispatchEvent(new MouseEvent('mouseenter')); await espera(20); }
+	const linha = re => [...sh.querySelectorAll('.mi.st')].find(m => re.test(m.textContent)), col = linha(/Colunas/), lin = linha(/Linhas/); ck('menu: Colunas e Linhas', col?.querySelector('output').textContent === '18' && col.querySelector('.up').disabled && lin?.querySelector('output').textContent === '4', sh.textContent.slice(-300)); col?.querySelector('.dn').click(); lin?.querySelector('.dn').click(); await espera(30); ck('muda na hora e o menu fica', HotBar.config().cols === 17 && HotBar.config().rows === 3 && PopupMenu.isOpen() && vis().length === 51, [HotBar.config().cols, vis().length]); PopupMenu.close();
+	T.recebe(); HotBar.padrao(); await espera(60); return [...falhas, ...T.erros];
 };
 document.title = 'pronto';

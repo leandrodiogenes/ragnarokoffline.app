@@ -120,7 +120,7 @@ function registerNatives() {
 		let group = 'janelas', name = NATIVE_LABEL[sc] || sc;
 		const bar = /^F(\d)_(\d+)$/.exec(sc);
 		if (bar) { group = 'barra'; name = `Barra ${bar[1]}, slot ${bar[2]}`; }
-		if (bar?.[1] === '5') { const n = bar[2] - 1; name = n === 12 ? 'Barra: atalho do losango' : `Barra ${Math.floor(n / 3) + 1}, slot ${n % 3 + 10}`; }   // espaços a mais (#1759)
+		if (bar?.[1] === '5') { const n = bar[2] - 1; name = n === 12 ? 'Barra: atalho do losango' : n > 12 ? `Barra ${Math.floor((n - 13) / 6) + 1}, slot ${(n - 13) % 6 + 13}` : `Barra ${Math.floor(n / 3) + 1}, slot ${n % 3 + 10}`; }   // espaços a mais (#1759, #1796)
 		const macro = /^(Macro|Flag)(\d+)$/.exec(sc);
 		if (macro) { group = 'macros'; name = `${macro[1] === 'Macro' ? 'Macro' : 'Bandeira'} ${macro[2]}`; }
 		hub.register({

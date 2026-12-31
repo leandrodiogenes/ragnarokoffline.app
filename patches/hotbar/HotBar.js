@@ -10,6 +10,7 @@
  *   A janela é o HotBarConfig.js. O que há em cada espaço é do personagem e não muda com a tela.
  * - Espaços além dos 36 do jogo: segunda aba de atalhos do servidor (hotbar.py liga a leitura e a gravação em Engine/MapEngine/Skill.js).
  * - Item que acabou continua no espaço, esmaecido e com 0 (#1792): o jogo só deixava de desenhar o ícone; o atalho nunca saiu da lista, nem do servidor.
+ * - Botão direito num espaço: tecla dele, opções do item ou da skill e Remover (#1795); as da barra ficam no mesmo menu.
  * - Travada (padrão), nem a barra nem os ícones saem do lugar; soltar uma skill ou um item nela continua valendo.
  * - Auto Caça: estado e liga/desliga vêm do `autoCaca` (ResumoCaca.js), o mesmo do selo ao lado da barra de vida.
  * - Peça presa: `prende(peca)` põe um elemento junto da barra, que anda, aumenta e muda de tema com ela (dados básicos, #1769). Ela conta no `ancora()`.
@@ -29,11 +30,14 @@ import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import HoverCard from 'UI/Components/Tooltips/HoverCard.js';
+import SkillInfo from 'DB/Skills/SkillInfo.js';
+import SkillDescription from 'UI/Components/SkillDescription/SkillDescription.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ShortCut from './ShortCut.js';
-import { EXTRA, LINHAS, MEIO, PADRAO, TOTAL, limpa, lugares, mesmaBarra, tecla } from './HotBarMath.js';
+import { COLUNAS, EXTRA, LINHAS, MEIO, PADRAO, TOTAL, limpa, lugares, mesmaBarra, tecla } from './HotBarMath.js';
 import { cadeado, enfeite, losangoAp, losangoAuto, losangoPequeno } from './HotBarArte.js';
 import css from './HotBar.css?raw';
 
@@ -343,10 +347,34 @@ export function centraliza(todas = false) {
 }
 export function abre() { UIManager.getComponent('HotBarConfig')?.open?.(); }
 const teclaF12 = () => { const h = Hotkeys.get('nat.SkillBarSize'); return h ? Hotkeys.label(h.key()) : ''; };
-function menu(x, y) {
+const daBarra = () => {
 	const k = teclaF12();
-	PopupMenu.open(x, y, () => [{ title: 'Barra de atalhos' }, ...WidgetSize.entries('ShortCut'), '-',
-		{ label: 'Esconder a barra', icon: '✕', note: k ? `${k} mostra` : '', disabled: !k, hint: k ? '' : 'Grave antes uma tecla em Esc → Atalhos de teclado → Tamanho da barra de habilidades', action: () => configura({ rows: 0 }) }]);
+	return [{ label: 'Colunas', icon: '↔', stepper: { min: COLUNAS[0], max: COLUNAS[1], step: 1, get: () => c.cols, set: cols => configura({ cols }) } },
+		{ label: 'Linhas', icon: '↕', stepper: { min: 1, max: LINHAS, step: 1, get: () => c.rows, set: rows => configura({ rows }) } }, ...WidgetSize.entries('ShortCut'), '-',
+		{ label: 'Esconder a barra', icon: '✕', note: k ? `${k} mostra` : '', disabled: !k, hint: k ? '' : 'Grave antes uma tecla em Esc → Atalhos de teclado → Tamanho da barra de habilidades', action: () => configura({ rows: 0 }) }];
+};
+function menu(x, y) { PopupMenu.open(x, y, () => [{ title: 'Barra de atalhos' }, ...daBarra()]); }
+/** O que está no espaço, com o submenu dele. */
+function conteudo(i, ID, isSkill) {
+	if (isSkill) {
+		const nivel = ShortCut.getList()[i]?.count;
+		return { label: SkillInfo[ID]?.SkillName || 'Habilidade', icon: '✦', note: nivel ? `Nv ${nivel}` : '', submenu: [
+			{ label: 'Usar', icon: '✋', action: () => ShortCut.onShortCut({ cmd: `EXECUTE${i}` }) },
+			{ label: 'Ver descrição', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => { SkillDescription.append(); SkillDescription.setSkill(ID); } }] };
+	}
+	const it = Inventory.getItemById(ID), corpo = it ? null : vestidos().find(x => x.ITID === ID), nome = it || corpo ? DB.getItemName(it || corpo) : DB.getItemInfo(ID)?.identifiedDisplayName;
+	return { label: nome || 'Item', item: it || corpo || ID, tip: false, note: it ? (EQUIPAVEL.has(it.type) ? '' : `×${milhar(it.count)}`) : corpo ? 'vestido' : 'acabou',
+		submenu: () => globalThis.__itemMenu?.barra?.(it || corpo || ID, it ? 'mochila' : corpo ? 'vestido' : 'falta') || [] };
+}
+const milhar = n => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function menuEspaco(i, x, y) {
+	const s = ShortCut.getList()[i], ID = s?.ID, isSkill = !!s?.isSkill, h = Hotkeys.get(`nat.${tecla(i)}`);
+	HoverCard.hide();
+	PopupMenu.open(x, y, () => [{ title: i === MEIO ? 'Atalho do losango' : h?.entry.label || 'Espaço da barra' },
+		ID && conteudo(i, ID, isSkill),
+		h && { label: 'Tecla', hotkey: h, detail: 'Letra ou número sozinho: só no modo batalha' },
+		ID && { label: 'Remover da barra', icon: '✕', hint: 'Só esvazia o espaço; o item ou a skill continua com você', action: () => { const a = ShortCut.getList()[i]; if (a?.ID === ID && !!a.isSkill === isSkill) ShortCut.removeAt(i); } },
+		'-', ...(ID ? [{ label: 'Barra de atalhos', icon: '▦', submenu: daBarra }] : daBarra())], y > innerHeight / 2 ? { bottom: y } : {});
 }
 WidgetSize.extras.ShortCut = fundo;
 const LUGARES = [['cima', 'Na barra de atalhos'], ['solta', 'Solta'], ['lado', 'Na lateral direita']];
@@ -359,13 +387,14 @@ ShortCut.init = function () {
 	UiTheme.widget('ShortCut', this._host, 'escuro');   // fica sobre o jogo: nasce escura; o jogador troca no botão direito → Tema
 	this._host.setAttribute('data-ui-touch', '');
 	// antes dos ouvintes do jogo
-	box.addEventListener('contextmenu', e => {   // a janela do item só abre para o que está na mochila
-		const icon = e.target.closest('.icon.falta');
-		if (!icon) return;
+	box.addEventListener('contextmenu', e => {
+		const n = e.target.closest('.container');
+		if (!n) return;
+		const i = Number(n.dataset.index), s = this.getList()[i];
+		if (e.shiftKey && s?.ID && (s.isSkill || Inventory.getItemById(s.ID))) return;   // Shift: direto no detalhe do jogo, como nas outras janelas
 		e.preventDefault();
 		e.stopImmediatePropagation();
-		const i = Number(icon.parentNode.dataset.index), ID = this.getList()[i]?.ID;
-		if (ID) PopupMenu.open(e.clientX, e.clientY, [{ title: DB.getItemInfo(ID)?.identifiedDisplayName || 'Item' }, { label: 'Acabou: volta sozinho quando você tiver mais', disabled: true }, '-', { label: 'Tirar da barra', icon: '✕', action: () => this.removeAt(i) }]);
+		if (!this._cancelDrag) menuEspaco(i, e.clientX, e.clientY);
 	}, true);
 	box.addEventListener('dragstart', e => {
 		if (!c.trava) return;

@@ -7,26 +7,28 @@
  *   0-35   as quatro barras de 9 do jogo (F1-F9, 1-9 e duas sem tecla de fábrica no modo normal);
  *   36-37  a Barra de 2 slots do jogo (QuickSlot), que não é desta barra;
  *   38-49  três colunas a mais em cada barra: moram na segunda aba de atalhos do servidor (aba 1, posições 0 a 11);
- *   50     o atalho em destaque, no losango do meio (aba 1, posição 12).
+ *   50     o atalho em destaque, no losango do meio (aba 1, posição 12);
+ *   51-74  as colunas 13 a 18 de cada barra (aba 1, posições 13 a 36). A aba tem 38: sobra uma, e mais colunas pediriam mudar o servidor.
  * O espaço de cada coluna é fixo: mudar linhas ou colunas esconde e mostra, nunca troca um atalho de lugar.
  */
 
 /** Lado do espaço, folga, e quanto a tecla embaixo pede a mais entre as linhas. */
 export const S = 34, G = 4, TECLA = 9;
-export const COLUNAS = [4, 12], LINHAS = 4, NATIVAS = 9;
-export const EXTRA = 38, MEIO = 50, TOTAL = 51;
+export const COLUNAS = [4, 18], LINHAS = 4, NATIVAS = 9;
+export const EXTRA = 38, MEIO = 50, LONGE = 51, TOTAL = 75;
 /** Qual barra do jogo é cada linha, da principal para fora. */
 const ORDEM = { num: [1, 0, 2, 3], f: [0, 1, 2, 3] };
 
 /** O espaço da coluna `c` da barra `b` do jogo. */
-export const indice = (b, c) => (c < NATIVAS ? b * NATIVAS + c : EXTRA + b * 3 + c - NATIVAS);
+export const indice = (b, c) => (c < NATIVAS ? b * NATIVAS + c : c < 12 ? EXTRA + b * 3 + c - NATIVAS : LONGE + b * 6 + c - 12);
 /** Barra do jogo (0 a 3) e coluna de um espaço; o do losango e os da Barra de 2 slots não têm. */
 export function onde(i) {
 	if (i >= 0 && i < 36) return { b: Math.floor(i / NATIVAS), c: i % NATIVAS };
 	if (i >= EXTRA && i < MEIO) return { b: Math.floor((i - EXTRA) / 3), c: NATIVAS + (i - EXTRA) % 3 };
+	if (i >= LONGE && i < TOTAL) return { b: Math.floor((i - LONGE) / 6), c: 12 + (i - LONGE) % 6 };
 	return null;
 }
-/** Os doze espaços da mesma barra: soltar um atalho nela tira a outra cópia dele. */
+/** Os espaços da mesma barra: soltar um atalho nela tira a outra cópia dele. */
 export function mesmaBarra(i) {
 	const o = onde(i);
 	return o ? Array.from({ length: COLUNAS[1] }, (_, c) => indice(o.b, c)) : [i];
@@ -104,6 +106,8 @@ export function lugares(c) {
 
 /** Lado do ícone e passo entre eles (o tempo embaixo pede mais altura). */
 export const B = 32;
+/** Folga entre os espaços de comida e poção e os efeitos, para se ver onde um grupo acaba (#1797). */
+export const FOLGA = 12;
 export const passoBuff = tempo => ({ x: 36, y: tempo ? 47 : 36, col: 38, alto: tempo ? 44 : B });
 /**
  * Lugar do buff `i` na linha: do começo, do fim, ou do meio para os lados (0, +1, −1, +2...). Do meio para os lados, um buff novo entra na ponta e
@@ -120,13 +124,13 @@ function passo(i, ini, por, miolo) {
  * (ou para a esquerda, em pé), 1 = para baixo (ou direita). `junto`: a comida divide a primeira linha com os buffs.
  */
 export function lugarBuff({ com, n, dir, por, novas, ini, junto, tempo }) {
-	const p = passoBuff(tempo), pos = [], poe = (linha, k) => pos.push(dir === 'h' ? { x: k * p.x, y: novas * linha * p.y } : { x: novas * linha * p.col, y: k * p.y });
+	const p = passoBuff(tempo), pos = [], poe = (linha, k, dl = 0, dk = 0) => pos.push(dir === 'h' ? { x: k * p.x + dk, y: novas * (linha * p.y + dl) } : { x: novas * (linha * p.col + dl), y: k * p.y + dk });
 	for (let i = 0; i < com; i++) poe(0, ini === 'inicio' ? i : ini === 'fim' ? i - com + 1 : i - (com - 1) / 2);
 	const cabe = com ? junto ? Math.max(0, por - com) : 0 : por;
 	for (let i = 0; i < n; i++) {
-		if (i < cabe) { poe(0, passo(i, ini, por, com)); continue; }
+		if (i < cabe) { const k = passo(i, ini, por, com); poe(0, k, 0, com ? Math.sign(k) * FOLGA : 0); continue; }
 		const r = i - cabe;
-		poe(1 + Math.floor(r / por), passo(r % por, ini, por, 0));
+		poe(1 + Math.floor(r / por), passo(r % por, ini, por, 0), com && !junto ? FOLGA : 0);
 	}
 	return pos;
 }

@@ -42,7 +42,7 @@ win.render = () => `<div id="HotBarConfig" class="ui-win">
 	<div class="ui-win-body"><div class="hc-2"><div>
 		<div class="ui-card"><h3 class="ui-sec">Modelo pronto</h3><div class="hc-m">${Object.entries(MODELOS).map(([k, [nome]]) => `<button class="ui-btn" data-m="${k}">${nome}</button>`).join('')}</div></div>
 		<div class="ui-card"><h3 class="ui-sec">Barra de atalhos</h3>
-			${linha('Colunas', faixa('cols', ...COLUNAS, 1), 'As colunas 10 a 12 são espaços novos, guardados no personagem')}
+			${linha('Colunas', faixa('cols', ...COLUNAS, 1), 'As colunas 10 a 18 são espaços novos, guardados no personagem')}
 			${linha('Linhas', seg('rows', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [0, 'Esconder']]))}
 			${linha('Linhas novas', seg('cresce', [['up', 'Para cima'], ['down', 'Para baixo']]))}
 			${linha('Linha principal', seg('linha', [['num', '1 a 9'], ['f', 'F1 a F9']]), 'A que fica junto da borda; as outras vêm depois dela')}

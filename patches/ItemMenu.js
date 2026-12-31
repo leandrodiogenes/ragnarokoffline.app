@@ -239,29 +239,16 @@ function ruleEntries(item, from) {
 // ---------------------------------------------------------------------------
 // Mochila
 // ---------------------------------------------------------------------------
-function inventoryEntries(item) {
+/** Usar, Equipar ou Chocar: o que o duplo clique faz. */
+function useEntry(item) {
 	const type = Number(item.type);
-	const locked = marks()?.isLocked?.(item);
-	const card = globalThis.__itemGuard?.cardLock?.(item) || '';   // #1282: com carta não sai do jogador
-	const storageOpen = visible(Storage);
-	const cartOpen = visible(CartItems);
-	const shopSell = loja()?.canReceive?.();
-	const out = [{ title: plainName(item) }, detailEntry(item)];
-
-	if (EQUIPABLE.has(type)) {
-		out.push({
-			label: 'Equipar', icon: '⚔', disabled: !item.IsIdentified, hint: item.IsIdentified ? '' : 'Identifique o item primeiro',
-			action: () => Inventory.useItem(item),
-		});
-	} else if (USABLE.has(type) || type === PET_EGG) {
-		out.push({ label: type === PET_EGG ? 'Chocar' : 'Usar', icon: '✋', action: () => Inventory.useItem(item) });
-	} else {
-		out.push({ label: 'Usar', icon: '✋', disabled: true, hint: 'Este item não tem uso direto' });
-	}
-	out.push('-');
-
+	if (EQUIPABLE.has(type)) return { label: 'Equipar', icon: '⚔', disabled: !item.IsIdentified, hint: item.IsIdentified ? '' : 'Identifique o item primeiro', action: () => Inventory.useItem(item) };
+	if (USABLE.has(type) || type === PET_EGG) return { label: type === PET_EGG ? 'Chocar' : 'Usar', icon: '✋', action: () => Inventory.useItem(item) };
+	return { label: 'Usar', icon: '✋', disabled: true, hint: 'Este item não tem uso direto' };
+}
+function favEntry(item) {
 	const fav = !!item.PlaceETCTab;
-	out.push({
+	return {
 		label: fav ? 'Desfavoritar' : 'Favoritar', icon: '★',
 		action: () => {
 			const pkt = new PACKET.CZ.INVENTORY_TAB();
@@ -269,7 +256,41 @@ function inventoryEntries(item) {
 			pkt.favorite = fav ? 1 : 0; // 0 = vai para a aba Favoritos (igual ao arrastar para a aba)
 			Network.sendPacket(pkt);
 		},
-	});
+	};
+}
+function keepInStorage(item) {
+	const locked = marks()?.isLocked?.(item), storageOpen = visible(Storage);
+	return [{
+		label: 'Guardar na Kafra', icon: '🏦', disabled: !storageOpen || locked,
+		hint: !storageOpen ? 'Abra a Kafra primeiro' : locked ? 'Item travado' : 'A pilha inteira (Alt+botão direito faz o mesmo)',
+		action: () => Storage.reqAddItem(item.index, item.count || 1),
+	}, storageOpen && (item.count || 1) > 1 && !locked && { label: 'Guardar quantidade…', icon: '🏦', action: () => askCount(item, n => Storage.reqAddItem(item.index, n)) }];
+}
+
+/**
+ * As opções de um item que está na barra de atalhos (#1795), para o submenu do espaço. `item`: o da mochila, o vestido ou, com onde 'falta', só o id.
+ * Fica de fora o que tira o item do jogador ou é arrumação da mochila: lixo, afixos, forja, carrinho, loja, reciclar e descartar.
+ */
+export function barra(item, onde) {
+	if (onde === 'falta') return [...extras(item, 'slot', 'meio'), ...extras(item, 'slot', 'fim')];
+	const vestido = onde === 'vestido', where = vestido ? 'equipment' : 'inventory';
+	return [detailEntry(item, !vestido), vestido ? { label: 'Desequipar', icon: '⚔', action: () => Equipment.onUnEquip(item.index) } : useEntry(item), '-',
+		!vestido && favEntry(item), ...markEntries(item, false), ...extras(item, where, 'meio'), '-',
+		...(vestido ? [] : [...keepInStorage(item), ruleEntries(item, 'Inventory')[0]]), ...extras(item, where, 'fim')];
+}
+
+function inventoryEntries(item) {
+	const type = Number(item.type);
+	const locked = marks()?.isLocked?.(item);
+	const card = globalThis.__itemGuard?.cardLock?.(item) || '';   // #1282: com carta não sai do jogador
+	const cartOpen = visible(CartItems);
+	const shopSell = loja()?.canReceive?.();
+	const out = [{ title: plainName(item) }, detailEntry(item)];
+
+	out.push(useEntry(item), '-');
+
+	const fav = !!item.PlaceETCTab;
+	out.push(favEntry(item));
 	out.push(...markEntries(item, true));
 	out.push(guardEntry(item));
 	const seal = selo()?.sealState?.(item);
@@ -281,14 +302,7 @@ function inventoryEntries(item) {
 	out.push(...extras(item, 'inventory', 'meio'));   // #1022: Mercado ▸
 	out.push('-');
 
-	out.push({
-		label: 'Guardar na Kafra', icon: '🏦', disabled: !storageOpen || locked,
-		hint: !storageOpen ? 'Abra a Kafra primeiro' : locked ? 'Item travado' : 'A pilha inteira (Alt+botão direito faz o mesmo)',
-		action: () => Storage.reqAddItem(item.index, item.count || 1),
-	});
-	if (storageOpen && (item.count || 1) > 1 && !locked) {
-		out.push({ label: 'Guardar quantidade…', icon: '🏦', action: () => askCount(item, n => Storage.reqAddItem(item.index, n)) });
-	}
+	out.push(...keepInStorage(item));
 	if (cartOpen) {
 		out.push({
 			label: 'Pôr no carrinho', icon: '🛒', disabled: locked, hint: locked ? 'Item travado' : '',
@@ -516,6 +530,6 @@ export function open(event, item, where, { antes = null } = {}) {
 	return PopupMenu.open(event.clientX, event.clientY, entries);
 }
 
-const ItemMenu = { open, openMany, showInfo, registrar, extras, askCount };
+const ItemMenu = { open, openMany, showInfo, registrar, extras, askCount, barra };
 globalThis.__itemMenu = ItemMenu;
 export default ItemMenu;

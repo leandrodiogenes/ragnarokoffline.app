@@ -88,7 +88,8 @@ export function installHotkeyCapture() {
 
 // root is the window's ShadowRoot; the host supplies its own label and layout.
 // theme: aceito por compatibilidade; as cores seguem o tema global (tokens --ui-*, épico 33).
-export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dark', emptyLabel = 'nenhum' }) {
+// note(texto): onde sai de quem é a tecla repetida ('' = nada), para quem tem o botão estreito (linha do PopupMenu, #1795).
+export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dark', emptyLabel = 'nenhum', note = null }) {
     if (!root || !record || !clear || !['light', 'dark'].includes(theme)) throw new TypeError('HotkeyControl: invalid mount');
     if (!root.querySelector('style[data-hotkey-control]')) {
         const style = document.createElement('style');
@@ -105,11 +106,14 @@ export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dar
         set(value) { set(value); window.dispatchEvent(new CustomEvent('ro-hotkey-changed')); },
         refresh() {
             if (pending) {
-                record.textContent = `${labelOf(pending.key, '')} já é de ${pending.others.map(nameOf).join(', ')} · clique para trocar`;
+                const dono = `${labelOf(pending.key, '')} já é de ${pending.others.map(nameOf).join(', ')}`;
+                record.textContent = note ? 'Clique para trocar' : `${dono} · clique para trocar`;
+                note?.(dono);
                 record.title = 'Trocar deixa a outra ação sem tecla. Esc ou espere para cancelar.';
             } else {
                 record.textContent = active === control ? 'Aperte a combinação…' : labelOf(get(), emptyLabel);
                 record.title = '';
+                note?.('');
             }
             record.classList.toggle('rec', active === control);
             record.classList.toggle('armed', !!pending);

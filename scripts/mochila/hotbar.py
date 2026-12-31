@@ -2,7 +2,7 @@
 
 - HotBar.js, HotBarMath.js, HotBarArte.js, HotBar.css e HotBarConfig.js vão para src/UI/Components/ShortCut/. O ShortCut.js do jogo continua o motor;
   aqui ele só ganha os pontos de contato: ícone pronto (onIcon), recarga (onCool), a tecla dos espaços a mais e o espaço de onde sai a cópia.
-- Preferences/ShortCutControls.js: teclas dos 13 espaços a mais (F5_1 a F5_13). De fábrica, 0, - e = na barra de 1 a 9; tecla já usada nasce vazia.
+- Preferences/ShortCutControls.js: teclas dos 37 espaços a mais (F5_1 a F5_37). De fábrica, 0, - e = na barra de 1 a 9; tecla já usada nasce vazia.
 - Engine/MapEngine/Skill.js: lê e grava a segunda aba de atalhos do servidor (o rAthena guarda duas de 38, MAX_HOTKEYS_DB).
 - Engine/MapEngine.js, UIScale.js e Escape: liga o módulo, a janela de configuração e o botão Esc → Barra de atalhos.
 Depois de posicoes.py, tooltips.py, resumo_caca.py e dano.py; antes de menu_esc.py e de buffs.py. Idempotente; falha alto se uma âncora mudar.
@@ -42,13 +42,13 @@ def apply(root: Path, rb: Path) -> None:
         (gira, gira + '\t\tShortCut.onCool?.(ui, overlay, remaining, delay); // hotbar (#1759)\n', 'ShortCut.onCool?.(ui, overlay, remaining'),
         (acaba, acaba + '\t\t\tShortCut.onCool?.(ui, null, 0, delay); // hotbar (#1759)\n', 'ShortCut.onCool?.(ui, null'),
         (tira, tira.replace(' : null)', ' : null, index)'), 'entry.count : null, index)'),
-        (tecla, "\t// hotbar (#1759): os espaços 38 a 50 são os das colunas a mais e o do losango\n"
+        (tecla, "\t// hotbar (#1759): os espaços 38 a 74 são os das colunas a mais e o do losango\n"
                 "\tconst scKey = index >= 38 ? `F5_${index - 37}` : shortcutKeys[index];\n\tif (index < 0 || !scKey) {\n\t\treturn '';\n\t}\n", '`F5_${index - 37}`'),
     ])
 
     fim = 'const ShortCutControls = { ShortCuts: ShortCuts };\n'
-    _edit(src / 'Preferences/ShortCutControls.js', [(fim, '''// hotbar (#1759): três colunas a mais em cada barra (F5_1 a F5_12) e o atalho do losango (F5_13). Tecla de fábrica só na barra de 1 a 9.
-for (let n = 1; n <= 13; ++n) {
+    _edit(src / 'Preferences/ShortCutControls.js', [(fim, '''// hotbar (#1759): três colunas a mais em cada barra (F5_1 a F5_12), o atalho do losango (F5_13) e mais seis colunas (F5_14 a F5_37, #1796). Tecla de fábrica só na barra de 1 a 9.
+for (let n = 1; n <= 37; ++n) {
 	ShortCuts[`F5_${n}`] = {
 		init: { key: { 4: KEYS[0], 5: KEYS['-'], 6: KEYS['=']}[n] || 0, alt: false, ctrl: false, shift: false },
 		cust: false,
