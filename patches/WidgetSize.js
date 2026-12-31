@@ -19,6 +19,8 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 
 /** Os widgets e o nome que o jogador reconhece, na ordem da lista de Esc → Janelas na tela. */
 export const WIDGETS = Object.freeze({
+	BasicInfo: 'Informações básicas',
+	ShortCut: 'Barra de atalhos',
 	GrupoWidget: 'Barra do Grupo',
 	ResumoCaca: 'Resumo da Caça',
 	LootCounter: 'Contador de Loot',
@@ -37,6 +39,8 @@ export const WIDGETS = Object.freeze({
 	DungeonLuta: 'Luta da dungeon',
 	HalloweenTracker: 'Halloween Town',
 });
+/** O nome de um elemento na lista: a janela do jogo tem versão no nome (BasicInfoV5 é BasicInfo). */
+const nameOf = id => String(id).replace(/V\d+$/, '');
 const own = new Map();   // widgets que guardam o próprio tamanho
 
 /** `get()` devolve o tamanho em %, `set(n)` muda e guarda; `off()` devolve por que agora não dá para mudar, ou ''. */
@@ -63,11 +67,12 @@ export function entries(name) {
 // Clique direito em qualquer widget da lista, onde ele não tem um menu próprio (quem tem para o evento ou chama preventDefault).
 document.addEventListener('contextmenu', e => {
 	if (e.defaultPrevented) return;
-	const path = e.composedPath(), host = path.find(n => n.shadowRoot && Object.hasOwn(WIDGETS, n.id));
+	const path = e.composedPath(), host = path.find(n => n.shadowRoot && Object.hasOwn(WIDGETS, nameOf(n.id)));
 	if (!host || path[0].closest?.('input, textarea, select')) return;
 	e.preventDefault();
 	if (UIManager.components[host.id]?._cancelDrag) return;   // dedo parado no meio de um arraste
-	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[host.id] }, ...entries(host.id)]);
+	const name = nameOf(host.id);
+	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[name] }, ...entries(name)]);
 });
 
 const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries };

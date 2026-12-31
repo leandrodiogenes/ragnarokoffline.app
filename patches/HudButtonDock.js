@@ -225,7 +225,29 @@ function roundAt(host, p, delay) {
 	host.dataset.hudDelay = String(delay);
 }
 
+const listeners = new Set();
+/** Avisado depois de cada arrumação da HUD (modo, canto, margens, atalho novo). Devolve a função que desliga. */
+function onLayout(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+/**
+ * A área da tela que a HUD ocupa o tempo todo, em px: { left, top, right, bottom }: o botão Atalhos ou, em "Sempre aberta", a grade
+ * inteira. A lista que abre e fecha não conta. null = nada na tela. Para quem precisa desviar (barra de buffs, #1757).
+ */
+function area() {
+	const open = mode() === 'open', n = open ? ordered().filter(e => e.icon.__active && !isHidden(e.id)).length : 1;
+	if (!n || (!open && !launcher.__active)) return null;
+	const { columns, rows } = open ? shape(n) : { columns: 1, rows: 1 }, { corner } = prefs, active = profile();
+	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400), y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
+	const w = (Math.min(columns, n) - 1) * STEP_X + TILE_W, h = (Math.min(rows, n) - 1) * STEP_Y + TILE_H;
+	const left = corner.endsWith('left') ? x : innerWidth - x - w, top = corner.startsWith('top') ? y : innerHeight - y - h;
+	return { left, top, right: left + w, bottom: top + h };
+}
+
 function layout() {
+	const out = arrange();
+	for (const fn of listeners) { try { fn(); } catch (error) { console.error('[HudButtonDock]', error); } }
+	return out;
+}
+function arrange() {
 	const m = mode();
 	ensureExtras();
 	const corner = prefs.corner;
@@ -930,4 +952,4 @@ UIManager.addComponent(settings);
 export { settings };
 /** Aba extra na janela Atalhos da HUD; chame ao carregar o módulo, antes do prepare(). */
 function addPanel(label, build) { panels.push({ label, build }); }
-export default { register, addPanel, layout, update, ordered };
+export default { register, addPanel, layout, update, ordered, area, onLayout };

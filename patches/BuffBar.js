@@ -8,8 +8,10 @@
  *    descrição em português da habilidade e no nível ativo. O efeito ruim tem moldura vermelha.
  * 3. Efeito que o jogo esconde ganha ícone e texto nossos: a cabeça de orc (#1740).
  *
+ * 4. Os ícones param em cima do botão Atalhos (ou da grade sempre aberta) e continuam na coluna ao lado (#1757).
+ *
  * O StatusIcons continua sendo o do jogo: o instalador (scripts/mochila/buffs.py) só lhe dá o `reserved` (altura guardada no alto da primeira
- * coluna) e o número do ícone em cada elemento. Caixa do tooltip: HoverCard. Contas: AtributosConta (as mesmas da comparação de presets).
+ * coluna), o `floor` (até onde os ícones descem) e o número do ícone em cada elemento. Caixa do tooltip: HoverCard. Contas: AtributosConta (as mesmas da comparação de presets).
  */
 import DB from 'DB/DBManager.js';
 import StatusTable from 'DB/Status/StatusInfo.js';
@@ -25,6 +27,7 @@ import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import Mesa, { SLOT, SLOTS } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
 import { EFFECT as COZINHA } from 'UI/Components/CozinhaWindow/CozinhaDados.js';
 import { EFFECT as ALQUIMIA } from 'UI/Components/AlquimiaWindow/AlquimiaDados.js';
+import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import StatusIcons from './StatusIcons.js';
 import css from './BuffBar.css?raw';
 
@@ -193,7 +196,21 @@ StatusIcons.update = function (icon, ...rest) {
 	return out;
 };
 StatusIcons.reserved = ORDER.length * STEP + GAP;
-StatusIcons.onAppend = function (...args) { onAppend?.apply(this, args); mount(); clearInterval(clock); clock = setInterval(draw, 1000); };
+/**
+ * Até onde os ícones descem: 6 px em cima do que a HUD ocupa, quando está no caminho das três primeiras colunas e sobra lugar para os
+ * espaços fixos e um ícone. Só refaz os lugares quando o limite muda (cada ícone lê o número pronto, sem medir a tela).
+ */
+const arrange = StatusIcons.onScale, TOP = 166, SIDE = 20;   // o canto do StatusIcons.css
+function fit() {
+	const a = HudButtonDock.area(), k = StatusIcons.scale, right = innerWidth - SIDE, left = right - 122 * k;
+	const floor = a && a.right > left && a.left < right && a.top - 6 >= TOP + (StatusIcons.reserved + STEP) * k ? a.top - 6 : 0;
+	const changed = floor !== StatusIcons.floor;
+	StatusIcons.floor = floor;
+	return changed;
+}
+StatusIcons.onScale = StatusIcons.onResize = () => { fit(); if (StatusIcons.__active) arrange(); };
+HudButtonDock.onLayout(() => { if (fit() && StatusIcons.__active) arrange(); });
+StatusIcons.onAppend = function (...args) { fit(); onAppend?.apply(this, args); mount(); clearInterval(clock); clock = setInterval(draw, 1000); };
 StatusIcons.onRemove = function (...args) { clearInterval(clock); tip.hide(); return onRemove?.apply(this, args); };
 Mesa.onChange(draw);
 

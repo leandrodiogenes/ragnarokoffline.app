@@ -7,12 +7,14 @@ import sys
 
 from selo import add_after
 
-# Onde fica o ícone i: os espaços fixos guardam `reserved` px no alto da primeira coluna; as outras usam a altura toda.
+# Onde fica o ícone i: os espaços fixos guardam `reserved` px no alto da primeira coluna; as outras usam a altura toda, até `floor`.
 PLACE = '''/** Espaço guardado no alto da primeira coluna (BuffBar.js, #1428). */
 StatusIcons.reserved = 0;
+/** Até que altura da tela os ícones descem, em px; 0 = até o pé (BuffBar.js: para em cima do botão Atalhos, #1757). */
+StatusIcons.floor = 0;
 function placeIcon(element, i) {
 	// The screen height left below the icons, in window units (UI/UIScale.js)
-	const height = (Renderer.height - 166) / StatusIcons.scale;
+	const height = ((StatusIcons.floor || Renderer.height) - 166) / StatusIcons.scale;
 	const rows = Math.max(1, Math.floor(height / 36)), first = Math.max(1, Math.floor((height - StatusIcons.reserved) / 36));
 	const rest = i - first;
 	element.style.top = `${rest < 0 ? StatusIcons.reserved + i * 36 : (rest % rows) * 36}px`;

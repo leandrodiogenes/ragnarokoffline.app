@@ -16,7 +16,7 @@ import Posicoes from 'UI/Components/PosicoesWindow/PosicoesWindow.js';
 import Loot from 'UI/Components/LootCounter/LootCounter.js';
 import * as FiltroMod from 'UI/Components/LootFiltro/LootFiltro.js';
 import Resumo from 'UI/Components/ResumoCaca/ResumoCaca.js';
-import { dpsStrip } from 'UI/Components/DpsWindow/DpsWindow.js';
+import { dpsStrip, dpsIcon } from 'UI/Components/DpsWindow/DpsWindow.js';
 import Grupo, { configura } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import Config from 'UI/Components/GrupoWidget/GrupoBarraConfig.js';
 import Pilula from 'UI/Components/ViagemWindow/ViagemPilula.js';
@@ -24,11 +24,15 @@ import { cacadasTracker, cacadasMvpTracker, cacadasArena, cacadasAbates } from '
 import { abData } from 'UI/Components/CacadasWindow/CacadasAbates.js';
 import { guiaClasseWidget } from 'UI/Components/GuiaClasse/GuiaClasse.js';
 import { guiaQuestsWidget } from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
-import { dungeonTrack, dungeonLuta } from 'UI/Components/DungeonWindow/DungeonWindow.js';
-import { halloweenTracker } from 'UI/Components/HalloweenWindow/HalloweenWindow.js';
+import { dungeonTrack, dungeonLuta, dungeonIcon } from 'UI/Components/DungeonWindow/DungeonWindow.js';
+import { halloweenTracker, halloweenIcon } from 'UI/Components/HalloweenWindow/HalloweenWindow.js';
 import Alvo from 'UI/Components/AlvoWidget/AlvoWidget.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import BuffBar from 'UI/Components/StatusIcons/BuffBar.js';
+import StatusTable from 'DB/Status/StatusInfo.js';
+import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
+import BasicInfo from 'UI/Components/BasicInfo/BasicInfoV5/BasicInfoV5.js';
+import ShortCut from 'UI/Components/ShortCut/ShortCut.js';
 import ICONES from './icones.json';
 
 Configs.set?.('packetver', 20221005);
@@ -55,7 +59,7 @@ const servidor = async (cmd, linha) => {
 	if (cmd === 'botui') return linha.startsWith('res-get') ? 'ok|' + JSON.stringify({ t: 5400, x: 9e9, j: 4e9, k: 1830, d: 2, it: ids.slice(0, 14).map((id, i) => [id, 40 + i, 0, 1002, 0, 500]), cs: [], mb: [[1002, 900]], zs: 5e6 }) : 'ok|';
 	return 'err|página de teste';
 };
-const W = { GrupoWidget: Grupo, ResumoCaca: Resumo, LootCounter: Loot, LootFiltro: Filtro, DpsStrip: dpsStrip, AlvoWidget: Alvo, StatusIcons, ViagemPilula: Pilula, CacadasTracker: cacadasTracker, CacadasMvpTracker: cacadasMvpTracker,
+const W = { BasicInfo, ShortCut, GrupoWidget: Grupo, ResumoCaca: Resumo, LootCounter: Loot, LootFiltro: Filtro, DpsStrip: dpsStrip, AlvoWidget: Alvo, StatusIcons, ViagemPilula: Pilula, CacadasTracker: cacadasTracker, CacadasMvpTracker: cacadasMvpTracker,
 	CacadasAbates: cacadasAbates, CacadasArena: cacadasArena, GuiaClasseWidget: guiaClasseWidget, GuiaQuestsWidget: guiaQuestsWidget, DungeonTrack: dungeonTrack, DungeonLuta: dungeonLuta, HalloweenTracker: halloweenTracker };
 const real = UIManager.getComponent.bind(UIManager);
 UIManager.getComponent = n => { try { return real(n); } catch { return null; } };
@@ -64,8 +68,8 @@ for (const c of [Loot, Filtro, Resumo, Grupo]) c.setTransport?.(servidor);
 abData.maps.set('bl_depth2', { m: 'bl_depth2', n: 1000, f: 640, meta: 100, rod: 1, c: 1, z: 0, t: [[1002, 80, 0, 0], [1113, 100, 0, 0], [1031, 35, 0, 0]], e: 0, em: 0, b: null, bs: [1086], ch: 0 });
 const modelo = { head: 'Página de teste', time: '12:30', goal: 'Derrube os cinco guardiões', sub: 'Eles nascem nos cantos do mapa.', progress: { value: 2, max: 5 }, buttons: [{ text: 'Sair', click() {} }] };
 const luta = { k: 'luta', id: 0, d: 1, st: 2, s: 0, e: 0, lim: 900, x: [3, 5], hp: 640, hp2: -1, esc: 0, piso: 0, ch: 0, mk: [], v: 5, g: g.map(m => [m[1], 88, 0, 0]), av: null, ca: 0, pz: 0, co: 0 };
-const T = window.T = { W, UIScale, UIManager, WindowPlace, WidgetSize, PopupMenu, Posicoes, UiTheme, Config, configura, Mouse, Renderer, BuffBar, espera, erros: [] };
-addEventListener('error', e => T.erros.push(String(e.message)));
+const T = window.T = { W, UIScale, UIManager, WindowPlace, WidgetSize, PopupMenu, Posicoes, UiTheme, Config, configura, Mouse, Renderer, BuffBar, HudButtonDock, espera, erros: [] };
+addEventListener('error', e => T.erros.push(`${e.message} ${String(e.error?.stack).split('\n').slice(1, 5).join(' <')}`));
 const tenta = (nome, fn) => { try { return fn(); } catch (e) { T.erros.push(`${nome}: ${e.message}`); console.error(nome, e); } };
 /** Põe na página os widgets de `nomes` (todos, se vazio), com conteúdo. */
 T.monta = async (...nomes) => {
@@ -100,17 +104,17 @@ T.arrasta = async (n, x0, y0, x1, y1) => {
 };
 T.direito = (x, y) => manda(alvoEm(x, y), 'contextmenu', x, y, { button: 2 });
 T.alvoEm = alvoEm;
-T.pega = { LootCounter: '.lb .t', LootFiltro: '.lf-bar .t', ResumoCaca: '.hd', DpsStrip: '.v', GrupoWidget: '.gn-z', ViagemPilula: '.go', CacadasTracker: '.ct-title', CacadasMvpTracker: '.mt-title', CacadasAbates: '.ab-title', CacadasArena: '.aw-title',
+T.pega = { BasicInfo: '.topbar', ShortCut: '#ShortCut', LootCounter: '.lb .t', LootFiltro: '.lf-bar .t', ResumoCaca: '.hd', DpsStrip: '.v', GrupoWidget: '.gn-z', ViagemPilula: '.go', CacadasTracker: '.ct-title', CacadasMvpTracker: '.mt-title', CacadasAbates: '.ab-title', CacadasArena: '.aw-title',
 	GuiaClasseWidget: '.wg-h .t', GuiaQuestsWidget: '#GuiaQuestsWidget', DungeonTrack: '.hd .h', DungeonLuta: '.lt', HalloweenTracker: '.hd .h' };
 const ret = c => { const r = c._host.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
 T.ret = n => ret(W[n]);
 
 /** Tudo que o tamanho não pode quebrar. Devolve as falhas. */
-T.testa = async () => {
+T.testa = async (...quais) => {
 	const falhas = [], ck = (nome, ok, extra) => { if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
 	let n = 0;
 	const W0 = innerWidth, H0 = innerHeight, perto = (a, b, d = 1.6) => Math.abs(a - b) <= d;
-	for (const [nome, c] of Object.entries(W)) {
+	for (const [nome, c] of Object.entries(W).filter(([k]) => !quais.length || quais.includes(k))) {
 		await T.monta(nome);
 		WidgetSize.set(nome, 100);
 		await espera(30);
@@ -127,7 +131,7 @@ T.testa = async () => {
 			continue;
 		}
 		const pega = () => { const q = c.getRoot().querySelector(T.pega[nome]).getBoundingClientRect(); const y = q.top + q.height / 2;
-			for (let x = q.left + 4; x < q.right; x += 6) { const n = alvoEm(x, y); if (c.getRoot().contains(n) && !n.closest('button, .gc-sk, canvas, .ls')) return [x, y]; }   // um ponto que arrasta
+			for (let x = q.left + 4; x < q.right; x += 6) { const n = alvoEm(x, y); if (c.getRoot().contains(n) && !n.closest('button, .gc-sk, canvas, .ls, .resize, .close, .icon')) return [x, y]; }   // um ponto que arrasta
 			return [q.left + 20, y]; };
 		const leva = async (x, y) => { const r = ret(c), [px, py] = pega(); await T.arrasta(alvoEm(px, py), px, py, px + x - r.l, py + y - r.t); };
 		const lugares = { 'canto de baixo à direita': [W0 - ret(c).w, H0 - ret(c).h], 'direita a 60': [W0 - ret(c).w - 60, 180], 'esquerda e topo': [40, 60] };
@@ -263,6 +267,42 @@ T.testa2 = async () => {
 	ck('janela: Todos a 100%', WidgetSize.get('LootFiltro') === 100 && i.value === '100', i.value);
 	Posicoes.close();
 	T.casos2 = n;
+	return [...falhas, ...T.erros];
+};
+/** Barra de buffs e botão Atalhos (#1757): nenhum ícone atrás dele, em nenhum tamanho, canto ou modo. */
+const NA_HUD = [dpsIcon, halloweenIcon, dungeonIcon];
+T.buffs = async (n = 40) => {
+	const art = StatusTable[22917].icon, ids = Object.keys(StatusTable).map(Number).filter(i => StatusTable[i]?.icon && (i < 22900 || i > 22917)).slice(0, n);
+	for (const i of ids) StatusTable[i].icon = art;
+	await T.monta('StatusIcons', 'DpsStrip');
+	for (const i of NA_HUD) { i.prepare(); HudButtonDock.register({ icon: i, label: i.name.replace('Icon', '') }); if (!i.__active) i.append(); }
+	for (const i of ids) StatusIcons.update(i, 1, 9e5, 9e5);
+	await espera(500);
+	return ids;
+};
+T.testa3 = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	let n = 0;
+	const ids = await T.buffs(), root = StatusIcons.getRoot(), dock = HudButtonDock, caixas = () => [...root.querySelectorAll('.state,.bb-seat')].map(x => x.getBoundingClientRect());
+	const cruza = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top, hud = () => [...document.querySelectorAll('#AtalhosIcon, #DpsIcon, #HalloweenIcon, #DungeonIcon, #MenuEscIcon')].filter(h => h.style.display !== 'none').map(h => h.getBoundingClientRect());
+	ck('ícones na tela', root.querySelectorAll('.state').length > 35, root.querySelectorAll('.state').length);
+	const confere = nome => {
+		const c = caixas(), h = hud(), bate = c.filter(a => h.some(b => cruza(a, b)));
+		n++; ck(`${nome}: nada atrás da HUD`, h.length && !bate.length, [h, bate.slice(0, 3)]);
+		ck(`${nome}: um em cada lugar`, new Set(c.map(a => `${Math.round(a.left)},${Math.round(a.top)}`)).size === c.length, c.length);
+		ck(`${nome}: dentro da tela`, c.every(a => a.left >= 0 && a.bottom <= innerHeight + 1), c.filter(a => a.left < 0 || a.bottom > innerHeight + 1).slice(0, 3));
+	};
+	for (const p of [100, 140, 200, 70]) {
+		WidgetSize.set('StatusIcons', p);
+		for (const m of [[15, 17], [15, 300], [60, 17]]) { dock.update({ mode: 'full', corner: 'bottom-right', anchorX: m[0], anchorY: m[1] }); confere(`${p}% margem ${m}`); }
+		dock.update({ mode: 'open', anchorX: 15, anchorY: 17, columns: 2, rows: 2 }); ck('sempre aberta: quatro na tela', hud().length === 4, hud().length); confere(`${p}% sempre aberta`);
+		dock.update({ mode: 'full', corner: 'bottom-left' }); confere(`${p}% outro canto`);
+		ck(`${p}% outro canto: a altura toda`, StatusIcons.floor === 0, StatusIcons.floor);
+	}
+	// tirar um efeito e pôr outro respeita o mesmo limite
+	WidgetSize.set('StatusIcons', 140); dock.update({ mode: 'full', corner: 'bottom-right', anchorX: 15, anchorY: 17 });
+	StatusIcons.update(ids[3], 0, 0); StatusIcons.update(ids[3], 1, 9e5, 9e5); await espera(100); confere('tirar e pôr');
+	T.casos3 = n;
 	return [...falhas, ...T.erros];
 };
 document.title = 'pronto';
