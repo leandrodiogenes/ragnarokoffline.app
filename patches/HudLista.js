@@ -143,7 +143,26 @@ ${L} [id$="Icon"]>small{right:0!important;top:3px!important}
 ${L} button.ui-hudbtn:hover~.ui-hudtag,${F('icone')} button.ui-hudbtn:hover~.ui-hudtag{display:block}
 .ui-hudtag{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);z-index:5;padding:3px 8px;white-space:nowrap;pointer-events:none;background:var(--ui-bg);color:var(--ui-tx);border:1px solid var(--ui-win-line);font:600 12px/1.2 var(--ui-font)}
 .ui-hudtag em{font-style:normal;color:var(--ui-gold)}:host([data-hud-alto]) .ui-hudtag{bottom:auto;top:calc(100% + 8px)}
-:host([data-hud-forma]:hover){z-index:49!important}`;
+:host([data-hud-forma][data-hud-an]:hover){z-index:49!important}
+/* fora da lista (radial, botão Atalhos): a plaquinha não aparece, o nome já está embaixo ou no meio do radial */
+:host([data-hud-forma]:not([data-hud-an])) .ui-hudtag{display:none!important}`;
+
+/**
+ * O losango nos radiais e no botão Atalhos (#1771). O recorte do botão junta o losango e o nome embaixo dele: os dois são clicáveis e o canto do quadrado não.
+ * `r` = lado do botão no radial, em px.
+ */
+const RL = ':host([data-hud-round][data-hud-los])', O = ':host([data-hud-los]:not([data-hud-an]))';
+export const RADIAL_CSS = r => `${RL} button.ui-hudbtn{clip-path:polygon(${r / 2}px 0,${r}px ${r / 2}px,${r / 2}px ${r}px,${r / 2}px ${r + 2}px,${r + 16}px ${r + 2}px,${r + 16}px ${r + 22}px,-16px ${r + 22}px,-16px ${r + 2}px,${r / 2}px ${r + 2}px,${r / 2}px ${r}px,0 ${r / 2}px)}
+${RL} .ui-hudname{display:block;border-radius:0;pointer-events:auto}
+${RL} .ui-hudkey{left:50%!important;top:0!important}
+${RL} :is(button.ui-hudbtn,.lq){transition:transform .2s cubic-bezier(.2,.9,.3,1.2)!important}
+:host([data-hud-round][data-hud-los][data-hud-hot]) :is(button.ui-hudbtn,.lq){transform:scale(1.16)!important}
+:host([data-hud-round][data-hud-los][data-hud-hot]) .lq .fd{stroke:var(--ui-gold);stroke-width:3;fill:color-mix(in srgb,var(--ui-gold) 20%,var(--ui-bg))}
+${O} .lq .fd{transition:stroke-width .15s,fill .15s}
+:host([data-hud-los][data-hud-press]:not([data-hud-an])) .lq .fd{stroke:var(--ui-ac)!important;stroke-width:7;transition:stroke-width .5s linear}
+:host([data-hud-los][data-open]:not([data-hud-an])) .lq .fd{stroke:var(--ui-ac);fill:color-mix(in srgb,var(--ui-ac) 16%,var(--ui-bg))}
+:host([data-hud-los][data-hud-saved]) .lq .fd{animation:hud-salvo .6s ease-out var(--hud-d,0ms) both}
+@keyframes hud-salvo{0%{stroke:var(--ui-ok);stroke-width:7}}`;
 
 /**
  * Abrir e recolher. Cada botão aparece no próprio lugar (nada escorrega nem quica: dava tontura no radial), em onda a partir do Menu. São transições: um

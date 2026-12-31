@@ -10,13 +10,14 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import DragSort from 'UI/Components/UiTheme/DragSort.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import WindowPlace from 'UI/WindowPlace.js';
-import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, leitura, ocupa, resultado, guarda, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
+import { setupShadowCursorEvents } from 'UI/GUI/MouseMode.js';
+import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, RADIAL_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, leitura, ocupa, resultado, guarda, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
 import { RINGS, NSLOTS, HALF, usedRing, placeFull, slotXY, isOff, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const STEP = 52;            // grade antiga (só para migrar preferências velhas)
 // Opção A (#561): cada botão é um tile com o nome embaixo; tecla no canto de cima à esquerda, selo/estado à direita.
-const TILE_W = 70, TILE_H = 68, GAP = 6, ROUND = 56;
+const TILE_W = 70, TILE_H = 68, GAP = 6, ROUND = 56, LAUNCH = 66;   // LAUNCH: o losango do botão Atalhos, no meio do lugar do tile
 const MAX_GRID = 30;        // colunas ou linhas da grade (Esc → Atalhos da HUD)
 const STEP_X = TILE_W + GAP, STEP_Y = TILE_H + GAP;
 // Nome curto no tile (o nome completo, o "label" do register, fica na dica e na configuração).
@@ -58,6 +59,7 @@ button.ui-hudbtn>svg[data-c]{width:21px!important;height:21px!important;margin:2
 :host([data-hud-saved]) button.ui-hudbtn{animation:hud-saved .6s ease-out var(--hud-d,0ms) both}
 @keyframes hud-saved{0%{box-shadow:var(--ui-shadow-sm),0 0 0 0 var(--ui-ok)}100%{box-shadow:var(--ui-shadow-sm),0 0 0 14px transparent}}
 ${FORMA_CSS}
+${RADIAL_CSS(ROUND)}
 ${ONDA_CSS}`;
 
 /** Põe o ícone no formato tile (uma vez por montagem da janela do ícone): estilo, nome curto e caractere embrulhado. */
@@ -404,8 +406,15 @@ function launcherBox() {
 	return { cx: lx + TILE_W / 2, cy: ly + TILE_H / 2, sx: left ? 1 : -1, sy: top ? 1 : -1, left, top };
 }
 
+/** Fora da Sempre aberta: o botão em losango, com `lado` px (#1771). */
+function losango(host, lado, ic, tc) {
+	host.dataset.hudForma = 'losango';
+	host.setAttribute('data-hud-los', '');
+	for (const [n, v] of [['--hud-w', lado], ['--hud-h', lado], ['--hud-ic', ic], ['--hud-tc', tc]]) host.style.setProperty(n, `${v}px`);
+}
 function roundAt(host, p, delay) {
 	host.setAttribute('data-hud-round', '');
+	losango(host, ROUND, 22, 9.5);
 	place(host, 'top-left', p.x - ROUND / 2, p.y - ROUND / 2, ROUND, ROUND);
 	host.style.setProperty('z-index', MENU_Z, 'important');
 	host.dataset.hudDelay = String(delay);
@@ -458,8 +467,35 @@ function fundo(g) {
 	place(placa._host, g.corner, b.x - GAP, b.y - GAP, b.w + GAP * 2, b.h + GAP * 2);
 }
 
+// ---------- o canto continua à vista com o radial inteiro aberto (#1807) ----------
+// Na Sempre aberta, os botões que vão para o radial são os mesmos da lista. Enquanto ele está aberto, cada um deixa no lugar uma cópia, que clica por ele.
+// O botão do Menu não vai para o radial: fica o de verdade.
+let copias = null;
+const cantoFica = () => !!full && !editing && mode() === 'open';
+function copiaDe(entry) {
+	const h = entry.icon._host;
+	if (!h?.isConnected || !h.shadowRoot || h.style.display === 'none' || h.hasAttribute('data-hud-fora')) return null;
+	const no = document.createElement('div'), sr = no.attachShadow({ mode: 'open' });
+	for (const a of h.attributes) if (a.name !== 'id') no.setAttribute(a.name, a.value);
+	no.dataset.hudCopia = entry.id;
+	no.setAttribute('data-ui-touch', '');
+	sr.adoptedStyleSheets = [...(h.shadowRoot.adoptedStyleSheets || [])];
+	for (const n of h.shadowRoot.childNodes) sr.append(n.cloneNode(true));
+	// nada daqui chega ao mapa; o clique é o do botão de verdade, que abre a janela e fecha o radial
+	for (const t of ['mousedown', 'mouseup', 'dblclick', 'contextmenu', 'pointerdown', 'pointerup', 'wheel', 'click']) no.addEventListener(t, e => { e.stopPropagation(); if (t === 'contextmenu') e.preventDefault(); if (t === 'click') activate(entry); });
+	h.parentNode.append(no);
+	try { setupShadowCursorEvents({ _container: sr.querySelector('.ui-component-root') || sr.lastElementChild }); } catch { /* sem o MouseMode: fica a seta */ }
+	return no;
+}
+function tiraCopias() {
+	for (const no of copias || []) { (no.shadowRoot.querySelector('.ui-component-root') || no.shadowRoot.lastElementChild)?.dispatchEvent(new Event('x_remove')); no.remove(); }
+	copias = null;
+}
+
 function layout() {
+	if (cantoFica() && !copias) copias = [...entries.values()].map(copiaDe).filter(Boolean);
 	const out = arrange();
+	if (copias && !cantoFica()) tiraCopias();
 	for (const fn of listeners) { try { fn(); } catch (error) { console.error('[HudButtonDock]', error); } }
 	return out;
 }
@@ -474,19 +510,21 @@ function arrange() {
 	if (fan) fan.hidden = true;
 	// botão no canto (célula 0)
 	const hosts = [...entries.values()].filter(entry => entry.icon._host);
-	if (m !== 'open' || full || editing) for (const { icon } of [...hosts, { icon: launcher }]) if (icon._host) tiraForma(icon._host);
+	const fica = cantoFica();
+	if (m !== 'open' || full || editing) for (const { icon } of fica ? hosts : [...hosts, { icon: launcher }]) if (icon._host) tiraForma(icon._host);
 	if (m === 'open') {
 		if (launcher.__active && !cfg().recolhe) launcher.remove();
-		else if (launcher._host) launcher._host.style.display = full || editing ? 'none' : '';
+		else if (launcher._host) launcher._host.style.display = editing ? 'none' : '';
 	} else if (launcher._host) {
 		launcher._host.style.display = '';
-		place(launcher._host, corner, x, y, TILE_W, TILE_H);
+		place(launcher._host, corner, x + (TILE_W - LAUNCH) / 2, y + (TILE_H - LAUNCH) / 2, LAUNCH, LAUNCH);
+		losango(launcher._host, LAUNCH, 24, 10);
 		launcher._host.style.setProperty('z-index', LAUNCH_Z, 'important');
 		launcher._host.toggleAttribute('data-open', expanded || !!full?.fromLauncher);
 		tile({ icon: launcher, id: 'AtalhosIcon', label: 'Atalhos' });
 		pintaLauncher(null);
 	}
-	fundo(null);
+	if (!fica) fundo(null);
 	// edição: a camada desenha cópias; os botões de verdade saem da tela
 	if (editing) {
 		for (const { icon } of hosts) icon._host.style.display = 'none';
@@ -541,7 +579,7 @@ function arrange() {
 			host.toggleAttribute('data-hud-rec', some);
 			host.toggleAttribute('data-hud-fora', some && fecha);
 		});
-		pintaLauncher(c.recolhe ? { fecha, n: fecha ? g.ids.filter((id, i) => id && i > 0 && !g.fixos.includes(id)).length : 0, baixo: g.baixo } : null);
+		pintaLauncher(c.recolhe ? { fecha, n: fecha ? g.ids.filter((id, i) => id && i > 0 && !g.fixos.includes(id)).length : 0 } : null);
 		fundo(c.fundo && !fecha ? g : null);
 		paintKeys();
 		launcherBadge();
@@ -571,7 +609,7 @@ function arrange() {
 		const fanR = RINGS.quarter[ring].r + 72;
 		if (fan) {
 			fan.hidden = false;
-			Object.assign(fan.style, { width: `${fanR * 2}px`, height: `${fanR * 2}px`, left: `${TILE_W / 2 - fanR}px`, top: `${TILE_H / 2 - fanR}px` });
+			Object.assign(fan.style, { width: `${fanR * 2}px`, height: `${fanR * 2}px`, left: `${LAUNCH / 2 - fanR}px`, top: `${LAUNCH / 2 - fanR}px` });
 		}
 		layer.showUse({ kind: 'quarter', L, R: RINGS.quarter[ring].r });
 		paintKeys();
@@ -789,7 +827,7 @@ function wireRound(entry) {
 }
 
 // Clique ou toque fora da lista fecha a lista e segue para onde foi (andar, atacar, outra janela continuam funcionando).
-const mine = event => event.composedPath().some(n => n === launcher._host || n === layerHost() || [...entries.values()].some(e => e.icon._host === n));
+const mine = event => event.composedPath().some(n => n === launcher._host || copias?.includes(n) || n === layerHost() || [...entries.values()].some(e => e.icon._host === n));
 window.addEventListener('pointerdown', event => {
 	if (editing || mine(event)) return;
 	if (full) { if (!(event.button === 1 && prefs.middle !== false)) closeFull(); return; }   // botão do meio reabre no novo ponto
@@ -849,18 +887,13 @@ window.addEventListener('ro-hotkey-changed', () => setTimeout(paintKeys, 0));
 // Botão "Atalhos" (abre a lista) e o atalho do Menu Esc (#579).
 const LAUNCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true">' + [4, 12, 20].flatMap(cy => [4, 12, 20].map(cx =>
 	`<rect x="${cx - 3}" y="${cy - 3}" width="6" height="6" rx="1.6" fill="var(--ui-ac)"/>`)).join('') + '</svg>';
-const RISCOS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-const SETA = baixo => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${baixo ? 'm5 8.5 7 7 7-7' : 'm5 15.5 7-7 7 7'}"/></svg>`;
-/** O botão do canto: na Sempre aberta é o Menu, que recolhe (seta) e mostra (três riscos e quantos estão escondidos); `null` = o botão Atalhos dos outros modos. */
+/** O botão do canto, com o mesmo desenho em todo modo (#1808). Na Sempre aberta é o Menu, que recolhe e mostra a lista (e diz quantos estão escondidos); `null` = o Atalhos dos outros modos. */
 function pintaLauncher(s) {
 	const root = launcher.getRoot?.(), button = root?.querySelector('button.ui-hudbtn');
 	if (!button) return;
-	const tipo = !s ? 'atalhos' : s.fecha ? 'riscos' : s.baixo ? 'desce' : 'sobe';
+	const tipo = !s ? 'atalhos' : s.fecha ? 'mostra' : 'recolhe';
 	if (launcher._host.dataset.hudArte !== tipo) {
 		launcher._host.dataset.hudArte = tipo;
-		button.querySelector(':scope > svg')?.remove();
-		button.insertAdjacentHTML('afterbegin', !s ? LAUNCH_SVG : s.fecha ? RISCOS : SETA(s.baixo));
-		if (!s) centra(button.querySelector(':scope > svg'));
 		button.title = !s ? TITULO : s.fecha ? 'Mostrar todos os atalhos' : 'Recolher os atalhos';
 	}
 	const q = root.querySelector('.quantos'), n = s?.n ? `+${s.n}` : '';
@@ -877,7 +910,7 @@ const launcher = new GUIComponent('AtalhosIcon', `:host{--ui-mod:var(--ui-ac);wi
 #AtalhosIcon>small{position:absolute;display:block;border-radius:min(9px, var(--ui-r-max, 99px));background:var(--ui-ac);color:var(--ui-on-ac);font:700 10px var(--ui-font);text-align:center;pointer-events:none}
 #AtalhosIcon>small.ready{background:var(--ui-ok);color:var(--ui-on-mod)}
 .quantos{position:absolute;left:5px;top:4px;z-index:2;font:700 10px/1 var(--ui-font);color:var(--ui-tx-2);font-variant-numeric:tabular-nums;pointer-events:none}
-:host([data-hud-los]) .quantos{left:0;right:0;top:auto;bottom:8px;text-align:center;font-size:9px;color:var(--ui-tx)}
+:host([data-hud-los]) .quantos{left:0;right:0;top:auto;bottom:5px;text-align:center;font-size:9px;color:var(--ui-tx)}
 :host([data-hud-los]) .lq .fd{stroke:var(--ui-gold);stroke-width:2.4}:host([data-hud-forma]:not([data-hud-los])) button.ui-hudbtn{border-color:var(--ui-gold)!important}
 .fan{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;background:radial-gradient(circle,color-mix(in srgb,var(--ui-bg) 70%,transparent) 0%,color-mix(in srgb,var(--ui-bg) 45%,transparent) 70.5%,transparent 71%);backdrop-filter:blur(2px);-webkit-mask:radial-gradient(circle,#000 70.5%,transparent 71%);mask:radial-gradient(circle,#000 70.5%,transparent 71%)}`);
 launcher.render = () => `<div id="AtalhosIcon"><div class="fan" hidden></div><button class="ui-hudbtn" title="${TITULO}">${LAUNCH_SVG}</button><small></small><span class="quantos"></span></div>`;
@@ -1011,7 +1044,7 @@ document.addEventListener('contextmenu', event => {
 	PopupMenu.open(event.clientX, event.clientY, () => menuEntries(entry));
 });
 
-// folha com linhas: os três riscos são do botão que recolhe a lista (#1784)
+// folha com linhas: diferente dos pontinhos do botão do canto, que recolhe a lista (#1784)
 const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path style="stroke:var(--ui-gold)" d="M8 9h8M8 12h8M8 15h5"/></svg>';
 const menuIcon = new GUIComponent('MenuEscIcon', `:host{--ui-mod:#8a9ec6;width:${TILE_W}px;height:${TILE_H}px}`);
 menuIcon.render = () => `<div id="MenuEscIcon"><button class="ui-hudbtn" title="Menu Esc">${MENU_SVG}</button></div>`;
@@ -1059,7 +1092,7 @@ const layer = createLayer({
 		const quem = fixos ? ocupa({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, canto: g.canto, fixos: usa, ids: g.ids.filter((id, i) => i >= base) }) : g.ids;
 		const centro = i => { const [x, y] = g.em(i); return { x: g.dir ? innerWidth - x - g.w / 2 : x + g.w / 2, y: g.baixo ? innerHeight - y - g.h / 2 : y + g.h / 2 }; };
 		return { ids: quem.slice(base), fixo: quem.slice(base).map(id => !!id && usa.includes(id)), outra: ids ? 0 : g.outra, eixo: g.c.lado === 'linha' ? 'Linhas' : 'Colunas', canto: g.canto, base, p: g.p, k: g.k, w: g.forma.w, h: g.forma.h, los: !!g.forma.los, forma: g.c.forma, ic: g.c.ic || g.forma.ic, recolhe: g.c.recolhe,
-			centro: i => centro(i + base), menu: g.canto ? centro(0) : null, seta: SETA(g.baixo), altura: i => { const l = celula(g.c.lado, g.p, i + base)[1]; return g.baixo ? l : -l; } };
+			centro: i => centro(i + base), menu: g.canto ? centro(0) : null, desenho: LAUNCH_SVG, altura: i => { const l = celula(g.c.lado, g.p, i + base)[1]; return g.baixo ? l : -l; } };
 	},
 	/** O que vem de fábrica: todos os módulos e os fixos de sempre. */
 	listaPadrao: () => { const ids = ordered(true, 'open').filter(e => !e.extra).sort((a, b) => a.rank - b.rank).map(e => e.id); return { ids, fixos: FIXOS.filter(id => ids.includes(id)) }; },
@@ -1118,7 +1151,7 @@ const layer = createLayer({
 	},
 	toast: text => { try { NotifyCenter.aviso({ icon: '✓', title: 'Atalhos da HUD', text, cls: 'rank' }); } catch { /* sem central */ } },
 	closeUse: () => closeAny(),
-	removed: () => { full = null; clearHot(); },
+	removed: () => { full = null; clearHot(); tiraCopias(); },
 });
 let editGuard = null;
 const layerHost = () => UIManager.getComponent?.('HudRadial')?._host || null;

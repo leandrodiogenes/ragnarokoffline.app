@@ -2,7 +2,7 @@
    Só tokens. Prévia: docs/grupo-personagens/alternativas (carrega ESTE arquivo). O HTML é do GrupoDesenhos.js.
    HP e SP usam as cores vivas nos dois temas (--acc-*-d) sobre um trilho sempre escuro: o azul do tema claro sumia no trilho. */
 #GrupoNovo{position:relative;box-sizing:border-box;width:max-content;color:var(--ui-tx);font:var(--ui-fs)/1.25 var(--ui-font);user-select:none;cursor:move;
-  --gn-hp:var(--acc-green-d);--gn-meio:var(--acc-orange-d);--gn-baixo:var(--acc-red-d);--gn-sp:var(--acc-blue-d);--gn-ap:var(--acc-gold-d);--gn-ouro:var(--acc-gold-d);--gn-trilho:rgba(0,0,0,.62);--gn-vidro:rgba(var(--ui-glass-rgb),.86)}
+  --gn-hp:var(--acc-green-d);--gn-meio:var(--acc-orange-d);--gn-baixo:var(--acc-red-d);--gn-sp:var(--acc-blue-d);--gn-ap:color-mix(in srgb,var(--acc-purple-d) 42%,var(--acc-purple-l));--gn-ouro:var(--acc-gold-d);--gn-trilho:rgba(0,0,0,.62);--gn-vidro:rgba(var(--ui-glass-rgb),.86)}
 #GrupoNovo[hidden]{display:none}
 #GrupoNovo *{box-sizing:border-box}
 #GrupoNovo b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -23,8 +23,9 @@
 .gn .meio .hp i,.gn .meio.gw-m .hp i,.gn .gr.meio .hp i{background:var(--gn-meio)}
 .gn .baixo .hp i,.gn .gr.baixo .hp i{background:var(--gn-baixo)}
 .gn .sp i{background:var(--gn-sp)}
-.gn .ap i{background:var(--gn-ap)}
-.gn .ap.cheio i{background:linear-gradient(var(--ui-spark),var(--gn-ap))}
+/* AP: o roxo dos dados básicos na barra de atalhos (#1806), no tom que se lê neste trilho escuro */
+.gn .ap i{background:linear-gradient(color-mix(in srgb,var(--gn-ap) 78%,white),var(--gn-ap) 60%)}
+.gn .ap.cheio i{background:linear-gradient(color-mix(in srgb,var(--gn-ap) 55%,white),var(--acc-purple-d) 45%,var(--gn-ap))}
 .gn .ap.sem{visibility:hidden}   /* a classe não tem AP: guarda o lugar */
 .gn :is(.hp,.sp,.ap) .num{position:absolute;inset:0;display:grid;place-items:center;font:600 11px/1 var(--ui-font);color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;
   text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000,0 0 3px #000}

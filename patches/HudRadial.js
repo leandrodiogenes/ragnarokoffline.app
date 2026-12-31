@@ -66,6 +66,7 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .scrim{position:absolute;inset:0;z-index:1;background:var(--ui-scrim);opacity:0;transition:opacity .25s}
 .editing .scrim{opacity:.55;pointer-events:auto}
 .fan{position:absolute;left:0;top:0;z-index:2;border-radius:50%;opacity:0;transform:scale(.6);transition:opacity .22s,transform .3s cubic-bezier(.2,.9,.3,1.1),left .3s,top .3s,width .3s,height .3s;background:radial-gradient(circle,color-mix(in srgb,var(--ui-bg) 72%,transparent) 0%,color-mix(in srgb,var(--ui-bg) 48%,transparent) 100%);border:1px solid color-mix(in srgb,var(--ui-line-2) 70%,transparent);backdrop-filter:blur(2px)}
+.fan:not(.quarter){border-color:color-mix(in srgb,var(--ui-gold) 38%,transparent)}
 .fan.quarter{border:0;background:radial-gradient(circle,color-mix(in srgb,var(--ui-bg) 70%,transparent) 0%,color-mix(in srgb,var(--ui-bg) 45%,transparent) 70.5%,transparent 71%);-webkit-mask:radial-gradient(circle,#000 70.5%,transparent 71%);mask:radial-gradient(circle,#000 70.5%,transparent 71%)}
 .fan.show{opacity:1;transform:scale(1);pointer-events:auto}
 .shift{position:absolute;inset:0;z-index:3;width:100%;height:100%;opacity:0;transition:opacity .3s}
@@ -100,9 +101,9 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .slot.target{border-style:solid;border-color:var(--ui-ac);background:var(--ui-ac-soft);transform:translate(var(--tx),var(--ty)) scale(1.18)}
 .picking .slot.show.empty{animation:hr-pulse 1.1s ease-in-out infinite;border-color:var(--ui-ac)}
 @keyframes hr-pulse{50%{background:var(--ui-ac-soft)}}
-.pen{position:absolute;left:0;top:0;z-index:7;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;border:1px solid var(--ui-line-2);background:var(--ui-title-bg);color:var(--ui-tx-2);box-shadow:var(--ui-shadow-sm);transform:translate(var(--x),var(--y)) translate(-50%,-50%) scale(.4);opacity:0;transition:transform .3s cubic-bezier(.2,.9,.3,1.2) .12s,opacity .2s,border-color .15s,color .15s,filter .15s;touch-action:none}
-.pen svg{width:16px;height:16px;flex:none;pointer-events:none}
-.pen.show{transform:translate(var(--x),var(--y)) translate(-50%,-50%) scale(1);opacity:1;pointer-events:auto}
+.pen{position:absolute;left:0;top:0;z-index:7;width:30px;height:30px;border-radius:0;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;border:1px solid var(--ui-line-2);background:var(--ui-title-bg);color:var(--ui-tx-2);box-shadow:var(--ui-shadow-sm);transform:translate(var(--x),var(--y)) translate(-50%,-50%) scale(.4) rotate(45deg);opacity:0;transition:transform .3s cubic-bezier(.2,.9,.3,1.2) .12s,opacity .2s,border-color .15s,color .15s,filter .15s;touch-action:none}
+.pen svg{width:16px;height:16px;flex:none;pointer-events:none;transform:rotate(-45deg)}
+.pen.show{transform:translate(var(--x),var(--y)) translate(-50%,-50%) scale(1) rotate(45deg);opacity:1;pointer-events:auto}
 .pen.show:hover{border-color:var(--ui-ac);color:var(--ui-ac);filter:var(--ui-hov-f)}
 .pen i{display:none;position:absolute;right:-2px;top:-2px;width:11px;height:11px;border-radius:50%;background:var(--ui-ac);box-shadow:0 0 0 2px var(--ui-title-bg)}
 .pen.fresh i{display:block}
@@ -149,6 +150,14 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .it .art svg[data-c]{width:21px;height:21px}.tb .art svg[data-c]{width:20px;height:20px}
 ${LOSANGO_CSS}
 .it .ui-hudkey{font-size:9.5px!important}
+/* a cópia e a vaga do radial em losango (#1771) */
+.it.lz{border-radius:0!important;border:0!important;background:none!important;box-shadow:none!important}
+.it.lz .art{position:relative;z-index:1}.it.lz .nm{border-radius:0}
+.it.lz .ui-hudkey{left:50%;top:0;z-index:2;transform:translate(-50%,-35%)}.it.lz .rm{right:-1px;top:-1px;z-index:3}.it.lz .new{left:0;top:0;z-index:3}
+.it.lz:hover .fd{stroke:var(--ui-gold);stroke-width:2.4}.it.lz:is(.sel,.drag) .fd{stroke:var(--ui-ac);stroke-width:4}
+.slot.lz{border:0;border-radius:0;background:none!important}.slot.lz span{position:relative;z-index:1}.slot.lz :is(.fi,.sb){display:none}
+.slot.lz .fd{fill:color-mix(in srgb,var(--ui-bg) 50%,transparent);stroke:var(--ui-line-2);stroke-width:2;stroke-dasharray:.035 .025}
+.slot.lz.show:hover .fd,.picking .slot.lz.show.empty .fd{stroke:var(--ui-ac);fill:var(--ui-ac-soft)}.slot.lz.target .fd{stroke:var(--ui-ac);stroke-width:4;stroke-dasharray:none;fill:var(--ui-ac-soft)}
 /* a lista: a cópia e a vaga têm a medida do botão de verdade na tela; .mi é o botão no tamanho natural, com zoom. Nada cresce nem escorrega ao entrar */
 .li{width:var(--lw)!important;height:var(--lh)!important;border-radius:0!important;border:0!important;background:none!important;box-shadow:none!important;pointer-events:none!important;transition:opacity .12s!important}
 .li.it{transform:translate(var(--tx),var(--ty))}.li.solto{transition:transform .16s ease-out,opacity .12s!important}
@@ -222,8 +231,8 @@ export function createLayer(api) {
 		for (const kind of ['full', 'quarter']) {
 			for (let i = 0; i < NSLOTS[kind]; i++) {
 				const el = document.createElement('div');
-				el.className = 'slot';
-				el.innerHTML = '<span>+</span>';
+				el.className = 'slot lz';
+				el.innerHTML = `${LOSANGO}<span>+</span>`;
 				el.addEventListener('click', () => { if (S.edit?.kind === kind) tapSlot(i); });
 				$root.insertBefore(el, q('.hubtxt'));
 				slotEls[kind].push(el);
@@ -343,7 +352,7 @@ export function createLayer(api) {
 		cantoEl = document.createElement('button');
 		cantoEl.className = 'it canto show';
 		cantoEl.title = 'Salvar a lista';
-		cantoEl.innerHTML = `<div class="mi">${g.los ? LOSANGO : ''}<span class="art">${g.seta}</span><span class="nm">Menu</span></div>`;
+		cantoEl.innerHTML = `<div class="mi">${g.los ? LOSANGO : ''}<span class="art">${g.desenho}</span><span class="nm">Menu</span></div>`;
 		veste(cantoEl);
 		cantoEl.style.zIndex = 8;
 		em(cantoEl, g.menu);
@@ -481,7 +490,7 @@ export function createLayer(api) {
 		let el = tiles.get(d.id);
 		if (el) return el;
 		el = document.createElement('button');
-		el.className = ehLista() ? 'it' : 'ui-hudbtn it';
+		el.className = ehLista() ? 'it' : 'ui-hudbtn it lz';
 		el.dataset.id = d.id;
 		if (d.mod) el.style.setProperty('--ui-mod', d.mod);
 		el.title = d.full + (d.key ? ` [${d.key}]` : '');
@@ -506,6 +515,7 @@ export function createLayer(api) {
 			el.append(mi);
 			veste(el);
 		} else {
+			el.insertAdjacentHTML('beforeend', LOSANGO);
 			if (d.key) { const k = document.createElement('b'); k.className = 'ui-hudkey'; k.textContent = d.key; k.dataset.c = curta(d.key); el.append(k); }
 			el.append(nw, art, nm, rm);
 		}
