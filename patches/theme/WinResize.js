@@ -44,7 +44,7 @@ export function attach(win, { box, target, prefs, min = { w: 320, h: 200 }, keyW
 		const t = tg();
 		if (!t) return;
 		if (size) { w ??= t.offsetWidth; h ??= t.offsetHeight; }
-		const maxW = Math.max(min.w, window.innerWidth - 10), maxH = Math.max(min.h, window.innerHeight - 10);
+		const k = win.scale || 1, maxW = Math.max(min.w, (window.innerWidth - 10) / k), maxH = Math.max(min.h, (window.innerHeight - 10) / k);
 		const cw = w ? Math.max(min.w, Math.min(maxW, w)) : 0, ch = h ? Math.max(min.h, Math.min(maxH, h)) : 0;
 		if (size) { size(cw, ch); return; }
 		if (w !== null) t.style.width = cw ? `${cw}px` : '';
@@ -136,7 +136,7 @@ export function height(win, { box, body, prefs, min = 90, keys = ['h'], key = ()
 		if (!b) return;
 		const h = Number(prefs[key()]) || 0;
 		b.classList.toggle('ui-fixh', h > 0);
-		b.style.height = h > 0 ? `${Math.max(min, Math.min(window.innerHeight - 10, h))}px` : '';
+		b.style.height = h > 0 ? `${Math.max(min, Math.min((window.innerHeight - 10) / (win.scale || 1), h))}px` : '';
 	};
 	body?.()?.classList.add('ui-fixh-body');
 	attach(win, {

@@ -25,6 +25,7 @@ import { mobName as tableName } from 'UI/Components/CacadasWindow/CacadasShared.
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import WindowPlace from 'UI/WindowPlace.js';
+import WidgetSize from 'UI/WidgetSize.js';
 import css from './LootCounter.css?raw';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 
@@ -147,6 +148,7 @@ function geom() {
 	return { c: z.c, r: z.r, w: z.c * CELL - 4 + PAD * 2 + (exp ? sbw - PAD : 0) + 2, gh: z.r * CELL - 4 + PAD * 2 };
 }
 const barOf = () => box()?.querySelector('.lb');
+/** Tamanho em que o widget é desenhado (#1753): divide o que vai para dentro dele. O left/top do host é em pixels da tela, não se divide. */
 const uiScale = () => { const h = widget._host; return h?.offsetWidth ? h.getBoundingClientRect().width / h.offsetWidth : 1; };
 
 function barInner() {
@@ -281,14 +283,14 @@ function keepBar(bar0) {
 	const bar = barOf();
 	if (!bar || !Number.isFinite(bar0)) return;
 	const d = bar.getBoundingClientRect().top - bar0;
-	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d}px`;
 }
 /** Borda que não anda ao mudar o tamanho: a direita (âncora do WindowPlace), ou a esquerda enquanto se puxa a borda direita. */
 let anchorLeft = false;
 function keepEdge(edge0) {
 	const host = widget._host, rc = host.getBoundingClientRect(), d = (anchorLeft ? rc.left : rc.right) - edge0;
 	if (!Number.isFinite(edge0) || Math.abs(d) < 1) return;
-	host.style.left = `${host.offsetLeft - d / uiScale()}px`;
+	host.style.left = `${host.offsetLeft - d}px`;
 }
 /** Arrastando: passou da metade da tela (24 px de folga), a grade vira para o outro lado da barra na hora (como o Resumo da Caça). */
 let dragFlip = null;
@@ -319,7 +321,7 @@ function endDragWatch() {
 	const b = box(), shift = dragFlip.shift;
 	dragFlip = null;
 	if (b) b.style.transform = '';
-	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift}px`;
+	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift * uiScale()}px`;   // o translate é na medida do widget
 	save();
 }
 
@@ -486,7 +488,7 @@ widget.init = function () {
 	root.addEventListener('contextmenu', e => {
 		if (!e.target.closest('.gw') || e.target.closest('.ls[data-id]:not([data-id=""])')) return;
 		e.preventDefault();
-		PopupMenu.open(e.clientX, e.clientY, [{ title: 'Contador de Loot' }, { label: 'Adicionar item fixo…', icon: '＋', action: () => dialogs.open('find') }]);
+		PopupMenu.open(e.clientX, e.clientY, [{ title: 'Contador de Loot' }, { label: 'Adicionar item fixo…', icon: '＋', action: () => dialogs.open('find') }, '-', ...WidgetSize.entries('LootCounter')]);
 	});
 	addEventListener('pointermove', onMove);
 	addEventListener('pointerup', onUp);
@@ -511,17 +513,17 @@ widget.init = function () {
 		const known = S?.geral?.LootCounter || Object.values(S?.telas || {}).some(t => t.janelas?.LootCounter);
 		if (!known && prefs.x == null) {   // 1ª vez: embaixo do Resumo da Caça, à direita
 			const w0 = host.getBoundingClientRect().width;
-			if (w0) host.style.left = `${Math.max(0, W - 200 - w0) / uiScale()}px`;
+			if (w0) host.style.left = `${Math.max(0, W - 200 - w0)}px`;
 			host.style.top = `${Math.round(H * 0.3)}px`;
 		}
 		WindowPlace.place(this, W, H);
 		// só a barra fica sempre ao alcance
-		const r = host.getBoundingClientRect(), k = uiScale(), off = barOffset();
+		const r = host.getBoundingClientRect(), off = barOffset();
 		let left = host.offsetLeft, top = host.offsetTop;
-		if (r.right > W) left -= (r.right - W) / k;
-		if (r.right < 80) left += (80 - r.right) / k;
+		if (r.right > W) left -= r.right - W;
+		if (r.right < 80) left += 80 - r.right;
 		const barTop = r.top + off, fix = Math.max(0, Math.min(H - 30, barTop)) - barTop;
-		top += fix / k;
+		top += fix;
 		host.style.left = `${left}px`; host.style.top = `${top}px`;
 	};
 	this.canStartDrag = ev => {

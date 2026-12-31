@@ -2,17 +2,18 @@
  * UI/Components/PosicoesWindow/PosicoesWindow.js — Esc → "Janelas na tela" (épico 41, #587).
  *
  * Opções do UI/WindowPlace.js: posição fixa (como antes) ou presa à borda/centro mais próximo, lembrar a disposição de cada
- * tamanho de tela, guia ao arrastar; lista das telas lembradas (Esquecer) e de onde cada janela aberta está presa.
+ * tamanho de tela, guia ao arrastar; tamanho em % de cada widget (#1753, UI/WidgetSize.js); lista das telas lembradas (Esquecer) e de onde cada janela aberta está presa.
  * Preferência no localStorage ('Posicoes'), entra nas cópias do launcher (grupo Janelas). Plano: ro-source/POSICOES-PROJECT.md.
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Renderer from 'Renderer/Renderer.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import WidgetSize from 'UI/WidgetSize.js';
 import { anchorFor } from 'UI/WindowPlaceMath.js';
 
 const CSS = `
-:host{width:520px;max-width:calc(100vw - 20px);--ui-mod:#6a9fd8}
+:host{width:640px;max-width:calc(100vw - 20px);--ui-mod:#6a9fd8}
 #PosicoesWindow{display:flex;flex-direction:column;position:relative;max-height:calc(100vh - 40px)}
 .pw-title{touch-action:none}
 .ui-win-body{display:flex;flex-direction:column;gap:var(--ui-gap);padding:var(--ui-pad);overflow:auto;min-height:0}
@@ -25,6 +26,14 @@ const CSS = `
 .pw-list .n{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 .pw-list .ui-li:last-child{border-bottom:0}
 .pw-wins{max-height:180px;overflow:auto}
+.pw-sizes{display:grid;grid-template-columns:1fr 1fr;gap:2px 22px;padding:2px 12px 10px}
+.pw-sz{display:flex;align-items:center;gap:5px;min-width:0;min-height:32px}
+.pw-sz .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pw-sz.set .nm{color:var(--ui-ac);font-weight:600}
+.pw-sz .ui-num{flex:none}
+.pw-sz .ui-num input{width:34px}
+.pw-sz .ui-iconbtn{flex:none}
+.pw-hint{padding:0 12px 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
 .pw-wins .a{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 .pw-empty{padding:10px 12px;color:var(--ui-tx-3)}
 .pw-dis{opacity:.5;pointer-events:none}
@@ -34,7 +43,7 @@ const CSS = `
 
 /** Nome que o jogador reconhece; o resto aparece pelo nome do componente. */
 const NAMES = {
-	CacadasTracker: 'Rastreador de Caçadas', CacadasMvpTracker: 'Rastreador de MVPs', GuiaQuestsWidget: 'Quadro do Guia de Quests',
+	...WidgetSize.WIDGETS, CacadasTracker: 'Rastreador de Caçadas', CacadasMvpTracker: 'Rastreador de MVPs', GuiaQuestsWidget: 'Quadro do Guia de Quests',
 	ShortCut: 'Barra de atalhos', ShortCuts: 'Barras de atalhos extras', ChatBox: 'Chat', BasicInfo: 'Informações básicas',
 	BasicInfoV5: 'Informações básicas', BasicInfoV4: 'Informações básicas', InventoryV3: 'Mochila', EquipmentV4: 'Equipamento', StorageV3: 'Kafra', SkillListV2: 'Habilidades',
 	PosicoesWindow: 'Janelas na tela', FPS: 'FPS',
@@ -53,11 +62,16 @@ win.render = () => `<div id="PosicoesWindow" class="ui-win">
 			<label class="ui-radio"><input type="radio" name="pw-mode" value="ancora"><i></i><span>Manter a distância até a borda ou o centro mais próximo
 				<small>Recomendado. Colada à direita continua à direita; no centro continua no centro.</small></span></label>
 		</div>
-		<div class="ui-row pw-opt"><div class="lab">Lembrar a disposição de cada tamanho de tela<small>Onde fica cada janela, e o tamanho dos widgets que você redimensiona (Grupo, Contador de Loot, Filtro de Loot, Resumo da Caça, chat e barra de atalhos).</small></div>
+		<div class="ui-row pw-opt"><div class="lab">Lembrar a disposição de cada tamanho de tela<small>Onde fica cada janela, e o tamanho dos widgets, do chat e da barra de atalhos.</small></div>
 			<label class="ui-switch"><input type="checkbox" data-k="porTela"><i></i></label></div>
 		<div class="ui-row pw-opt"><div class="lab">Mostrar a guia ao arrastar<small>Linha até a borda ou o centro que a janela vai lembrar.</small></div>
 			<label class="ui-switch"><input type="checkbox" data-k="guia"><i></i></label></div>
 	</div>
+	<div class="ui-card"><h3 class="ui-sec">Tamanho dos widgets<span class="grow"></span><button class="ui-btn sm ghost pw-size-all" title="Volta todos os widgets a 100% nesta tela">Todos a 100%</button></h3>
+		<div class="pw-hint">Também pelo botão direito no próprio widget. <span class="pw-size-where"></span></div>
+		<div class="pw-sizes">${Object.entries(WidgetSize.WIDGETS).map(([name, label]) => `<div class="pw-sz" data-w="${name}"><span class="nm" title="${label}">${label}</span>
+			<span class="ui-num"><button data-s="-1" title="Menor">−</button><input type="text" inputmode="numeric" aria-label="Tamanho: ${label}"><span class="suf">%</span><button data-s="1" title="Maior">+</button></span>
+			<button class="ui-iconbtn" data-s="0" title="Voltar a 100%">↺</button></div>`).join('')}</div></div>
 	<div class="ui-card pw-opt"><h3 class="ui-sec">Telas lembradas<span class="grow"></span><span class="n pw-ntelas"></span></h3>
 		<div class="pw-list pw-telas ui-list"></div></div>
 	<div class="ui-card pw-opt"><h3 class="ui-sec">Janelas abertas<span class="grow"></span><span class="n pw-tela"></span></h3>
@@ -88,8 +102,25 @@ function when(t) {
 /** Põe todas as janelas abertas no lugar (âncora + dentro da tela), como numa mudança de tamanho. */
 const bring = () => UIManager.fixResizeOverflow(...size());
 
+/** Só os números e o que está desligado mudam: a lista é sempre a mesma, no mesmo lugar. */
+function syncSizes() {
+	const { min, max } = WidgetSize.SCALE, s = WindowPlace.state;
+	r().querySelector('.pw-size-where').textContent = s.on && s.porTela ? 'Cada tamanho de tela lembra o seu.' : 'Vale em todas as telas.';
+	for (const row of r().querySelectorAll('.pw-sz')) {
+		const name = row.dataset.w, n = WidgetSize.get(name), why = WidgetSize.off(name), input = row.querySelector('input'), [less, more, back] = row.querySelectorAll('[data-s]');
+		if (r().activeElement !== input) input.value = String(n);
+		row.classList.toggle('set', n !== 100);
+		row.title = why;
+		input.disabled = !!why;
+		less.disabled = !!why || n <= min;
+		more.disabled = !!why || n >= max;
+		back.disabled = !!why || n === 100;
+	}
+}
+
 function sync() {
 	if (!win.__active) return;
+	syncSizes();
 	const s = WindowPlace.state, root = r();
 	for (const radio of root.querySelectorAll('input[name="pw-mode"]')) radio.checked = radio.value === (s.on ? 'ancora' : 'fixo');
 	for (const box of root.querySelectorAll('[data-k]')) box.checked = !!s[box.dataset.k];
@@ -134,7 +165,7 @@ win.open = function () {
 win.close = function () { this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
-	this._host.style.left = `${Math.max(0, (window.innerWidth - 520) / 2)}px`;
+	this._host.style.left = `${Math.max(0, (window.innerWidth - 640) / 2)}px`;
 	this._host.style.top = '90px';
 	this.draggable('.pw-title');
 	const root = this.getRoot(), dlg = root.querySelector('.pw-dlg');
@@ -147,8 +178,17 @@ win.init = function () {
 		dlg.hidden = true;
 		if (b.dataset.dlg === '1') { WindowPlace.forgetAll(); bring(); }
 	});
+	const sizes = root.querySelector('.pw-sizes');
+	const put = (name, n) => { WidgetSize.set(name, n); syncSizes(); };
+	sizes.addEventListener('click', e => {
+		const b = e.target.closest('[data-s]'), name = b?.closest('.pw-sz').dataset.w;
+		if (b) put(name, +b.dataset.s ? WidgetSize.get(name) + b.dataset.s * WidgetSize.SCALE.step : 100);
+	});
+	sizes.addEventListener('keydown', e => { if (e.target.matches('input')) { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); } });
+	root.querySelector('.pw-size-all').addEventListener('click', () => { WidgetSize.resetAll(); syncSizes(); });
 	root.addEventListener('change', e => {
-		const t = e.target;
+		const t = e.target, row = t.closest('.pw-sz');
+		if (row) { const n = parseInt(t.value, 10); t.blur(); put(row.dataset.w, Number.isFinite(n) ? n : WidgetSize.get(row.dataset.w)); return; }
 		if (t.name === 'pw-mode') WindowPlace.set({ on: t.value === 'ancora' });
 		else if (t.dataset.k) WindowPlace.set({ [t.dataset.k]: t.checked });
 		bring();

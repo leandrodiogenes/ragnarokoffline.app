@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 const src = fs.readFileSync(new URL('../../patches/WindowPlaceMath.js', import.meta.url), 'utf8');
 const M = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
-const { anchorOf, placeOf, migrateFrom, normalize, anchorFor, recordMove, rememberScreen, nearestScreen, screenKey, anchorText, recordSize, sizeFor, MAX_SCREENS } = M;
+const { anchorOf, placeOf, migrateFrom, normalize, anchorFor, recordMove, rememberScreen, nearestScreen, screenKey, anchorText, recordSize, sizeFor, MAX_SCREENS, cleanScale, scalesFor, recordScale } = M;
 
 let bad = 0;
 const ck = (name, ok, extra = '') => { if (!ok) bad++; console.log(ok ? 'OK   ' : 'FALHA', name, ok ? '' : extra); };
@@ -45,6 +45,28 @@ const huge = migrateFrom({ x: 6000, y: 100, w: 300, h: 100 }, FHD, [5120, 1400])
 ck('maior que o monitor: menor tela em que caberia', huge.screen[0] === 6300 && huge.anchor.h === 'R' && huge.anchor.dx === 0, JSON.stringify(huge));
 const neg = migrateFrom({ x: -50, y: -5, w: 300, h: 100 }, FHD, [5120, 1400]);
 ck('negativo vira 0', neg.anchor.h === 'L' && neg.anchor.dx === 0 && neg.anchor.v === 'T');
+
+// ---- tamanho em % de cada widget, por tela (#1753)
+{
+	ck('tamanho: de 5 em 5, entre 50 e 200; lixo vira 100', eq([112, 20, 900, '125', 'x', null, NaN, 0, -30].map(cleanScale), [110, 50, 200, 125, 100, 100, 100, 100, 100]));
+	const s = normalize({ telas: { '1902x991': { usada: 1, janelas: {} } }, escalas: { A: 100, B: 'x', C: 131 } });
+	ck('estado antigo é consertado e 100% não fica guardado', eq(s.telas['1902x991'].escalas, {}) && eq(s.escalas, { C: 130 }));
+	delete s.escalas.C;
+	recordScale(s, 'LootCounter', 130, ...UW, 2);
+	ck('aumentar no 5K não muda a tela já lembrada', eq(scalesFor(s, ...UW), { LootCounter: 130 }) && eq(scalesFor(s, ...FHD), {}));
+	ck('tela ainda não lembrada começa com a última escolha', eq(scalesFor(s, 1280, 720), { LootCounter: 130 }));
+	rememberScreen(s, '1280x720', 'X', { h: 'L', dx: 0, v: 'T', dy: 0 }, 3);
+	ck('e continua com ela quando passa a ser lembrada', eq(scalesFor(s, 1280, 720), { LootCounter: 130 }));
+	recordScale(s, 'LootCounter', 80, ...FHD, 4);
+	ck('cada tela fica com o dela', scalesFor(s, ...UW).LootCounter === 130 && scalesFor(s, ...FHD).LootCounter === 80 && scalesFor(s, 1280, 720).LootCounter === 130);
+	recordScale(s, 'LootCounter', 100, ...UW, 5);
+	ck('voltar a 100% apaga só o desta tela', eq(scalesFor(s, ...UW), {}) && scalesFor(s, ...FHD).LootCounter === 80);
+	s.porTela = false;
+	recordScale(s, 'LootCounter', 150, ...UW, 6);
+	ck('sem lembrar cada tela: um tamanho só, e as telas não mudam', scalesFor(s, ...FHD).LootCounter === 150 && s.telas['1902x991'].escalas.LootCounter === 80);
+	s.porTela = true; s.on = false;
+	ck('com posição fixa também vale um tamanho só', scalesFor(s, ...FHD).LootCounter === 150);
+}
 
 // ---- tamanho dos widgets por tela (#1362)
 {

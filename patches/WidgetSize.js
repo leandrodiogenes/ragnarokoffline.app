@@ -1,0 +1,74 @@
+/**
+ * UI/WidgetSize.js — tamanho em % de cada widget da tela, lembrado por tamanho de tela (#1753).
+ *
+ * O jogador muda clicando com o botão direito no widget (Tamanho: − 125% +) ou em Esc → Janelas na tela, que lista todos.
+ * Quem guarda é o UI/WindowPlace.js (`Posicoes.telas[...].escalas`) e quem desenha é o UI/UIScale.js; aqui ficam a lista, o menu e
+ * o clique direito. Janela comum (Mochila, Kafra, Mercado...) não entra: já muda de tamanho pelas bordas (WinResize).
+ *
+ * Widget novo:
+ *   1. ponha o componente no SCALABLE do UIScale.js (o instalador dele) e em WIDGETS, com o nome que o jogador reconhece;
+ *   2. toda conta que passa de pixels da tela para dentro do widget (clientX, getBoundingClientRect → width, colunas) divide por
+ *      `component.scale`. O left/top do host é em pixels da tela e NÃO se divide;
+ *   3. widget com clique direito próprio no fundo junta `...WidgetSize.entries('MeuWidget')` ao menu dele.
+ * Widget que já guarda o próprio tamanho (barra do Grupo): WidgetSize.adapt(nome, { get, set, off }).
+ */
+import UIManager from 'UI/UIManager.js';
+import WindowPlace from 'UI/WindowPlace.js';
+import { SCALE, cleanScale } from 'UI/WindowPlaceMath.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+
+/** Os widgets e o nome que o jogador reconhece, na ordem da lista de Esc → Janelas na tela. */
+export const WIDGETS = Object.freeze({
+	GrupoWidget: 'Barra do Grupo',
+	ResumoCaca: 'Resumo da Caça',
+	LootCounter: 'Contador de Loot',
+	LootFiltro: 'Filtro de Loot',
+	DpsStrip: 'Faixa do DPS',
+	AlvoWidget: 'Alvo do Auto Caça',
+	StatusIcons: 'Barra de buffs',
+	ViagemPilula: 'Pílula da Viagem',
+	CacadasTracker: 'Caçadas',
+	CacadasMvpTracker: 'MVPs favoritos',
+	CacadasAbates: 'MVPs por abates',
+	CacadasArena: 'Arena de MVPs',
+	GuiaClasseWidget: 'Widget da classe',
+	GuiaQuestsWidget: 'Guia de Quests',
+	DungeonTrack: 'Dungeons',
+	DungeonLuta: 'Luta da dungeon',
+	HalloweenTracker: 'Halloween Town',
+});
+const own = new Map();   // widgets que guardam o próprio tamanho
+
+/** `get()` devolve o tamanho em %, `set(n)` muda e guarda; `off()` devolve por que agora não dá para mudar, ou ''. */
+export function adapt(name, { get, set, off = () => '' }) { own.set(name, { get, set, off }); }
+export const get = name => own.get(name)?.get() ?? WindowPlace.scale(name);
+export const off = name => own.get(name)?.off() || '';
+export function set(name, value) {
+	const n = cleanScale(value), o = own.get(name);
+	if (n === get(name) || off(name)) return get(name);
+	if (o) o.set(n); else WindowPlace.setScale(name, n);
+	return get(name);
+}
+/** Todos de volta a 100%, nesta tela. */
+export function resetAll() { for (const name of Object.keys(WIDGETS)) set(name, 100); }
+
+/** As entradas de tamanho para o menu do botão direito (PopupMenu). */
+export function entries(name) {
+	return [
+		{ label: 'Tamanho', disabled: !!off(name), hint: off(name), stepper: { ...SCALE, base: 100, suffix: '%', get: () => get(name), set: n => set(name, n) } },
+		{ label: 'Tamanho de todos os widgets…', icon: '▦', action: () => UIManager.getComponent('PosicoesWindow').open() },
+	];
+}
+
+// Clique direito em qualquer widget da lista, onde ele não tem um menu próprio (quem tem para o evento ou chama preventDefault).
+document.addEventListener('contextmenu', e => {
+	if (e.defaultPrevented) return;
+	const path = e.composedPath(), host = path.find(n => n.shadowRoot && Object.hasOwn(WIDGETS, n.id));
+	if (!host || path[0].closest?.('input, textarea, select')) return;
+	e.preventDefault();
+	if (UIManager.components[host.id]?._cancelDrag) return;   // dedo parado no meio de um arraste
+	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[host.id] }, ...entries(host.id)]);
+});
+
+const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries };
+export default WidgetSize;

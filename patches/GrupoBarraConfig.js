@@ -6,6 +6,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import { SCALE } from 'UI/WindowPlaceMath.js';
 import { config, configura, configuraPadrao } from './GrupoWidget.js';
 import { DESENHOS, OPCOES, ONDE, PESO, DESTAQUE, LUGAR_BOTOES, QUAIS, opcoesDe } from './GrupoDesenhos.js';
 
@@ -55,7 +56,7 @@ win.render = () => `<div id="GrupoBarraConfig" class="ui-win">
 		<div class="ui-card"><h3 class="ui-sec">Desenho</h3><div class="gc-d">${Object.entries(DESENHOS).map(([k, d]) => `<button data-k="d" data-v="${k}" title="${d.dica}"><svg viewBox="0 0 92 40">${M[k]}</svg>${d.nome}</button>`).join('')}</div></div>
 		<div class="ui-card"><h3 class="ui-sec">Como fica</h3>
 			<div class="ui-row"><div class="lab">Posição</div>${seg('horiz', [['1', 'Deitada'], ['', 'Em pé']])}</div>
-			<div class="ui-row"><div class="lab">Tamanho</div>${numero('zoom', '%', 'De 70% a 160%')}</div>
+			<div class="ui-row"><div class="lab">Tamanho</div>${numero('zoom', '%', `De ${SCALE.min}% a ${SCALE.max}%`)}</div>
 			<div class="ui-row"><div class="lab">Por linha<small>0 = automático</small></div>${numero('cols', '', 'Quantos personagens em cada linha')}</div>
 			<div class="ui-row"><div class="lab">Cor</div>${seg('cor', CORES)}</div></div>
 		</div><div>
@@ -72,7 +73,7 @@ win.render = () => `<div id="GrupoBarraConfig" class="ui-win">
 	<div class="ui-win-foot"><span class="gc-pe"></span><span class="grow"></span><button class="ui-btn ghost" data-a="padrao" title="Volta este desenho ao padrão, nesta tela">Voltar ao padrão</button></div></div>`;
 win.needFocus = true;
 const $$ = s => [...(win.getRoot()?.querySelectorAll(s) || [])];
-const LIMITE = { zoom: [70, 160, 5], cols: [0, 12, 1] };
+const LIMITE = { zoom: [SCALE.min, SCALE.max, SCALE.step], cols: [0, 12, 1] };
 const valor = (c, k) => (k === 'cols' ? c.cols?.[c.horiz ? 'h' : 'v'] || 0 : c.zoom);
 function desenha() {
 	const c = config(), op = opcoesDe(c.d, c.op?.[c.d]), velho = c.d === 'classico';

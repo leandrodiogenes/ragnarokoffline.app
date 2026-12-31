@@ -6,6 +6,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; app="$here/../.."
 cp "$app/patches/WindowPlace.js" "$app/patches/WindowPlaceMath.js" "$here/"
-cp "$app/vendor/roBrowserLegacy/src/UI/ClampToViewport.js" "$here/"
+rb="${RAGNAROK_ROBROWSER_DIR:-$app/vendor/roBrowserLegacy}"   # com os patches: o UIScale.js precisa do setChosen (#1753)
+cp "$rb/src/UI/ClampToViewport.js" "$rb/src/UI/UIScale.js" "$here/"
 cp "$app/../docs/tema/galeria/UiTokens.css" "$here/"
 echo "posicoes-harness pronto"

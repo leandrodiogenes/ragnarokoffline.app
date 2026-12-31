@@ -218,6 +218,7 @@ widget.render = () => '<div id="LootFiltro" class="ui-widget" hidden></div>';
 widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#LootFiltro');
 export const visible = () => !!prefs.open;
+/** Tamanho em que o widget é desenhado (#1753): divide o que vai para dentro dele. O left/top do host é em pixels da tela, não se divide. */
 const uiScale = () => { const h = widget._host; return h?.offsetWidth ? h.getBoundingClientRect().width / h.offsetWidth : 1; };
 const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.lado : '');
 let built = '', byId = new Map(), moreEl = null, spare = [];
@@ -263,7 +264,7 @@ function rebuild(force) {
 	keepEdge(edge0);
 	if (Number.isFinite(foot0)) {   // barra embaixo: o widget cresce para cima, o pé fica parado
 		const d = widget._host.getBoundingClientRect().bottom - foot0;
-		if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+		if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d}px`;
 	}
 	if (!arrasto) cabecalhoNaTela();
 }
@@ -400,7 +401,7 @@ function endDragWatch() {
 	const b = box(), shift = arrasto.shift;
 	arrasto = null;
 	if (b) b.style.transform = '';
-	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift}px`;
+	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift * uiScale()}px`;   // o translate é na medida do widget
 	cabecalhoNaTela();
 	save();
 }
@@ -410,7 +411,7 @@ let drag = null, anchorLeft = false;
 function keepEdge(edge0) {
 	const host = widget._host, rc = host.getBoundingClientRect(), d = (anchorLeft ? rc.left : rc.right) - edge0;
 	if (!Number.isFinite(edge0) || Math.abs(d) < 1) return;
-	host.style.left = `${host.offsetLeft - d / uiScale()}px`;
+	host.style.left = `${host.offsetLeft - d}px`;
 }
 function onDown(e) {
 	if (e.button !== 0) return;
@@ -574,7 +575,7 @@ widget.init = function () {
 		const known = S0?.geral?.LootFiltro || Object.values(S0?.telas || {}).some(t => t.janelas?.LootFiltro);
 		if (!known) {   // 1ª vez: à direita, um pouco abaixo do meio de cima
 			const w0 = host.getBoundingClientRect().width;
-			if (w0) host.style.left = `${Math.max(0, innerWidth - 230 - w0) / uiScale()}px`;
+			if (w0) host.style.left = `${Math.max(0, innerWidth - 230 - w0)}px`;
 			host.style.top = `${Math.round(innerHeight * 0.32)}px`;
 		}
 		WindowPlace.place(this, innerWidth, innerHeight);

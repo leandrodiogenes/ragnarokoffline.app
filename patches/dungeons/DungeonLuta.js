@@ -106,10 +106,10 @@ function off() {
 	if (result.__active) result.remove();
 }
 function place() {
-	const s = panel._host?.style;
+	const s = panel._host?.style, w = 640 * panel.scale;
 	if (!s) return;
-	s.left = `${Math.max(0, Math.min(innerWidth - 640, prefs.x ?? (innerWidth - 640) / 2))}px`;
-	s.top = `${Math.max(0, Math.min(innerHeight - 172, prefs.y))}px`;
+	s.left = `${Math.max(0, Math.min(innerWidth - w, prefs.x ?? (innerWidth - w) / 2))}px`;
+	s.top = `${Math.max(0, Math.min(innerHeight - 172 * panel.scale, prefs.y))}px`;
 }
 async function ask(verb) {
 	try { const r = String(await call?.('dungui', verb, 10000) || ''); if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'O servidor não respondeu.'); return ''; } catch (error) { return error.message; }
@@ -121,6 +121,7 @@ panel.init = function () {
 	addEventListener('resize', () => { if (panel.__active) place(); });
 };
 panel.onAppend = function () { this._host.style.zIndex = '49'; place(); draw(); };   // atrás das janelas, como o quadro do EventKit
+panel.onScale = place;   // #1753: o tamanho desta tela
 panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.(); };
 
 // ---------------------------------------------------------------- resultado

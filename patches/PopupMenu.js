@@ -16,6 +16,8 @@
  *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
  *   PopupMenu.open(0, y, lista, { right: x });            // a borda DIREITA do menu fica em x (menu à esquerda de um botão, sem cobri-lo; #1645)
  *   PopupMenu.open(x, 0, lista, { bottom: y });           // a borda DE BAIXO do menu fica em y (menu em cima de um widget no pé da tela; #1749)
+ *   { label: 'Tamanho', stepper: { min: 50, max: 200, step: 5, base: 100, suffix: '%', get, set } }  // − valor + na própria linha: muda na
+ *                                                        // hora e o menu continua aberto; `base` põe o ↺ que volta ao padrão (#1753)
  *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu
  *   PopupMenu.close(); PopupMenu.isOpen();
  * Sem import: `globalThis.__popupMenu.open(...)`.
@@ -66,6 +68,15 @@ const CSS = `
 .cm .mi .ic.ii img { width: 24px; height: 24px; image-rendering: pixelated; }
 /* com o cursor do jogo ligado, nada aqui mostra o do Windows (mesma regra do Common.css de cada janela; o host tem shadow root próprio) */
 @container style(--ro-game-cursor: on) { * { cursor: none !important; } }
+.cm .mi.st { cursor: default; background: none; color: var(--ui-tx); padding-top: 4px; padding-bottom: 4px; }
+.cm .st .stp { flex: none; display: flex; align-items: center; }
+.cm .st button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); background: var(--ui-bg); color: var(--ui-tx-2); font: 15px/1 var(--ui-font); cursor: pointer; }
+.cm .st button:hover:enabled { border-color: var(--ui-ac); color: var(--ui-ac); }
+.cm .st button:disabled { opacity: .4; cursor: default; }
+.cm .st .dn { border-radius: 5px 0 0 5px; }
+.cm .st .up { border-radius: 0 5px 5px 0; }
+.cm .st output { box-sizing: border-box; width: 46px; height: 24px; border: 1px solid var(--ui-line-2); border-width: 1px 0; font: calc(var(--ui-fs) - 1px)/22px var(--ui-font); text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-tx); }
+.cm .st .bk { margin-left: 5px; border-radius: 5px; }
 .cm .mi .lb .dt { display: block; font: calc(var(--ui-fs) - 3px) var(--ui-mono, Consolas, monospace); color: var(--ui-tx-3); overflow: hidden; text-overflow: ellipsis; }
 .cm .mi .nt { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); font-variant-numeric: tabular-nums; margin-left: 8px; align-self: flex-start; padding-top: 1px; }
 `;
@@ -124,6 +135,12 @@ function build(entries, level, wide, opts = {}) {
 			lastSep = true;
 			continue;
 		}
+		if (e.stepper) {
+			const row = stepperRow(e);
+			row.addEventListener('mouseenter', () => { closeFrom(level + 1); box.querySelectorAll('.mi.open').forEach(x => x.classList.remove('open')); });
+			box.appendChild(row);
+			continue;
+		}
 		const off = !!e.disabled || (!e.action && !e.submenu);
 		const mi = el('div', 'mi' + (off ? ' off' : '') + (e.danger ? ' danger' : ''));
 		if (e.item && !e.checked) {   // ícone do item + tooltip de item fora do menu (não cobre as opções)
@@ -171,6 +188,30 @@ function build(entries, level, wide, opts = {}) {
 	if (box.lastChild?.tagName === 'HR') box.lastChild.remove();
 	if (opts.search) addSearch(box);
 	return box;
+}
+
+/** Linha com − valor + (e ↺): muda na hora, sem fechar o menu nem mudar de largura. */
+function stepperRow({ label, icon, hint, disabled, stepper: s }) {
+	const row = el('div', 'mi st' + (disabled ? ' off' : '')), ctl = el('span', 'stp');
+	const dn = el('button', 'dn', '−'), out = el('output'), up = el('button', 'up', '+'), bk = el('button', 'bk', '↺');
+	const draw = () => {
+		const v = s.get();
+		out.textContent = `${v}${s.suffix || ''}`;
+		dn.disabled = disabled || v <= s.min;
+		up.disabled = disabled || v >= s.max;
+		bk.disabled = disabled || v === s.base;
+	};
+	const put = v => { try { s.set(Math.max(s.min, Math.min(s.max, v))); } catch (err) { console.error('[PopupMenu]', err); } draw(); };
+	dn.title = 'Menor'; up.title = 'Maior'; bk.title = `Voltar a ${s.base}${s.suffix || ''}`;
+	dn.addEventListener('click', () => put(s.get() - s.step));
+	up.addEventListener('click', () => put(s.get() + s.step));
+	bk.addEventListener('click', () => put(s.base));
+	ctl.append(dn, out, up);
+	if (s.base !== undefined) ctl.append(bk);
+	row.append(el('span', 'ic', icon || ''), el('span', 'lb', label), ctl);
+	if (hint) row.title = hint;
+	draw();
+	return row;
 }
 
 /** Campo que filtra as opções (só o 1º nível). O teclado não chega ao jogo; Enter escolhe a primeira opção visível. */

@@ -360,6 +360,7 @@ function slotNote(id) {
 // Arraste padrão do jogo (GUIComponent.draggable): o WindowPlace prende à borda/centro mais perto, lembra por tela e mostra a guia
 // (épico 41). Trocar de tamanho é ação sua: a borda direita fica onde estava (o canto superior direito não anda) e a posição nova
 // é gravada; redimensionar a Completa pela pega do canto inferior esquerdo também mantém a borda direita.
+/** Tamanho em que o widget é desenhado (#1753): divide o que vai para dentro dele. O left/top do host é em pixels da tela, não se divide. */
 const uiScale = () => { const h = widget._host; return h.offsetWidth ? h.getBoundingClientRect().width / h.offsetWidth : 1; };
 /** Cresce para cima (a barra vira rodapé): decidido ao sair da Compacta, pela metade da tela em que a barra está. */
 const growsUp = () => prefs.size !== 'cmp' && !!prefs.up;
@@ -374,7 +375,7 @@ function keepBar(bar0) {
 	const bar = barOf();
 	if (!bar || !Number.isFinite(bar0)) return;
 	const d = bar.getBoundingClientRect().top - bar0;
-	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d}px`;
 }
 /**
  * Arrastando na Resumida/Completa: passou da metade da tela, o conteúdo vira para o outro lado da barra na hora. O arraste do jogo
@@ -409,14 +410,14 @@ function endDragWatch() {
 	const box = wr().querySelector('#ResumoCaca'), shift = dragFlip.shift;
 	dragFlip = null;
 	if (box) box.style.transform = '';
-	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift}px`;
+	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift * uiScale()}px`;   // o translate é na medida do widget
 	save();
 }
 /** Largura mudou: devolve o canto direito para onde estava (a âncora do canto não muda, então nada é gravado no WindowPlace). */
 function keepCorner(right0) {
 	const host = widget._host, d = host.getBoundingClientRect().right - right0;
 	if (!Number.isFinite(right0) || Math.abs(d) < 1) return;
-	host.style.left = `${host.offsetLeft - d / uiScale()}px`;
+	host.style.left = `${host.offsetLeft - d}px`;
 	prefs.x = host.offsetLeft; save();   // vale com "Posição fixa"
 }
 let rz = null, lift = null;
@@ -434,14 +435,14 @@ function onMove(e) {
 	if (lift) { lift.cy = e.clientY; liftPlace(); return; }
 	if (!rz) return;
 	const k = uiScale();
-	prefs.w = Math.max(340, Math.min(innerWidth - 20, rz.w - (e.clientX - rz.x) / k));
+	prefs.w = Math.max(340, Math.min((innerWidth - 20) / k, rz.w - (e.clientX - rz.x) / k));
 	const box = wr().querySelector('#ResumoCaca');
 	box.style.width = `${prefs.w}px`;
-	widget._host.style.left = `${rz.left - (prefs.w - rz.w)}px`;   // a borda direita fica parada
+	widget._host.style.left = `${rz.left - (prefs.w - rz.w) * k}px`;   // a borda direita fica parada
 	if (prefs.size !== 'full') return;   // Resumida: só a largura (a altura segue o conteúdo)
-	prefs.h = Math.max(300, Math.min(innerHeight - 20, rz.h + (rz.up ? -1 : 1) * (e.clientY - rz.y) / k));
+	prefs.h = Math.max(300, Math.min((innerHeight - 20) / k, rz.h + (rz.up ? -1 : 1) * (e.clientY - rz.y) / k));
 	box.style.height = `${prefs.h}px`;
-	if (rz.up) widget._host.style.top = `${rz.top - (prefs.h - rz.h)}px`;   // virado para cima: a barra (embaixo) fica parada
+	if (rz.up) widget._host.style.top = `${rz.top - (prefs.h - rz.h) * k}px`;   // virado para cima: a barra (embaixo) fica parada
 }
 function onUp() {
 	if (lift) liftEnd();
@@ -450,25 +451,25 @@ function onUp() {
 // arrastar seção: ela levanta e segue o mouse; perto da borda a lista rola (por tempo, não por quadro: 150 a 750 px/s)
 const EDGE = 48, SPEED_MIN = 150, SPEED_MAX = 750;
 function liftStart(e, sec) {
-	const body = sec.parentElement, r = sec.getBoundingClientRect(), br = body.getBoundingClientRect();
-	const ph = document.createElement('div'); ph.className = 'ph'; ph.style.height = `${r.height}px`;
+	const body = sec.parentElement, r = sec.getBoundingClientRect(), br = body.getBoundingClientRect(), k = uiScale(), top = (r.top - br.top) / k + body.scrollTop;
+	const ph = document.createElement('div'); ph.className = 'ph'; ph.style.height = `${r.height / k}px`;
 	sec.after(ph);
-	Object.assign(sec.style, { position: 'absolute', left: `${r.left - br.left}px`, top: `${r.top - br.top + body.scrollTop}px`, width: `${r.width}px`, zIndex: 5 });
+	Object.assign(sec.style, { position: 'absolute', left: `${(r.left - br.left) / k}px`, top: `${top}px`, width: `${r.width / k}px`, zIndex: 5 });
 	sec.classList.add('lifted');
-	lift = { sec, ph, body, y: e.clientY, cy: e.clientY, top: r.top - br.top + body.scrollTop, scroll0: body.scrollTop, t: 0, acc: 0 };
+	lift = { sec, ph, body, y: e.clientY, cy: e.clientY, k, top, scroll0: body.scrollTop, t: 0, acc: 0 };
 	lift.raf = requestAnimationFrame(liftLoop);
 	e.preventDefault();
 }
 function liftPlace() {
 	const { sec, ph, body } = lift;
-	sec.style.top = `${lift.top + lift.cy - lift.y + body.scrollTop - lift.scroll0}px`;
-	const mid = sec.getBoundingClientRect().top + sec.offsetHeight / 2;
+	sec.style.top = `${lift.top + (lift.cy - lift.y) / lift.k + body.scrollTop - lift.scroll0}px`;
+	const mid = sec.getBoundingClientRect().top + sec.offsetHeight * lift.k / 2;
 	const others = [...body.querySelectorAll('.sec')].filter(x => x !== sec);
 	const next = others.find(x => { const q = x.getBoundingClientRect(); return mid < q.top + q.height / 2; });
 	const first = new Map(others.map(x => [x, x.getBoundingClientRect().top]));
 	if (next) { if (ph.nextElementSibling !== next) next.before(ph); } else if (body.lastElementChild !== ph) body.append(ph);
 	for (const x of others) {
-		const dy = first.get(x) - x.getBoundingClientRect().top;
+		const dy = (first.get(x) - x.getBoundingClientRect().top) / lift.k;
 		if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
 	}
 }
@@ -581,16 +582,16 @@ widget.init = function () {
 		const known = S?.geral?.ResumoCaca || Object.values(S?.telas || {}).some(t => t.janelas?.ResumoCaca);
 		if (!known && prefs.x == null) {   // 1ª vez: canto direito a `prefs.right` da borda, com a largura real
 			const w0 = host.getBoundingClientRect().width;
-			if (w0) host.style.left = `${Math.max(0, W - prefs.right - w0) / uiScale()}px`;
+			if (w0) host.style.left = `${Math.max(0, W - prefs.right - w0)}px`;
 		}
 		WindowPlace.place(this, W, H);
 		// só a barra fica sempre ao alcance (o resto pode passar da borda, como você deixou)
-		const r = host.getBoundingClientRect(), k = uiScale(), off = barOffset();
+		const r = host.getBoundingClientRect(), off = barOffset();
 		let left = host.offsetLeft, top = host.offsetTop;
-		if (r.right > W) left -= (r.right - W) / k;
-		if (r.right < 80) left += (80 - r.right) / k;
+		if (r.right > W) left -= r.right - W;
+		if (r.right < 80) left += 80 - r.right;
 		const barTop = r.top + off, fix = Math.max(0, Math.min(H - 30, barTop)) - barTop;
-		top += fix / k;
+		top += fix;
 		host.style.left = `${left}px`; host.style.top = `${top}px`;
 	};
 	// O GUIComponent chama de novo a cada quadro do arraste com o evento do clique, que já terminou (composedPath vazio):

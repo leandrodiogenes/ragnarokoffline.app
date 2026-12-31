@@ -28,6 +28,7 @@ import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import WidgetSize from 'UI/WidgetSize.js';
 import Client from 'Core/Client.js';
 import Mesa from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
 import { pinta, lookDe } from 'UI/Components/CharRetrato/CharRetrato.js';
@@ -124,7 +125,7 @@ function peParado(muda) {
 	muda();
 	if (!Number.isFinite(pe0)) return;
 	const d = widget._host.getBoundingClientRect().bottom - pe0;
-	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+	if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d}px`;
 }
 
 // ---------------------------------------------------------------- #1749: os desenhos novos
@@ -150,7 +151,7 @@ function drawNovo(b) {
 	b.classList.toggle('baixo', !!prefs.baixo);
 	b.classList.toggle('aviso-cima', prefs.aviso === 'cima');
 	if (b.hidden) return;
-	const ctx = contexto(), z = b.querySelector('.gn-z'), zoom = Math.max(70, Math.min(160, prefs.zoom || 100));
+	const ctx = contexto(), z = b.querySelector('.gn-z'), zoom = Math.max(WidgetSize.SCALE.min, Math.min(WidgetSize.SCALE.max, prefs.zoom || 100));
 	peParado(() => {
 		if (z.style.zoom !== String(zoom / 100)) z.style.zoom = String(zoom / 100);
 		aplicar(z, barra(prefs.d, ctx));
@@ -175,6 +176,9 @@ export function configura(novo = {}, opcao = null) {
 	WindowPlace.sizeChanged(widget);
 	requestAnimationFrame(() => { ladoPelaPosicao(); cabecalhoNaTela(); });
 }
+// #1753: o tamanho da barra é da configuração dela (com `zoom`, que redesenha os retratos na resolução certa), não do UIScale
+WidgetSize.adapt('GrupoWidget', { get: () => (classico() ? 100 : prefs.zoom || 100), set: zoom => { configura({ zoom }); widget._fixPositionOverflow?.(); },
+	off: () => (classico() ? 'O desenho Clássico não muda de tamanho. Escolha outro em Configurar a barra…' : '') });
 /** Volta o desenho em uso ao padrão, nesta tela. */
 export function configuraPadrao() { const op = { ...prefs.op }; delete op[prefs.d]; configura({ cor: PADRAO.cor, zoom: PADRAO.zoom, cols: PADRAO.cols, op }); }
 
@@ -273,7 +277,7 @@ function endDragWatch() {
 	const b = box(), shift = arrasto.shift;
 	arrasto = null;
 	if (b) b.style.transform = '';
-	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift}px`;
+	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift * uiScale()}px`;
 	cabecalhoNaTela();
 	save();
 }
@@ -572,6 +576,7 @@ function menu(e, cid) {
 		mine && { label: 'Todos no meu alvo', icon: '⌖', disabled: !!fora, action: () => acao('alvo') },
 		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
 		mine && { label: 'Configurar a barra…', icon: '⚙', action: () => UIManager.getComponent('GrupoBarraConfig')?.open?.() },
+		mine && WidgetSize.entries('GrupoWidget')[0],
 		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },

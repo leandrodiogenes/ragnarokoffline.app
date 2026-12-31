@@ -173,12 +173,13 @@ export function createTracker(name, { mod = 'var(--ui-ac)', width = 300 } = {}) 
 	comp.init = function () { this.draggable('.ev-trk'); };
 	/** Dentro da tela, mesmo depois de a janela do jogo mudar de tamanho (o lugar salvo não muda). */
 	function place() {
-		const style = comp._host?.style;
+		const style = comp._host?.style, w = width * comp.scale;
 		if (!style) return;
-		style.left = `${Math.max(0, Math.min(innerWidth - width, prefs.x ?? innerWidth - width - 16))}px`;
+		style.left = `${Math.max(0, Math.min(innerWidth - w, prefs.x ?? innerWidth - w - 16))}px`;
 		style.top = `${Math.max(0, Math.min(innerHeight - 120, prefs.y))}px`;
 	}
 	addEventListener('resize', () => { if (comp.__active) place(); });
+	comp.onScale = place;   // #1753: o tamanho desta tela
 	comp.onAppend = function () {
 		this._host.style.zIndex = '49';   // atrás de qualquer janela (elas começam em 50)
 		place();

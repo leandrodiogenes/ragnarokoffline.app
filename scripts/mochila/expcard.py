@@ -76,7 +76,7 @@ def apply(root: Path, rb: Path) -> None:
     shutil.copyfile(root / 'patches/ExpCardWindow.js', dst / 'ExpCardWindow.js')
 
     esc = ui / 'Components/Escape'
-    pos_btn = '<button class="posicoes-cfg" title="Onde as janelas ficam quando o tamanho da tela muda">Janelas na tela</button> <!-- posicoes (#582) -->'
+    pos_btn = '<button class="posicoes-cfg" title="Onde as janelas ficam quando o tamanho da tela muda, e o tamanho de cada widget">Janelas na tela</button> <!-- posicoes (#582) -->'
     _edit(esc / 'Escape.html', [
         (pos_btn, pos_btn + '\n\t\t<button class="expcard-cfg" title="Chance de drop e quanto vale cada Cartão de EXP">Cartões de EXP</button>'
                             f' <!-- {GUARD} -->', 'class="expcard-cfg"'),

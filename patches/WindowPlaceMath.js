@@ -9,9 +9,11 @@
  *   v: 'T' (topo)           | 'M' (meio)   | 'B' (base)            dy: px (no meio, com sinal)
  *
  * Estado salvo (Preferences 'Posicoes'):
- *   { on, porTela, guia, geral: { Janela: âncora }, telas: { '5120x1440': { usada, janelas: { Janela: âncora }, tamanhos: { Widget: {...} } } },
+ *   { on, porTela, guia, geral: { Janela: âncora }, escalas: { Widget: 125 },
+ *     telas: { '5120x1440': { usada, janelas: { Janela: âncora }, tamanhos: { Widget: {...} }, escalas: { Widget: 125 } } },
  *     legado: { Janela: {...} } }
  * `tamanhos` (#1362): só widgets redimensionáveis (component.placeSize); o conteúdo é do widget (colunas, linhas, px, modo).
+ * `escalas` (#1753): o tamanho em % que o jogador escolheu para cada widget (UI/WidgetSize.js); quem está em 100% não aparece.
  */
 
 /** Até esta distância da borda a janela está colada nela (o mesmo ímã do GUIComponent). */
@@ -92,13 +94,16 @@ export function normalize(state) {
 	if (typeof s.on !== 'boolean') s.on = true;
 	if (typeof s.porTela !== 'boolean') s.porTela = true;
 	if (typeof s.guia !== 'boolean') s.guia = true;
-	for (const field of ['geral', 'telas', 'legado']) if (!s[field] || typeof s[field] !== 'object' || Array.isArray(s[field])) s[field] = {};
+	for (const field of ['geral', 'telas', 'legado', 'escalas']) if (!s[field] || typeof s[field] !== 'object' || Array.isArray(s[field])) s[field] = {};
 	for (const [name, a] of Object.entries(s.geral)) if (!validAnchor(a)) delete s.geral[name];
+	cleanScales(s.escalas);
 	for (const [key, t] of Object.entries(s.telas)) {
 		if (!parseKey(key) || !t || typeof t !== 'object' || !t.janelas || typeof t.janelas !== 'object') { delete s.telas[key]; continue; }
 		if (!Number.isFinite(t.usada)) t.usada = 0;
 		if (!isObject(t.tamanhos)) t.tamanhos = {};
 		for (const [name, size] of Object.entries(t.tamanhos)) if (!isObject(size)) delete t.tamanhos[name];
+		if (!isObject(t.escalas)) t.escalas = {};
+		cleanScales(t.escalas);
 		for (const [name, a] of Object.entries(t.janelas)) if (!validAnchor(a)) delete t.janelas[name];
 	}
 	return s;
@@ -129,7 +134,7 @@ export function rememberScreen(state, key, name, anchor, now = Date.now()) {
 
 /** A tela `key`, criada se for nova (com a disposição geral de agora), marcada como a usada por último. */
 function touchScreen(state, key, now) {
-	const t = state.telas[key] ||= { usada: now, janelas: structuredClone(state.geral), tamanhos: {} };
+	const t = state.telas[key] ||= { usada: now, janelas: structuredClone(state.geral), tamanhos: {}, escalas: { ...state.escalas } };
 	t.usada = now;
 	const keys = Object.keys(state.telas).sort((p, q) => state.telas[q].usada - state.telas[p].usada);
 	for (const old of keys.slice(MAX_SCREENS)) delete state.telas[old];
@@ -159,6 +164,32 @@ export function sizeFor(state, name, now, W, H) {
 	const sizes = state.telas[key].tamanhos ||= {};
 	if (!sizes[name]) { sizes[name] = structuredClone(now); return { stored: true }; }
 	return sameSize(sizes[name], now) ? null : { apply: structuredClone(sizes[name]) };
+}
+
+// ---- tamanho em % de cada widget, por tela (#1753)
+
+/** Menor, maior e passo do tamanho, em %. */
+export const SCALE = { min: 50, max: 200, step: 5 };
+/** Um tamanho válido: múltiplo de 5 entre 50 e 200. O que não é número vira 100. */
+export function cleanScale(value) {
+	const n = Math.round(Number(value) / SCALE.step) * SCALE.step;
+	return Number.isFinite(n) && n > 0 ? Math.max(SCALE.min, Math.min(SCALE.max, n)) : 100;
+}
+function cleanScales(all) {
+	for (const [name, value] of Object.entries(all)) { const n = cleanScale(value); if (n === 100) delete all[name]; else all[name] = n; }
+}
+/** Os tamanhos que valem numa tela W × H: { Widget: % }. Tela ainda não lembrada: os da última escolha, como a posição geral. */
+export function scalesFor(state, W, H) {
+	const key = state.on && state.porTela ? nearestScreen(state.telas, W, H) : null;
+	return (key ? state.telas[key].escalas : state.escalas) || {};
+}
+/** O jogador escolheu o tamanho do widget: vale nesta tela, e nas que ainda não são lembradas. */
+export function recordScale(state, name, value, W, H, now = Date.now()) {
+	const n = cleanScale(value), put = all => { if (n === 100) delete all[name]; else all[name] = n; };
+	// a tela nova nasce antes de a escolha geral mudar, como no recordMove
+	if (state.on && state.porTela) put(touchScreen(state, nearestScreen(state.telas, W, H) || screenKey(W, H), now).escalas ||= {});
+	put(state.escalas);
+	return n;
 }
 
 /** O jogador soltou a janela: lembra na tela atual (se ligado) e muda a âncora geral. */

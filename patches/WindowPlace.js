@@ -15,14 +15,19 @@
  * e chama WindowPlace.sizeChanged(component) sempre que o jogador muda o tamanho (pega, botão, atalho). O conteúdo é do widget;
  * `get` devolve sempre os mesmos campos na mesma ordem. Janela comum não usa isto: numa tela menor ela só encolhe até caber.
  *
+ * Tamanho em % (#1753): `scale(nome)` e `setScale(nome, %)` guardam o que o jogador escolheu para cada widget, por tela, e quem
+ * desenha é o UI/UIScale.js (camada `setChosen`, à parte do fator dos mods). Na troca de tela os tamanhos mudam antes de qualquer
+ * janela ser medida. A lista de widgets, o menu e os textos são do UI/WidgetSize.js. Vale também com "Posição fixa".
+ *
  * As janelas continuam gravando o próprio x/y como antes; com "Posição fixa" (Posicoes.on = false) este módulo não faz nada.
  * Contas e regras: UI/WindowPlaceMath.js e ro-source/POSICOES-PROJECT.md. Guia: UI-PADROES.md → "Posição das janelas".
  */
 import Preferences from 'Core/Preferences.js';
 import { phoneLayout, geometryKey } from 'Plugins/Ragnarok/LayoutProfile.mjs';
 import ClampToViewport from 'UI/ClampToViewport.js';
+import UIScale from 'UI/UIScale.js';
 import {
-	anchorOf, placeOf, anchorFor, recordMove, recordSize, sizeFor, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
+	anchorOf, placeOf, anchorFor, recordMove, recordSize, sizeFor, scalesFor, recordScale, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
 } from 'UI/WindowPlaceMath.js';
 
 /**
@@ -144,12 +149,54 @@ function sizeChanged(c) {
 	save();
 }
 
+// ------------------------------------------------------------------ tamanho em % de cada widget (#1753)
+
+/** Desenha os widgets com os tamanhos desta tela. Devolve os componentes na página que mudaram. */
+function applyScales() {
+	return UIScale.setChosen(Object.fromEntries(Object.entries(scalesFor(state, ...screen)).map(([name, n]) => [name, n / 100])));
+}
+/** Tela atual; se mudou, os tamanhos dela valem antes de qualquer janela ser medida. */
+function setScreen(W, H) {
+	if (!(Number.isFinite(W) && Number.isFinite(H) && W > 0 && H > 0) || (W === screen[0] && H === screen[1])) return;
+	screen = [W, H];
+	applyScales();
+}
+/** Tamanhos mudaram de uma vez (outra opção, tela esquecida): aplica e põe cada widget no lugar dele. */
+function refreshScales() { for (const c of applyScales()) c._fixPositionOverflow?.(); }
+
+/**
+ * O jogador escolheu o tamanho de um widget. Ele cresce ou encolhe preso à borda ou ao centro em que está: pela âncora lembrada ou,
+ * em quem não tem uma ("Posição fixa", quadros que guardam o próprio lugar), pela referência mais próxima de onde está agora.
+ */
+function setScale(name, value) {
+	const [W, H] = screen, was = scalesFor(state, W, H)[name] ?? 100;
+	const list = UIScale.mounted(name).map(c => ({ c, own: c._isDraggable && visible(c._host) && !(state.on && eligible(c)) }));
+	for (const m of list) if (m.own) m.at = currentAnchor(m.c, W, H).anchor;
+	const now = recordScale(state, name, value, W, H);
+	if (now === was) { save(); return now; }
+	applyScales();
+	for (const { c, own, at } of list) {
+		if (own) {
+			const r = c._host.getBoundingClientRect(), size = corner(c) ? [0, 0] : [r.width, r.height];
+			let [x, y] = placeOf(at, ...size, W, H);
+			if (corner(c)) { x -= r.width; y -= cornerY(c); }
+			c._host.style.left = `${x}px`;
+			c._host.style.top = `${y}px`;
+			ClampToViewport(c._host, W, H);
+			c.onDragStop?.({}, { moved: true, cancelled: false });   // é assim que ele guarda o próprio lugar
+		} else c._fixPositionOverflow?.();
+	}
+	save();
+	return now;
+}
+applyScales();
+
 // ------------------------------------------------------------------ pôr na tela
 
 /** Põe a janela pela âncora (sem gravar). Devolve a âncora usada, ou null. */
 function place(c, W, H) {
-	if (Number.isFinite(W) && Number.isFinite(H) && W > 0 && H > 0) screen = [W, H];
-	else [W, H] = screen;
+	setScreen(W, H);
+	[W, H] = screen;
 	if (!eligible(c)) return null;
 	const host = c._host;
 	if (state.on) restoreSize(c, W, H);
@@ -238,7 +285,7 @@ function record(c) {
 /** Fim do arraste (GUIComponent, depois do onDragStop da janela). */
 function dragStop(c, ok, W, H) {
 	guide(null);
-	if (Number.isFinite(W) && Number.isFinite(H) && W > 0) screen = [W, H];
+	setScreen(W, H);
 	if (!ok) return;
 	seen.add(c);
 	watch(c);
@@ -289,6 +336,10 @@ const WindowPlace = {
 	dragStop,
 	sizeChanged,
 	eligible,
+	setScreen,
+	setScale,
+	/** O tamanho escolhido para um widget nesta tela, em % (100 = o de fábrica). */
+	scale: name => scalesFor(state, ...screen)[name] ?? 100,
 	anchorText,
 	/** Tamanho da área do jogo da última vez que uma janela foi posta. */
 	screen: () => [...screen],
@@ -301,15 +352,20 @@ const WindowPlace = {
 	/** Liga/desliga uma opção: on (âncora × posição fixa), porTela, guia. */
 	set(changes) {
 		for (const k of ['on', 'porTela', 'guia']) if (typeof changes?.[k] === 'boolean') state[k] = changes[k];
+		refreshScales();
 		save();
 	},
 	/** Esquece uma tela lembrada (a âncora geral fica). */
-	forget(key) { delete state.telas[key]; save(); },
+	forget(key) { delete state.telas[key]; refreshScales(); save(); },
 	/**
 	 * Esquece tudo o que foi lembrado (âncoras e telas). Cada janela recalcula a âncora a partir de onde está agora
 	 * (aberta) ou da posição que ela mesma salvou. O `legado` (posições de antes do épico 41) fica.
 	 */
-	forgetAll() { state.geral = {}; state.telas = {}; save(); },
+	forgetAll() {
+		state.escalas = { ...scalesFor(state, ...screen) };   // os tamanhos não são posição: ficam os que estão na tela
+		state.geral = {}; state.telas = {};
+		save();
+	},
 	/** Avisado a cada mudança (para a janela redesenhar). Devolve a função que desliga. */
 	onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };

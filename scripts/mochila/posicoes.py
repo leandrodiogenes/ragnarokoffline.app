@@ -5,7 +5,8 @@ Um módulo para todas as janelas arrastáveis, sem mexer nelas:
   - GUIComponent: _fixPositionOverflow (fim do append, show, toggle) põe a janela pela âncora antes do fit-screen/clamp;
     o laço do arraste desenha a guia; o fim do arraste grava a âncora;
   - UIManager.fixResizeOverflow (mudança de tamanho da tela): põe cada janela pela âncora antes do fit-screen/clamp;
-  - janela Esc → "Janelas na tela" (patches/PosicoesWindow.js), botão no Escape.html, escala no UIScale.
+  - janela Esc → "Janelas na tela" (patches/PosicoesWindow.js), botão no Escape.html, escala no UIScale;
+  - tamanho em % de cada widget, por tela (#1753): patches/WidgetSize.js e a camada `setChosen` do UIScale.
 Roda depois do fit_screen.py (as âncoras dele) e do carta.py (botão Notificações). Idempotente; falha alto se uma âncora mudar.
 """
 from pathlib import Path
@@ -31,7 +32,7 @@ def _edit(path: Path, edits):
 
 def apply(root: Path, rb: Path):
     ui = rb / 'src/UI'
-    for name in ('WindowPlace.js', 'WindowPlaceMath.js'):
+    for name in ('WindowPlace.js', 'WindowPlaceMath.js', 'WidgetSize.js'):
         shutil.copyfile(root / 'patches' / name, ui / name)
     dst = ui / 'Components/PosicoesWindow'
     dst.mkdir(parents=True, exist_ok=True)
@@ -67,7 +68,7 @@ def apply(root: Path, rb: Path):
     esc = ui / 'Components/Escape'
     carta_btn = '<button class="carta-cfg" title="Avisos, loot e celebração de carta: duração, fila, som">Notificações</button>'
     _edit(esc / 'Escape.html', [
-        (carta_btn, carta_btn + '\n\t\t<button class="posicoes-cfg" title="Onde as janelas ficam quando o tamanho da tela muda">Janelas na tela</button>'
+        (carta_btn, carta_btn + '\n\t\t<button class="posicoes-cfg" title="Onde as janelas ficam quando o tamanho da tela muda, e o tamanho de cada widget">Janelas na tela</button>'
                                 ' <!-- posicoes (#582) -->',
          'class="posicoes-cfg"'),
     ])
@@ -100,6 +101,35 @@ def apply(root: Path, rb: Path):
     ])
     _edit(ui / 'UIScale.js', [
         ('\tCartaConfig: TOP_LEFT,\n', '\tCartaConfig: TOP_LEFT,\n\tPosicoesWindow: TOP_LEFT, // posicoes (#582)\n', 'PosicoesWindow: TOP_LEFT'),
+        # #1753: o que o jogador escolheu para cada widget fica à parte do fator que os mods (ui-scale) põem; os dois se multiplicam.
+        ('/** The factor every scalable window is multiplied by. */\n',
+         '/** posicoes (#1753): o tamanho que o jogador escolheu para cada widget (UI/WindowPlace.js), à parte do fator dos mods. */\n'
+         'const _chosen = new Map();\n\n/** The factor every scalable window is multiplied by. */\n', 'const _chosen = new Map();'),
+        ('\treturn _global * (_scales.get(name) ?? 1);\n', '\treturn _global * (_scales.get(name) ?? 1) * (_chosen.get(name) ?? 1); // posicoes (#1753)\n',
+         '(_chosen.get(name) ?? 1); // posicoes (#1753)'),
+        ('/**\n * Set the factor every scalable window is multiplied by. Kept between 0.5\n',
+         '/**\n * posicoes (#1753): os tamanhos escolhidos, { nome: fator }; quem não está na lista volta a 1. Redesenha os widgets na página que\n'
+         ' * mudaram e os devolve. Não os põe no lugar: quem chama (WindowPlace) sabe a que borda cada um está preso.\n */\n'
+         'function setChosen(factors) {\n'
+         '\tconst changed = new Set(), list = [];\n'
+         '\tfor (const name of new Set([..._chosen.keys(), ...Object.keys(factors)])) {\n'
+         '\t\tif (!Object.hasOwn(SCALABLE, name)) continue;\n'
+         '\t\tconst scale = checkValue(factors[name] ?? 1);\n'
+         '\t\tif (scale === (_chosen.get(name) ?? 1)) continue;\n'
+         '\t\tif (scale === 1) _chosen.delete(name); else _chosen.set(name, scale);\n'
+         '\t\tchanged.add(name);\n'
+         '\t}\n'
+         '\tif (changed.size) _mounted.forEach(component => { if (changed.has(scaleName(component))) list.push(component); });\n'
+         '\tfor (const component of list) {\n'
+         '\t\tapply(component);\n'
+         '\t\ttry { component.onScale?.(of(component)); } catch (error) { console.error(`[UIScale] ${component.name} failed to adjust:`, error); }\n'
+         '\t}\n'
+         '\treturn list;\n'
+         '}\n\n'
+         '/** posicoes (#1753): os componentes na página desenhados com o tamanho deste nome. */\n'
+         'const mounted = name => [..._mounted.values()].filter(component => scaleName(component) === name);\n\n'
+         '/**\n * Set the factor every scalable window is multiplied by. Kept between 0.5\n', 'function setChosen(factors) {'),
+        ('\tofElement,\n\ton,\n', '\tofElement,\n\tsetChosen, // posicoes (#1753)\n\tmounted,\n\ton,\n', '\tsetChosen, // posicoes (#1753)\n'),
     ])
     # #909: as 4 caixas da NpcStore (loja de cash, MARKETSHOP, loja de jogador) guardam x/y por tipo de loja, fora do WindowPlace.
     # Guardadas numa tela de 5120 px, abriam em x=1979 numa de 1920: fora da tela e sem como arrastar. Ao abrir, a caixa é

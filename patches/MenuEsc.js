@@ -176,7 +176,7 @@ const LEGACY = {
 	'nomes-cfg': ['nomes', 'Nomes dos personagens', 'info', 'nome nomes player players personagem nivel nível classe guilda grupo titulo título mostrar sempre visivel visível cabeça'], // #1611
 	'dano-cfg': ['dano', 'Números de dano', 'swords', 'dano numeros números golpe critico crítico opacidade tamanho transparencia transparência grupo cura miss damage'], // #1691
 	'carta-cfg': ['notif', 'Notificações', 'bell', 'avisos loot carta celebracao som'],
-	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
+	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'widget widgets escala posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
 	'expcard-cfg': ['expc', 'Cartões de EXP', 'star', 'exp experiencia experiência cartao cartão drop chance abates nivel nível xp'], // épico 47 (#650)
 	'caixas-cfg': ['cxlj', 'Caixas', 'tag', 'caixas arsenal relicario relicário costume shadow arpg tier drop chance peso'], // épico 50 (#706)
 	'ceu-cfg': ['ceu', 'Céu e nuvens', 'cloud', 'ceu céu nuvem nuvens fundo abismo estrelas camada vento clima tempo mapa'], // épico 63 (#960)
