@@ -425,7 +425,7 @@ function menuEspaco(i, x, y) {
 }
 WidgetSize.extras.ShortCut = fundo;
 const LUGARES = [['cima', 'Na barra de atalhos'], ['solta', 'Solta'], ['lado', 'Na lateral direita']];
-WidgetSize.extras[BUFFS] = () => [{ label: 'Lugar', icon: '⇲', submenu: LUGARES.map(([v, label]) => ({ label, checked: c.b.lugar === v, action: () => configura(v === 'solta' ? { trava: false } : {}, { lugar: v }) })) }, ...fundo()];
+WidgetSize.extras[BUFFS] = () => [{ label: 'Lugar', icon: '⇲', submenu: () => LUGARES.map(([v, label]) => ({ label, stay: true, checked: c.b.lugar === v, action: () => configura(v === 'solta' ? { trava: false } : {}, { lugar: v }) })) }, ...fundo()];
 
 const init = ShortCut.init;
 ShortCut.init = function () {

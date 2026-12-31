@@ -413,6 +413,14 @@ T.testaColunas = async () => {
 	T.recebe(); HotBar.padrao(); await espera(60); return [...falhas, ...T.erros];
 };
 /** FPS na barra (#1798). Devolve as falhas. */
+/** Botão direito nos buffs → Lugar: troca na hora e o menu continua aberto (#1788). */
+T.testaLugar = async () => {
+	const ruins = [], ck = (n, ok, x) => { T.casosLugar++; if (!ok) ruins.push([n, x]); }, passa = () => new Promise(r => setTimeout(r, 40)); T.casosLugar = 0;
+	PopupMenu.open(600, 300, () => [{ title: 'Buffs' }, ...WidgetSize.entries('StatusIcons')]); await passa();
+	const cms = () => [...document.getElementById('PopupMenuHost').shadowRoot.querySelectorAll('.cm')], linha = (c, x) => [...c.querySelectorAll('.mi')].find(n => n.textContent.includes(x)); linha(cms()[0], 'Lugar').click(); await passa();
+	for (const x of ['Solta', 'Na lateral direita', 'Na barra de atalhos']) { linha(cms()[1], x).click(); await passa(); ck(`${x}: menu aberto`, cms().length === 2, cms().length); ck(`${x}: marcado, só ele`, /✓/.test(linha(cms()[1], x).textContent) && [...cms()[1].querySelectorAll('.mi')].filter(n => /✓/.test(n.textContent)).length === 1); }
+	PopupMenu.close(); return ruins;
+};
 T.testaFps = async () => {
 	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); }, r = Renderer, n = () => ShortCut.getRoot().querySelector('.fps'), f = () => r.renderCallbacks.find(x => x.name === 'quadro' || x.name.startsWith('quadro')), rc = x => x.getBoundingClientRect();
 	T.casos = 0; T.erros.length = 0; HotBar.padrao(); const teto = r.frameLimit; r.frameLimit = 120; T.teleporte(); await espera(80); ck('ligado, contando uma vez só', !n().hidden && !!f() && r.renderCallbacks.filter(x => x === f()).length === 1, r.renderCallbacks.length);

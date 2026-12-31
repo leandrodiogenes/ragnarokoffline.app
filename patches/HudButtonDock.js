@@ -1029,7 +1029,7 @@ function menuEntries(entry) {
 				...Object.entries(ANIMS).map(([v, label]) => ({ label: `Animação: ${label}`, stay: true, ...sem, checked: c.anim === v, action: () => { configura({ anim: v }); mostra(); } })),
 				{ label: 'Duração', disabled: !c.recolhe || c.anim === 'nada', stepper: { ...medida('vel', 20, ' ms'), set: n => { configura({ vel: n }); mostra(); } } }];
 		} },
-		{ label: 'Canto da tela', icon: '◱', submenu: CANTOS.map(([v, label]) => ({ label, checked: prefs.corner === v, action: () => update({ corner: v }) })) },
+		{ label: 'Canto da tela', icon: '◱', submenu: () => CANTOS.map(([v, label]) => ({ label, stay: 'tudo', checked: prefs.corner === v, action: () => update({ corner: v }) })) },
 		...(aberta ? ['columns', 'rows'].map(k => ({ label: k === 'rows' ? 'Linhas' : 'Colunas', stepper: { min: 1, max: MAX_GRID, step: 1, get: () => dimensao(k), set: n => poeDimensao(k, n) } })) : []),
 		m === 'grid' && { label: eixo === 'rows' ? 'Linhas' : 'Colunas', stepper: passo(eixo, MAX_GRID, 1) },
 		{ label: 'Distância do lado', stepper: passo('anchorX', 2400, 5) },

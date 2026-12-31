@@ -13,6 +13,7 @@
  *     { label: 'Selado', checked: true, action: ... },   // marca ✓ à esquerda
  *     { label: 'Formato', submenu: () => [ { label: 'Losango', checked: f === 'los', stay: true, action } ] },  // stay: escolher não fecha o menu, para ver
  *                                                        // o efeito e trocar de novo (#1788); com o submenu em função, as marcas se atualizam
+ *                                                        // stay: 'tudo' refaz também os níveis de cima (a opção muda o texto de outra linha)
  *     { label: 'Refino +N', detail: 'Refine Level +7:', note: '3.964 itens', action }, // 2ª linha apagada e texto à direita
  *   ], { wide: true });                                  // wide: menu largo (até 480 px), para entradas com `detail`
  *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
@@ -190,6 +191,7 @@ function build(entries, level, wide, opts = {}) {
 				mi.addEventListener('click', () => {
 					if (!e.stay) close();
 					try { e.action(); } catch (err) { console.error('[PopupMenu]', err); }
+					if (e.stay === 'tudo') for (let i = 0; i < level; i++) refaz(i);
 					if (e.stay) refaz(level);
 				});
 			}
@@ -210,9 +212,10 @@ function refaz(level) {
 	const y = box.scrollTop;
 	box.style.minWidth = `${box.getBoundingClientRect().width}px`;
 	acaba(box);
-	const novo = build(box.__fonte, level, box.classList.contains('wide'));
+	const aberta = [...box.children].findIndex(x => x.classList.contains('open')), novo = build(box.__fonte, level, box.classList.contains('wide'));
 	box.__fim = novo.__fim;
 	box.replaceChildren(...novo.childNodes);
+	if (aberta >= 0) box.children[aberta]?.classList.add('open');   // a linha do submenu que continua aberto
 	box.scrollTop = y;
 	const sobra = box.offsetTop + box.offsetHeight - (window.innerHeight - 4);
 	if (sobra > 0) box.style.top = `${Math.max(4, box.offsetTop - sobra)}px`;
