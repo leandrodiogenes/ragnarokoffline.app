@@ -9,6 +9,7 @@
 #include <map>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
@@ -170,6 +171,62 @@ std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 
 bool guarded(map_session_data* sd, const item& it, int32 module) {
 	return !guard_why(sd, it, module).empty();
+}
+
+bool locked_copies(const map_session_data& sd, std::set<int32>& out) {
+	if (!ready() || !run("SELECT `k`, `v` FROM `midgard_client_data` WHERE `scope` = 2 AND `owner` = " + std::to_string(sd.status.char_id)
+			+ " AND `space` = 'marks' AND `k` LIKE 'l:%'"))
+		return false;
+	std::unordered_set<uint32> piles;
+	std::map<std::string, int32> gears;   // versão sem os extras -> cópias travadas; -1 = todas
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char *k = nullptr, *v = nullptr;
+		Sql_GetData(mmysql_handle, 0, &k, nullptr);
+		Sql_GetData(mmysql_handle, 1, &v, nullptr);
+		if (k == nullptr || v == nullptr)
+			continue;
+		const std::string sig = k + 2;
+		if (sig.compare(0, 2, "e:") != 0) {
+			piles.insert(static_cast<uint32>(std::strtoul(sig.c_str(), nullptr, 10)));
+			continue;
+		}
+		const std::string version = sig.substr(2, sig.rfind(':') - 2);
+		const int32 n = std::atoi(v);
+		int32& total = gears[version];
+		total = n < 0 || total < 0 ? -1 : total + n;
+	}
+	Sql_FreeResult(mmysql_handle);
+	std::map<std::string, std::vector<int32>> copies;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd.inventory.u.items_inventory[i];
+		if (it.nameid == 0 || it.amount <= 0)
+			continue;
+		if (piles.count(it.nameid))
+			out.insert(i);
+		if (gears.empty() || it.equip != 0)
+			continue;
+		std::string version = std::to_string(it.nameid) + ":" + std::to_string(it.refine) + ":", options;
+		for (int32 c = 0; c < 4; ++c)
+			version += (c ? "." : "") + std::to_string(it.card[c]);
+		for (const s_item_randomoption& o : it.option)
+			if (o.id > 0)
+				options += (options.empty() ? "" : "/") + std::to_string(o.id) + "." + std::to_string(o.value) + "." + std::to_string(static_cast<int32>(o.param));
+		version += ":" + options;
+		if (gears.count(version))
+			copies[version].push_back(i);
+	}
+	for (const auto& [version, list] : copies) {
+		// Diferem num dos extras (identificado, quebrado, grade, vínculo): a trava é de uma delas e daqui não se sabe qual. Todas ficam.
+		const item& first = sd.inventory.u.items_inventory[list.front()];
+		const bool same = std::all_of(list.begin(), list.end(), [&](int32 i) {
+			const item& it = sd.inventory.u.items_inventory[i];
+			return it.identify == first.identify && it.attribute == first.attribute && it.enchantgrade == first.enchantgrade && it.bound == first.bound;
+		});
+		const int32 n = gears[version];
+		const size_t keep = n < 0 || !same ? list.size() : std::min(list.size(), static_cast<size_t>(n));
+		out.insert(list.begin(), list.begin() + keep);
+	}
+	return true;
 }
 
 bool item_kafra(uint64 uid) {

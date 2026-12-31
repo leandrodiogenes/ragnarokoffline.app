@@ -19,10 +19,12 @@ enum e_lugar : int32 {
 	LUGAR_JUNTO = 0,     ///< com você: vem junto quando você troca de mapa
 	LUGAR_DESCANSO = 1,  ///< no ponto de descanso (lounge.cpp)
 	LUGAR_MISSAO = 2,    ///< caçando sem você (missao.cpp)
-	LUGAR_ESPERA = 3,    ///< ficou onde estava quando você trocou para alguém longe (#1553)
+	LUGAR_ESPERA = 3,    ///< ficou onde estava quando você trocou para alguém longe (#1553): guarda, ou caça se está na frente (#1763)
 };
 int32 grupo_lugar(map_session_data& s);
 void grupo_lugar_poe(map_session_data& s, int32 lugar);
+/// #1763: continua caçando no mapa em que você o deixou, enquanto você joga com alguém do lounge ou em missão?
+bool grupo_frente(const map_session_data& s);
 enum e_modo : int32 { MODO_SEGUIR = 0, MODO_SOLO = 1, MODO_PARADO = 2 };
 int32 grupo_modo(map_session_data& s);
 

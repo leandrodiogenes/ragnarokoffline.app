@@ -203,7 +203,8 @@ async function autoRequest(line) {
 	rules = new Map(raw.rules.map(([id, trigger, keep, active, affix, scope, blocked]) => [id, { id, trigger, keep, active, affix, scope, blocked }]));
 	if (win.__active) draw();
 }
-/** Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
+/** Só para o personagem que você controla: os outros do grupo, sem client, o servidor recicla (#1762, recycling.hpp).
+ *  Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
 async function autoTick() {
 	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && asking())) return;
 	if (!marksReady()) return;   // #475: sem as travas do servidor, reciclaria item travado (igual ao Auto Sell, #279)
@@ -389,13 +390,13 @@ function drawAuto() {
 }
 function drawLog() {
 	const box = $('.rc-log-list');
-	if (!auto?.log?.length) { box.replaceChildren(el('p', '', 'A reciclagem automática ainda não reciclou nada neste personagem.')); return; }
-	box.replaceChildren(...auto.log.map(([at, dust, card, ids, qty]) => {
+	if (!auto?.log?.length) { box.replaceChildren(el('p', '', 'A reciclagem automática ainda não reciclou nada neste personagem nem no grupo.')); return; }
+	box.replaceChildren(...auto.log.map(([at, dust, card, ids, qty, who]) => {
 		const names = new Map();
 		(ids || []).forEach((id, i) => names.set(id, (names.get(id) || 0) + Number(qty[i] || 1)));
 		const line = el('div', 'rc-log-row');
 		line.append(el('b', '', new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })),
-			el('span', '', [...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName(plainItem(id))}`).join(', ')),
+			el('span', '', `${who ? `${who}: ` : ''}${[...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName(plainItem(id))}`).join(', ')}`),
 			el('em', '', gains({ dust, card })));
 		return line;
 	}));

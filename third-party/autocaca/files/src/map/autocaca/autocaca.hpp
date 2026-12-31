@@ -30,7 +30,7 @@ bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<u
 /// Fim de uma etapa do teste: para o bot sem mensagem.
 void autocaca_test_end(map_session_data* sd);
 /// Autoteste (#1454): roda um turno do bot agora e devolve o que ele está fazendo.
-std::string autocaca_test_turno(map_session_data* sd);
+std::string autocaca_test_turno(map_session_data* sd, int64 mais = 0);   // `mais` = ms adiante do relogio
 /// Autoteste (#1607 a #1610): a luta de verdade (fora do modo treino) contra estes monstros; "abates|alvo|estado"; e o Sugerir, com
 /// ou sem o preparo ligado.
 void autocaca_test_want(map_session_data* sd, const std::vector<int32>& want);
@@ -85,6 +85,9 @@ bool autocaca_em_ciclo(int32 char_id);
 bool autocaca_gfila_continuar(map_session_data* sd);
 /// Texto curto do que o bot esta fazendo ("atacando", "seguindo o lider"...); "" parado.
 const char* autocaca_estado(int32 char_id);
+/// #1739: membro do grupo com a mochila cheia mesmo depois de vender, reciclar e guardar. 0 = nao; senao bits: 1 cheia, 2 com 90% ou mais do
+/// peso (o jogo nao deixa atacar), 4 sem Auto Sell, Auto Store nem reciclagem ligados.
+int32 autocaca_cheia(const map_session_data* sd);
 
 /// O personagem esta com a caca automatica ligada? (Midgard: separa automatico de manual.)
 bool autocaca_is_hunting(int32 char_id);

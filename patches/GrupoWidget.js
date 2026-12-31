@@ -185,7 +185,7 @@ export function configuraPadrao() { const op = { ...prefs.op }; delete op[prefs.
 
 // ---------------------------------------------------------------- lugares, missões e composições (épico 95)
 const outros = () => (state?.g || []).filter(m => m[0] !== state.me);
-export const podeSozinho = () => !visita() && outros().some(m => lugarDe(m) === 0 || lugarDe(m) === 3);
+export const podeSozinho = () => !visita() && outros().some(m => [0, 3, 4].includes(lugarDe(m)));
 export const podeChamar = () => !visita() && outros().some(m => lugarDe(m) !== 2);
 /** Moradores do lounge (#1598): [cid, id no mapa (0 = não está lá), pose, nome, classe, base, motivo], um por personagem da lista da conta. */
 export const moradores = () => state?.mr || [];
@@ -338,6 +338,7 @@ export async function pedir(completo = false) {
 	if (!completo && state?.c) novo.c = state.c;   // a lista da conta só vem no pedido completo (janela)
 	if (!completo && state?.cp) novo.cp = state.cp;   // as composições também
 	for (const x of novo.ms || []) nomeDoServidor(x.mob, x.mn);
+	for (const m of novo.g || []) if (m[22] === 3 && novo.o?.fr?.includes(m[0])) m[22] = 4;   // #1763: esperando, mas caçando
 	// #1749: os tempos da comida mudam a cada pedido; eles vão no fim, fora da comparação
 	const corte = body.lastIndexOf(',"cm":{'), agora = (corte > 0 ? body.slice(0, corte) : body) + Comida.chave(novo.cm);
 	const mudou = agora !== last || completo;
@@ -578,7 +579,7 @@ function menu(e, cid) {
 		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
 		mine && { label: 'Configurar a barra…', icon: '⚙', action: () => UIManager.getComponent('GrupoBarraConfig')?.open?.() },
 		...(mine ? WidgetSize.entries('GrupoWidget').slice(0, 2) : []),   // tema e tamanho
-		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
+		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell, reciclagem e Auto Store de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },

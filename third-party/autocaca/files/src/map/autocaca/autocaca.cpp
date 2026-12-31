@@ -76,6 +76,7 @@
 #include "../midgard/missao.hpp"
 #include "../midgard/lootfiltro.hpp"
 #include "../midgard/mesa.hpp"
+#include "../midgard/recycling.hpp"  // #1762: a automatica do membro sem client
 #include "../midgard/npcedit.hpp"  // #1506: o NPC de preparo mora no Editor de NPCs
 #include "../midgard/stock.hpp"
 #include "../midgard/treino.hpp"
@@ -370,6 +371,8 @@ struct Bot {
 	int32 moc_cidade = 0;                      // 0 ponto de save, N = @go N-1
 	bool moc_repor = true;                     // repor do armazem (regras "Repor") fora da luta
 	t_tick moc_at = 0, moc_restock_at = 0;
+	bool cheia = false;                        // #1739: membro com a mochila cheia mesmo depois de esvaziar; so sai com folga
+	bool sem_saida = false;                    // cheio e sem Auto Sell, Auto Store nem reciclagem ligados
 	int32 moc_sold = 0, moc_stored = 0, moc_restocked = 0;
 	int64 moc_zeny = 0;
 	// Cacadas (F9b-1): caçada ativa que o bot esta cumprindo (para ao completar)
@@ -3644,7 +3647,7 @@ int32 floor_cb(block_list* bl, va_list ap) {
 /// Fora da luta: vai ate o item do chao mais perto no raio e pega. Verdadeiro = esta coletando
 /// (o seguidor de rota anda; nao procura monstro agora).
 bool collect_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
-	if (!b.col_on || b.target != 0 || (sd->max_weight > 0 && static_cast<uint64>(sd->weight) * 100 >= static_cast<uint64>(sd->max_weight) * 90)) {
+	if (!b.col_on || b.target != 0 || (b.grupo && b.cheia) || (sd->max_weight > 0 && static_cast<uint64>(sd->weight) * 100 >= static_cast<uint64>(sd->max_weight) * 90)) {
 		b.loot_gid = 0;
 		return false;
 	}
@@ -3731,14 +3734,13 @@ int32 weight_pct(map_session_data* sd) {
 
 void stop(map_session_data* sd, Bot& b, const char* why);
 
+/// Com este peso o jogo nao deixa atacar nem usar habilidade.
+constexpr int32 PESO_TRAVA = 90;
+/// Vagas livres: com ate VAGAS_ESVAZIA, vende e guarda mesmo leve; com ate VAGAS_CHEIA, o membro do grupo conta como cheio (#1739).
+constexpr int32 VAGAS_ESVAZIA = 20, VAGAS_CHEIA = 3;
+
 /// Ultimo recurso: desliga o bot e (se pedido) vai para a cidade escolhida.
 void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool store_on) {
-	if (b.grupo) {
-		if (midgard::missao_mochila(*sd))   // #1563: em missao, vai descansar e avisa
-			return;
-		b.state = "mochila cheia";  // #789: membro do grupo fica com voce; ir para a cidade so o separava
-		return;
-	}
 	char why[200];
 	const char* hint = (!sell_on && !store_on) ? " (Auto Sell e Auto Store desligados)"
 		: sell_on && sd->state.storage_flag ? " (Auto Sell pausado: Kafra aberta)" : "";
@@ -3773,12 +3775,27 @@ bool mvph_on_death(map_session_data* sd, Bot& b);
 bool mvph_active(int32 char_id);
 bool prep_check(map_session_data* sd, Bot& b, t_tick now);
 
+/// #1739: membro do grupo que continua cheio depois de vender, reciclar e guardar. Em missao, vai descansar e avisa (#1563): verdadeiro.
+/// Junto de voce, continua lutando, e o loot dele vai para quem tem espaco (midgard::grupo_loot_livre); ir para a cidade so o separava (#789).
+bool membro_cheio(map_session_data* sd, Bot& b, int32 pct) {
+	const int32 vagas = pc_inventoryblank(sd);
+	const int32 teto = std::min(b.moc_y, PESO_TRAVA - 2);   // com 90% ele ja nao ataca
+	if (pct >= teto || vagas <= VAGAS_CHEIA) {
+		if (b.moc_on && midgard::missao_mochila(*sd))
+			return true;
+		b.cheia = true;
+	} else if (pct < teto - 5 && vagas > VAGAS_CHEIA + 5) {
+		b.cheia = false;
+	}
+	return false;
+}
+
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
-	if (!b.moc_on || DIFF_TICK(now, b.moc_at) < 5000)
+	if ((!b.moc_on && !b.grupo) || DIFF_TICK(now, b.moc_at) < 5000)
 		return false;
 	b.moc_at = now;
 	int32 pct = weight_pct(sd);
-	if (pct >= b.moc_x) {
+	if (b.moc_on && (pct >= b.moc_x || pc_inventoryblank(sd) <= VAGAS_ESVAZIA)) {
 		int32 sold = 0, discarded = 0, stored = 0, restocked = 0;
 		int64 earned = 0;
 		const char* why = "";
@@ -3790,7 +3807,10 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 			say(sd, "[Auto Caca] mochila em %d%%: vendeu %d item(ns) por %lld z%s.", pct, sold, static_cast<long long>(earned),
 				discarded > 0 ? " (e descartou os sem valor)" : "");
 		}
+		if (b.grupo)   // #1762: membro sem client; o seu quem recicla e a janela
+			midgard::recycling_auto_run(*sd);
 		const bool store_on = autostore_run(sd, stored, restocked, &why);
+		b.sem_saida = !sell_on && !store_on && !midgard::recycling_auto_on(sd);
 		b.moc_restock_at = now;
 		if (stored > 0 || restocked > 0) {
 			b.moc_stored += stored;
@@ -3799,12 +3819,18 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 			say(sd, "[Auto Caca] mochila: guardou %d, repos %d.", stored, restocked);
 		}
 		pct = weight_pct(sd);
+		if (b.grupo)
+			return membro_cheio(sd, b, pct);
 		if (pct >= b.moc_y) {
 			mochila_full(sd, b, pct, sell_on, store_on);
 			return true;
 		}
 		return false;
 	}
+	if (b.grupo && membro_cheio(sd, b, pct))
+		return true;
+	if (!b.moc_on)
+		return false;
 	if (b.moc_repor && b.target == 0 && DIFF_TICK(now, b.moc_restock_at) >= 30000 && enemies_on(sd, true) == 0) {
 		b.moc_restock_at = now;
 		int32 stored = 0, restocked = 0;
@@ -4921,10 +4947,15 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			return;
 		if (support_step(sd, b, now, false))
 			return;
-		// So suporte: nunca ataca; segue o lider (ou fica onde esta).
-		if (b.posture == 4) {
+		// So suporte: nunca ataca; segue o lider (ou fica onde esta). Membro com peso que nao deixa atacar tambem so acompanha (#1739).
+		const bool trava = b.grupo && b.cheia && weight_pct(sd) >= PESO_TRAVA;
+		if (trava) {
+			b.target = 0;
+			b.goal_mob = 0;
+		}
+		if (b.posture == 4 || trava) {
 			if (!follow_leader(sd, b, *g)) {
-				b.state = "apoiando o grupo";
+				b.state = trava ? "mochila cheia" : "apoiando o grupo";
 				return;
 			}
 			follow_now = true;
@@ -9632,11 +9663,11 @@ std::string autocaca_test_sugerir(map_session_data* sd, bool measured, bool prep
 	return autocaca::suggest_json(sd, measured);
 }
 
-std::string autocaca_test_turno(map_session_data* sd) {
+std::string autocaca_test_turno(map_session_data* sd, int64 mais) {
 	auto it = autocaca::g_bots.find(sd->status.char_id);
 	if (it == autocaca::g_bots.end())
 		return "";
-	const t_tick now = gettick();
+	const t_tick now = gettick() + mais;
 	autocaca::step(sd, it->second, now);
 	autocaca::dungeon_freio(sd, it->second, now);
 	return it->second.state;
@@ -9665,6 +9696,12 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir) {
 	autocaca::explore_init(b, *g);
 	autocaca::push_status(sd);
 	return true;
+}
+
+void autocaca_grupo_foco(map_session_data* sd, const std::vector<int32>& mobs) {
+	const auto it = sd != nullptr ? autocaca::g_bots.find(sd->status.char_id) : autocaca::g_bots.end();
+	if (it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt && it->second.grupo && it->second.want != mobs)
+		it->second.want = mobs;
 }
 
 bool autocaca_grupo_assumir(map_session_data* sd, bool seguir) {
@@ -9698,12 +9735,6 @@ bool autocaca_gfila_largar(map_session_data* sd) {
 	const bool fazia = autocaca::g_gstop.count(cid) > 0 && autocaca::gfila_rodando(cid);   // #867: parada velha (pausada) não vai junto
 	autocaca::g_gstop.erase(cid);
 	auto pend = autocaca::g_pending.find(cid);
-void autocaca_grupo_foco(map_session_data* sd, const std::vector<int32>& mobs) {
-	const auto it = sd != nullptr ? autocaca::g_bots.find(sd->status.char_id) : autocaca::g_bots.end();
-	if (it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt && it->second.grupo && it->second.want != mobs)
-		it->second.want = mobs;
-}
-
 	if (pend != autocaca::g_pending.end() && pend->second.slot == autocaca::GRUPO_SLOT)
 		autocaca::g_pending.erase(pend);
 	auto prep = autocaca::g_prep.find(cid);
@@ -9812,7 +9843,17 @@ bool autocaca_em_ciclo(int32 char_id) {
 
 const char* autocaca_estado(int32 char_id) {
 	auto it = autocaca::g_bots.find(char_id);
-	return it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None ? "" : it->second.state;
+	if (it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None)
+		return "";
+	return it->second.grupo && it->second.cheia ? "mochila cheia" : it->second.state;
+}
+
+int32 autocaca_cheia(const map_session_data* sd) {
+	auto it = sd != nullptr ? autocaca::g_bots.find(sd->status.char_id) : autocaca::g_bots.end();
+	if (it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None || !it->second.grupo || !it->second.cheia)
+		return 0;
+	const bool trava = sd->max_weight > 0 && static_cast<int64>(sd->weight) * 100 / sd->max_weight >= autocaca::PESO_TRAVA;
+	return 1 | (trava ? 2 : 0) | (it->second.sem_saida ? 4 : 0);
 }
 
 bool autocaca_food_free(const map_session_data* sd, uint32 item) {

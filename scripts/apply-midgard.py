@@ -675,6 +675,23 @@ if 'Midgard: conta nova (#1741)' not in text:
 """))
     party.write_text(text, encoding='utf-8', newline='\n')
 
+# Membro do grupo com a mochila cheia (#1739): o loot dele vai para quem do grupo está mais leve. Na divisão de itens da party, ele fica de fora.
+text = party.read_text(encoding='utf-8')
+if 'midgard::grupo_loot_livre(' not in text:
+    trocas = (
+        ("sd->m != psd->m || pc_isdead(psd) ||", "sd->m != psd->m || pc_isdead(psd) || midgard::grupo_cheio(psd) ||"),
+        ("psd[count]->m != sd->m || pc_isdead(psd[count]) ||", "psd[count]->m != sd->m || pc_isdead(psd[count]) || midgard::grupo_cheio(psd[count]) ||"),
+        ("\t\ttarget = sd; //Give it to the char that picked it up\n\n\t\tif ((i = pc_additem(sd,item,",
+         "\t\ttarget = midgard::grupo_loot_livre(sd, *item); //Give it to the char that picked it up (Midgard: ou a quem tem espaço, #1739)\n"
+         "\t\tif (target == nullptr)\n\t\t\treturn ADDITEM_OVERWEIGHT;\n\n\t\tif ((i = pc_additem(target,item,"),
+        ('#include "party.hpp"\n', '#include "party.hpp"\n#include "midgard/grupo.hpp" // Midgard\n'),
+    )
+    for old, new in trocas:
+        if text.count(old) != 1:
+            raise SystemExit(f'apply-midgard: party_share_loot mudou, refaça o loot de quem está cheio (#1739): {old!r}')
+        text = text.replace(old, new)
+    party.write_text(text, encoding='utf-8', newline='\n')
+
 # @mobedui: Editor de monstros (épico 66, #1046, mobedit.hpp). Só GM 99.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mobedui)', 'ACMD_DEF(mobedui), // Midgard: editor de monstros')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_mobedui', '''

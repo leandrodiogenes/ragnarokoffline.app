@@ -67,7 +67,7 @@ export const opcoesDe = (d, op) => {
 const svg = (d, cls = '') => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ''}>${d}</svg>`;
 const ELO = '<path d="M9 15l6-6M8 11l-3 3a3.500 3.500 0 0 0 5 5l3-3M16 13l3-3a3.500 3.500 0 0 0-5-5l-3 3"/>';
 const MODO = [[ELO, ''], ['<path d="M4 4l13 13M20 4L7 17M14 20l6-6M4 14l6 6"/>', 'solo'], ['<path d="M8 5v14M16 5v14"/>', 'parado']];
-const LUGAR = [null, ['<path d="M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10z"/>', 'descanso'], ['<path d="M5 21V4h13l-3 4.500 3 4.500H5"/>', 'missao'], ['<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>', 'espera']];
+const LUGAR = [null, ['<path d="M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10z"/>', 'descanso'], ['<path d="M5 21V4h13l-3 4.500 3 4.500H5"/>', 'missao'], ['<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>', 'espera'], ['<path d="M4 4l13 13M20 4L7 17M14 20l6-6M4 14l6 6"/>', 'missao']];
 /** O símbolo do canto: o que ele faz. Clicar muda o modo, chama de volta ou mostra a missão (os mesmos data- do Clássico). */
 function estado(m, ctx) {
 	const cid = m[0], lug = lugarDe(m);
@@ -81,7 +81,7 @@ function estado(m, ctx) {
 export function guiaDe(m, ctx) {
 	const lug = lugarDe(m);
 	if (m.falta || m[0] === ctx.me && !m[16] || m[11] || lug === 1 || lug === 3 || (m[12] || 0) !== 0) return null;
-	const cid = m[16] && m[16] !== m[0] ? m[16] : lug === 2 ? 0 : ctx.me;
+	const cid = m[16] && m[16] !== m[0] ? m[16] : lug === 2 || lug === 4 ? 0 : ctx.me;
 	return cid && cid !== m[0] ? ctx.g.find(x => x[0] === cid) || null : null;
 }
 const retrato = (cid, w, h, z, y, cls = '') => `<canvas class="rosto ${cls}" data-r="${cid}" data-w="${w}" data-h="${h}" data-z="${z}" data-y="${y}"></canvas>`;

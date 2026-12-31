@@ -34,6 +34,7 @@
 #include "midgard.hpp"
 #include "morador.hpp"
 #include "prosa.hpp"
+#include "recycling.hpp"
 
 namespace midgard {
 
@@ -59,8 +60,8 @@ struct s_spec {
 	int32 segundos = 0, quedas = -1;   // 0 e -1: sem limite
 	uint32 item = 0;
 	int32 item_n = 0;
-};
 	std::string mobs;                  // tipo 0: só estes monstros (#1780); vazio = os que cada um marcou no mapa
+};
 struct s_caido { int32 mob = 0, tipo = 0, seg = 0; };
 struct s_missao {
 	int32 id = 0;
@@ -159,10 +160,10 @@ std::string spec_le(const std::string& t, s_spec& s) {
 		return "Item inválido para parar a missão.";
 	if (s.tipo < 0 || s.tipo > 3 || s.alvo.empty() || s.alvo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-@,") != std::string::npos)
 		return "Escolha o que a equipe vai caçar.";
-	if (s.tipo == 0) {
 	s.mobs = s.tipo == 0 && f.size() > 8 ? f[8] : "";
 	if (s.mobs.size() > 120 || s.mobs.find_first_not_of("0123456789,") != std::string::npos)
 		return "Lista de monstros inválida.";
+	if (s.tipo == 0) {
 		const int16 m = map_mapname2mapid(s.alvo.c_str());
 		if (!mapa_aberto(m))
 			return "Este mapa não existe agora.";
@@ -648,6 +649,7 @@ void uma(map_session_data& dono, s_missao& m) {
 	for (map_session_data* s : aqui) {
 		if (s->fd != 0)
 			continue;
+		recycling_auto_tick(*s);   // #1762: aqui também pelos moradores, que o tique do grupo não vê
 		if (grupo_lugar(*s) != LUGAR_MISSAO)
 			grupo_lugar_poe(*s, LUGAR_MISSAO);
 		s_tempo& t = tempo_de(s->status.char_id, s->status.base_level);
@@ -696,8 +698,6 @@ void uma(map_session_data& dono, s_missao& m) {
 		if (cap.prev != nullptr)
 			grupo_cuidar(*s, cap, x.modo);
 	}
-}
-
 	if (m.spec.mobs.empty())
 		return;
 	std::vector<int32> so;   // #1780: a lista vale só enquanto o bot da missão estiver ligado; a do mapa, salva, não muda
@@ -707,6 +707,8 @@ void uma(map_session_data& dono, s_missao& m) {
 	for (const s_membro& x : m.equipe)
 		if (map_session_data* s = no_jogo(x); s != nullptr && s->fd == 0)
 			autocaca_grupo_foco(s, so);
+}
+
 /// Nome do monstro para o client que não tem todos na tabela dele (o Chaos Baphomet aparecia como "Monstro #20520").
 std::string nome_mob(int32 id) {
 	const std::shared_ptr<s_mob_db> db = id > 0 ? mob_db.find(id) : nullptr;

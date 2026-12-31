@@ -41,6 +41,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../autocaca/autocaca.hpp"
+#include "../autocaca/autoitens.hpp"
 #include "../inventario/casas.hpp"
 #include "tudo.hpp"
 #include "../inventario/lote.hpp"
@@ -2308,7 +2309,6 @@ void midgard_selftest() {
 				pc_setaccountreg(sd, reg("#TEC_EXP"), exp_was);
 				fill({});
 			}
-			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + who).c_str());   // o Armário tem os testes dele, com a mesma conta
 			{   // Fazer direto dos fios (#1778) e coleções (#1782)
 				const int64 exp_was = pc_readaccountreg(sd, reg("#TEC_EXP"));
 				pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
@@ -2387,6 +2387,7 @@ void midgard_selftest() {
 				ShowInfo("MGT missao foco: torta %d boa %d caca %d %s | %s\n", torta, boa, caca, alvos.c_str(), midgard::ui_last_reply.c_str());
 				check("missao: a lista de monstros e conferida, e o bot do membro caca so eles", torta && boa && (!caca || alvos.find("|1371|") != std::string::npos));
 			}
+			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + who).c_str());   // o Armário tem os testes dele, com a mesma conta
 			midgard::armario_final();
 			midgard::armario_init();
 			// Admin
@@ -6930,6 +6931,162 @@ void midgard_selftest() {
 				m2->battle_status.hp = hp;
 				m2->status.inventory_slots = vagas;
 			}
+			{   // reciclagem automática (#1762) e mochila cheia (#1739) de um membro sem client
+				const auto prev = m2->prev;
+				const auto carregado = m2->state.pc_loaded;
+				const auto peso = m2->max_weight, meu_peso = sd->max_weight, levo = m2->weight, meu_levo = sd->weight;
+				const auto hp = m2->battle_status.hp, meu_hp = sd->battle_status.hp;
+				const auto vagas = m2->status.inventory_slots;
+				const int16 m_sd = sd->m;
+				const auto bolsa = std::make_unique<s_storage>(sd->inventory), dele = std::make_unique<s_storage>(m2->inventory);
+				m2->status.inventory_slots = sd->status.inventory_slots;
+				m2->prev = sd->prev != nullptr ? sd->prev : static_cast<block_list*>(sd);
+				m2->state.pc_loaded = true;
+				m2->battle_status.hp = m2->battle_status.max_hp = sd->battle_status.hp = std::max<uint32>(1, hp);
+				memset(&m2->inventory.u, 0, sizeof(m2->inventory.u));
+				auto poe = [&](int32 i, t_itemid id, int32 n, uint64 uid) -> item& {
+					item& it = m2->inventory.u.items_inventory[i];
+					it = {};
+					it.nameid = id;
+					it.amount = static_cast<int16>(n);
+					it.identify = 1;
+					it.unique_id = uid;
+					m2->inventory_data[i] = itemdb_search(id);
+					return it;
+				};
+				auto esta = [&](int32 i) { return m2->inventory.u.items_inventory[i].nameid != 0; };
+				auto marca = [](const char* k, int32 v) {
+					Sql_QueryStr(mmysql_handle, ("REPLACE INTO `midgard_client_data` (`scope`,`owner`,`space`,`k`,`v`,`updated_at`) VALUES (2,150998,'marks','" + std::string(k) + "','" + std::to_string(v) + "',NOW())").c_str());
+				};
+				Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
+					" (17620,1201,'mob_drop',1002,'',NOW()),(17621,1201,'mob_drop',1002,'',NOW()),(17622,1201,'mob_drop',1002,'',NOW()),(17623,1201,'mob_drop',1002,'',NOW()),(17624,1201,'mob_drop',1002,'',NOW()),"
+					"(17625,1201,'mob_drop',1002,'',NOW()),(17626,1201,'npc_shop',0,'',NOW()),(17627,1201,'mob_drop',1002,'',NOW())");
+				int32 comum = 0, epico = 0;
+				for (const auto& t : midgard::AFFIX_TIERS) {
+					if (comum == 0 && t.tier == 1 && midgard::affix_ceiling(t.id) > 1) comum = t.id;
+					if (epico == 0 && t.tier == 4 && midgard::affix_ceiling(t.id) > 1) epico = t.id;
+				}
+				for (int32 i = 0; i < 6; ++i)
+					poe(i, 1201, 1, 17620 + i);
+				poe(6, 1201, 1, 17626);                      // de loja: não recicla
+				poe(7, 1201, 1, 17627).favorite = 1;         // favorito
+				m2->inventory.u.items_inventory[3].option[0].id = static_cast<int16>(comum);
+				m2->inventory.u.items_inventory[3].option[0].value = 1;
+				m2->inventory.u.items_inventory[4].option[0].id = static_cast<int16>(epico);
+				m2->inventory.u.items_inventory[4].option[0].value = 1;
+				m2->inventory.u.items_inventory[5].refine = 1;
+				poe(9, 4001, 60, 0);
+				marca("l:e:1201:0:0.0.0.0::1.0.0.0.0", 1);   // uma das cópias sem afixo
+				marca("l:4001", -1);
+				midgard::recycling_ui(0, m2, "940 auto set 1201 0 1 1 1 2");   // manter 1, afixos até incomum
+				midgard::recycling_ui(0, m2, "941 auto set 4001 0 0 1 0 2");
+				midgard::recycling_ui(0, m2, "942 auto on 0");
+				const int64 antes = reg("#MG_DUST");
+				const bool desligada = midgard::recycling_auto_run(*m2).units == 0 && esta(1);
+				midgard::recycling_ui(0, m2, "943 auto on 1");
+				m2->fd = 1;
+				const bool controlado = midgard::recycling_auto_run(*m2).units == 0 && esta(1);
+				m2->fd = 0;
+				m2->npc_id = 1;
+				const bool ocupado = midgard::recycling_auto_run(*m2).units == 0 && esta(1);
+				m2->npc_id = 0;
+				const midgard::s_recycled fez = midgard::recycling_auto_run(*m2);
+				// 1201 que contam: 1, 2 e 3 (o 0 está travado); mantém 1 e tira de trás para a frente: 3 e 2
+				ShowInfo("MGT recmembro: desl %d ctrl %d ocup %d fez %d dust %d->%d itens %d%d%d%d%d%d%d%d carta %d comum %d epico %d\n", desligada, controlado, ocupado, static_cast<int32>(fez.units), static_cast<int32>(antes),
+					static_cast<int32>(reg("#MG_DUST")), esta(0), esta(1), esta(2), esta(3), esta(4), esta(5), esta(6), esta(7), m2->inventory.u.items_inventory[9].amount, comum, epico);
+				check("membro: sem client o servidor recicla pela regra e respeita trava, afixo, refino, loja e favorito", comum != 0 && epico != 0 && fez.units == 2 && fez.dust >= 2 && esta(0) && esta(1) && !esta(2) && !esta(3) && esta(4) && esta(5)
+					&& esta(6) && esta(7) && m2->inventory.u.items_inventory[9].amount == 60 && reg("#MG_DUST") == antes + fez.dust);
+				check("membro: desligada, com client ou ocupado nao recicla", desligada && controlado && ocupado);
+				check("membro: repetir nao tira mais nada", midgard::recycling_auto_run(*m2).units == 0 && esta(1));
+				midgard::recycling_ui(0, sd, "944 auto get");
+				ShowInfo("MGT recmembro log: %s\n", midgard::ui_last_reply.substr(midgard::ui_last_reply.find("\"log\"")).substr(0, 300).c_str());
+				std::set<int32> t1;
+				const bool leu = midgard::locked_copies(*m2, t1);
+				m2->inventory.u.items_inventory[1].identify = 0;   // duas versões diferentes com a mesma trava: protege as duas
+				std::set<int32> t2;
+				midgard::locked_copies(*m2, t2);
+				m2->inventory.u.items_inventory[1].identify = 1;
+				check("membro: travas lidas do banco, por copia", leu && t1 == std::set<int32>{ 0, 9 } && t2.count(0) && t2.count(1) && t2.count(9));
+				{   // Auto Sell do membro: a trava do banco vale, a posição antiga do lslot não
+					mod_store::s_target alvo;
+					std::string erro;
+					mod_store::s_value um, regra;
+					um.number = 1;
+					regra.is_string = true;
+					regra.text = "0:0:1";
+					const bool ok = mod_store::target("auto-sell", mod_store::SCOPE_CHAR, m2, alvo, erro) && mod_store::set(alvo, "autosell.rule.1201", regra, erro) && mod_store::set(alvo, "autosell.enabled", um, erro)
+						&& mod_store::set(alvo, "autosell.lslot.1", um, erro);
+					int32 vendeu = 0, fora = 0;
+					int64 z = 0;
+					autosell_run(m2, vendeu, z, fora);
+					ShowInfo("MGT membro autosell: ok %d vendeu %d fora %d, ficou %d%d\n", ok, vendeu, fora, esta(0), esta(1));
+					check("membro: Auto Sell respeita a trava guardada", ok && esta(0) && !esta(1));
+					int32 tirou = 0;
+					for (const char* k : { "autosell.rule.1201", "autosell.enabled", "autosell.lslot.1" })
+						mod_store::remove(alvo, k, tirou, erro);
+				}
+				// mochila cheia: o loot vai para quem tem espaço
+				midgard::recycling_ui(0, m2, "945 auto on 0");
+				sd->m = m2->m = campo;
+				m2->x = sd->x; m2->y = sd->y;
+				const auto g_modo = m2->state.active;
+				m2->state.active = true;
+				m2->max_weight = sd->max_weight = 100000;
+				sd->weight = 1000;
+				m2->weight = 88000;
+				const bool ligou = autocaca_grupo_cacar(m2, true);
+				const bool folga = autocaca_cheia(m2) == 0 && !midgard::grupo_cheio(m2);
+				item jelly{};
+				jelly.nameid = 909;
+				jelly.amount = 1;
+				jelly.identify = 1;
+				const bool normal = midgard::grupo_loot_livre(m2, jelly) == m2;
+				autocaca_test_turno(m2);
+				const int32 bits = autocaca_cheia(m2);
+				const std::string estado = autocaca_estado(150998);
+				const int32 tinha = pc_search_inventory(sd, 909) < 0 ? 0 : sd->inventory.u.items_inventory[pc_search_inventory(sd, 909)].amount;
+				const bool vai = midgard::grupo_loot_livre(m2, jelly) == sd && party_share_loot(nullptr, m2, &jelly, 0) == 0 && pc_search_inventory(m2, 909) < 0
+					&& pc_search_inventory(sd, 909) >= 0 && sd->inventory.u.items_inventory[pc_search_inventory(sd, 909)].amount == tinha + 1;
+				sd->weight = 95000;   // ninguém com espaço: ele mesmo até 89%, depois o chão; carta sempre
+				const bool ele = midgard::grupo_loot_livre(m2, jelly) == m2;
+				m2->weight = 91000;
+				item carta{};
+				carta.nameid = 4002;
+				carta.amount = 1;
+				carta.identify = 1;
+				const bool chao = midgard::grupo_loot_livre(m2, jelly) == nullptr && midgard::grupo_loot_livre(m2, carta) == m2;
+				const bool trava = (autocaca_cheia(m2) & 2) != 0;
+				m2->weight = 85000;   // pouca folga: continua marcado
+				autocaca_test_turno(m2, 6000);
+				const bool segura = autocaca_cheia(m2) != 0;
+				m2->weight = 30000;
+				autocaca_test_turno(m2, 12000);
+				const bool solta = autocaca_cheia(m2) == 0 && midgard::grupo_loot_livre(m2, jelly) == m2;
+				autocaca_test_end(m2);
+				ShowInfo("MGT membro cheio: ligou %d folga %d normal %d bits %d estado [%s] vai %d ele %d chao %d trava %d segura %d solta %d\n", ligou, folga, normal, bits, estado.c_str(), vai, ele, chao, trava, segura, solta);
+				check("membro: mochila cheia fica marcada ate ter folga e o loot vai para quem tem espaco", ligou && folga && normal && (bits & 1) && (bits & 4) && estado == "mochila cheia" && vai && ele && chao && trava && segura && solta);
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_client_data` WHERE `owner` = 150998 AND `space` = 'marks'");
+				for (const char* k : { "940 auto del 1201", "941 auto del 4001" })
+					midgard::recycling_ui(0, m2, k);
+				m2->state.active = g_modo;
+				sd->inventory = *bolsa;
+				m2->inventory = *dele;
+				for (int32 i = 0; i < MAX_INVENTORY; ++i)
+					for (map_session_data* s : { sd, m2 }) {
+						const t_itemid id = s->inventory.u.items_inventory[i].nameid;
+						s->inventory_data[i] = id != 0 ? itemdb_search(id) : nullptr;
+					}
+				sd->m = m_sd;
+				m2->prev = prev;
+				m2->state.pc_loaded = carregado;
+				m2->max_weight = peso;
+				sd->max_weight = meu_peso;
+				m2->weight = levo;
+				sd->weight = meu_levo;
+				m2->battle_status.hp = hp;
+				sd->battle_status.hp = meu_hp;
+				m2->status.inventory_slots = vagas;
+			}
 			{   // limite de nível da EXP dividida (#1737)
 				auto tem = [](const char* t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
 				const int64 antes = midgard::config_int("grupo", "exp_dif", 15);
@@ -7681,6 +7838,134 @@ void midgard_selftest() {
 					const bool entrou2 = has("ok|") && grupo_mesmo(*sd, *m2) && !grupo_visita(*m2);
 					const bool volta2 = troca(m2, sd);
 					check("visita: dentro do limite, entra no grupo", ida2 && entrou2 && volta2 && grupo_mesmo(*sd, *m2) && !morador_e(150998));
+					{   // #1763: com o Auto Caça ligado, quem você deixa (e quem estava com você) continua caçando no mapa
+						map_session_data* m3 = new map_session_data();
+						m3->status.account_id = 2000010;
+						m3->status.char_id = 150995;
+						safestrncpy(m3->status.name, "Terceiro", NAME_LENGTH);
+						m3->status.class_ = sd->status.class_;
+						m3->class_ = sd->class_;
+						m3->status.base_level = sd->status.base_level;
+						m3->status.job_level = 1;
+						m3->status.inventory_slots = sd->status.inventory_slots;
+						m3->id = 2000010;
+						m3->type = BL_PC;
+						m3->vars_ok = true;
+						m3->group = player_group_db.find(0);
+						m3->regs.vars = i64db_alloc(DB_OPT_BASE);
+						m3->regen.sregen = &m3->sregen;
+						m3->regen.ssregen = &m3->ssregen;
+						m3->vd.look[LOOK_BASE] = 1;
+						std::fill(std::begin(m3->equip_index), std::end(m3->equip_index), static_cast<int16>(-1));
+						unit_dataset(m3);
+						Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `midgard_grupo_conta` (`account_id`, `principal_id`, `char_id`, `criado`) VALUES (2000010, 2000001, 150995, NOW())");
+						Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150995, 2000010, 0, 'Terceiro', 4256, 190)");
+						sd->group_id = 99;
+						const int16 m_sd = sd->m, x_sd = sd->x, y_sd = sd->y;
+						auto poe_em = [&](map_session_data* s, int16 x, int16 y) {
+							if (s->prev != nullptr) map_delblock(s);
+							s->m = campo;
+							s->mapindex = map_id2index(campo);
+							s->x = x;
+							s->y = y;
+							s->max_weight = 1000000;
+							s->weight = 0;
+							s->battle_status.hp = s->battle_status.max_hp = 5000;
+							s->state.active = s->state.pc_loaded = true;
+							s->state.warping = s->state.changemap = 0;
+							map_addblock(s);
+						};
+						map_addiddb(m3);
+						poe_em(sd, 150, 150);
+						poe_em(m3, 151, 150);
+						gu("330 estado");
+						gu("331 carregar 150995");
+						grupo_lugar_poe(*m3, LUGAR_JUNTO);
+						poe_em(m3, 151, 150);
+						// o tique faz isto quando você sai do lounge; os testes de cima deixaram os dois descansando
+						auto prepara = [&]() {
+							poe_em(sd, 150, 150);
+							poe_em(m3, 151, 150);
+							grupo_lugar_poe(*sd, LUGAR_JUNTO);
+							grupo_lugar_poe(*m3, LUGAR_JUNTO);
+							grupo_lugar_poe(*m2, LUGAR_DESCANSO);
+						};
+						auto passo = [&]() {
+							for (map_session_data* s : { sd, m2, m3 }) {
+								s->state.warping = s->state.changemap = 0;
+								s->battle_status.hp = std::max<uint32>(s->battle_status.hp, 1);
+							}
+							grupo_test_tique();
+						};
+						auto liga = [&](map_session_data* s) { autocaca_test_begin(s, 1002, {}, false); autocaca_test_want(s, {}); };
+						const bool montado = grupo_mesmo(*sd, *m3) && grupo_mesmo(*sd, *m2) && sd->fd == g_fd;
+
+						// sem o Auto Caça: como antes, só espera
+						prepara();
+						autocaca_grupo_parar(sd);
+						const bool t1 = troca(sd, m2);
+						const bool parado = t1 && grupo_lugar(*sd) == LUGAR_ESPERA && !grupo_frente(*sd) && !grupo_frente(*m3);
+						troca(m2, sd);
+						check("frente: sem o Auto Caca, quem ficou so espera", montado && parado && grupo_lugar(*sd) == LUGAR_JUNTO && grupo_lugar(*m3) == LUGAR_JUNTO);
+
+						// caçando: os dois continuam no mapa, um atrás do outro
+						prepara();
+						liga(sd);
+						const bool t2 = troca(sd, m2);
+						const bool ficam = t2 && grupo_frente(*sd) && grupo_frente(*m3) && !grupo_frente(*m2);
+						passo();
+						const bool cacam = autocaca_is_hunting(150999) && autocaca_is_hunting(150995) && sd->m == campo && m3->m == campo;
+						const bool segue = grupo_lider_de(*m3) == sd && grupo_lider_de(*sd) == nullptr;
+						g_s.wdata_size = 0;
+						grupo_ui(0, m2, "332 estado g");
+						const bool json = has("\"fr\":[150999,150995]") || has("\"fr\":[150995,150999]");
+						const auto hp = sd->battle_status.hp;
+						sd->battle_status.hp = 0;
+						pc_setdead(sd);
+						const bool caido = grupo_lider_de(*m3) == nullptr;   // sem o capitão, o outro lidera
+						pc_setstand(sd, true);
+						sd->battle_status.hp = hp;
+						ShowInfo("MGT frente: montado %d parado %d ficam %d cacam %d segue %d json %d caido %d\n", montado, parado, ficam, cacam, segue, json, caido);
+						check("frente: com o Auto Caca, o time continua no mapa atras de quem voce deixou", ficam && cacam && segue && json && caido);
+						const bool t3 = troca(m2, m3);
+						const bool volta3 = t3 && m3->fd == g_fd && autocaca_is_hunting(150995) && !grupo_frente(*m3) && !grupo_frente(*sd) && grupo_lugar(*sd) == LUGAR_JUNTO && grupo_lugar(*m3) == LUGAR_JUNTO;
+						passo();
+						const bool atras = autocaca_is_hunting(150999) && grupo_lider_de(*sd) == m3;
+						ShowInfo("MGT frente: volta %d atras %d\n", volta3, atras);
+						check("frente: assumir qualquer um deles junta o time e a caca nao para", volta3 && atras);
+
+						// para um morador (a visita): o mesmo; e chamar desfaz a frente
+						troca(m3, sd);
+						grupo_on_quit(*m2);
+						morador_fica(*sd, *m2);
+						prepara();
+						liga(sd);
+						const bool t4 = troca(sd, m2);
+						passo();
+						const bool vis = t4 && grupo_visita(*m2) && grupo_frente(*sd) && grupo_frente(*m3) && autocaca_is_hunting(150999) && autocaca_is_hunting(150995) && sd->m == campo && m3->m == campo
+							&& grupo_lider_de(*m3) == sd;
+						const bool t5 = troca(m2, sd);
+						const bool vvolta = t5 && autocaca_is_hunting(150999) && !grupo_frente(*sd) && !grupo_frente(*m3) && !grupo_visita(*sd);
+						ShowInfo("MGT frente: visita %d volta %d\n", vis, vvolta);
+						check("frente: vale tambem ao jogar com um morador do lounge", vis && vvolta);
+
+						for (map_session_data* s : { sd, m3 })
+							autocaca_grupo_parar(s);
+						grupo_on_quit(*m3);
+						map_delblock(m3);
+						map_deliddb(m3);
+						map_delblock(sd);
+						sd->m = m_sd;
+						sd->x = x_sd;
+						sd->y = y_sd;
+						sd->mapindex = map_id2index(m_sd);
+						map_addblock(sd);
+						sd->group_id = 99;
+						Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_grupo_conta` WHERE `char_id` = 150995");
+						Sql_QueryStr(mmysql_handle, "DELETE FROM `char` WHERE `char_id` = 150995");
+						gu("338 estado");   // relê as contas ligadas
+						gu("339 carregar 150998");
+					}
 					pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
 					grupo_on_quit(*m2);
 					morador_fica(*sd, *m2);
@@ -9105,6 +9390,7 @@ void midgard_selftest() {
 		const auto nasce = [&](int32 id, int16 dx) {
 			mob_data* md = map_id2md(mob_once_spawn(nullptr, m, x0 + dx, y0, "--ja--", id, 1, "", SZ_SMALL, AI_NONE));
 			if (md != nullptr) map_moveblock(md, x0 + dx, y0, gettick());
+			for (const t_tick t = gettick(); gettick_nocache() <= t; ) {}   // a lista de monstros do bot vale pelo milissegundo: sem virar o relogio, ele nao ve este
 			return md;
 		};
 		const auto para = [&]() {
@@ -9391,7 +9677,6 @@ void midgard_selftest() {
 			check("bot 1608: sem AP pula o que so o Procella fere, e com AP ataca", pula && sem && anjo != nullptr && alvo() == anjo->id && e == "usando habilidade");
 			volta();
 			autocaca_test_end(p);
-			for (const t_tick t = gettick(); gettick_nocache() <= t; ) {}   // a lista de monstros do bot vale pelo milissegundo: sem virar o relogio, ele nao ve este
 			// #1610: a sugestão, com o dano medido da TiffaCura e Blue Gemstone na mochila (sem o item, a habilidade nem é candidata)
 			p->inventory.u.items_inventory[0].nameid = 717;
 			p->inventory.u.items_inventory[0].amount = 50;

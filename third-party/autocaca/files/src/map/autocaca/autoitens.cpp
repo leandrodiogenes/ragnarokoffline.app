@@ -308,8 +308,11 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 			slots_of[static_cast<int32>(inv(sd, i).nameid)].push_back(i);
 	std::set<int32> locked_slots;
 	for (const std::string& k : ms_keys(sd, 0, "autosell.lslot"))
-		if (ms_int(sd, 0, "autosell.lslot." + k) != 0)
+		if (sd->fd != 0 && ms_int(sd, 0, "autosell.lslot." + k) != 0)
 			locked_slots.insert(atoi(k.c_str()));
+	// #1762: sem client ninguem atualiza o lslot, e as posicoes mudam ao entrar no jogo: as travas vem da marca guardada no banco.
+	if (sd->fd == 0 && !midgard::locked_copies(*sd, locked_slots))
+		return true;
 	const auto slot_free = [&](int32 i) {
 		const item& it = inv(sd, i);
 		return !it.equip && !it.bound && !it.expire_time && !it.attribute && !it.favorite && !locked_slots.count(i);

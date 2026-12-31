@@ -41,6 +41,7 @@
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
+struct item;
 struct mob_data;
 
 namespace midgard {
@@ -122,6 +123,12 @@ std::vector<uint32> grupo_lista_juntar(const std::vector<uint32>& salva, const s
 /// estiver vivo no mapa. nullptr = regra normal. Só MVP; chefões com a opção ligada. Não muda EXP nem crédito de abate.
 map_session_data* grupo_loot(const mob_data& md, map_session_data* quem);
 
+/// #1739: membro sem client com a mochila cheia (autocaca_cheia)?
+bool grupo_cheio(const map_session_data* sd);
+/// #1739: quem fica com o loot que seria de `sd` (party.cpp, party_share_loot). Ele mesmo, se não está cheio; senão quem do grupo, ao lado de
+/// vocês no mapa, está mais leve e fica abaixo de 85% do peso. Sem ninguém, ele mesmo até 89% (carta sempre); nullptr = cai no chão.
+map_session_data* grupo_loot_livre(map_session_data* sd, const item& it);
+
 /// #1737: manda ao char-server o limite de nível da EXP dividida (`grupo.exp_dif`), se mudou desde o último envio. O midgard.cpp chama a
 /// cada leitura da config; o chrif_on_ready (`conectou`) manda sempre, porque o char-server volta com o valor do inter_athena.conf.
 void grupo_exp_limite(bool conectou = false);
@@ -129,6 +136,7 @@ void grupo_exp_limite(bool conectou = false);
 /// Só o autoteste: a troca na hora, sem o temporizador.
 void grupo_test_troca(map_session_data& cur, map_session_data& nxt);
 void grupo_test_sair(map_session_data& sd);
+void grupo_test_tique();
 
 /// @grupo (só GM nível 99 na F0).
 int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message);

@@ -32,8 +32,11 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "affix_ceiling.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
+#include "grupo.hpp"
+#include "grupo_interno.hpp"
 #include "item_guard.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -281,6 +284,43 @@ std::string item_json(const s_entry& e) {
 	return out + "}";
 }
 
+/// Tira da mochila o que está marcado no lote, paga e grava: um salvamento e um evento por lote (DEC-08). Quem chama já conferiu tudo.
+/// Devolve o Essence Dust pago, com o bônus do Arsenal.
+int64 pay(map_session_data* sd, const s_batch& batch, int64 dust, int64 card, int64 units, const std::string& json) {
+	const int64 got_dust = dust + arsenal_recycle(*sd, dust);
+	const int64 dust_reg = balance_reg("#MG_DUST"), card_reg = balance_reg("#MG_CARD");
+	// #1762: o saldo é da conta e espelhado entre os personagens dela. O que mudou enquanto o membro ainda carregava não chegou à cópia dele,
+	// e gravar a partir dela apagaria a diferença: vale o de quem tem a conexão.
+	map_session_data* const dono = sd->fd == 0 ? grupo_conexao_de(*sd) : nullptr;
+	map_session_data* const saldo = dono != nullptr && dono->vars_ok ? dono : sd;
+	const int64 new_dust = pc_readaccountreg(saldo, dust_reg) + got_dust, new_card = pc_readaccountreg(saldo, card_reg) + card;
+	for (const auto& [idx, e] : batch.items)
+		if (e.pick > 0)
+			pc_delitem(sd, idx, e.pick, 2, 0, LOG_TYPE_OTHER);
+	if (got_dust > 0)
+		pc_setaccountreg(sd, dust_reg, new_dust);
+	if (card > 0)
+		pc_setaccountreg(sd, card_reg, new_card);
+	clif_updatestatus(*sd, SP_WEIGHT);
+
+	const char* kind = batch.automatic ? "recycle_auto" : "recycle";
+	obs_workshop(*sd, "workshop", "recycle", "", units, 0);
+	if (got_dust > 0)
+		obs_workshop(*sd, "dust", kind, "", 1, got_dust);
+	if (card > 0)
+		obs_workshop(*sd, "essence", kind, "", 1, card);
+
+	s_event event;
+	event.operation_id = new_operation_id("recycle", sd->status.char_id);
+	event.event_type = batch.automatic ? "recycling.auto" : "recycling.batch";
+	event.source = "recycling";
+	fill_actor(event, sd);
+	event.payload = "{\"dust\":" + std::to_string(got_dust) + ",\"card\":" + std::to_string(card) + ",\"dust_after\":" + std::to_string(new_dust)
+		+ ",\"card_after\":" + std::to_string(new_card) + ",\"items\":[" + json + "]}";
+	value_save(sd, std::move(event));
+	return got_dust;
+}
+
 void go(const int32 fd, map_session_data* sd, const char* req, const char* token, int32 rows, long long dust, long long card) {
 	const auto found = g_batches.find({ sd->status.char_id, token[0] == 'a' });
 	if (found == g_batches.end() || found->second.token != token) {
@@ -314,34 +354,8 @@ void go(const int32 fd, map_session_data* sd, const char* req, const char* token
 		ui_reply(fd, req, "err|A prévia não bate com o servidor. Nada foi reciclado.");
 		return;
 	}
-	got_dust += arsenal_recycle(*sd, got_dust);
 	const t_tick start = gettick_nocache();
-	const int64 dust_reg = balance_reg("#MG_DUST"), card_reg = balance_reg("#MG_CARD");
-	const int64 new_dust = pc_readaccountreg(sd, dust_reg) + got_dust, new_card = pc_readaccountreg(sd, card_reg) + got_card;
-	for (const auto& [idx, e] : batch.items)
-		if (e.pick > 0)
-			pc_delitem(sd, idx, e.pick, 2, 0, LOG_TYPE_OTHER);
-	if (got_dust > 0)
-		pc_setaccountreg(sd, dust_reg, new_dust);
-	if (got_card > 0)
-		pc_setaccountreg(sd, card_reg, new_card);
-	clif_updatestatus(*sd, SP_WEIGHT);
-
-	const char* kind = batch.automatic ? "recycle_auto" : "recycle";
-	obs_workshop(*sd, "workshop", "recycle", "", units, 0);
-	if (got_dust > 0)
-		obs_workshop(*sd, "dust", kind, "", 1, got_dust);
-	if (got_card > 0)
-		obs_workshop(*sd, "essence", kind, "", 1, got_card);
-
-	s_event event;
-	event.operation_id = new_operation_id("recycle", sd->status.char_id);
-	event.event_type = batch.automatic ? "recycling.auto" : "recycling.batch";
-	event.source = "recycling";
-	fill_actor(event, sd);
-	event.payload = "{\"dust\":" + std::to_string(got_dust) + ",\"card\":" + std::to_string(got_card) + ",\"dust_after\":" + std::to_string(new_dust)
-		+ ",\"card_after\":" + std::to_string(new_card) + ",\"items\":[" + json + "]}";
-	value_save(sd, std::move(event));
+	got_dust = pay(sd, batch, got_dust, got_card, units, json);
 	ui_reply(fd, req, "ok|{\"n\":" + std::to_string(units) + ",\"dust\":" + std::to_string(got_dust) + ",\"card\":" + std::to_string(got_card) + "}");
 	const t_tick ms = DIFF_TICK(gettick_nocache(), start);
 	if (ms > SLOW)
@@ -416,57 +430,64 @@ bool read_touched(const std::vector<uint64>& uids, std::set<uint64>& out) {
 	return true;
 }
 
-void auto_list(const int32 fd, map_session_data* sd, const char* req) {
-	const std::pair<uint32, bool> key(sd->status.char_id, true);
-	g_batches.erase(key);
+/// Um ciclo da automática: o que tem regra ativa e passa nas proteções.
+struct s_auto {
 	s_batch batch;
-	batch.automatic = true;
-	batch.token = "a" + std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
-	// Só o que tem regra ativa e passa nas proteções; origem, álbum e itens alterados são lidos para esses.
-	std::vector<uint64> uids;
-	std::vector<std::pair<int32, uint64>> slots;
-	std::map<t_itemid, bool> allowed;
+	std::map<t_itemid, s_rule> rules;                ///< ativas
+	std::vector<std::pair<int32, uint64>> slots;     ///< [índice, unique_id] dos equipamentos
+	std::set<uint64> touched;
+	bool cards = false;
+};
+
+/// Primeira parte, sem banco: regra, proteções e regras do Auto Sell e do Auto Store.
+void auto_scan(map_session_data* sd, s_auto& a) {
 	if (pc_readregistry(sd, reg("MG_RAUTO")) != 0)
 		for (const auto& [id, r] : read_rules(sd))
 			if (r.active)
-				allowed[id] = r.affix > 0;
-	bool cards = false;
-	for (int32 i = 0; i < MAX_INVENTORY && !allowed.empty(); ++i) {
+				a.rules[id] = r;
+	std::set<t_itemid> free;   // já se sabe que não têm regra no Auto Sell nem no Auto Store
+	for (int32 i = 0; i < MAX_INVENTORY && !a.rules.empty(); ++i) {
 		const item& it = sd->inventory.u.items_inventory[i];
 		const item_data* id = sd->inventory_data[i];
-		const auto rule = allowed.find(it.nameid);
-		if (it.nameid == 0 || it.amount <= 0 || id == nullptr || rule == allowed.end() || *protected_why(it, *id) != '\0' || it.refine != 0 || it.attribute != 0)
+		const auto rule = a.rules.find(it.nameid);
+		if (it.nameid == 0 || it.amount <= 0 || id == nullptr || rule == a.rules.end() || *protected_why(it, *id) != '\0' || it.refine != 0 || it.attribute != 0)
 			continue;
 		s_entry e;
 		e.it = it;
 		e.card = id->type == IT_CARD;
 		const bool affixes = std::any_of(std::begin(it.option), std::end(it.option), [](const s_item_randomoption& o) { return o.id != 0; });
-		if (!e.card && (!is_gear(*id) || it.unique_id == 0 || (affixes && !rule->second) || guarded(sd, it, GUARD_RECYCLE)))
+		if (!e.card && (!is_gear(*id) || it.unique_id == 0 || (affixes && rule->second.affix == 0) || guarded(sd, it, GUARD_RECYCLE)))
 			continue;
-		if (autoitens_has_rule(sd, it.nameid)) {
-			allowed.erase(rule);
-			continue;
+		if (!free.count(it.nameid)) {
+			if (autoitens_has_rule(sd, it.nameid)) {
+				a.rules.erase(rule);
+				continue;
+			}
+			free.insert(it.nameid);
 		}
 		if (e.card)
-			cards = true;
-		else {
-			uids.push_back(it.unique_id);
-			slots.emplace_back(i, it.unique_id);
-		}
-		batch.items.emplace(i, e);
+			a.cards = true;
+		else
+			a.slots.emplace_back(i, it.unique_id);
+		a.batch.items.emplace(i, e);
 	}
+}
+
+/// Segunda parte: origem, álbum e itens alterados. Tira o que não vale nada e põe o ganho; `cap` = quantas cópias da carta podem sair.
+/// false = não conseguiu ler (nada pode ser reciclado).
+bool auto_values(map_session_data* sd, s_auto& a) {
+	std::vector<uint64> uids;
+	for (const auto& [i, uid] : a.slots)
+		if (a.batch.items.count(i))
+			uids.push_back(uid);
 	flush_item_origins();
 	std::map<uint64, s_origin_row> origins;
-	std::set<uint64> touched;
 	std::map<t_itemid, int32> album;
-	if (!read_origins(uids, origins) || !read_touched(uids, touched) || (cards && !read_album(sd, album))) {
-		ui_reply(fd, req, "err|Não consegui ler os dados dos itens; veja o log do servidor.");
-		return;
-	}
+	if (!read_origins(uids, origins) || !read_touched(uids, a.touched) || (a.cards && !read_album(sd, album)))
+		return false;
 	const int32 need[4] = { 0, album_need(1), album_need(2), album_need(3) };
 	const int32 essence[4] = { 0, cfg("card_normal", 1), cfg("card_boss", 5), cfg("card_mvp", 15) };
-	std::string items;
-	for (auto b = batch.items.begin(); b != batch.items.end();) {
+	for (auto b = a.batch.items.begin(); b != a.batch.items.end();) {
 		s_entry& e = b->second;
 		int32 qty = 1;
 		if (e.card) {
@@ -475,27 +496,72 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 			qty = tier < 1 || tier > 3 ? 0 : e.it.amount - std::max(0, need[tier] - (have != album.end() ? have->second : 0));
 			e.gain = qty > 0 ? essence[tier] : 0;
 			e.cap = qty;   // #476: o servidor recusa acima disto (antes o teto seguro ficava só no client)
-		} else if (!touched.count(e.it.unique_id)) {
+		} else if (!a.touched.count(e.it.unique_id)) {
 			const auto o = origins.find(e.it.unique_id);
 			e.pct = origin_pct(o != origins.end() ? &o->second : nullptr);
 			e.gain = (dust_of(sd->inventory_data[b->first]->elv) * e.pct + 99) / 100;
 		}
-		if (qty <= 0 || e.gain <= 0) {
-			b = batch.items.erase(b);
-			continue;
-		}
-		items += (items.empty() ? "[" : ",[") + std::to_string(b->first) + "," + std::to_string(e.it.nameid) + "," + std::to_string(e.gain) + ","
-			+ (e.card ? "1," : "0,") + std::to_string(qty) + "]";
-		++b;
+		if (qty <= 0 || e.gain <= 0)
+			b = a.batch.items.erase(b);
+		else
+			++b;
 	}
-	std::string altered;
-	for (const auto& [i, uid] : slots)
-		if (touched.count(uid))
+	return true;
+}
+
+int32 auto_qty(const s_entry& e) {
+	return e.card ? e.cap > 0 ? e.cap : e.it.amount : 1;
+}
+
+void auto_list(const int32 fd, map_session_data* sd, const char* req) {
+	const std::pair<uint32, bool> key(sd->status.char_id, true);
+	g_batches.erase(key);
+	s_auto a;
+	a.batch.automatic = true;
+	a.batch.token = "a" + std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
+	auto_scan(sd, a);
+	if (!auto_values(sd, a)) {
+		ui_reply(fd, req, "err|Não consegui ler os dados dos itens; veja o log do servidor.");
+		return;
+	}
+	std::string items, altered;
+	for (const auto& [i, e] : a.batch.items)
+		items += (items.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(e.it.nameid) + "," + std::to_string(e.gain) + ","
+			+ (e.card ? "1," : "0,") + std::to_string(auto_qty(e)) + "]";
+	for (const auto& [i, uid] : a.slots)
+		if (a.touched.count(uid))
 			altered += (altered.empty() ? "" : ",") + std::to_string(i);
-	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"items\":[" + items + "],\"touched\":[" + altered + "]}";
-	if (!batch.items.empty())
-		g_batches[key] = std::move(batch);
+	const std::string out = "ok|{\"token\":\"" + a.batch.token + "\",\"items\":[" + items + "],\"touched\":[" + altered + "]}";
+	if (!a.batch.items.empty())
+		g_batches[key] = std::move(a.batch);
 	ui_reply(fd, req, out);
+}
+
+// ---------------------------------------------------------------- automática sem client (#1762)
+
+constexpr t_tick AUTO_MS = 8000;         ///< o mesmo ritmo do client
+constexpr t_tick AGAIN_MS = 60000;       ///< nada saiu e nada mudou na mochila: só confere de novo depois disto (o Álbum pode ter mudado)
+struct s_pace {
+	t_tick at = 0, idle_at = 0;
+	std::string idle;                    ///< candidatos da última vez em que nada saiu
+};
+std::map<uint32, s_pace> g_pace;         ///< por personagem
+
+/// A regra aceita os afixos desta cópia? Mesma conta do client (affixOk): até incomum, até raro ou todos.
+bool affixes_ok(const s_rule& r, const item& it) {
+	return r.affix == 3 || std::all_of(std::begin(it.option), std::end(it.option), [&](const s_item_randomoption& o) {
+		const int32 tier = o.id != 0 ? affix_tier(o.id) : 1;
+		return tier > 0 && tier <= r.affix + 1;
+	});
+}
+
+/// Tira do ciclo os itens cuja soma de cópias não passa do gatilho.
+void drop_below(s_auto& a) {
+	std::map<t_itemid, int64> have;
+	for (const auto& [i, e] : a.batch.items)
+		have[e.it.nameid] += auto_qty(e);
+	for (auto b = a.batch.items.begin(); b != a.batch.items.end();)
+		b = have[b->second.it.nameid] <= a.rules[b->second.it.nameid].trigger ? a.batch.items.erase(b) : std::next(b);
 }
 
 void auto_get(const int32 fd, map_session_data* sd, const char* req) {
@@ -503,10 +569,17 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 	for (const auto& [id, r] : read_rules(sd))
 		rules += (rules.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(r.trigger) + "," + std::to_string(r.keep) + ","
 			+ (r.active ? "1," : "0,") + std::to_string(r.affix) + "," + std::to_string(r.scope) + (autoitens_has_rule(sd, id) ? ",1]" : ",0]");
-	std::string log;
+	// #1762: também o que os outros do grupo reciclaram, com o nome de quem foi.
+	std::string log, who = std::to_string(sd->status.char_id);
+	std::map<uint32, std::string> names;
+	for (const map_session_data* s : grupo_todos(*sd))
+		if (s->status.char_id != sd->status.char_id) {
+			names[s->status.char_id] = grupo_jesc(s->status.name);
+			who += "," + std::to_string(s->status.char_id);
+		}
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT TIMESTAMPDIFF(SECOND, '1970-01-01', `created_at`), JSON_VALUE(`payload`, '$.dust'), JSON_VALUE(`payload`, '$.card'),"
-		" JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].id')), JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].n')) FROM `midgard_event`"
-		" WHERE `event_type` = 'recycling.auto' AND `char_id` = " + std::to_string(sd->status.char_id) + " ORDER BY `created_at` DESC LIMIT 15").c_str()))
+		" JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].id')), JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].n')), e.`char_id` FROM `midgard_event` e"
+		" WHERE `event_type` = 'recycling.auto' AND `char_id` IN (" + who + ") ORDER BY `created_at` DESC LIMIT 30").c_str()))
 		Sql_ShowDebug(mmysql_handle);
 	else {
 		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
@@ -516,7 +589,10 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 				Sql_GetData(mmysql_handle, i, &d, nullptr);
 				log += (i ? "," : "") + std::string(d != nullptr ? d : "0");
 			}
-			log += "]";
+			char* c = nullptr;
+			Sql_GetData(mmysql_handle, 5, &c, nullptr);
+			const auto name = names.find(static_cast<uint32>(std::strtoul(c != nullptr ? c : "0", nullptr, 10)));
+			log += ",\"" + (name != names.end() ? name->second : std::string()) + "\"]";
 		}
 		Sql_FreeResult(mmysql_handle);
 	}
@@ -606,8 +682,84 @@ std::set<t_itemid> recycling_ruled(map_session_data* sd) {
 	return out;
 }
 
+bool recycling_auto_on(map_session_data* sd) {
+	return sd != nullptr && sd->vars_ok && enabled(MODULE) && enabled("origin") && pc_readregistry(sd, reg("MG_RAUTO")) != 0;
+}
+
+s_recycled recycling_auto_run(map_session_data& sd) {
+	s_recycled out;
+	if (sd.fd != 0 || sd.prev == nullptr || pc_isdead(&sd) || population_engine_is_population_pc(sd.id) || !recycling_auto_on(&sd))
+		return out;
+	if (pc_cant_act(&sd) || sd.state.storage_flag || sd.mail.item[0].nameid != 0)
+		return out;
+	s_auto a;
+	a.batch.automatic = true;
+	auto_scan(&sd, a);
+	for (auto b = a.batch.items.begin(); b != a.batch.items.end();)
+		b = affixes_ok(a.rules[b->second.it.nameid], b->second.it) ? std::next(b) : a.batch.items.erase(b);
+	drop_below(a);
+	if (a.batch.items.empty())
+		return out;
+	// Os mesmos candidatos da última vez, em que nada saiu (origem que não recicla, travados): não pergunta ao banco de novo a cada ciclo.
+	std::string sig;
+	for (const auto& [i, e] : a.batch.items) {
+		const s_rule& r = a.rules[e.it.nameid];
+		sig += std::to_string(i) + ":" + std::to_string(e.it.nameid) + ":" + std::to_string(e.it.unique_id) + ":" + std::to_string(e.it.amount) + ":"
+			+ std::to_string(r.trigger) + ":" + std::to_string(r.keep) + ",";
+	}
+	s_pace& pace = g_pace[sd.status.char_id];
+	if (sig == pace.idle && DIFF_TICK(gettick(), pace.idle_at) < AGAIN_MS)
+		return out;
+	std::set<int32> locked;
+	if (!locked_copies(sd, locked))
+		return out;   // sem saber o que está travado, não recicla nada
+	for (const int32 i : locked)
+		a.batch.items.erase(i);
+	if (!auto_values(&sd, a))
+		return out;
+	drop_below(a);
+	std::map<t_itemid, int64> left;
+	for (const auto& [i, e] : a.batch.items)
+		left[e.it.nameid] += auto_qty(e);
+	for (auto& [id, n] : left)
+		n -= a.rules[id].keep;
+	int64 room = cfg("max_batch", 200);
+	std::string json;
+	for (auto b = a.batch.items.rbegin(); b != a.batch.items.rend(); ++b) {   // como o Auto Sell: as últimas da mochila primeiro
+		s_entry& e = b->second;
+		const int64 n = std::min({ static_cast<int64>(auto_qty(e)), left[e.it.nameid], room });
+		if (n <= 0)
+			continue;
+		e.pick = static_cast<int32>(n);
+		left[e.it.nameid] -= n;
+		room -= n;
+		out.units += n;
+		(e.card ? out.card : out.dust) += n * e.gain;
+		json += (json.empty() ? "" : ",") + item_json(e);
+	}
+	if (out.units == 0) {
+		pace.idle = sig;
+		pace.idle_at = gettick();
+		return out;
+	}
+	pace.idle.clear();
+	out.dust = pay(&sd, a.batch, out.dust, out.card, out.units, json);
+	return out;
+}
+
+void recycling_auto_tick(map_session_data& sd) {
+	if (sd.fd != 0)
+		return;   // com client, quem recicla é a janela
+	s_pace& pace = g_pace[sd.status.char_id];
+	if (pace.at != 0 && DIFF_TICK(gettick(), pace.at) < AUTO_MS)
+		return;
+	pace.at = gettick();
+	recycling_auto_run(sd);
+}
+
 void recycling_final() {
 	g_batches.clear();
+	g_pace.clear();
 }
 
 }  // namespace midgard

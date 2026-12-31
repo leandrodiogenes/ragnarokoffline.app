@@ -27,7 +27,9 @@ export const MODOS = [['Seguir', 'Caça perto de quem ele segue e vem junto (Aut
 export const LUGARES = [['', 'Com você', '', ''],
 	['☾', 'Descansando', 'descanso', 'Descansando. Não vem junto quando você troca de mapa.\nClique: vir com você.'],
 	['⚔', 'Missão', 'missao', 'Em missão, longe de você.\nClique: ver a missão.'],
-	['⏸', 'Esperando', 'espera', 'Ficou onde estava quando você trocou para outro personagem, e se defende.\nVolta a acompanhar quando você voltar ou chamar.\nClique: vir com você.']];
+	['⏸', 'Esperando', 'espera', 'Ficou onde estava quando você trocou para outro personagem, e se defende.\nVolta a acompanhar quando você voltar ou chamar.\nClique: vir com você.'],
+	// #1763: o servidor manda 3 e a lista `o.fr`; o GrupoWidget troca por 4
+	['⚔', 'Caçando', 'missao', 'Continua caçando onde você o deixou. Assuma qualquer um de lá para juntar o time de novo.\nClique: vir com você.']];
 export const lugarDe = m => (m.falta ? 0 : m[22] || 0);
 export const dura = s => { const m = Math.max(0, Math.floor((Number(s) || 0) / 60)); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}` : `${m} min`; };
 const selo = (cid, l) => { const [ic, tx, , dica] = LUGARES[l]; return `<button class="gw-modo lugar" data-lugar="${cid}" data-l="${l}" title="${esc(dica)}">${ic}<span class="tx"> ${tx}</span></button>`; };
@@ -94,7 +96,7 @@ export function card(m, i, nivel, ctx) {
 	const pp = pct(peso, pesoMax), pc = pp >= 90 ? 'bad' : pp >= 70 ? 'warn' : '';
 	const lug = lugarDe(m), longe = !mine && lug > 0, mi = lug === 2 ? ctx.missao?.(m[23]) : null;
 	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${nivel ? ' sub' : ''}${longe ? ` ${LUGARES[lug][2]}` : ''}`;
-	const act = dead ? `caído${longe ? ` · ${esc(map)}` : ''}` : mi ? `${mine ? 'na missão' : esc(faz || 'a caminho')} · ${esc(mi)}` : longe ? `${lug === 1 ? 'descansando' : 'esperando você'} · ${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
+	const act = dead ? `caído${longe ? ` · ${esc(map)}` : ''}` : mi ? `${mine ? 'na missão' : esc(faz || 'a caminho')} · ${esc(mi)}` : longe ? `${lug === 1 ? 'descansando' : lug === 4 ? esc(faz || 'caçando') : 'esperando você'} · ${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
 	return `<div class="${cls}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
 		<div class="gw-l1"><span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
 			${mine ? '<span class="gw-joga" title="Você está com este personagem' + (m.visita ? ', fora do grupo' : ' (líder da party)') + '">Jogando</span>'

@@ -29,6 +29,7 @@
 #ifndef MIDGARD_ITEM_GUARD_HPP
 #define MIDGARD_ITEM_GUARD_HPP
 
+#include <set>
 #include <string>
 
 #include <common/cbasetypes.hpp>
@@ -57,6 +58,12 @@ bool has_card(const t_itemid (&card)[MAX_SLOTS]);
 bool card_locked(const map_session_data* sd, const item& it);
 /// Só a chave da conta (o NPC confere as cartas do registro que ele guarda).
 bool card_guard_on(const map_session_data* sd);
+
+/// Posições da mochila com cópia travada pelo jogador (Alt+clique), para o servidor mexer nos itens de quem está sem client (#1762).
+/// Lê o espaço `marks` do personagem (@cdata), que a janela mantém: `l:<item>` = todas as cópias da pilha; `l:e:<item>:<refino>:<cartas>:<afixos>:<extras>`
+/// = quantas cópias daquela versão (-1 = todas). Cópias da mesma versão valem o mesmo: trava as de menor posição, como o client ao relogar.
+/// false = não conseguiu ler: quem chamou não pode mexer em nada.
+bool locked_copies(const map_session_data& sd, std::set<int32>& out);
 
 /// O equipamento já saiu da Kafra alguma vez?
 bool item_kafra(uint64 uid);

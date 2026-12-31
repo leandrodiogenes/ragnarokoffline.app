@@ -31,6 +31,7 @@
 #include "mesa.hpp"
 #include "midgard.hpp"
 #include "missao.hpp"
+#include "recycling.hpp"
 #include "stock.hpp"
 
 namespace midgard {
@@ -205,7 +206,7 @@ struct s_arruma {
 	std::vector<uint32> fila;
 	uint32 agora = 0;          // esperando as páginas deste
 	int64 antes = 0;           // itens na mochila dele antes de guardar
-	int64 vendidos = 0, zeny = 0, guardados = 0;
+	int64 vendidos = 0, zeny = 0, guardados = 0, reciclados = 0;
 };
 std::unordered_map<uint32, s_arruma> g_arruma;   // char_id de quem pediu
 
@@ -237,6 +238,7 @@ void arruma_passo(map_session_data& sd) {
 		autosell_run(s, v, z, fora);
 		a.vendidos += v + fora;
 		a.zeny += z;
+		a.reciclados += recycling_auto_run(*s).units;   // #1762: quem você controla recicla pela janela, em até 8 s
 		a.antes = quantos(*s);
 		autostore_run(s, g, r, &why);
 		a.agora = s->status.char_id;
@@ -248,7 +250,7 @@ void arruma_passo(map_session_data& sd) {
 	std::string zt = std::to_string(a.zeny);
 	for (int32 i = static_cast<int32>(zt.size()) - 3; i > 0; i -= 3)
 		zt.insert(static_cast<size_t>(i), ".");
-	grupo_aviso(&sd, "ok Mochilas arrumadas: " + std::to_string(a.vendidos) + " vendidos por " + zt + " z e " + std::to_string(a.guardados) + " guardados.");
+	grupo_aviso(&sd, "ok Mochilas arrumadas: " + std::to_string(a.vendidos) + " vendidos por " + zt + " z, " + std::to_string(a.reciclados) + " reciclados e " + std::to_string(a.guardados) + " guardados.");
 	g_arruma.erase(it);
 }
 std::string arrumar(map_session_data& sd) {
@@ -298,8 +300,10 @@ void extra_tique(map_session_data& dono) {
 		if (morto && !v.morto && !v.primeiro && lugar != LUGAR_MISSAO)   // na missão quem avisa é ela
 			grupo_notifica(&dono, "morte", cid, nome + " caiu" + (s->m == dono.m ? "." : std::string(" em ") + map_getmapdata(s->m)->name + "."));
 		v.morto = morto;
-		if (lugar == LUGAR_JUNTO && !strcmp(autocaca_estado(cid), "mochila cheia") && !grupo_calado("mochila", cid, 600000))
-			grupo_notifica(&dono, "mochila", cid, nome + ": mochila cheia.");
+		recycling_auto_tick(*s);   // #1762: sem client, a reciclagem automática dele roda aqui
+		if (const int32 cheia = lugar == LUGAR_JUNTO || grupo_frente(*s) ? autocaca_cheia(s) : 0; cheia != 0 && !grupo_calado("mochila", cid, 600000))
+			grupo_notifica(&dono, "mochila", cid, nome + ": mochila cheia. " + ((cheia & 4) != 0 ? "Auto Sell, Auto Store e reciclagem estão desligados nele. " : "As regras dele não bastaram para esvaziar. ")
+				+ ((cheia & 2) != 0 ? "Com 90% do peso ele não ataca, só acompanha." : "O loot dele vai para quem do grupo está mais leve."));
 		// Parou de caçar: caçava há pouco, devia estar caçando e está parado há 30 s.
 		if (autocaca_is_hunting(cid))
 			v.cacou = gettick(), v.parado = 0;

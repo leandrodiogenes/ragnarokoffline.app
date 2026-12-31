@@ -110,11 +110,11 @@ async function lerGeral() {
 	try { const r = await perguntar('geral'); if (r.startsWith('ok|')) { geral = JSON.parse(r.slice(3)); desenharV(); } } catch { /* tenta no próximo */ }
 }
 const selo = m => (m[0] === eu() ? '<span class="ui-tag ac">♛ você</span>' : lugarDe(m) === 0 ? `<span class="ui-tag">${MODOS[m[12]]?.[0] || ''}</span>`
-	: `<span class="ui-tag ${['', '', 'info', 'warn'][lugarDe(m)]}">${LUGARES[lugarDe(m)][0]} ${LUGARES[lugarDe(m)][1]}</span>`);
+	: `<span class="ui-tag ${['', '', 'info', 'warn', 'info'][lugarDe(m)]}">${LUGARES[lugarDe(m)][0]} ${LUGARES[lugarDe(m)][1]}</span>`);
 export const seloLugar = selo;
 function desenharV() {
 	const v = g(), conta = l => v.filter(m => (m[0] === eu() ? 0 : lugarDe(m)) === l).length, falta = [];
-	poe($('.vg-n'), [['Com você', conta(0)], ['Descansando', conta(1) + conta(3)], ['Em missão', `${emMissao()} de ${op().max || 4}`],
+	poe($('.vg-n'), [['Com você', conta(4) ? `${conta(0)} e ${conta(4)} caçando` : conta(0)], ['Descansando', conta(1) + conta(3)], ['Em missão', `${emMissao()} de ${op().max || 4}`],
 		['EXP por hora, somada', curto(v.reduce((s, m) => s + (geral[m[0]]?.[3] || 0), 0))], ['Zeny do grupo', n(v.reduce((s, m) => s + (m[17] || 0), 0))]]
 		.map(([a, b]) => `<div class="ui-stat"><span>${a}</span><b>${b}</b></div>`).join(''), 'vn');
 	poe($('.vg tbody'), v.map(m => {
