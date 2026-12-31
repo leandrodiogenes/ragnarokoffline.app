@@ -4032,6 +4032,7 @@ void midgard_selftest() {
 			ShowInfo("MGT atlas cat: %s | %s\n", f == std::string::npos ? "-" : midgard::ui_last_reply.substr(f, 60).c_str(), p == std::string::npos ? "-" : midgard::ui_last_reply.substr(p, 30).c_str());
 		}
 		check("atlas: catalogo com mapas, monstros e itens", has("ok|{\"lv\":") &&has("[\"prt_fild08\",1,1,") && has("\"mobs\":[[") && has("\"items\":[") && has("[\"prontera\",0,"));
+		check("atlas: Niflheim e lugar de caca, nao cidade (#1817)", has("[\"niflheim\",1,1,") && !has("[\"niflheim\",0,"));
 		{  // #386: as gramas de HP 10 do hero_dun1 não podem dominar o EXP por dano (antes ≈ 125.920).
 			long long exp_hp = -1;
 			if (const size_t f = midgard::ui_last_reply.find("[\"hero_dun1\","); f != std::string::npos) {
@@ -4124,6 +4125,7 @@ void midgard_selftest() {
 		auto sai = [&](const char* nome, int16 x, int16 y) { em(nome, x, y); midgard::viagem_saindo(*sd); };
 		const int16 field = map_mapname2mapid("prt_fild08"), town = map_mapname2mapid("prontera");
 		check("viagem: campo e lugar de caca, cidade nao", midgard::atlas_caca(field) && !midgard::atlas_caca(town) && !midgard::atlas_caca(-1));
+		check("viagem: Niflheim tem monstros e e lugar de caca (#1817)", midgard::atlas_caca(map_mapname2mapid("niflheim")));
 		// duas células livres e vizinhas de nada especial, achadas pelo próprio pedido
 		vi("1 perto prt_fild08 100 100");
 		int fx = 0, fy = 0;
@@ -9469,6 +9471,21 @@ void midgard_selftest() {
 			pc_setregistry(sd, add_str("ill_turtle"), 1);
 			check("abates: com a opcao ligada, a quest volta a ser exigida", fora && dentro && sem && abates_bot(*sd, "tur_d04_i", e) && e.acesso.empty() && abates_api("acesso", "tur_d04_i", sd) == 1 && abates_api("acesso", "ant_d02_i", sd) == 0);
 
+			{	// #1817: o bot liga em Niflheim (sem o mapflag town) e continua recusado numa cidade
+				const int16 m_era = sd->m;
+				const uint8 vivo_era = sd->state.active;
+				sd->state.active = 1;
+				sd->m = map_mapname2mapid("prontera");
+				autocaca_ui_atcommand(0, sd, "1 on");
+				const bool cidade = autocaca_is_hunting(sd->status.char_id);
+				sd->m = map_mapname2mapid("niflheim");
+				autocaca_ui_atcommand(0, sd, "1 on");
+				const bool nif = autocaca_is_hunting(sd->status.char_id);
+				check("bot: liga em Niflheim e nao em Prontera (#1817)", nif && !cidade && autocaca_mapa_ok(sd->m));
+				autocaca_test_end(sd);
+				sd->m = m_era;
+				sd->state.active = vivo_era;
+			}
 			autocaca_papel(sd, "membro");   // sem conexão, a caça usa este perfil: as listas têm de nascer nele, seja qual for o que os testes de cima deixaram
 			autocaca_ui_atcommand(0, sd, "1 mvph-set 1 1039,3220,1096 1");
 			const std::string l1 = autocaca_test_caca(sd, gettick());

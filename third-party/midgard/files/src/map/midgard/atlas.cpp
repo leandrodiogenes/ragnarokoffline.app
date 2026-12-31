@@ -46,9 +46,9 @@ constexpr int32 MAX_RECENT[2] = { 60, 30 };
 constexpr int32 NEAR_BELOW = 15, NEAR_ABOVE = 10;  ///< "perto do meu nível" pelo nível médio do mapa
 constexpr const char* FAIL = "err|Não consegui ler ou gravar; veja o log do servidor.";
 
-/// Cidades do jogo que não têm o mapflag town no rAthena.
+/// Cidades do jogo que não têm o mapflag town no rAthena. Niflheim fica de fora: é cheia de monstros, e cidade aqui quer dizer que o bot não caça (#1817).
 const std::set<std::string> TOWNS = { "prontera", "geffen", "payon", "morocc", "alberta", "aldebaran", "izlude", "comodo", "yuno", "lighthalzen",
-	"einbroch", "einbech", "hugel", "rachel", "veins", "amatsu", "gonryun", "louyang", "ayothaya", "umbala", "niflheim", "jawaii", "xmas", "moscovia",
+	"einbroch", "einbech", "hugel", "rachel", "veins", "amatsu", "gonryun", "louyang", "ayothaya", "umbala", "jawaii", "xmas", "moscovia",
 	"brasilis", "dewata", "malangdo", "malaya", "eclage", "mid_camp", "splendide", "manuk", "dicastes01", "mora", "lasagna", "rockridge", "harboro1" };
 /// Pedaços de nome que indicam dungeon (o rAthena não marca).
 const char* const DUNGEON[] = { "dun", "maze", "tower", "sewb", "pryd", "sphinx", "prison", "abyss", "anthell", "gl_", "_cas", "thor_v", "odin_tem", "kh_",
