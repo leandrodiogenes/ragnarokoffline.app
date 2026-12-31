@@ -299,7 +299,7 @@ T.testa3 = async () => {
 	for (const p of [100, 140, 200, 70]) {
 		WidgetSize.set('StatusIcons', p);
 		for (const m of [[15, 17], [15, 300], [60, 17]]) { dock.update({ mode: 'full', corner: 'bottom-right', anchorX: m[0], anchorY: m[1] }); confere(`${p}% margem ${m}`); }
-		dock.update({ mode: 'open', anchorX: 15, anchorY: 17, columns: 2, rows: 2 }); ck('sempre aberta: quatro na tela', hud().length === 4, hud().length); confere(`${p}% sempre aberta`);
+		dock.update({ mode: 'open', anchorX: 15, anchorY: 17, columns: 2, rows: 2 }); ck('sempre aberta: os quatro e o Menu na tela', hud().length === 5, hud().length); confere(`${p}% sempre aberta`);
 		dock.update({ mode: 'full', corner: 'bottom-left' }); confere(`${p}% outro canto`);
 		ck(`${p}% outro canto: a altura toda`, StatusIcons.floor === 0, StatusIcons.floor);
 	}

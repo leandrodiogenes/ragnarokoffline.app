@@ -16,6 +16,7 @@ def apply(root, rb):
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / 'patches/HudButtonDock.js', dst / 'HudButtonDock.js')
     shutil.copyfile(root / 'patches/HudRadial.js', dst / 'HudRadial.js')   # radial inteiro e edição (épico 42)
+    shutil.copyfile(root / 'patches/HudLista.js', dst / 'HudLista.js')   # a conta e os formatos da Sempre aberta (#1784)
 
     map_path = rb / 'src/Engine/MapEngine.js'
     _insert(map_path,

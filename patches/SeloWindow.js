@@ -27,7 +27,7 @@ const MAX = { refine: 20000000 };
 const win = new GUIComponent('SeloWindow', css);
 win.render = () => html;
 const icon = new GUIComponent('SeloWindowIcon', ':host{--ui-mod:#8fb7d8;right:403px;top:17px;width:48px;height:48px}button{width:43px;height:43px;cursor:pointer;font:bold 24px Georgia,serif}');
-icon.render = () => '<button class="ui-hudbtn" title="Selo de Indestrutibilidade">⛨</button>';
+icon.render = () => '<button class="ui-hudbtn" title="Selo de Indestrutibilidade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3 5 5.500V12c0 4.500 3 7.500 7 9 4-1.500 7-4.500 7-9V5.500z"/><path style="stroke:var(--ui-gold)" d="M12 8v8M8.500 11.500h7"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

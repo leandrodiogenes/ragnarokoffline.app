@@ -22,7 +22,7 @@ const tierNames = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
 const window = new GUIComponent('AffixWorkshop', css);
 window.render = () => html;
 const icon = new GUIComponent('AffixWorkshopIcon', ':host{--ui-mod:#b89149;right:299px;top:17px;width:48px;height:48px}button{width:43px;height:43px;cursor:pointer;font:bold 24px Georgia,serif}');
-icon.render = () => '<button class="ui-hudbtn" title="Oficina de Afixos">✦</button>';
+icon.render = () => '<button class="ui-hudbtn" title="Oficina de Afixos"><svg viewBox="0 0 24 24" style="fill:var(--ui-gold)" aria-hidden="true"><path d="M12 2.5c1 6 3.500 8.500 9.500 9.500-6 1-8.500 3.500-9.500 9.500-1-6-3.500-8.500-9.500-9.500 6-1 8.500-3.500 9.500-9.500z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const position = Preferences.get('AffixWorkshop', { x: 190, y: 110 }, 1.0);

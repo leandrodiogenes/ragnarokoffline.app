@@ -866,9 +866,9 @@ export const sellIcon = makeHudIcon({
 	right: 455,
 	title: 'Auto Sell',
 	svg: '<svg viewBox="0 0 32 32" aria-hidden="true">'
-		+ '<circle cx="13" cy="17" r="9" fill="none" stroke="#f2c96b" stroke-width="2.4"/>'
-		+ '<path d="M13 12.5v9M10.5 14.5c0-1.2 1.1-2 2.5-2s2.5.8 2.5 2-1.1 1.8-2.5 2.2-2.5 1-2.5 2.3 1.1 2 2.5 2 2.5-.8 2.5-2" fill="none" stroke="#ffe7a8" stroke-width="1.6" stroke-linecap="round"/>'
-		+ '<path d="M21 9l6-6M22 3h5v5" fill="none" stroke="#ffe7a8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+		+ '<circle cx="13" cy="17" r="9" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4"/>'
+		+ '<path d="M13 12.5v9M10.5 14.5c0-1.2 1.1-2 2.5-2s2.5.8 2.5 2-1.1 1.8-2.5 2.2-2.5 1-2.5 2.3 1.1 2 2.5 2 2.5-.8 2.5-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
+		+ '<path d="M21 9l6-6M22 3h5v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
 		+ '</svg>',
 	onClick: () => AutoSellWindow.toggle()
 });

@@ -153,9 +153,9 @@ export const storeIcon = makeHudIcon({
 	right: 403,
 	title: 'Auto Store',
 	svg: '<svg viewBox="0 0 32 32" aria-hidden="true">'
-		+ '<path d="M5 15h22v11H5zM5 15l2.5-5h17l2.5 5" fill="none" stroke="#f2c96b" stroke-width="2.2" stroke-linejoin="round"/>'
-		+ '<path d="M14 19h4v3h-4z" fill="#ffe7a8"/>'
-		+ '<path d="M16 2v8M12.5 6.5L16 10l3.5-3.5" fill="none" stroke="#ffe7a8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+		+ '<path d="M5 15h22v11H5zM5 15l2.5-5h17l2.5 5" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.2" stroke-linejoin="round"/>'
+		+ '<path d="M14 19h4v3h-4z" fill="currentColor"/>'
+		+ '<path d="M16 2v8M12.5 6.5L16 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
 		+ '</svg>',
 	onClick: () => AutoStoreWindow.toggle()
 });

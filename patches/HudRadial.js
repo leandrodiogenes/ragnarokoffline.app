@@ -5,10 +5,14 @@
  * Este arquivo tem a geometria das vagas fixas e a camada sobre o jogo: o fundo e o centro do radial inteiro, o lápis e o
  * modo de edição inteiro (vagas, cópias dos atalhos, a lista Disponíveis, Salvar/Cancelar). Quem posiciona os botões de
  * verdade no uso é o HudButtonDock; na edição eles somem e esta camada desenha cópias.
+ *
+ * A lista "Sempre aberta" (#1784) usa o mesmo modo de edição, com o tipo 'lista': as vagas são os lugares dela (HudLista.js), quantas forem
+ * precisas, e cada uma pode ser fixa. Lá o clique num botão fixa ou solta, e o clique em Disponíveis já põe na primeira vaga.
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { LOSANGO, LOSANGO_CSS, curta } from 'UI/Components/HudButtonDock/HudLista.js';
 
 // ---------- vagas fixas ----------
 export const RINGS = {
@@ -55,6 +59,7 @@ export function slotXY(kind, i, o, L) {
 export const isOff = (kind, p) => kind === 'quarter' && (p.x < HALF + 4 || p.x > W() - HALF - 4 || p.y < HALF + 4 || p.y > H() - HALF - LABEL);
 
 // ---------- camada ----------
+const ALFINETE = '<span class="alf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg></span>';
 const PEN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;pointer-events:none}
 #HudRadial{position:absolute;inset:0;pointer-events:none;user-select:none;-webkit-user-select:none;font:var(--ui-fs)/1.3 var(--ui-font);color:var(--ui-tx)}
@@ -139,16 +144,40 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .tray .drophint{position:absolute;inset:0;display:grid;place-items:center;font:600 var(--ui-fs) var(--ui-font);color:var(--ui-ac);background:color-mix(in srgb,var(--ui-menu-bg) 82%,transparent);opacity:0;pointer-events:none;transition:opacity .15s}
 .dragging-slot .tray .drophint{opacity:1}
 .tray .ft{display:flex;align-items:center;gap:6px;padding:10px 12px 12px 14px}
-.tray .ft .grow{flex:1}`;
+.tray .ft .grow{flex:1}
+.it .art svg[data-c]{width:21px;height:21px}.tb .art svg[data-c]{width:20px;height:20px}
+${LOSANGO_CSS}
+.it .ui-hudkey{font-size:9.5px!important}
+/* a lista: a cópia e a vaga têm a medida do botão de verdade na tela; .mi é o botão no tamanho natural, com zoom. Nada cresce nem escorrega ao entrar */
+.li{width:var(--lw)!important;height:var(--lh)!important;border-radius:0!important;border:0!important;background:none!important;box-shadow:none!important;pointer-events:none!important;transition:opacity .12s!important}
+.li.it{transform:translate(var(--tx),var(--ty))}.li.solto{transition:transform .16s ease-out,opacity .12s!important}
+.li.it.drag{transform:translate(var(--dx),var(--dy));z-index:70;opacity:.92}.li.it.swap{transform:translate(var(--tx),var(--ty));opacity:.45}
+.li .mi{position:absolute;left:0;top:0;zoom:var(--lk);width:var(--mw);height:var(--mh);display:grid;place-items:center;box-sizing:border-box;color:var(--ui-tx)}
+.li:not(.los) .mi{border:1px solid var(--ui-mod,var(--ui-line-2));background:var(--ui-title-bg);box-shadow:var(--ui-shadow-sm)}
+.li.show .fd,.li.show:not(.los) .mi{pointer-events:auto;cursor:grab}
+.li .art,.li .art svg,.li .art img,.li .art svg[data-c]{width:var(--lic);height:var(--lic)}.li .ui-hudglyph{font-size:calc(var(--lic)*.9);line-height:var(--lic)}.li .art{position:relative;z-index:1}
+.li .nm{position:static;width:100%;padding:0 2px;transform:none;background:none;border-radius:0;box-sizing:border-box}.li:is(.los,[data-forma="icone"]) .nm{display:none}
+.li:not(.los):not([data-forma="icone"]) .mi{align-content:center;gap:3px}
+.li .ui-hudkey{display:none!important}.li .new{left:0;top:0}
+.li .rm{z-index:3;right:-3px;top:-3px;width:18px;height:18px;font-size:15px;line-height:17px;pointer-events:auto}.li.los .rm{right:auto;top:auto;left:50%;bottom:-1px;margin-left:-9px}
+.li.canto .rm,.li.canto .alf{display:none!important}.li.canto .mi,.li.canto .fd{cursor:pointer!important}
+.li .alf{display:none;position:absolute;left:3px;top:3px;z-index:3;width:13px;height:13px;color:var(--ui-title-tx);pointer-events:none}.li .alf svg{width:13px;height:13px;display:block}.li.los .alf{left:50%;margin-left:-6.5px;top:2px}
+.li.fixo .alf{display:block}.li.fixo .fd,.li.canto .fd{stroke:var(--ui-gold);stroke-width:3}.li.fixo .fd{fill:color-mix(in srgb,var(--ui-gold) 34%,var(--ui-bg))}.li.fixo:not(.los) .mi{outline:2px solid var(--ui-gold);outline-offset:-1px;background:color-mix(in srgb,var(--ui-gold) 30%,var(--ui-bg))}
+.li.it.sel .fd,.li.it.swap .fd{stroke:var(--ui-ac)}
+.slot.li{transform:translate(var(--tx),var(--ty))!important}.slot.li .mi{border:0!important;background:none!important;box-shadow:none!important}.slot.li:not(.los) .mi{border:2px dashed var(--ui-line-2)!important;background:color-mix(in srgb,var(--ui-bg) 45%,transparent)!important}
+.slot.li .fd{fill:color-mix(in srgb,var(--ui-bg) 45%,transparent);stroke-dasharray:.035 .025}.slot.li :is(.fi,.sb){display:none}.slot.li .mais{opacity:.9;color:var(--ui-gold);font:400 20px/1 var(--ui-font);z-index:1}
+.slot.li:not(.empty){opacity:0}.slot.li.target{opacity:1;z-index:19!important}.slot.li.target .fd{stroke:var(--ui-ok);stroke-width:4;stroke-dasharray:none}.slot.li.target:not(.los) .mi{border:3px solid var(--ui-ok)!important}
+.picking .slot.li.show.empty{animation:none}`;
 
 /**
  * Cria a camada. api (fornecido pelo HudButtonDock):
  *   items()            [{ id, short, full, key, mod, art }] de todos os atalhos, na ordem da configuração
+ *   lista(ids?, fixos?) a Sempre aberta em edição (ver no HudButtonDock); listaPadrao() a de fábrica; salvaLista(vagas, antes) grava
  *   slots(kind)        vagas salvas (cópia); defaults(kind) vagas do "Restaurar padrão"
  *   fresh()            ids novos que esperam em Disponíveis
  *   save(kind, arr)    grava as vagas (e zera os novos)
- *   modules()          ids dos módulos à mostra, na ordem do jogador (botão Completar)
- *   trayAt(at?)        lê ou guarda onde a lista Disponíveis ficou: { x, y } em px
+ *   modules(kind)      ids dos módulos à mostra, na ordem do jogador (botão Completar)
+ *   trayAt(kind, at?)  lê ou guarda onde a lista Disponíveis ficou: { x, y } em px
  *   launcherBox()      { cx, cy, sx, sy, left, top } do botão Atalhos (origem do ¼)
  *   onEdit(on, saved)  a edição começou/terminou: o dock esconde/mostra os botões de verdade
  *   toast(texto)       aviso no topo (NotifyCenter)
@@ -173,7 +202,8 @@ export function createLayer(api) {
 	const S = { use: null, edit: null, hoverId: null, termo: '', cat: '' };
 	let $root = null, items = [], byId = new Map();
 	const tiles = new Map();
-	const slotEls = { full: [], quarter: [] };
+	const slotEls = { full: [], quarter: [], lista: [] };
+	let cantoEl = null;   // a cópia do Menu na edição da lista
 	const q = sel => $root.querySelector(sel);
 
 	function mount() {
@@ -210,11 +240,18 @@ export function createLayer(api) {
 		});
 		q('.b-save').addEventListener('click', () => save());
 		q('.b-cancel').addEventListener('click', () => cancel());
-		q('.b-reset').addEventListener('click', () => { if (!S.edit) return; S.edit.draft = api.defaults(S.edit.kind); S.edit.sel = null; render(); });
+		q('.b-reset').addEventListener('click', () => {
+			const e = S.edit;
+			if (!e) return;
+			if (ehLista()) { const p = api.listaPadrao(), g = api.lista(p.ids, p.fixos); e.draft = g.ids; e.fixo = g.fixo; e.antes = p.fixos.length; folga(); } else e.draft = api.defaults(e.kind);
+			e.sel = null;
+			render();
+		});
 		q('.b-fill').addEventListener('click', () => {
 			const e = S.edit;
 			if (!e) return;
-			const o = origin(), tem = new Set(e.draft), faltam = api.modules().filter(id => has(id) && !tem.has(id));
+			const o = origin(), tem = new Set(e.draft), faltam = api.modules(e.kind).filter(id => has(id) && !tem.has(id) && id !== e.g?.canto);
+			if (ehLista()) { for (const id of faltam) poe(id); render(); return; }
 			GEO[e.kind].forEach((g, i) => { if (faltam.length && !(e.draft[i] && has(e.draft[i])) && !isOff(e.kind, slotXY(e.kind, i, o, e.L))) e.draft[i] = faltam.shift(); });
 			e.sel = null;
 			render();
@@ -238,6 +275,7 @@ export function createLayer(api) {
 		S.use = null;
 		tiles.forEach(el => el.remove());
 		tiles.clear();
+		limpaLista();
 		if (was) api.onEdit(false, false);
 		api.removed?.();
 	};
@@ -246,6 +284,60 @@ export function createLayer(api) {
 	// ---------- geometria da edição ----------
 	const cur = () => (S.edit ? S.edit.draft : null);
 	const has = id => byId.has(id);
+	const ehLista = () => S.edit?.kind === 'lista';
+	/** Centro da vaga i na tela, em qualquer tipo; e metade da medida do botão. */
+	const ponto = i => (ehLista() ? S.edit.g.centro(i) : slotXY(S.edit.kind, i, origin(), S.edit.L));
+	const meia = () => (ehLista() ? [S.edit.g.w * S.edit.g.k / 2, S.edit.g.h * S.edit.g.k / 2] : [HALF, HALF]);
+	const livres = () => S.edit.draft.filter(id => !(id && has(id))).length;
+	/** Na lista há sempre vaga para pôr mais: a fileira de fora se completa e, se faltar, nasce outra depois dela. Nada do que já existe se move. */
+	function folga() {
+		const e = S.edit;
+		while (livres() < 3 || (e.draft.length + e.g.base) % e.g.p) { e.draft.push(null); e.fixo.push(false); }
+	}
+	/** Põe na primeira vaga livre da lista. */
+	function poe(id) {
+		const e = S.edit, i = e.draft.findIndex(x => !(x && has(x)));
+		if (e.draft.includes(id)) return;
+		e.draft[i] = id;
+		folga();
+	}
+	function limpaLista() { for (const el of slotEls.lista) el.remove(); slotEls.lista.length = 0; cantoEl?.remove(); cantoEl = null; }
+	/** A medida e o formato do botão de verdade, na cópia ou na vaga. */
+	function veste(el) {
+		const g = S.edit.g;
+		el.classList.add('li');
+		el.classList.toggle('los', g.los);
+		el.dataset.forma = g.forma;
+		for (const [n, v] of [['--lw', `${g.w * g.k}px`], ['--lh', `${g.h * g.k}px`], ['--mw', `${g.w}px`], ['--mh', `${g.h}px`], ['--lk', g.k], ['--lic', `${g.ic}px`]]) el.style.setProperty(n, v);
+	}
+	/** Pinta as vagas e a cópia do Menu. */
+	function pintaLista() {
+		const e = S.edit, g = e.g, [hw, hh] = meia(), em = (el, p) => { el.style.setProperty('--tx', `${p.x - hw}px`); el.style.setProperty('--ty', `${p.y - hh}px`); };
+		e.draft.forEach((id, i) => {
+			let el = slotEls.lista[i];
+			if (!el) {
+				el = document.createElement('div');
+				el.className = 'slot';
+				el.innerHTML = `<div class="mi">${g.los ? LOSANGO : ''}<b class="mais">+</b></div>`;
+				veste(el);
+				$root.insertBefore(el, q('.hubtxt'));
+				slotEls.lista.push(el);
+			}
+			em(el, ponto(i));
+			el.classList.toggle('empty', !(id && has(id)));
+			el.classList.add('show');
+		});
+		if (!g.menu || cantoEl) return;
+		cantoEl = document.createElement('button');
+		cantoEl.className = 'it canto show';
+		cantoEl.title = 'Salvar a lista';
+		cantoEl.innerHTML = `<div class="mi">${g.los ? LOSANGO : ''}<span class="art">${g.seta}</span><span class="nm">Menu</span></div>`;
+		veste(cantoEl);
+		cantoEl.style.zIndex = 8;
+		em(cantoEl, g.menu);
+		cantoEl.addEventListener('click', () => (dirty() ? save() : cancel()));
+		$root.insertBefore(cantoEl, q('.hubtxt'));
+	}
 	const trayH = () => Math.min(TRAY_H, H() - 24);
 	function origin() {
 		const e = S.edit;
@@ -254,7 +346,7 @@ export function createLayer(api) {
 	}
 	/** Onde a lista fica: onde o jogador a deixou; senão ao lado do radial, do lado com mais espaço (o radial anda se precisar), e no ¼ no canto oposto. */
 	function trayRect() {
-		const t = defaultTray(), at = api.trayAt();
+		const t = defaultTray(), at = api.trayAt(S.edit.kind);
 		return at ? { ...t, x: clamp(at.x, 0, W() - TRAY_W), y: clamp(at.y, 0, H() - t.h) } : t;
 	}
 	function defaultTray() {
@@ -279,7 +371,7 @@ export function createLayer(api) {
 	function lista(topo = false) {
 		const e = S.edit;
 		if (!e) return;
-		const rol = q('.rol'), usados = new Set(e.draft.filter(Boolean)), fresh = api.fresh();
+		const rol = q('.rol'), usados = new Set([...e.draft.filter(Boolean), e.g?.canto]), fresh = api.fresh();
 		const fora = items.filter(d => !usados.has(d.id));
 		const ver = fora.filter(d => (!S.cat || d.cat === S.cat) && (!S.termo || limpo(d.full).includes(S.termo)))
 			.sort((a, b) => fresh.includes(b.id) - fresh.includes(a.id));
@@ -301,7 +393,7 @@ export function createLayer(api) {
 		}));
 		rol.scrollTop = y;
 		q('.tcount').textContent = fora.length;
-		q('.empty').textContent = fora.length ? 'Nada com esse nome nesta categoria.' : 'Todos os botões já estão no radial.';
+		q('.empty').textContent = fora.length ? 'Nada com esse nome nesta categoria.' : `Todos os botões já estão ${ehLista() ? 'na lista' : 'no radial'}.`;
 		q('.empty').classList.toggle('show', !ver.length);
 		for (const c of $root.querySelectorAll('.cats button')) c.classList.toggle('on', c.dataset.cat === S.cat);
 	}
@@ -322,8 +414,9 @@ export function createLayer(api) {
 					el.classList.add('show', 'drag');
 					b.classList.add('puxado');
 				}
-				el.style.setProperty('--dx', `${ev.clientX - HALF}px`);
-				el.style.setProperty('--dy', `${ev.clientY - HALF}px`);
+				const [hw, hh] = meia();
+				el.style.setProperty('--dx', `${ev.clientX - hw}px`);
+				el.style.setProperty('--dy', `${ev.clientY - hh}px`);
 				target = findTarget(ev.clientX, ev.clientY);
 				highlight(target?.tray ? null : target, d.id);
 			};
@@ -333,7 +426,7 @@ export function createLayer(api) {
 				window.removeEventListener('pointercancel', cancelado, true);
 				if (!S.edit) return;
 				highlight(null);
-				if (!el) { if (ok) tap({ id: d.id, from: { tray: true } }); return; }
+				if (!el) { if (ok && ehLista()) { poe(d.id); render(); } else if (ok) tap({ id: d.id, from: { tray: true } }); return; }
 				el.style.setProperty('--tx', el.style.getPropertyValue('--dx'));
 				el.style.setProperty('--ty', el.style.getPropertyValue('--dy'));
 				el.classList.remove('drag');
@@ -365,7 +458,7 @@ export function createLayer(api) {
 			const fim = () => {
 				for (const [t, fn] of [['pointermove', move], ['pointerup', fim], ['pointercancel', fim]]) hd.removeEventListener(t, fn);
 				tray.classList.remove('puxa');
-				if (at) api.trayAt(at);
+				if (at && S.edit) api.trayAt(S.edit.kind, at);
 			};
 			for (const [t, fn] of [['pointermove', move], ['pointerup', fim], ['pointercancel', fim]]) hd.addEventListener(t, fn);
 		});
@@ -376,7 +469,7 @@ export function createLayer(api) {
 		let el = tiles.get(d.id);
 		if (el) return el;
 		el = document.createElement('button');
-		el.className = 'ui-hudbtn it';
+		el.className = ehLista() ? 'it' : 'ui-hudbtn it';
 		el.dataset.id = d.id;
 		if (d.mod) el.style.setProperty('--ui-mod', d.mod);
 		el.title = d.full + (d.key ? ` [${d.key}]` : '');
@@ -391,10 +484,19 @@ export function createLayer(api) {
 		nw.textContent = 'Novo';
 		const rm = document.createElement('span');
 		rm.className = 'rm';
-		rm.title = 'Tirar do radial';
+		rm.title = ehLista() ? 'Tirar da lista' : 'Tirar do radial';
 		rm.textContent = '−';
-		if (d.key) { const k = document.createElement('b'); k.className = 'ui-hudkey'; k.textContent = d.key; el.append(k); }
-		el.append(nw, art, nm, rm);
+		if (ehLista()) {
+			const mi = document.createElement('div');
+			mi.className = 'mi';
+			mi.innerHTML = `${S.edit.g.los ? LOSANGO : ''}${ALFINETE}`;
+			mi.append(nw, art, nm, rm);
+			el.append(mi);
+			veste(el);
+		} else {
+			if (d.key) { const k = document.createElement('b'); k.className = 'ui-hudkey'; k.textContent = d.key; k.dataset.c = curta(d.key); el.append(k); }
+			el.append(nw, art, nm, rm);
+		}
 		$root.insertBefore(el, q('.hubtxt'));
 		wireTile(el, rm);
 		tiles.set(d.id, el);
@@ -420,7 +522,7 @@ export function createLayer(api) {
 			fr = kind === 'full' ? u.R + HALF + LABEL + 12 : u.R + 72;
 		}
 		// fundo: no uso só o inteiro (o ¼ usa o leque do botão Atalhos); na edição os dois
-		const showFan = !!e || (u && kind === 'full');
+		const showFan = (!!e && !ehLista()) || (u && kind === 'full');
 		// abriu agora ou em outro ponto: fundo e lápis aparecem já no lugar (deslizar do ponto antigo até o cursor dá tontura);
 		// só crescem no mesmo centro (uso → edição)
 		const jump = !o || !S.lastO || Math.hypot(o.x - S.lastO.x, o.y - S.lastO.y) > 1;
@@ -456,6 +558,7 @@ export function createLayer(api) {
 				el.classList.toggle('empty', !(e.draft[i] && has(e.draft[i])));
 			});
 		}
+		if (ehLista()) pintaLista(); else if (slotEls.lista.length || cantoEl) limpaLista();
 		// cópias: na vaga, na bandeja ou recolhidas no centro
 		const fresh = api.fresh();
 		if (e) {
@@ -468,14 +571,15 @@ export function createLayer(api) {
 					continue;
 				}
 				const el = tileEl(d);
-				el.style.setProperty('--fx', `${o.x - HALF}px`);
-				el.style.setProperty('--fy', `${o.y - HALF}px`);
-				const i = placed.get(d.id), p = slotXY(kind, i, o, e.L), g = GEO[kind][i], ve = !isOff(kind, p);
+				const i = placed.get(d.id), p = ponto(i), li = ehLista(), g = li ? { ring: 0, j: 0 } : GEO[kind][i], ve = !isOff(kind, p), [hw, hh] = meia();
+				el.style.setProperty('--fx', `${(li ? p : o).x - hw}px`);
+				el.style.setProperty('--fy', `${(li ? p : o).y - hh}px`);
+				if (li) { el.classList.toggle('fixo', e.g.recolhe && e.fixo[i]); el.style.zIndex = String(Math.max(6, Math.min(18, 8 + e.g.altura(i)))); }
 				el.classList.add('inslot');
 				el.dataset.slot = i;
 				if (ve) {
-					el.style.setProperty('--tx', `${p.x - HALF}px`);
-					el.style.setProperty('--ty', `${p.y - HALF}px`);
+					el.style.setProperty('--tx', `${p.x - hw}px`);
+					el.style.setProperty('--ty', `${p.y - hh}px`);
 					el.style.setProperty('--d', `${g.ring * 55 + g.j * (kind === 'full' ? 10 : 14)}ms`);
 				}
 				el.classList.toggle('show', ve);
@@ -488,8 +592,13 @@ export function createLayer(api) {
 			tray.style.setProperty('--y', `${tr.y}px`);
 			tray.style.setProperty('--slide', tr.side === 'right' ? '40px' : '-40px');
 			tray.style.height = `${tr.h}px`;
-			const n = NSLOTS[kind];
-			q('.cnt').innerHTML = `<b>${placed.size}</b> de ${n} vagas`;
+			const n = NSLOTS[kind], li = ehLista();
+			q('.cnt').innerHTML = li ? `<b>${placed.size}</b> na lista` : `<b>${placed.size}</b> de ${n} vagas`;
+			q('.hd p').innerHTML = !li ? 'Arraste para uma vaga, ou toque no botão e depois na vaga.'
+				: `Arraste para a lista, ou clique para pôr na primeira vaga. Na lista: ${e.g.recolhe ? '<b>clique</b> fixa ou solta, ' : ''}<b>−</b> tira, <b>arrastar</b> troca de lugar.`;
+			q('.drophint').textContent = `Solte aqui para tirar ${li ? 'da lista' : 'do radial'}`;
+			q('.b-reset').title = li ? 'Volta à lista de fábrica: todos os módulos e os fixos de sempre' : 'Volta as vagas ao padrão (na ordem de Esc → Atalhos da HUD)';
+			q('.b-fill').title = `Põe nas vagas vazias os módulos que ainda não estão ${li ? 'na lista' : 'no radial'}`;
 			q('.b-save').disabled = !dirty();
 			if (!e.armed) { q('.b-cancel').textContent = 'Cancelar'; q('.b-cancel').classList.remove('armed'); }
 		} else {
@@ -529,16 +638,17 @@ export function createLayer(api) {
 	}
 
 	// ---------- edição ----------
-	const dirty = () => !!S.edit && S.edit.draft.some((v, i) => (v || null) !== (S.edit.saved[i] || null));
+	const dirty = () => !!S.edit && (S.edit.draft.some((v, i) => (v || null) !== (S.edit.saved[i] || null)) || (ehLista() && S.edit.draft.some((v, i) => v && !!S.edit.fixo[i] !== !!S.edit.eraFixo[i])));
 	function enterEdit(kind, selId, center) {
 		if (S.edit) return;
 		items = api.items();
 		byId = new Map(items.map(d => [d.id, d]));
 		tiles.forEach(el => el.remove());
 		tiles.clear();
-		const saved = api.slots(kind);
+		const g = kind === 'lista' ? api.lista() : null, saved = g ? [...g.ids] : api.slots(kind);
 		const req = kind === 'full' ? (S.use?.kind === 'full' ? S.use.center : center || { x: W() / 2, y: H() / 2 }) : null;
-		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox() };
+		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox(), g, fixo: g ? [...g.fixo] : null, eraFixo: g?.fixo, antes: g ? g.fixo.filter(Boolean).length : 0 };
+		if (g) folga();
 		S.termo = ''; S.cat = '';
 		if (selId) {
 			const i = saved.indexOf(selId);
@@ -571,6 +681,13 @@ export function createLayer(api) {
 	function save() {
 		const e = S.edit;
 		if (!e || !dirty()) return;
+		if (ehLista()) {
+			api.salvaLista(e.draft.map((id, i) => ({ id: id && has(id) ? id : null, fixo: e.fixo[i] })), e.antes);
+			const n = e.draft.filter(id => id && has(id)).length;
+			leaveEdit(true);
+			api.toast(`Lista guardada · ${n} ${n === 1 ? 'atalho' : 'atalhos'}`);
+			return;
+		}
 		api.save(e.kind, e.draft);
 		const n = e.draft.filter(id => id && has(id)).length, kind = e.kind;
 		leaveEdit(true);
@@ -597,6 +714,7 @@ export function createLayer(api) {
 		const d = S.edit.draft;
 		if (!to) return;
 		if (to.tray) { if (from.slot != null) d[from.slot] = null; return; }
+		if (ehLista()) setTimeout(() => { if (ehLista()) { folga(); render(); } }, 0);
 		const i = to.slot;
 		if (from.slot === i) return;
 		const occ = d[i] && has(d[i]) ? d[i] : null;
@@ -606,6 +724,7 @@ export function createLayer(api) {
 	const locOf = el => (el.dataset.slot != null ? { slot: +el.dataset.slot } : { tray: true });
 	function tap(t) {
 		const e = S.edit;
+		if (ehLista()) { if (t.from.slot != null && e.g.recolhe) { e.fixo[t.from.slot] = !e.fixo[t.from.slot]; render(); } return; }
 		if (!e.sel) { e.sel = t; render(); return; }
 		if (e.sel.id === t.id) { e.sel = null; render(); return; }
 		if (e.sel.from.tray && t.from.tray) { e.sel = t; render(); return; }
@@ -626,10 +745,10 @@ export function createLayer(api) {
 	}
 	function findTarget(x, y) {
 		if (inTray(x, y)) return { tray: true };
-		const e = S.edit, o = origin();
-		let best = null, bd = 42;
-		GEO[e.kind].forEach((g, i) => {
-			const p = slotXY(e.kind, i, o, e.L);
+		const e = S.edit;
+		let best = null, bd = ehLista() ? meia()[0] * 1.24 : 42;
+		(ehLista() ? e.draft : GEO[e.kind]).forEach((g, i) => {
+			const p = ponto(i);
 			if (isOff(e.kind, p)) return;
 			const d = Math.hypot(p.x - x, p.y - y);
 			if (d < bd) { bd = d; best = { slot: i }; }
@@ -661,8 +780,9 @@ export function createLayer(api) {
 			const move = ev => {
 				if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
 				const x = ev.clientX, y = ev.clientY;
-				el.style.setProperty('--dx', `${x - HALF}px`);
-				el.style.setProperty('--dy', `${y - HALF}px`);
+				const [hw, hh] = meia();
+				el.style.setProperty('--dx', `${x - hw}px`);
+				el.style.setProperty('--dy', `${y - hh}px`);
 				if (!dragging) {
 					dragging = true;
 					S.edit.sel = null;
@@ -687,6 +807,7 @@ export function createLayer(api) {
 				el.style.setProperty('--ty', el.style.getPropertyValue('--dy'));
 				el.classList.remove('drag');
 				void el.offsetWidth;
+				if (ehLista()) { el.classList.add('solto'); setTimeout(() => el.classList.remove('solto'), 220); }
 				if (ok) applyMove(id, from, target);
 				render();
 			};

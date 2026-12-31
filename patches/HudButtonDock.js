@@ -10,6 +10,7 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import DragSort from 'UI/Components/UiTheme/DragSort.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, ocupa, resultado, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
 import { RINGS, NSLOTS, HALF, usedRing, placeFull, slotXY, isOff, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -25,16 +26,18 @@ const SHORT = {
 	ObservatorioIcon: 'Observatório', ReciclagemIcon: 'Reciclagem', CartasIcon: 'Cartas', ForjaIcon: 'Forja',
 	BestiarioIcon: 'Bestiário', LegadoIcon: 'Legado', ArsenalIcon: 'Arsenal', CompendioIcon: 'Compêndio',
 	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', ViagemIcon: 'Viagem', TreinoIcon: 'Treino',
-	AlquimiaIcon: 'Alquimia', CozinhaIcon: 'Cozinha', ArmarioIcon: 'Armário', TudoIcon: 'Tudo', DungeonIcon: 'Dungeons', AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu', GuiaClasseIcon: 'Classe',
+	AlquimiaIcon: 'Alquimia', CozinhaIcon: 'Cozinha', ArmarioIcon: 'Armário', TudoIcon: 'Tudo', DungeonIcon: 'Dungeons', AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu Esc', GuiaClasseIcon: 'Classe',
 };
 // Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).
 // --hud-k: tamanho escolhido na Sempre aberta (#1783). O zoom é no conteúdo, e o host tem a medida final: letra nítida e sem brigar com o UIScale.
 // Fica na raiz do componente, a única parte que todo ícone tem: só alguns embrulham o botão num #NomeIcon, os outros são o botão direto.
-const TILE_CSS = `:host{width:calc(${TILE_W}px*var(--hud-k,1))!important;height:calc(${TILE_H}px*var(--hud-k,1))!important}
-.ui-component-root{zoom:var(--hud-k,1)}
-[id$="Icon"]{position:relative!important;width:${TILE_W}px!important;height:${TILE_H}px!important}
-button.ui-hudbtn{width:${TILE_W}px!important;height:${TILE_H}px!important;padding:17px 3px 5px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:4px!important;border-radius:min(9px, var(--ui-r-max, 99px))!important}
+// --hud-w/--hud-h: a medida do formato escolhido na Sempre aberta (#1784, HudLista.js); nos outros modos vale a do tile.
+const TILE_CSS = `:host{width:calc(var(--hud-w,${TILE_W}px)*var(--hud-k,1))!important;height:calc(var(--hud-h,${TILE_H}px)*var(--hud-k,1))!important}
+.ui-component-root{zoom:var(--hud-k,1);position:relative}
+[id$="Icon"]{position:relative!important;width:var(--hud-w,${TILE_W}px)!important;height:var(--hud-h,${TILE_H}px)!important}
+button.ui-hudbtn{width:var(--hud-w,${TILE_W}px)!important;height:var(--hud-h,${TILE_H}px)!important;padding:17px 3px 5px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:4px!important;border-radius:min(9px, var(--ui-r-max, 99px))!important}
 button.ui-hudbtn>svg,button.ui-hudbtn>img{width:26px!important;height:26px!important;flex:none;object-fit:contain}
+button.ui-hudbtn>svg[data-c]{width:21px!important;height:21px!important;margin:2.5px 0}
 .ui-hudglyph{height:26px;font-size:22px;line-height:26px;color:var(--ui-gold);flex:none}
 .ui-hudname{display:block;width:100%;text-align:center;font:600 10.5px/1.15 var(--ui-font);color:var(--ui-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .ui-hudkey{left:3px!important;top:3px!important;font-size:9.5px!important;box-shadow:none!important}
@@ -53,10 +56,12 @@ button.ui-hudbtn>svg,button.ui-hudbtn>img{width:26px!important;height:26px!impor
 :host([data-hud-hot]) button.ui-hudbtn{transform:scale(1.16);border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow),0 0 0 4px var(--ui-ac-soft)!important}
 :host([data-hud-press]) button.ui-hudbtn{border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow-sm),0 0 0 9px var(--ui-ac-soft)!important;transition:box-shadow .6s linear,border-color .15s}
 :host([data-hud-saved]) button.ui-hudbtn{animation:hud-saved .6s ease-out var(--hud-d,0ms) both}
-@keyframes hud-saved{0%{box-shadow:var(--ui-shadow-sm),0 0 0 0 var(--ui-ok)}100%{box-shadow:var(--ui-shadow-sm),0 0 0 14px transparent}}`;
+@keyframes hud-saved{0%{box-shadow:var(--ui-shadow-sm),0 0 0 0 var(--ui-ok)}100%{box-shadow:var(--ui-shadow-sm),0 0 0 14px transparent}}
+${FORMA_CSS}
+${ONDA_CSS}`;
 
 /** Põe o ícone no formato tile (uma vez por montagem da janela do ícone): estilo, nome curto e caractere embrulhado. */
-function tile(entry) {
+function tile(entry, curto) {
 	const root = entry.icon.getRoot?.();
 	const button = root?.querySelector?.('button.ui-hudbtn');
 	if (!button) return;
@@ -79,9 +84,12 @@ function tile(entry) {
 		name.className = 'ui-hudname';
 		button.append(name);
 	}
-	const short = SHORT[entry.id] || entry.short || entry.label;
+	const short = curto || SHORT[entry.id] || entry.short || entry.label;
 	if (name.textContent !== short) name.textContent = short;
 	name.classList.toggle('long', name.textContent.length > 10);
+	// o losango e o nome que aparece com o mouse em cima (só nos formatos sem nome); ficam fora do <button>, que é recortado na forma
+	if (!button.parentElement.querySelector(':scope > .lq')) button.parentElement.insertAdjacentHTML('beforeend', `${LOSANGO}<span class="ui-hudtag"><b></b><em></em></span>`);
+	centra(button.querySelector(':scope > svg'));
 	// o botão Atalhos não é atalho da lista: o clique nele abre/fecha (toggleList), não pode também fechar
 	if (entry.icon !== launcher && !button.dataset.hudPick) {
 		button.dataset.hudPick = '1';
@@ -89,6 +97,7 @@ function tile(entry) {
 		button.addEventListener('click', () => {
 			if (full) setTimeout(() => closeFull(), 0);
 			else if (mode() !== 'open' && expanded && !prefs.pinOpen) setTimeout(() => collapse(), 0);
+			else if (mode() === 'open' && cfg().sozinha && !ehFixo(entry.id)) setTimeout(() => abreLista(false), 0);
 		});
 		wireRound(entry);
 		// soma dos selos no botão Atalhos (o próprio botão fica de fora: ele grava a soma, observá-lo seria um laço infinito)
@@ -224,7 +233,77 @@ function ordered(tudo = false, q = qual()) {
 	});
 }
 
+// ---------- a Sempre aberta (#1784): formato, fixos e abrir/recolher. A conta mora no HudLista.js ----------
+// Formato, animação e se está aberta: uma configuração por tela. Os botões, a ordem e os fixos (`prefs.listas.open.fixos`) são da conta, iguais em todas.
+if (!prefs.lista) prefs.lista = { telas: {}, ultima: null };
+const telaDe = () => WindowPlace.currentScreen() || 'geral';
+const cfg = () => limpaLista({ ...LISTA_PADRAO, ...(prefs.lista.telas[telaDe()] || prefs.lista.ultima) });
+function configura(novo) {
+	const c = limpaLista({ ...cfg(), ...novo });
+	prefs.lista.telas[telaDe()] = prefs.lista.ultima = c;
+	prefs.save();
+	layout();
+}
+const FIXOS = ['BotIcon', 'CacadasIcon', 'MercadoIcon', 'WarehouseManagerIcon', 'AtlasIcon', 'ViagemIcon'];
+if (!Array.isArray(prefs.listas.open.fixos)) prefs.listas.open.fixos = [...FIXOS];
+const ehFixo = id => prefs.listas.open.fixos.includes(id);
+/** Onde um botão está na Sempre aberta: 'fora', 'recolhe' ou 'sempre'. */
+const onde = id => (isHidden(id, 'open') ? 'fora' : ehFixo(id) ? 'sempre' : 'recolhe');
+/** Muda isso. Fixo novo entra na ponta longe do Menu: os outros fixos continuam onde estão. */
+function vai(id, para) {
+	const l = prefs.listas.open;
+	l.fixos = l.fixos.filter(x => x !== id);
+	if (para === 'sempre') { if (longe(cfg().lado, prefs.corner.endsWith('right'), prefs.corner.startsWith('bottom')) === 0) l.fixos.unshift(id); else l.fixos.push(id); }
+	if ((para === 'fora') !== isHidden(id, 'open')) setHidden(id, para === 'fora', 'open'); else { prefs.save(); layout(); }
+}
+/** Os botões à mostra na Sempre aberta, nos dois grupos dela. Sem recolher, todos são do segundo. */
+function grupos() {
+	const c = cfg(), vis = visiveis('open').filter(id => id !== doCanto(c)), fixos = c.recolhe ? prefs.listas.open.fixos.filter(id => vis.includes(id)) : [];
+	return { fixos, resto: vis.filter(id => !fixos.includes(id)) };
+}
+function guardaGrupos({ fixos, resto }) {
+	const l = prefs.listas.open;
+	if (cfg().recolhe) l.fixos = [...fixos, ...l.fixos.filter(id => !fixos.includes(id) && !resto.includes(id))];   // fixo que hoje não aparece (de outro personagem) continua fixo
+	ordena('open', [...resto, ...fixos]);
+}
+/** Quem fica no canto: o botão que recolhe, ou o Menu Esc quando a lista não recolhe (se ele estiver na lista). */
+const doCanto = c => (c.recolhe ? 'AtalhosIcon' : isHidden('MenuEscIcon', 'open') ? null : 'MenuEscIcon');
+/** Tudo o que se precisa para desenhar a lista: configuração, formato, quem está em cada lugar e a conta de posição (px na tela, do canto). */
+function conta(ids = null) {
+	const c = cfg(), forma = FORMAS[c.forma], k = tamanho(), active = profile(), corner = prefs.corner, dir = corner.endsWith('right'), baixo = corner.startsWith('bottom'), canto = doCanto(c);
+	ids = (ids || visiveis('open')).filter(id => id !== canto && entries.get(id)?.icon._host);
+	const n = ids.length + (canto ? 1 : 0), linhas = active.flow === 'columns' ? number(active.rows, 2, 1, MAX_GRID) : 0, colunas = linhas ? 0 : number(active.columns, 6, 1, MAX_GRID);
+	const p = Math.max(1, c.lado === 'linha' ? colunas || Math.ceil(n / linhas) : linhas || Math.ceil(n / colunas));
+	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400), y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
+	const em = i => lugar(forma, c.folga, celula(c.lado, p, i)).map((v, e) => v * k + (e ? y : x));
+	const fixos = c.recolhe ? prefs.listas.open.fixos : [];
+	return { c, forma, k, p, canto, dir, baixo, corner, em, n, fixos, ids: ocupa({ lado: c.lado, p, dir, baixo, canto, fixos, ids }), w: forma.w * k, h: forma.h * k };
+}
+/** O retângulo da lista inteira, aberta ou não: { w, h, x, y } a partir do canto. */
+function caixa(g) {
+	let w = 0, h = 0, x = Infinity, y = Infinity;
+	for (let i = 0; i < g.n; i++) { const [a, b] = g.em(i); w = Math.max(w, a + g.w); h = Math.max(h, b + g.h); x = Math.min(x, a); y = Math.min(y, b); }
+	return { x, y, w: w - x, h: h - y };
+}
+let animaAte = 0;   // até quando vale a animação do último clique; fora dele, arrumar a lista não anima nada
+const recolhida = () => mode() === 'open' && cfg().recolhe && !cfg().aberta;
+/** Abre ou recolhe a Sempre aberta, com a animação escolhida. */
+function abreLista(sim) {
+	const c = cfg();
+	if (mode() !== 'open' || !c.recolhe || editing || c.aberta === sim) return;
+	animaAte = performance.now() + c.vel + 80;
+	configura({ aberta: sim });
+}
+/** Fixa quantos cabem na fileira (ou na coluna) do Menu, para incluir ou tirar botões não mudar a largura da lista. */
+function firma() {
+	const g = conta(), chave = g.c.lado === 'linha' ? 'columns' : 'rows';
+	if (profile().flow === (chave === 'columns' ? 'rows' : 'columns') && profile()[chave] === g.p) return;
+	Object.assign(profile(), { [chave]: Math.min(MAX_GRID, g.p), flow: chave === 'columns' ? 'rows' : 'columns' });
+	prefs.save();
+}
+
 function shape(count) {
+	if (mode() === 'open') { const g = conta(), a = Math.ceil(g.n / g.p); return g.c.lado === 'linha' ? { columns: Math.min(g.p, g.n), rows: a } : { rows: Math.min(g.p, g.n), columns: a }; }
 	const active = profile();
 	if (active.flow === 'columns') {
 		const rows = number(active.rows, 2, 1, MAX_GRID);
@@ -321,13 +400,37 @@ function onLayout(fn) { listeners.add(fn); return () => listeners.delete(fn); }
  * inteira. A lista que abre e fecha não conta. null = nada na tela. Para quem precisa desviar (barra de buffs, #1757).
  */
 function area() {
-	const open = mode() === 'open', n = open ? ordered(true).filter(e => e.icon.__active && !isHidden(e.id)).length : 1;
-	if (!n || (!open && !launcher.__active)) return null;
-	const { columns, rows } = open ? shape(n) : { columns: 1, rows: 1 }, { corner } = prefs, active = profile();
-	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400), y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
-	const k = tamanho(), w = ((Math.min(columns, n) - 1) * STEP_X + TILE_W) * k, h = ((Math.min(rows, n) - 1) * STEP_Y + TILE_H) * k;
-	const left = corner.endsWith('left') ? x : innerWidth - x - w, top = corner.startsWith('top') ? y : innerHeight - y - h;
-	return { left, top, right: left + w, bottom: top + h };
+	const { corner } = prefs, active = profile(), left = corner.endsWith('left'), top = corner.startsWith('top');
+	let x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400), y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600), w = TILE_W, h = TILE_H;
+	if (mode() === 'open') {
+		// a lista inteira, mesmo recolhida: senão a barra de buffs andaria a cada clique no Menu
+		const g = conta();
+		if (!g.n || !g.ids.some(id => id && (id === 'AtalhosIcon' ? launcher : entries.get(id)?.icon)?.__active)) return null;
+		({ x, y, w, h } = caixa(g));
+	} else if (!launcher.__active) return null;
+	const l = left ? x : innerWidth - x - w, a = top ? y : innerHeight - y - h;
+	return { left: l, top: a, right: l + w, bottom: a + h };
+}
+
+/** Tira do botão o que é do formato da Sempre aberta. */
+function tiraForma(host) {
+	if (!host.hasAttribute('data-hud-forma')) return;
+	for (const a of ['data-hud-forma', 'data-hud-los', 'data-hud-an', 'data-hud-rec', 'data-hud-fora', 'data-hud-alto']) host.removeAttribute(a);
+	for (const v of ['--hud-k', '--hud-w', '--hud-h', '--hud-ic', '--hud-tc', '--hud-dur', '--hud-esp']) host.style.removeProperty(v);
+}
+/** O fundo opcional atrás da lista aberta. */
+const placa = new GUIComponent('HudFundo', `:host{position:absolute;pointer-events:none;z-index:39!important}
+#HudFundo{position:absolute;inset:0;background:color-mix(in srgb,var(--ui-bg) 55%,transparent);border:1px solid color-mix(in srgb,var(--ui-win-line) 45%,transparent)}`);
+placa.render = () => '<div id="HudFundo"></div>';
+placa.needFocus = false;
+placa.escapeManaged = false;
+UIManager.addComponent(placa);
+function fundo(g) {
+	if (!g) { if (placa.__active) placa.remove(); return; }
+	if (!placa.__active) { try { placa.append(); } catch { return; } }
+	UiTheme.widget(NOME, placa._host, 'app');
+	const b = caixa(g);
+	place(placa._host, g.corner, b.x - GAP, b.y - GAP, b.w + GAP * 2, b.h + GAP * 2);
 }
 
 function layout() {
@@ -345,16 +448,20 @@ function arrange() {
 	const fan = launcher.getRoot?.()?.querySelector?.('.fan');
 	if (fan) fan.hidden = true;
 	// botão no canto (célula 0)
+	const hosts = [...entries.values()].filter(entry => entry.icon._host);
+	if (m !== 'open' || full || editing) for (const { icon } of [...hosts, { icon: launcher }]) if (icon._host) tiraForma(icon._host);
 	if (m === 'open') {
-		if (launcher.__active) launcher.remove();
+		if (launcher.__active && !cfg().recolhe) launcher.remove();
+		else if (launcher._host) launcher._host.style.display = full || editing ? 'none' : '';
 	} else if (launcher._host) {
+		launcher._host.style.display = '';
 		place(launcher._host, corner, x, y, TILE_W, TILE_H);
 		launcher._host.style.setProperty('z-index', LAUNCH_Z, 'important');
 		launcher._host.toggleAttribute('data-open', expanded || !!full?.fromLauncher);
 		tile({ icon: launcher, id: 'AtalhosIcon', label: 'Atalhos' });
+		pintaLauncher(null);
 	}
-	const hosts = [...entries.values()].filter(entry => entry.icon._host);
-	if (m !== 'open' || full || editing) for (const { icon } of hosts) icon._host.style.removeProperty('--hud-k');
+	fundo(null);
 	// edição: a camada desenha cópias; os botões de verdade saem da tela
 	if (editing) {
 		for (const { icon } of hosts) icon._host.style.display = 'none';
@@ -385,23 +492,35 @@ function arrange() {
 	}
 	if (m === 'open') {
 		layer.showUse(null);
-		const list = ordered(true).filter(entry => !isHidden(entry.id));
 		for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) ? 'none' : '';
-		const { columns, rows } = shape(list.length), k = tamanho();
-		const left = corner.endsWith('left'), top = corner.startsWith('top');
-		list.forEach((entry, index) => {
-			const { icon } = entry;
-			if (!icon._host) return;
-			tile(entry);
-			icon._host.removeAttribute('data-hud-round');
-			icon._host.style.setProperty('z-index', HUD_Z);
-			icon._host.style.setProperty('--hud-k', String(k));
-			const col = active.flow === 'columns' ? Math.floor(index / rows) : index % columns;
-			const row = active.flow === 'columns' ? index % rows : Math.floor(index / columns);
-			place(icon._host, corner, x + (left ? col : columns - 1 - col) * STEP_X * k, y + (top ? row : rows - 1 - row) * STEP_Y * k, TILE_W * k, TILE_H * k);
+		const g = conta(), { c } = g, fecha = c.recolhe && !c.aberta, dist = g.ids.map((_, i) => Math.hypot(...g.em(i).map((v, e) => v - g.em(0)[e]))), maior = Math.max(1, ...dist);
+		// a onda sai do Menu ao abrir e volta para ele ao recolher (recolher é mais curto: ninguém espera para ver sumir)
+		const total = c.anim === 'nada' || performance.now() > animaAte ? 0 : c.vel * (fecha ? .7 : 1);
+		const fundas = Math.max(0, ...g.ids.map((_, i) => celula(c.lado, g.p, i)[1]));
+		g.ids.forEach((id, i) => {
+			const entry = id === 'AtalhosIcon' ? { icon: launcher, id, label: 'Menu' } : entries.get(id), host = entry?.icon._host;
+			if (!host) return;
+			tile(entry, id === 'AtalhosIcon' ? 'Menu' : undefined);
+			host.removeAttribute('data-hud-round');
+			host.dataset.hudForma = c.forma;
+			host.toggleAttribute('data-hud-los', !!g.forma.los);
+			host.dataset.hudAn = c.anim;
+			const some = c.recolhe && i > 0 && !g.fixos.includes(id), at = g.em(i), linha = celula(c.lado, g.p, i)[1];
+			const vars = { '--hud-k': g.k, '--hud-w': `${g.forma.w}px`, '--hud-h': `${g.forma.h}px`, '--hud-ic': `${c.ic || g.forma.ic}px`, '--hud-tc': `${c.tc}px`,
+				'--hud-dur': `${total * .55}ms`, '--hud-esp': `${total * .45 * (fecha ? 1 - dist[i] / maior : dist[i] / maior)}ms` };
+			for (const [n, v] of Object.entries(vars)) if (host.style.getPropertyValue(n) !== String(v)) host.style.setProperty(n, String(v));
+			// a fileira de cima na tela fica por cima: a plaquinha da tecla dela passa por cima da vizinha de baixo. Sempre abaixo das janelas (50).
+			host.style.setProperty('z-index', String(Math.max(40, HUD_Z - (g.baixo ? fundas - linha : linha))));
+			place(host, corner, at[0], at[1], g.w, g.h);
+			host.toggleAttribute('data-hud-alto', (g.baixo ? innerHeight - at[1] - g.h : at[1]) < 34);
+			host.toggleAttribute('data-hud-rec', some);
+			host.toggleAttribute('data-hud-fora', some && fecha);
 		});
+		pintaLauncher(c.recolhe ? { fecha, n: fecha ? g.ids.filter((id, i) => i > 0 && !g.fixos.includes(id)).length : 0, baixo: g.baixo } : null);
+		fundo(c.fundo && !fecha ? g : null);
 		paintKeys();
-		return { columns, rows };
+		launcherBadge();
+		return shape(g.n);
 	}
 	// radial ¼ (vagas fixas salvas): só calcula com a lista aberta (a HUD já está montada)
 	if (m === 'radial') {
@@ -518,6 +637,7 @@ function collapse() {
 }
 
 function toggleList() {
+	if (mode() === 'open' && !full) { abreLista(!cfg().aberta); return; }
 	if (full) { closeFull(); return; }
 	if (mode() === 'full') { openFull(launcherCenter(), { fromLauncher: true }); return; }
 	if (expanded) collapse(); else expand();
@@ -562,6 +682,7 @@ function closeAny() { if (full) closeFull(); else collapse(); }
 /** Esc → Atalhos da HUD → "Editar o radial": abre já em edição (o inteiro no meio da tela, o ¼ no canto). */
 function openEdit(kind) {
 	if (editing || !inMap()) return;
+	if (kind === 'lista') { if (mode() !== 'open') update({ mode: 'open' }); firma(); clearTimeout(mostrando); }
 	if (full) dropFull();
 	if (expanded) { expanded = false; layout(); }
 	cursorOnTop();
@@ -659,8 +780,9 @@ function launcherBadge() {
 	const badge = launcher.getRoot?.()?.querySelector?.('small');
 	if (!badge) return;
 	let sum = 0, ready = false;
+	const aberta = mode() === 'open', some = recolhida();
 	for (const { id, icon } of entries.values()) {
-		if (isHidden(id)) continue;
+		if (isHidden(id) || (aberta && (!some || ehFixo(id)))) continue;   // na Sempre aberta só conta quem está recolhido
 		const sm = icon.getRoot?.()?.querySelector?.('[id$="Icon"] > small');
 		const n = Number.parseInt(sm?.textContent || '', 10);
 		if (!sm || !Number.isFinite(n) || getComputedStyle(sm).display === 'none') continue;
@@ -682,6 +804,8 @@ function paintKeys() {
 		if (!button) continue;
 		const label = icon.hotkeyText || (typeof icon.hotkey === 'function' ? hotkeyLabel(icon.hotkey(), '') : '');
 		let chip = button.parentElement.querySelector(':scope > .ui-hudkey');
+		const tag = button.parentElement.querySelector(':scope > .ui-hudtag');
+		if (tag) { const nome = (button.title || '').replace(/ \[[^\]]*\]$/, ''); if (tag.firstChild.textContent !== nome) tag.firstChild.textContent = nome; tag.lastChild.textContent = label ? ` · ${label}` : ''; }
 		if (!label) { chip?.remove(); button.removeAttribute('aria-keyshortcuts'); continue; }
 		if (!chip) {
 			chip = document.createElement('b');
@@ -689,6 +813,7 @@ function paintKeys() {
 			button.after(chip);
 		}
 		if (chip.textContent !== label) chip.textContent = label;
+		if (chip.dataset.c !== curta(label)) chip.dataset.c = curta(label);
 		button.setAttribute('aria-keyshortcuts', label);
 		const base = (button.title || '').replace(/ \[[^\]]*\]$/, '');
 		button.title = base ? `${base} [${label}]` : label;
@@ -699,6 +824,25 @@ window.addEventListener('ro-hotkey-changed', () => setTimeout(paintKeys, 0));
 // Botão "Atalhos" (abre a lista) e o atalho do Menu Esc (#579).
 const LAUNCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true">' + [4, 12, 20].flatMap(cy => [4, 12, 20].map(cx =>
 	`<rect x="${cx - 3}" y="${cy - 3}" width="6" height="6" rx="1.6" fill="var(--ui-ac)"/>`)).join('') + '</svg>';
+const RISCOS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+const SETA = baixo => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${baixo ? 'm5 8.5 7 7 7-7' : 'm5 15.5 7-7 7 7'}"/></svg>`;
+/** O botão do canto: na Sempre aberta é o Menu, que recolhe (seta) e mostra (três riscos e quantos estão escondidos); `null` = o botão Atalhos dos outros modos. */
+function pintaLauncher(s) {
+	const root = launcher.getRoot?.(), button = root?.querySelector('button.ui-hudbtn');
+	if (!button) return;
+	const tipo = !s ? 'atalhos' : s.fecha ? 'riscos' : s.baixo ? 'desce' : 'sobe';
+	if (launcher._host.dataset.hudArte !== tipo) {
+		launcher._host.dataset.hudArte = tipo;
+		button.querySelector(':scope > svg')?.remove();
+		button.insertAdjacentHTML('afterbegin', !s ? LAUNCH_SVG : s.fecha ? RISCOS : SETA(s.baixo));
+		if (!s) centra(button.querySelector(':scope > svg'));
+		button.title = !s ? TITULO : s.fecha ? 'Mostrar todos os atalhos' : 'Recolher os atalhos';
+	}
+	const q = root.querySelector('.quantos'), n = s?.n ? `+${s.n}` : '';
+	if (q.textContent !== n) q.textContent = n;
+	if (s && button.title && s.fecha) button.title = button.title.replace(/^Mostrar.*?(?= \[|$)/, `Mostrar mais ${s.n} ${s.n === 1 ? 'atalho' : 'atalhos'}`);
+}
+const TITULO = 'Atalhos da HUD · segure (ou toque longo) para abrir o radial inteiro no ponteiro';
 const launcher = new GUIComponent('AtalhosIcon', `:host{--ui-mod:var(--ui-ac);width:${TILE_W}px;height:${TILE_H}px}
 #AtalhosIcon svg{transition:transform .25s}
 :host([data-open]) #AtalhosIcon svg{transform:rotate(45deg)}
@@ -707,8 +851,11 @@ const launcher = new GUIComponent('AtalhosIcon', `:host{--ui-mod:var(--ui-ac);wi
 #AtalhosIcon button{touch-action:none}
 #AtalhosIcon>small{position:absolute;display:block;border-radius:min(9px, var(--ui-r-max, 99px));background:var(--ui-ac);color:var(--ui-on-ac);font:700 10px var(--ui-font);text-align:center;pointer-events:none}
 #AtalhosIcon>small.ready{background:var(--ui-ok);color:var(--ui-on-mod)}
+.quantos{position:absolute;left:5px;top:4px;z-index:2;font:700 10px/1 var(--ui-font);color:var(--ui-tx-2);font-variant-numeric:tabular-nums;pointer-events:none}
+:host([data-hud-los]) .quantos{left:0;right:0;top:auto;bottom:8px;text-align:center;font-size:9px;color:var(--ui-tx)}
+:host([data-hud-los]) .lq .fd{stroke:var(--ui-gold);stroke-width:2.4}:host([data-hud-forma]:not([data-hud-los])) button.ui-hudbtn{border-color:var(--ui-gold)!important}
 .fan{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;background:radial-gradient(circle,color-mix(in srgb,var(--ui-bg) 70%,transparent) 0%,color-mix(in srgb,var(--ui-bg) 45%,transparent) 70.5%,transparent 71%);backdrop-filter:blur(2px);-webkit-mask:radial-gradient(circle,#000 70.5%,transparent 71%);mask:radial-gradient(circle,#000 70.5%,transparent 71%)}`);
-launcher.render = () => `<div id="AtalhosIcon"><div class="fan" hidden></div><button class="ui-hudbtn" title="Atalhos da HUD · segure (ou toque longo) para abrir o radial inteiro no ponteiro">${LAUNCH_SVG}</button><small></small></div>`;
+launcher.render = () => `<div id="AtalhosIcon"><div class="fan" hidden></div><button class="ui-hudbtn" title="${TITULO}">${LAUNCH_SVG}</button><small></small><span class="quantos"></span></div>`;
 launcher.needFocus = false;
 launcher.escapeManaged = false;
 launcher.mouseMode = GUIComponent.MouseMode.STOP;
@@ -740,7 +887,7 @@ UIManager.addComponent(launcher);
 // Sem tecla padrão (Alt+Q já é o Equipamento nativo): o jogador define na tela Atalhos.
 Hotkeys.register({
 	id: 'hud.atalhos', label: 'Abrir ou fechar os atalhos da HUD', module: 'Atalhos da HUD', group: 'interface', default: null,
-	icon: launcher, when: () => !!launcher.__active && mode() !== 'open',
+	icon: launcher, when: () => !!launcher.__active,
 	run: event => {
 		// modo radial inteiro: a tecla abre no cursor (só o clique no botão abre no botão); segurar e soltar também escolhe
 		if (mode() === 'full' && !full) { openFull(pointer, { hold: true, code: event?.code || null }); return true; }
@@ -762,29 +909,43 @@ Hotkeys.register({
 // ---------- menu do botão direito (#1783) ----------
 /** Muda um botão de lugar entre os que estão na tela. `d`: -1, 1, 'ini' ou 'fim'. */
 function moveBotao(id, d, q = qual()) {
-	const vis = visiveis(q), i = vis.indexOf(id);
+	const g = q === 'open' ? grupos() : null, vis = !g ? visiveis(q) : g.fixos.includes(id) ? g.fixos : g.resto, i = vis.indexOf(id);
 	if (i < 0) return;
 	const j = d === 'ini' ? 0 : d === 'fim' ? vis.length - 1 : Math.max(0, Math.min(vis.length - 1, i + d));
 	vis.splice(i, 1);
 	vis.splice(j, 0, id);
-	ordena(q, vis);
+	if (g) guardaGrupos(g); else ordena(q, vis);
 }
 function menuEntries(entry) {
-	const m = mode(), lista = m === 'open' || m === 'grid', p = profile(), base = defaultProfile(prefs.corner), eixo = p.flow === 'columns' ? 'rows' : 'columns';
-	const passo = (chave, max, step) => ({ min: chave === eixo ? 1 : 0, max, step, base: base[chave], suffix: chave === eixo ? '' : ' px', get: () => number(profile()[chave], base[chave], 0, max), set: n => update({ [chave]: n }) });
-	const vis = ordered(true).filter(e => !isHidden(e.id)), i = entry ? vis.indexOf(entry) : -1;
+	const m = mode(), aberta = m === 'open', lista = aberta || m === 'grid', p = profile(), base = defaultProfile(prefs.corner), c = cfg();
+	const eixo = (aberta ? c.lado === 'coluna' : p.flow === 'columns') ? 'rows' : 'columns';
+	const passo = (chave, max, step) => ({ min: chave === eixo ? 1 : 0, max, step, base: base[chave], suffix: chave === eixo ? '' : ' px',
+		get: () => (aberta && chave === eixo ? conta().p : number(profile()[chave], base[chave], 0, max)), set: n => update(chave === eixo ? { [chave]: n, flow: eixo === 'rows' ? 'columns' : 'rows' } : { [chave]: n }) });
+	const vis = !entry ? [] : aberta ? Object.values(grupos()).find(l => l.includes(entry.id)) || [] : visiveis(), i = entry ? vis.indexOf(entry.id) : -1;
+	const medida = (chave, step, suffix) => ({ min: LIMITES[chave][0], max: LIMITES[chave][1], step, base: LISTA_PADRAO[chave], suffix, get: () => cfg()[chave], set: n => configura({ [chave]: n }) });
+	const liga = (chave, label, hint) => ({ label, hint, checked: c[chave], action: () => configura({ [chave]: !c[chave] }) });
 	return [
-		{ title: entry ? entry.label : 'Atalhos da HUD' },
-		lista && i >= 0 && { label: 'Esconder este botão', icon: '✕', action: () => {
-			setHidden(entry.id, true);
-			try { NotifyCenter.aviso({ icon: '✓', title: 'Atalhos da HUD', text: `${entry.label} saiu da tela. Volta em Escolher os botões…`, cls: 'rank' }); } catch { /* sem central */ }
-		} },
+		{ title: entry ? entry.label : aberta ? 'Menu dos atalhos' : 'Atalhos da HUD' },
+		aberta && !entry && c.recolhe && { label: c.aberta ? 'Recolher a lista' : 'Mostrar a lista inteira', icon: c.aberta ? '▾' : '▴', action: () => abreLista(!c.aberta) },
+		aberta && entry && c.recolhe && entry.id !== doCanto(c) && { label: 'Sempre visível', checked: ehFixo(entry.id), action: () => vai(entry.id, ehFixo(entry.id) ? 'recolhe' : 'sempre') },
+		aberta && { label: 'Editar a lista…', icon: '✎', action: () => openEdit('lista') },
+		aberta && !entry && { label: 'Abrir o Menu Esc', icon: '☰', action: () => abreEsc() },
 		lista && i >= 0 && { label: 'Mudar de lugar', icon: '⇄', submenu: [['ini', 'Para o começo'], [-1, 'Um para trás'], [1, 'Um para a frente'], ['fim', 'Para o fim']]
 			.map(([d, label]) => ({ label, disabled: d === 'ini' || d === -1 ? i === 0 : i === vis.length - 1, action: () => moveBotao(entry.id, d) })) },
-		lista && i >= 0 && '-',
-		{ label: 'Escolher os botões…', icon: '☰', action: () => settings.open('botoes') },
+		lista && entry && { label: 'Tirar da lista', icon: '✕', action: () => {
+			setHidden(entry.id, true);
+			try { NotifyCenter.aviso({ icon: '✓', title: 'Atalhos da HUD', text: `${entry.label} saiu da tela. Volta em ${aberta ? 'Editar a lista…' : 'Escolher os botões…'}`, cls: 'rank' }); } catch { /* sem central */ }
+		} },
+		(entry || aberta) && '-',
+		{ label: 'Escolher os botões…', icon: '☷', action: () => settings.open('botoes') },
 		!lista && { label: 'Editar o radial…', icon: '✎', action: () => openEdit(m === 'full' ? 'full' : 'quarter') },
 		{ label: 'Modo', icon: '▤', submenu: MODOS.map(([v, label]) => ({ label, checked: m === v, action: () => update({ mode: v }) })) },
+		aberta && { label: 'Formato', icon: '◇', submenu: [...Object.entries(FORMAS).map(([v, f]) => ({ label: f.nome, checked: c.forma === v, action: () => configura({ forma: v }) })), '-',
+			FORMAS[c.forma].los && { label: 'Folga', stepper: medida('folga', 1, ' px') }, { label: 'Ícone', stepper: { ...medida('ic', 1, ' px'), min: 14, base: FORMAS[c.forma].ic, get: () => cfg().ic || FORMAS[cfg().forma].ic } }, { label: 'Tecla', stepper: medida('tc', 1, ' px') }] },
+		aberta && { label: 'Abrir e recolher', icon: '▾', submenu: [liga('recolhe', 'O Menu recolhe a lista'), c.recolhe && liga('sozinha', 'Recolher ao abrir uma janela'), liga('fundo', 'Fundo atrás dos botões'), c.recolhe && '-',
+			...(c.recolhe ? Object.entries(LADOS).map(([v, label]) => ({ label: `Fixos: ${label.toLowerCase()}`, checked: c.lado === v, action: () => trocaLado(v) })) : []), c.recolhe && '-',
+			...(c.recolhe ? Object.entries(ANIMS).map(([v, label]) => ({ label: `Animação: ${label}`, checked: c.anim === v, action: () => { configura({ anim: v }); mostra(); } })) : []),
+			c.recolhe && c.anim !== 'nada' && { label: 'Duração', stepper: medida('vel', 20, ' ms') }] },
 		{ label: 'Canto da tela', icon: '◱', submenu: CANTOS.map(([v, label]) => ({ label, checked: prefs.corner === v, action: () => update({ corner: v }) })) },
 		lista && { label: eixo === 'rows' ? 'Linhas' : 'Colunas', stepper: passo(eixo, MAX_GRID, 1) },
 		{ label: 'Distância do lado', stepper: passo('anchorX', 2400, 5) },
@@ -792,6 +953,17 @@ function menuEntries(entry) {
 		'-',
 		...WidgetSize.entries(NOME),
 	].filter(Boolean);
+}
+/** Fixos na fileira ou na coluna do Menu: guarda quantas cabem para a lista não mudar de largura depois. */
+function trocaLado(lado) { const g = conta(), n = Math.ceil(g.n / g.p); configura({ lado }); if (g.c.lado !== lado) update(lado === 'linha' ? { columns: n, flow: 'rows' } : { rows: n, flow: 'columns' }); }
+/** Mostra a animação escolhida: recolhe e abre (ou o contrário) e volta como estava. */
+let mostrando = 0;
+function mostra() {
+	const { aberta, vel, recolhe } = cfg();
+	if (!recolhe || mode() !== 'open') return;
+	clearTimeout(mostrando);
+	abreLista(!aberta);
+	mostrando = setTimeout(() => abreLista(aberta), vel + 250);
 }
 document.addEventListener('contextmenu', event => {
 	if (event.defaultPrevented || editing) return;
@@ -802,19 +974,21 @@ document.addEventListener('contextmenu', event => {
 	PopupMenu.open(event.clientX, event.clientY, menuEntries(entry));
 });
 
-const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+// folha com linhas: os três riscos são do botão que recolhe a lista (#1784)
+const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path style="stroke:var(--ui-gold)" d="M8 9h8M8 12h8M8 15h5"/></svg>';
 const menuIcon = new GUIComponent('MenuEscIcon', `:host{--ui-mod:#8a9ec6;width:${TILE_W}px;height:${TILE_H}px}`);
 menuIcon.render = () => `<div id="MenuEscIcon"><button class="ui-hudbtn" title="Menu Esc">${MENU_SVG}</button></div>`;
 menuIcon.needFocus = false;
 menuIcon.escapeManaged = false;
 menuIcon.mouseMode = GUIComponent.MouseMode.STOP;
 menuIcon.hotkeyText = 'Esc';
+const abreEsc = (esc = UIManager.getComponent('Escape')) => { if (esc?._host && esc._host.style.display === 'none') { esc._host.style.display = ''; esc.focus?.(); } };
 menuIcon.init = function () {
 	const button = this.getRoot().querySelector('button');
 	button.addEventListener('mousedown', event => event.stopImmediatePropagation());
 	button.addEventListener('click', () => {
 		const esc = UIManager.getComponent('Escape');
-		if (esc?._host && esc._host.style.display === 'none') { esc._host.style.display = ''; esc.focus?.(); }
+		abreEsc(esc);
 	});
 };
 UIManager.addComponent(menuIcon);
@@ -827,6 +1001,7 @@ const layer = createLayer({
 		const vivos = ordered(true).map(entry => {
 		const button = entry.icon.getRoot?.()?.querySelector?.('button.ui-hudbtn');
 		const art = button?.querySelector?.('svg, img, .ui-hudglyph');
+		if (art?.tagName === 'svg') centra(art);
 		let mod = '';
 		try { mod = entry.icon._host ? getComputedStyle(entry.icon._host).getPropertyValue('--ui-mod').trim() : ''; } catch { mod = ''; }
 		return { id: entry.id, short: shortOf(entry), full: entry.label, key: keyOf(entry), mod, art: art ? art.cloneNode(true) : null, cat: entry.cat || cat.get(entry.id) || 'item' };
@@ -837,6 +1012,31 @@ const layer = createLayer({
 			return { id: it.id, short: CURTO[it.l] || it.l, full: it.l, key: it.tecla?.() || '', mod: `var(${CORES[it.c] || '--ui-gold'})`, art: art.firstElementChild, cat: it.c };
 		});
 		return [...vivos, ...resto];
+	},
+	/**
+	 * A Sempre aberta em edição (#1784): os lugares 1, 2, 3... contados do Menu, com quem está em cada um e se é fixo, e onde cada lugar fica na tela
+	 * (centro, em px). `ids`/`fixos` = outra lista no lugar da guardada (botão Padrão).
+	 */
+	lista: (ids = null, fixos = null) => {
+		const g = conta(ids), base = g.canto ? 1 : 0, usa = fixos || g.fixos;
+		const quem = fixos ? ocupa({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, canto: g.canto, fixos: usa, ids: g.ids.filter((id, i) => i >= base) }) : g.ids;
+		const centro = i => { const [x, y] = g.em(i); return { x: g.dir ? innerWidth - x - g.w / 2 : x + g.w / 2, y: g.baixo ? innerHeight - y - g.h / 2 : y + g.h / 2 }; };
+		return { ids: quem.slice(base), fixo: quem.slice(base).map(id => usa.includes(id)), canto: g.canto, base, p: g.p, k: g.k, w: g.forma.w, h: g.forma.h, los: !!g.forma.los, forma: g.c.forma, ic: g.c.ic || g.forma.ic, recolhe: g.c.recolhe,
+			centro: i => centro(i + base), menu: g.canto ? centro(0) : null, seta: SETA(g.baixo), altura: i => { const l = celula(g.c.lado, g.p, i + base)[1]; return g.baixo ? l : -l; } };
+	},
+	/** O que vem de fábrica: todos os módulos e os fixos de sempre. */
+	listaPadrao: () => { const ids = ordered(true, 'open').filter(e => !e.extra).sort((a, b) => a.rank - b.rank).map(e => e.id); return { ids, fixos: FIXOS.filter(id => ids.includes(id)) }; },
+	salvaLista: (vagas, antes) => {
+		const g = conta(), l = prefs.listas.open, novo = resultado({ lado: g.c.lado, p: g.p, dir: g.dir, baixo: g.baixo, base: g.canto ? 1 : 0 }, vagas, antes), dentro = new Set([...novo.fixos, ...novo.resto]);
+		if (g.canto === 'MenuEscIcon') dentro.add(g.canto);
+		const some = [...entries.values()].filter(e => !e.extra && !dentro.has(e.id) && (!e.when || e.when())).map(e => e.id);
+		l.hidden = [...l.hidden.filter(id => !dentro.has(id) && !some.includes(id)), ...some];
+		l.shown = [...dentro].filter(ehExtra);
+		if (g.c.recolhe) l.fixos = novo.fixos;
+		l.order = [...novo.resto, ...novo.fixos];
+		prefs.save();
+		tentou = 0;
+		ensureExtras();
 	},
 	slots: kind => [...radialData()[kind]],
 	defaults: kind => defaultSlots(kind),
@@ -849,8 +1049,8 @@ const layer = createLayer({
 		tentou = 0;
 		ensureExtras();
 	},
-	modules: () => ordered().filter(e => !isHidden(e.id)).map(e => e.id),
-	trayAt: at => { if (at) { prefs.tray = at; prefs.save(); } return prefs.tray || null; },
+	modules: kind => (kind === 'lista' ? ordered().map(e => e.id) : ordered().filter(e => !isHidden(e.id)).map(e => e.id)),
+	trayAt: (kind, at) => { const k = kind === 'lista' ? 'trayLista' : 'tray'; if (at) { prefs[k] = at; prefs.save(); } return prefs[k] || null; },
 	launcherBox,
 	onEdit: (on, saved) => {
 		editing = on;
@@ -865,7 +1065,7 @@ const layer = createLayer({
 			editGuard = null;
 		}
 		layout();
-		if (!on && saved) {
+		if (!on && saved && mode() !== 'open') {
 			for (const h of visibleHosts()) {
 				h.style.setProperty('--hud-d', `${h.dataset.hudDelay || 0}ms`);
 				h.removeAttribute('data-hud-saved');
@@ -897,7 +1097,7 @@ function ensureExtras() {
 			if (materializa(faltam) < faltam.length && tentativas++ < 4) setTimeout(layout, 3000);
 		}
 		for (const e of entries.values()) if (e.extra && !e.icon.__active) { e.icon.append(); tile(e); }
-		if (mode() !== 'open' && !launcher.__active) launcher.append();
+		if ((mode() !== 'open' || cfg().recolhe) && !launcher.__active) launcher.append();
 	} catch { /* sem UI ainda */ } finally { mounting = false; }
 }
 
@@ -965,7 +1165,8 @@ const css = `:host{width:480px;height:620px;left:220px;top:90px;--ui-mod:#7d8fb8
 [hidden]{display:none!important}
 .check{display:flex;flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}
 .pin-open{align-self:end;height:var(--ui-h)}
-.radial{display:flex;flex-direction:column;gap:6px;padding:8px 10px}
+.radial,.lista{display:flex;flex-direction:column;gap:6px;padding:8px 10px}.lista .grid{margin-top:4px}
+.tres{flex:none}.tres button{padding:0 9px!important;min-height:24px;font-size:calc(var(--ui-fs) - 1.5px)}.entry .nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .radial .ui-row{display:flex;align-items:center;gap:10px}
 .radial .lab{flex:1;min-width:0}
 .radial .lab small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}`;
@@ -985,6 +1186,15 @@ settings.render = () => `<section id="HudButtonSettings" class="ui-win ui-scope"
 <label class="ui-field"><span>Linhas</span><input class="ui-input" name="rows" type="number" min="1" max="${MAX_GRID}"></label>
 <label class="ui-field"><span class="x-label">Margem direita (px)</span><input class="ui-input" name="anchorX" type="number" min="0" max="2400"></label>
 <label class="ui-field"><span class="y-label">Margem superior (px)</span><input class="ui-input" name="anchorY" type="number" min="0" max="1600"></label></div>
+<div class="lista ui-card">
+<label class="ui-switch" title="O botão Menu, no canto, esconde e mostra os botões que não são fixos"><input type="checkbox" data-l="recolhe"><i></i>O Menu recolhe a lista</label>
+<label class="ui-switch so-rec"><input type="checkbox" data-l="sozinha"><i></i>Recolher ao abrir uma janela</label>
+<label class="ui-switch"><input type="checkbox" data-l="fundo"><i></i>Fundo atrás dos botões</label>
+<div class="grid"><label class="ui-field"><span>Formato</span><span class="ui-select"><select data-l="forma">${Object.entries(FORMAS).map(([v, f]) => `<option value="${v}">${f.nome}</option>`).join('')}</select></span></label>
+<label class="ui-field so-rec"><span>Botões fixos</span><span class="ui-select"><select data-l="lado">${Object.entries(LADOS).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></span></label>
+<label class="ui-field so-rec"><span>Animação</span><span class="ui-select"><select data-l="anim">${Object.entries(ANIMS).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></span></label>
+${[['vel', 'Duração (ms)', ' so-rec'], ['folga', 'Folga entre losangos (px)', ''], ['ic', 'Ícone (px)', ''], ['tc', 'Tecla (px)', '']].map(([k, n, cl]) => `<label class="ui-field${cl}"><span>${n}</span><input class="ui-input" data-l="${k}" type="number" min="${LIMITES[k][0]}" max="${LIMITES[k][1]}"></label>`).join('')}</div>
+<div class="ui-row"><button class="ui-btn sm edit-lista" title="Pôr, tirar, trocar de lugar e fixar os botões, na própria lista">Editar a lista na tela</button></div></div>
 <div class="radial ui-card">
 <div class="ui-row"><div class="lab">Radial ¼ (canto)<small class="sum-quarter"></small></div><button class="ui-btn sm edit-quarter" title="Abre o radial ¼ já em edição">Editar o radial ¼</button></div>
 <div class="ui-row"><div class="lab">Radial inteiro (no cursor)<small class="sum-full"></small></div><button class="ui-btn sm edit-full" title="Abre o radial inteiro já em edição">Editar o radial inteiro</button></div>
@@ -1028,6 +1238,14 @@ settings.init = function () {
 	root.querySelector('.close').addEventListener('click', () => this.remove());
 	root.querySelector('.edit-quarter').addEventListener('click', () => { this.remove(); openEdit('quarter'); });
 	root.querySelector('.edit-full').addEventListener('click', () => { this.remove(); openEdit('full'); });
+	root.querySelector('.edit-lista').addEventListener('click', () => { this.remove(); openEdit('lista'); });
+	root.querySelector('.lista').addEventListener('change', event => {
+		const k = event.target.dataset.l, v = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+		if (!k) return;
+		if (k === 'lado') trocaLado(v); else configura({ [k]: v });
+		if (k === 'anim' || k === 'vel') mostra();
+		this.refresh();
+	});
 	for (const key of ['mode', 'pinOpen', 'middle', 'corner', 'flow', 'columns', 'rows', 'anchorX', 'anchorY']) {
 		root.querySelector(`[name="${key}"]`).addEventListener('change', event => {
 			const value = key === 'pinOpen' || key === 'middle' ? event.target.checked : ['flow', 'corner', 'mode'].includes(key) ? event.target.value : Number(event.target.value);
@@ -1042,15 +1260,26 @@ settings.init = function () {
 	root.querySelector('.qual').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { this.qual = b.dataset.q; this.refresh(); } });
 	const box = root.querySelector('.order');
 	const sorter = DragSort.attach(box, { item: '.entry[data-id]', layer: () => root.querySelector('.ui-win'), skip: 'button, .ui-check > i', drop: (id, alvo, depois) => {
-		const vis = visiveis(this.qual).filter(x => x !== id);
-		vis.splice(vis.indexOf(alvo) + (depois ? 1 : 0), 0, id);
-		ordena(this.qual, vis);
+		const por = l => l.splice(l.indexOf(alvo) + (depois ? 1 : 0), 0, id);
+		if (this.qual === 'open') {
+			// solto ao lado de um fixo, vira fixo; ao lado de um que recolhe, passa a recolher
+			const g = grupos();
+			g.fixos = g.fixos.filter(x => x !== id);
+			g.resto = g.resto.filter(x => x !== id);
+			por(g.fixos.includes(alvo) ? g.fixos : g.resto);
+			guardaGrupos(g);
+		} else {
+			const vis = visiveis(this.qual).filter(x => x !== id);
+			por(vis);
+			ordena(this.qual, vis);
+		}
 		this.refresh();
 	} });
 	box.addEventListener('click', event => { if (sorter.moved()) { event.preventDefault(); event.stopPropagation(); } }, true);   // soltar em cima do nome não desmarca
 	box.addEventListener('click', event => {
-		const button = event.target.closest('button[data-move], button[data-edita]');
+		const button = event.target.closest('button[data-move], button[data-edita], button[data-vai]');
 		if (!button) return;
+		if (button.dataset.vai) { vai(button.dataset.id, button.dataset.vai); this.refresh(); return; }
 		if (button.dataset.edita) { this.remove(); openEdit(button.dataset.edita); return; }
 		moveBotao(button.dataset.id, Number(button.dataset.move), this.qual);
 		this.refresh();
@@ -1058,10 +1287,11 @@ settings.init = function () {
 	this.solta = () => sorter.cancel();
 	root.querySelector('.reset').addEventListener('click', () => {
 		if (this.tab === 1) update(defaultProfile(prefs.corner));
-		else if (this.qual === 'open' || this.qual === 'grid') { prefs.listas[this.qual] = { order: [], hidden: [], shown: [] }; prefs.save(); layout(); }
+		else if (this.qual === 'open' || this.qual === 'grid') { prefs.listas[this.qual] = { order: [], hidden: [], shown: [], ...(this.qual === 'open' ? { fixos: [...FIXOS] } : {}) }; prefs.save(); layout(); }
 		this.refresh();
 	});
 };
+const tresDiz = (q, c, uso) => (q === 'open' && c.recolhe ? `O Menu, no canto, recolhe a lista; os de “Sempre” ficam à vista. ${uso}` : '');
 settings.refresh = function () {
 	const root = this.getRoot();
 	const size = shape(visiveis().length);
@@ -1071,9 +1301,14 @@ settings.refresh = function () {
 	root.querySelector('[name="pinOpen"]').checked = !!prefs.pinOpen;
 	const radialMode = mode() === 'radial' || mode() === 'full';
 	root.querySelector('.pin-open').hidden = mode() === 'open' || mode() === 'full';
-	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = radialMode;
+	const naTela = mode() === 'open', c = cfg();
+	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = radialMode || (naTela && k !== (c.lado === 'coluna' ? 'rows' : 'columns'));
+	root.querySelector('.lista').hidden = !naTela;
+	for (const n of root.querySelectorAll('.so-rec')) n.hidden = !c.recolhe;
+	for (const n of root.querySelectorAll('[data-l]')) { const v = n.dataset.l === 'ic' ? c.ic || FORMAS[c.forma].ic : c[n.dataset.l]; if (n.type === 'checkbox') n.checked = v; else n.value = v; }
+	root.querySelector('[data-l="folga"]').disabled = !FORMAS[c.forma].los;
 	root.querySelector('[name="middle"]').checked = prefs.middle !== false;
-	root.querySelector('.grid-hint').hidden = radialMode;
+	root.querySelector('.grid-hint').hidden = radialMode || naTela;
 	root.querySelector('.radial-hint').hidden = !radialMode;
 	if (inMap()) {
 		for (const kind of ['quarter', 'full']) {
@@ -1097,7 +1332,7 @@ settings.refresh = function () {
 	const q = this.qual ||= mode(), radial = q === 'radial' || q === 'full', box = root.querySelector('.order'), termo = limpo(root.querySelector('.procura').value), rola = box.scrollTop;
 	for (const b of root.querySelectorAll('.qual button')) b.classList.toggle('on', b.dataset.q === q);
 	const uso = q === mode() ? 'É o menu em uso agora.' : `Agora você usa ${MODOS.find(([v]) => v === mode())[1]}; troque em Lugar e modo.`;
-	root.querySelector('.diz').textContent = radial ? `Cada radial tem as suas vagas. ${uso}` : `Esta lista é só da ${q === 'open' ? 'Sempre aberta' : 'Grade'}. ${uso}`;
+	root.querySelector('.diz').textContent = tresDiz(q, c, uso) || (radial ? `Cada radial tem as suas vagas. ${uso}` : `Esta lista é só da ${q === 'open' ? 'Sempre aberta' : 'Grade'}. ${uso}`);
 	root.querySelector('.procura').disabled = radial;
 	box.replaceChildren();
 	reset.textContent = radial ? 'Restaurar este canto' : 'Restaurar esta lista';
@@ -1116,6 +1351,21 @@ settings.refresh = function () {
 		line.className = 'entry';
 		if (index >= 0 && !termo) line.dataset.id = id;
 		if (index >= 0) line.append(Object.assign(document.createElement('span'), { className: 'pega', textContent: '⋮⋮', title: 'Arraste para mudar a ordem' }));
+		if (tres) {
+			const onde1 = onde(id), seg = document.createElement('div');
+			line.append(Object.assign(document.createElement('span'), { className: 'nome', textContent: label, title: label }));
+			if (key) line.append(Object.assign(document.createElement('span'), { className: 'key', textContent: key }));
+			seg.className = 'tres ui-seg';
+			for (const [v, nome, dica] of [['fora', 'Fora', 'Não aparece na lista'], ['recolhe', 'Recolhe', 'Some e volta com o Menu'], ['sempre', 'Sempre', 'Fica sempre à vista, ao lado do Menu']]) {
+				const b = Object.assign(document.createElement('button'), { textContent: nome, title: dica, className: onde1 === v ? 'on' : '' });
+				b.dataset.vai = v;
+				b.dataset.id = id;
+				seg.append(b);
+			}
+			line.append(seg);
+			box.append(line);
+			return;
+		}
 		const check = document.createElement('label');
 		check.className = 'ui-check';
 		check.title = index >= 0 ? 'Tirar da tela' : 'Pôr na tela';
@@ -1137,11 +1387,11 @@ settings.refresh = function () {
 		box.append(line);
 	};
 	const secao = t => box.append(Object.assign(document.createElement('div'), { className: 'sec', textContent: t }));
-	const vis = visiveis(q), nomes = new Intl.Collator('pt-BR');
+	const vis = visiveis(q), nomes = new Intl.Collator('pt-BR'), tres = q === 'open' && c.recolhe, g = q === 'open' ? grupos() : null;
 	const fora = [...ordered(true, q).filter(e => isHidden(e.id, q)).map(e => [e.id, e.label, keyOf(e)]), ...[...extras().values()].filter(it => !entries.has(it.id)).map(it => [it.id, it.l, it.tecla?.() || ''])].sort((a, b) => nomes.compare(a[1], b[1]));
-	secao('Na tela: arraste para mudar a ordem');
-	vis.forEach((id, i) => { const e = entries.get(id); linha(id, e.label, keyOf(e), i, vis.length); });
-	secao('Fora da tela: marque para pôr');
+	const grupo = (titulo, l) => { secao(titulo); l.forEach((id, i) => { const e = entries.get(id); linha(id, e.label, keyOf(e), i, l.length); }); };
+	if (tres) { grupo('Sempre à vista, ao lado do Menu', g.fixos); grupo('Recolhem com o Menu: arraste para mudar a ordem', g.resto); } else grupo('Na tela: arraste para mudar a ordem', g ? g.resto : vis);
+	secao(tres ? 'Fora da lista' : 'Fora da tela: marque para pôr');
 	for (const [id, label, key] of fora) linha(id, label, key, -1);
 	conta.textContent = `${vis.length} na tela · ${fora.length} fora`;
 	box.scrollTop = rola;
@@ -1159,4 +1409,4 @@ UIManager.addComponent(settings);
 export { settings };
 /** Aba extra na janela Atalhos da HUD; chame ao carregar o módulo, antes do prepare(). */
 function addPanel(label, build) { panels.push({ label, build }); }
-export default { menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), area, onLayout, setCatalog, setFiguras };
+export default { config: cfg, configura, abre: abreLista, onde, vai, editar: openEdit, conta, menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), area, onLayout, setCatalog, setFiguras };
