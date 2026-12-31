@@ -195,13 +195,15 @@ async function request(verb, text, timeout = 6000) {
 const MAX_SKILLS = 8;
 const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4], emin: a[5], emax: a[6], efx: !!a[7], noele: !!a[8] });
 
+const supFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5], fill: !!a[6] });
+
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
 		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, chefeprio: !!cfg?.chefeprio, volta: Number(cfg?.volta ?? 2), defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
-		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5] })),
+		sup: (data?.sup?.sk || []).map(supFrom),
 		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
 		raio: Number(data?.grp?.raio ?? 9), ajuda: !!data?.grp?.ajuda,   // #871
 		luta: Number(data?.grp?.luta || 0), protege: !!data?.grp?.protege,   // #872
@@ -267,8 +269,8 @@ function slotKey(s) {
 	return v.join(':');
 }
 const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};sk=${d.sk.map(slotKey).join('|')}`;
-// "id:nv:on:destino:hp" e ":1" no fim quando o buff é só em chefe/MVP.
-const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}${x.boss ? ':1' : ''}`).join('|')}`;
+// "id:nv:on:destino:hp"; no fim, ":1" quando o buff é só em chefe/MVP e ":0:1" ou ":1:1" quando junta AP (#1745).
+const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}${x.fill ? `:${x.boss ? 1 : 0}:1` : x.boss ? ':1' : ''}`).join('|')}`;
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0};raio=${d.raio};ajuda=${d.ajuda ? 1 : 0};luta=${d.luta};protege=${d.protege ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
 const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
@@ -560,11 +562,12 @@ const catOf = id => (server?.cat || []).find(c => c[0] === id);
 function skillHints(id) {
 	const c = catOf(id);
 	if (!c) return [];
-	const [, roles, ap, mount, zeny, res, after, danger, , , item] = c;
+	const [, roles, ap, mount, zeny, res, after, danger, , , item, gives] = c;
 	const out = [];
 	if (after > 0) out.push(`só depois de ${skillName(after)}`);
 	else if (after < 0) out.push(`pede ${skillName(-after)} antes (o bot lança)`);
 	if (ap > 0) out.push(`gasta ${ap} AP`);
+	if (gives > 0) out.push(`dá ${gives} AP`);
 	if (mount) out.push(MOUNT[mount] || 'pede montaria');
 	if (res) {
 		const n = res % 100, t = RES[Math.floor(res / 100)] || 'recurso';
@@ -648,7 +651,7 @@ async function suggest(part) {
 			draft.sk = (d.sk || []).map(slotFrom);
 			draft.modo = Number(d.modo ?? draft.modo);
 		}
-		if (part !== 'atk') draft.sup = (d.sup || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5] }));
+		if (part !== 'atk') draft.sup = (d.sup || []).map(supFrom);
 		draft.sugcls = Number(d.cls || draft.sugcls);
 		draw();
 		const perig = (d.perig || []).map(skillName);
@@ -1203,7 +1206,26 @@ function drawSupRow(x, i) {
 		cb.checked = !!x.boss;
 		cb.addEventListener('change', () => { x.boss = cb.checked; drawFoot(); });
 		boss.append(cb, 'Só em chefe/MVP');
-		main.append(boss);
+		const opts = el('div', 'bw-sup-opts');
+		opts.append(boss);
+		const cost = Number(catOf(x.id)?.[2] || 0);
+		if (cost > 0) {
+			// #1745: quem dá AP passa na frente no rodízio, sem parar de atacar, até dar para usar este buff.
+			const fill = el('label', 'bw-cond bw-boss');
+			fill.title = `Junta ${cost} AP para este buff: quem dá AP sai primeiro, uma sim, outra não, e o resto do ataque segue. Quem gasta AP espera. Volta a juntar 3 minutos antes de o buff acabar.`;
+			const fb = el('input');
+			fb.type = 'checkbox';
+			fb.checked = !!x.fill;
+			fb.addEventListener('change', () => {
+				x.fill = fb.checked;
+				drawFoot();
+				if (x.fill && !draft.sk.some(s => s.on && Number(catOf(s.id)?.[11] || 0) > 0))
+					UiTheme.winToast(BotWindow, 'Nenhuma habilidade ligada na aba Ataque dá AP: ponha uma (a dica dela diz "dá AP").', 'warn');
+			});
+			fill.append(fb, 'Juntar AP');
+			opts.append(fill);
+		}
+		main.append(opts);
 	}
 	const sw = el('label', 'bw-switch');
 	const swIn = el('input');
@@ -1250,7 +1272,7 @@ function drawSup() {
 		const add = el('button', 'bw-btn', '+ Usar');
 		add.disabled = draft.sup.length >= MAX_SUP;
 		add.addEventListener('click', () => addChecked(id, () => {
-			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60, boss: false });
+			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60, boss: false, fill: false });
 			drawSup();
 			drawFoot();
 		}));

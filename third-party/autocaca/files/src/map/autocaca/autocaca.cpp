@@ -160,6 +160,7 @@ struct SupSlot {
 	int16 dest = 0;    // 0 eu, 1 grupo, 2 lider, 3 eu + lider, 4 homunculo
 	int16 lim = 60;    // cura: HP abaixo de (%)
 	bool boss = false; // buff so lutando contra chefe/MVP (Calamity Gale e outros de muito AP)
+	bool fill = false; // #1745: junta AP para este buff (quem da AP passa na frente; quem gasta AP espera)
 };
 constexpr size_t MAX_SUP_SKILLS = 12;
 
@@ -176,6 +177,7 @@ constexpr int32 REFUSED_SKILLS = 2;        // #1607: "So habilidades": tantas ha
 constexpr int32 REFUSED_TARGETS = 3;       // #1607: tantos alvos largados assim em seguida -> o problema e a habilidade, nao o alvo
 constexpr int32 QUICK_CD_MS = 1000;         // #1729: recarga curta, para o Sugerir nunca montar uma lista so de recargas longas
 constexpr int32 CLOSER_WAIT_MS = 1500;      // #1742: espera maior que isto pela habilidade que ja alcanca: chega perto para usar a pronta
+constexpr t_tick AP_AHEAD_MS = 180000;      // #1745: com o buff ativo, volta a juntar AP quando faltar isto (a Mystery Illusion da ~47 AP por minuto)
 constexpr t_tick DEBUFF_GAP_MS = 5000;     // #482: o mesmo debuff no mesmo alvo no maximo a cada 5 s
 constexpr t_tick DIAG_ALERT_MS = 60000;    // #491: habilidade do rodizio sem sair por 1 min (sem ser recarga) -> aviso
 constexpr t_tick NOPATH_WING_MS = 4000;    // #492: alvo vivo no mapa sem caminho ate ele por 4 s -> Asa
@@ -264,6 +266,7 @@ struct Bot {
 	int32 ele_thr = 50;                          // #129: eficacia abaixo disto = Fraca (0 = sem prioridade por elemento)
 	std::vector<SkillSlot> skills;
 	size_t rot = 0;
+	bool ap_turn = false;             // #1745: a ultima habilidade saiu para juntar AP: a proxima e de dano
 	std::unordered_map<uint16, t_tick> skill_retry;
 	int32 casts = 0;
 	uint16 last_skill = 0;
@@ -1067,6 +1070,38 @@ SkillWhy slot_ready(map_session_data* sd, uint16 id, uint16 lv) {
 	return SkillWhy::None;
 }
 
+/// #1745: AP que a habilidade gasta.
+int32 ap_cost(map_session_data* sd, uint16 id, uint16 lv) {
+	const s_skill_condition need = skill_get_requirement(sd, id, lv);
+	const status_data* st = status_get_status_data(*sd);
+	return std::max(0, need.ap) + (need.ap_rate > 0 && st != nullptr ? static_cast<int32>(static_cast<int64>(st->max_ap) * need.ap_rate / 100) : 0);
+}
+
+/// #1745: o AP que o bot guarda para o buff com "Juntar AP" (o primeiro da lista de suporte que esta em falta ou perto de acabar).
+/// need = 0: nada a guardar. fill = ainda falta AP: quem da AP passa na frente.
+struct ApGoal { uint16 id = 0; int32 need = 0; bool fill = false; };
+ApGoal ap_goal(map_session_data* sd, const Bot& b, t_tick now) {
+	const status_data* st = status_get_status_data(*sd);
+	if (st == nullptr)
+		return {};
+	for (const SupSlot& sl : b.sups) {
+		const uint16 learned = pc_checkskill(sd, sl.id);
+		if (!sl.on || !sl.fill || learned == 0)
+			continue;
+		const int32 need = ap_cost(sd, sl.id, sl.lv == 0 ? learned : std::min<uint16>(sl.lv, learned));
+		if (need <= 0 || need > static_cast<int32>(st->max_ap))
+			continue;
+		if (const sc_type sc = skill_get_sc(sl.id); sc != SC_NONE)
+			if (const status_change_entry* e = sd->sc.getSCE(sc); e != nullptr) {
+				const TimerData* t = e->timer != INVALID_TIMER ? get_timer(e->timer) : nullptr;
+				if (t == nullptr || DIFF_TICK(t->tick, now) > AP_AHEAD_MS)
+					continue;   // ativo e longe de acabar: AP livre
+			}
+		return { sl.id, need, static_cast<int32>(st->ap) < need };
+	}
+	return {};
+}
+
 /// O monstro esta batendo no seu mercenario, homunculo ou elemental?
 bool attacks_my_unit(const map_session_data* sd, const mob_data* md) {
 	if (md->target_id == 0)
@@ -1364,7 +1399,10 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			best = w;
 	};
 	// #491: o motivo de cada habilidade, para o diagnostico da aba Avancado.
+	bool quiet = false;
 	auto mark = [&](uint16 id, SkillWhy w) {
+		if (quiet)
+			return;
 		note(w);
 		SkillDiag& d = b.diag[id];
 		if (d.first_seen == 0)
@@ -1414,16 +1452,50 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		if (sl.on && tiers[k] == 3)
 			mark(sl.id, SkillWhy::Element);
 	}
-	// passe 0: continuacao do combo aberto; passes 1..3: faixas Forte, Normal, Fraca.
-	for (int32 pass = 0; pass < 4; ++pass)
+	// #1745: juntando AP para um buff. Quem gasta AP espera, a menos que seja a unica habilidade que fere este alvo; quem da AP
+	// passa na frente, uma sim, outra nao, para o dano nao parar (a Storm Cannon tem recarga de 0,3 s).
+	const ApGoal goal = ap_goal(sd, b, now);
+	size_t by_ap[MAX_ATK_SKILLS];
+	bool spare = false;   // ha dano sem gastar AP contra este alvo
+	if (goal.need > 0) {
+		for (size_t k = 0; k < n; ++k) {
+			const SkillSlot& sl = b.skills[k];
+			const ClassRule* r = class_rule(sl.id);
+			const uint16 lv = slot_level(sd, sl);
+			by_ap[k] = k;
+			spare = spare || (sl.on && lv > 0 && tiers[k] < 3 && skill_damages(sl.id) && ap_cost(sd, sl.id, lv) <= 0
+				&& (r == nullptr || (r->danger != Danger::Never && !(r->roles & ROLE_AMP))));
+		}
+		std::stable_sort(by_ap, by_ap + n, [&](size_t x, size_t y) {
+			return skill_get_giveap(b.skills[x].id, std::max<uint16>(1, slot_level(sd, b.skills[x]))) > skill_get_giveap(b.skills[y].id, std::max<uint16>(1, slot_level(sd, b.skills[y])));
+		});
+	}
+	// Passe 0: continuacao do combo aberto; FILL: quem da AP (#1745); 1..3: faixas Forte, Normal, Fraca; no fim, FILL de novo: se nada
+	// mais saiu, vale repetir quem da AP.
+	constexpr int32 FILL = 9;
+	constexpr int32 PASSES[] = { 0, FILL, 1, 2, 3, FILL };
+	bool filled = false;
+	for (const int32 pass : PASSES) {
+	quiet = pass == FILL;   // o motivo de cada habilidade ja e contado no rodizio
+	if (pass == FILL) {
+		const bool vez = goal.fill && (filled || !b.ap_turn);
+		filled = true;
+		if (!vez)
+			continue;
+	}
 	for (size_t k = 0; k < n; ++k) {
-		const size_t idx = pass == 0 ? k : (b.rot + k) % n;
+		const size_t idx = pass == 0 ? k : pass == FILL ? by_ap[k] : (b.rot + k) % n;
 		const SkillSlot& sl = b.skills[idx];
 		if (!sl.on)
 			continue;
 		const ClassRule* r = class_rule(sl.id);
 		const bool combo_now = in_combo(r);
-		if (pass == 0 ? !combo_now : (combo_now || tiers[idx] != pass - 1))
+		if (pass == FILL) {
+			// O AP entra quando a habilidade sai, mesmo sem ferir (Mystery Illusion contra Dark). So nao vale curar o alvo.
+			const uint16 glv = slot_level(sd, sl);
+			if (combo_now || glv == 0 || skill_get_giveap(sl.id, glv) <= 0 || tiers[idx] == 4 || (tiers[idx] == 3 && skill_eff(sd, sl.id, glv, md) < 0))
+				continue;
+		} else if (pass == 0 ? !combo_now : (combo_now || tiers[idx] != pass - 1))
 			continue;
 		if (pass == 0 && tiers[idx] >= 3)
 			continue;
@@ -1478,6 +1550,12 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			}
 			mark(sl.id, ready == SkillWhy::Cond && r != nullptr && r->gen != 0 ? SkillWhy::Combo : ready);
 			continue;
+		}
+		if (goal.need > 0 && spare && st != nullptr) {   // #1745: o AP guardado e do buff
+			if (const int32 cost = ap_cost(sd, sl.id, lv); cost > 0 && static_cast<int32>(st->ap) - cost < goal.need) {
+				mark(sl.id, SkillWhy::NoAp);
+				continue;
+			}
 		}
 		if (r != nullptr && r->self_sc[0] != SC_NONE) {
 			bool has = false;
@@ -1548,7 +1626,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			// #380: pronta e so longe. O hunt_step chega ate este alcance em vez de bater de onde esta
 			// (Gale Storm e Crescive Bolt alcancam 9; o arco do Windhawk, ~14). "Em volta de voce" nao puxa
 			// o personagem para o meio dos monstros.
-			if (kind != 2 && b.skill_need_reach == 0)
+			if (kind != 2 && b.skill_need_reach == 0 && !quiet)
 				b.skill_need_reach = reach;
 			continue;
 		}
@@ -1571,7 +1649,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			return 2;
 		}
 		// #482: o amplificador (Lex Aeterna...) sai logo antes da habilidade de dano mais cara da lista.
-		if (has_amp && heavy_sp > 0 && skill_get_sp(sl.id, lv) >= heavy_sp && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK)))) {
+		if (has_amp && !quiet && heavy_sp > 0 && skill_get_sp(sl.id, lv) >= heavy_sp && (skill_damages(sl.id) || (r && (r->roles & ROLE_HEALATK)))) {
 			if (const int32 a = try_amp(sd, b, md, sl.id, lv, now)) {
 				b.skill_why = a == 1 ? SkillWhy::None : SkillWhy::Casting;
 				return a;
@@ -1595,7 +1673,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		b.refused_now.clear();
 		b.refused_targets = 0;
 		// #1609: quem morre no primeiro golpe nunca aparece com menos HP: o abate conta pela habilidade de dano que saiu nele.
-		if (skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK)))
+		if (tiers[idx] < 3 && (skill_damages(sl.id) || (r != nullptr && (r->roles & ROLE_HEALATK))))
 			b.target_hit = true;
 		{
 			// A recarga so e registrada no fim da conjuracao: ja conta ela aqui.
@@ -1603,8 +1681,9 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			if (cd > 0)
 				b.skill_retry[sl.id] = now + cd;
 		}
-		if (pass > 0)
-			b.rot = idx + 1;  // a continuacao do combo nao mexe no rodizio
+		if (pass > 0 && pass != FILL)
+			b.rot = idx + 1;  // a continuacao do combo e a vez do AP nao mexem no rodizio
+		b.ap_turn = goal.fill && skill_get_giveap(sl.id, lv) > 0;
 		++b.casts;
 		b.last_skill = sl.id;
 		if (zeny > 0)
@@ -1619,6 +1698,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		dg.last = SkillWhy::None;
 		b.skill_why = SkillWhy::None;
 		return 1;
+	}
 	}
 	b.skill_why = best;
 	return 0;
@@ -2474,6 +2554,7 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 	if (ud != nullptr && ud->skilltimer != INVALID_TIMER)
 		return false;
 	const status_data* st = status_get_status_data(*sd);
+	const ApGoal goal = ap_goal(sd, b, now);
 	for (const SupSlot& sl : b.sups) {
 		if (!sl.on)
 			continue;
@@ -2492,6 +2573,9 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 			continue;
 		if (slot_gear(sd, sl.id, lv) != SkillWhy::None || slot_ready(sd, sl.id, lv) != SkillWhy::None)
 			continue;
+		if (cat == 0 && goal.need > 0 && sl.id != goal.id && st != nullptr)   // #1745: outro buff nao gasta o AP guardado
+			if (const int32 cost = ap_cost(sd, sl.id, lv); cost > 0 && static_cast<int32>(st->ap) - cost < goal.need)
+				continue;
 		const ClassRule* rule = class_rule(sl.id);
 		mob_data* tmd = b.target != 0 ? map_id2md(b.target) : nullptr;
 		const bool in_fight = b.target != 0 || (b.posture == 4 && enemies_on(sd) > 0);
@@ -5125,8 +5209,8 @@ std::vector<SupSlot> parse_sups(const std::string& text) {
 		size_t j = text.find('|', i);
 		if (j == std::string::npos)
 			j = text.size();
-		int32 v[6] = { 0, 0, 1, 0, 60, 0 };
-		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) >= 1 && v[0] > 0) {
+		int32 v[7] = { 0, 0, 1, 0, 60, 0, 0 };
+		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) >= 1 && v[0] > 0) {
 			SupSlot sl;
 			sl.id = static_cast<uint16>(v[0]);
 			sl.lv = static_cast<uint16>(std::max(0, v[1]));
@@ -5134,6 +5218,7 @@ std::vector<SupSlot> parse_sups(const std::string& text) {
 			sl.dest = static_cast<int16>(std::clamp(v[3], 0, 4));
 			sl.lim = static_cast<int16>(std::clamp(v[4], 1, 99));
 			sl.boss = v[5] != 0;
+			sl.fill = v[6] != 0;
 			out.push_back(sl);
 		}
 		i = j + 1;
@@ -5147,8 +5232,8 @@ std::string sups_text(const std::vector<SupSlot>& list, char sep, bool json) {
 		if (!out.empty())
 			out += sep;
 		char buf[64];
-		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d:%d", sl.id, sl.lv, sl.on ? 1 : 0, sl.dest, sl.lim,
-			sl.boss ? 1 : 0);
+		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d%s]" : "%d:%d:%d:%d:%d:%d%s", sl.id, sl.lv, sl.on ? 1 : 0, sl.dest, sl.lim,
+			sl.boss ? 1 : 0, !sl.fill ? "" : json ? ",1" : ":1");   // #1745: o 7o so existe ligado
 		out += buf;
 	}
 	return out;
@@ -5883,9 +5968,9 @@ std::string catalog_json(map_session_data* sd) {
 		const int32 after = c != nullptr && c->after[0] != 0 ? c->after[0]
 			: c != nullptr && c->gen != 0 ? -static_cast<int32>(c->gen) : 0;  // negativo: precisa do status que o gerador cria
 		char buf[160];
-		snprintf(buf, sizeof(buf), "[%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d]", id, skill_roles(sd, id, lv), ap, state_hint(id), need.zeny,
+		snprintf(buf, sizeof(buf), "[%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", id, skill_roles(sd, id, lv), ap, state_hint(id), need.zeny,
 			res == Res::None ? 0 : static_cast<int32>(res) * 100 + std::max(1, need.spiritball), after,
-			c != nullptr ? static_cast<int32>(c->danger) : 0, c != nullptr ? c->gen : 0, c != nullptr ? c->hp_min : 0, item);
+			c != nullptr ? static_cast<int32>(c->danger) : 0, c != nullptr ? c->gen : 0, c != nullptr ? c->hp_min : 0, item, skill_get_giveap(id, lv));
 		out += (out.empty() ? "" : ",") + std::string(buf);
 	}
 	return out;
@@ -6179,6 +6264,21 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 			sk.push_back(s);
 		}
 	}
+	// #1745: com a Climax aprendida, a lista precisa de quem da AP; senao ela nunca sai. Entra a que da mais.
+	if (pc_checkskill(sd, AG_CLIMAX) > 0) {
+		auto gives = [&](uint16 id) { return skill_get_giveap(id, std::max<uint16>(1, pc_checkskill(sd, id))); };
+		if (std::none_of(sk.begin() + first_dmg, sk.end(), [&](const SkillSlot& s) { return gives(s.id) > 0; })) {
+			SkillSlot s;
+			for (const uint16 id : { AG_MYSTERY_ILLUSION, AG_STORM_CANNON, AG_CRIMSON_ARROW, AG_ROCK_DOWN, AG_FROZEN_SLASH })
+				if (s.id == 0 && pc_checkskill(sd, id) > 0)
+					s.id = id;
+			if (s.id != 0) {
+				if (sk.size() >= MAX_ATK_SKILLS)
+					sk.pop_back();
+				sk.push_back(s);
+			}
+		}
+	}
 	// #1610: quem gasta AP vem depois de quem nao gasta (as outras e que geram). O Sky Emperor tem a ordem dele (#634).
 	if (!ske)
 		std::stable_partition(sk.begin() + first_dmg, sk.end(), [&](const SkillSlot& s) {
@@ -6277,7 +6377,9 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				const int32 ap = std::max(0, need.ap)
 					+ (need.ap_rate > 0 && st != nullptr ? static_cast<int32>(static_cast<int64>(st->max_ap) * need.ap_rate / 100) : 0);
 				// #634: o Enchanting Sky (120 AP) e o centro do Sky Emperor: vale sempre, nao so em chefe.
-				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY;
+				// #1745: a Climax (125 AP, 5 min) dobra o dano da Arch Mage: junta AP para ela, contra qualquer alvo.
+				s.fill = id == AG_CLIMAX;
+				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY && !s.fill;
 				break;
 			}
 			case 2: s.dest = !self ? 1 : 0; cleans.push_back(s); continue;
@@ -9291,6 +9393,19 @@ std::string autocaca_test_lista(map_session_data* sd, const char* nova) {
 std::string autocaca_test_placar(map_session_data* sd) {
 	const auto it = autocaca::g_bots.find(sd->status.char_id);
 	return it == autocaca::g_bots.end() ? "" : std::to_string(it->second.kills) + "|" + std::to_string(it->second.target) + "|" + it->second.state;
+}
+
+std::string autocaca_test_diag(map_session_data* sd) {
+	std::string o;
+	if (const auto it = autocaca::g_bots.find(sd->status.char_id); it != autocaca::g_bots.end())
+		for (const auto& [id, d] : it->second.diag) {
+			o += (o.empty() ? "" : " ") + std::to_string(id) + ":" + std::to_string(d.casts) + "(";
+			for (int32 w = 0; w < autocaca::WHY_COUNT; ++w)
+				if (d.why[w] > 0)
+					o += std::to_string(w) + "x" + std::to_string(d.why[w]) + " ";
+			o += ")";
+		}
+	return o;
 }
 
 std::string autocaca_test_sugerir(map_session_data* sd, bool measured, bool prep) {

@@ -323,5 +323,6 @@
 #BotWindow .bw-diag-t td.warn { color: var(--ui-warn); }
 #BotWindow .bw-diag-t img { width: 18px; height: 18px; vertical-align: middle; image-rendering: pixelated; }
 #BotWindow .bw-dialog { z-index: 110; }
+#BotWindow .bw-sup-opts { display: flex; flex-direction: column; gap: 3px; flex: none; }
 #BotWindow .bw-boss { border: 0; padding: 0; gap: 4px; white-space: nowrap; flex: none; }
 /* Redimensionar: WinResize do kit (bordas e cantos, #1016); largura e altura no #BotWindow */

@@ -337,6 +337,8 @@ static void laboratorio(const char* quais) {
 					poc += bs.max_hp / 100 * 6;
 					status_heal(p, bs.max_hp / 100 * 6, 0, 1);
 				}
+				if (strstr(quais, "firme") != nullptr)   // MGT_LAB="firme 91004.4": golpe nao interrompe a conjuracao (Phen e afins)
+					p->special_state.no_castcancel = 1;
 				bs.sp = bs.max_sp;
 				const std::string pl = autocaca_test_placar(p);
 				++faz[pl.substr(pl.rfind('|') + 1)];
@@ -360,6 +362,8 @@ static void laboratorio(const char* quais) {
 							o += " " + std::to_string(t) + "(habilidade " + std::to_string(db->skill_id) + ")";
 					ShowInfo("MGT lab %d.%d nao anda: canmove %d, efeitos%s\n", pv.id, grau, static_cast<int32>(DIFF_TICK(p->ud.canmove_tick, agora)), o.c_str());
 				}
+				if (n % 1200 == 0)
+					ShowInfo("MGT lab %d.%d rodizio: %s\n", pv.id, grau, autocaca_test_diag(p).c_str());
 				if (n % 1200 == 0)
 					ShowInfo("MGT lab %d.%d %d s etapa %d em %d,%d hp %d%% ap %d chefe %lld: %s\n", pv.id, grau, seg, et, p->x, p->y, static_cast<int32>(bs.hp * 100LL / bs.max_hp), bs.ap, static_cast<long long>(v.total), pl.c_str());
 			}
@@ -9019,6 +9023,74 @@ void midgard_selftest() {
 				learn(WL_RADIUS, 0);
 				autocaca_test_end(p);
 				if (fundo != nullptr) unit_free(fundo, CLR_OUTSIGHT);
+				volta();
+			}
+			{  // #1745: juntar AP para a Climax sem parar de atacar
+				int32 rev = 0;   // cada gravação sobe a revisão
+				const auto climax = [&](const char* sup) {
+					for (int32 k = 0; k < 60; ++k, ++rev) {
+						autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(rev) + " sup=" + sup).c_str());
+						if (midgard::ui_last_reply.rfind("ok", 0) == 0) return true;
+					}
+					ShowInfo("MGT bot 1745: nao gravou: %s\n", midgard::ui_last_reply.c_str());
+					return false;
+				};
+				learn(AG_CLIMAX, 3);
+				{   // monstro do mapa passeando na área da Astral Strike: o bot não a solta em quem não caça
+					std::vector<mob_data*> perto_dela;
+					s_mapiterator* it = mapit_geteachmob();
+					for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+						if (bl->m == m && distance_xy(bl->x, bl->y, x0, y0) <= 25) perto_dela.push_back(reinterpret_cast<mob_data*>(bl));
+					mapit_free(it);
+					for (mob_data* v : perto_dela) unit_free(v, CLR_OUTSIGHT);
+				}
+				mob_data* md = nasce(1063, 3);   // neutro: sem elemento forte
+				learn(AG_STORM_CANNON, 5);
+				learn(AG_ASTRAL_STRIKE, 10);
+				const uint32 ap0 = bs.ap;
+				const auto usa = [&](const std::vector<uint16>& sk, uint32 ap, int32 n) {   // as n primeiras habilidades que saem
+					std::vector<uint16> o;
+					volta();
+					autocaca_test_end(p);
+					autocaca_test_begin(p, 1063, sk, false);
+					autocaca_test_want(p, { 1063 });
+					bs.ap = ap;
+					for (int32 i = 0; i < n; ++i) {
+						p->ud.skill_id = 0;
+						o.push_back(turnos(4) == "" ? 0 : p->ud.skill_id);
+						para();
+					}
+					return o;
+				};
+				using V = std::vector<uint16>;
+				// posto à mão: este personagem de teste não passa pelo status_calc_pc
+				const auto ativa = [&](int32 ms) { p->sc.createSCE(SC_CLIMAX)->timer = add_timer(gettick() + ms, status_change_timer, p->id, SC_CLIMAX); };
+				const auto apaga = [&]() { delete_timer(p->sc.getSCE(SC_CLIMAX)->timer, status_change_timer); p->sc.deleteSCE(SC_CLIMAX); };
+				const bool g1 = climax("5232:0:1:0:60:0:1");
+				const V junta = usa({ AB_JUDEX, AG_STORM_CANNON }, 50, 2);
+				const V guarda = usa({ AG_ASTRAL_STRIKE, AB_JUDEX }, 100, 1), unica = usa({ AG_ASTRAL_STRIKE }, 100, 1), cheio = usa({ AB_JUDEX }, 125, 1);
+				ativa(300000);
+				const V livre = usa({ AG_ASTRAL_STRIKE, AB_JUDEX }, 100, 1);
+				apaga();
+				ativa(60000);
+				const V acaba = usa({ AG_ASTRAL_STRIKE, AB_JUDEX }, 100, 1);
+				apaga();
+				++rev;
+				const bool g2 = climax("5232:0:1:0:60:0");
+				const V sem = usa({ AB_JUDEX, AG_STORM_CANNON }, 50, 1), gasta = usa({ AG_ASTRAL_STRIKE, AB_JUDEX }, 100, 1);
+				ShowInfo("MGT bot 1745: junta %d,%d guarda %d unica %d cheio %d livre %d acaba %d | desligado %d,%d\n", junta[0], junta[1], guarda[0], unica[0], cheio[0], livre[0], acaba[0], sem[0], gasta[0]);
+				check("bot 1745: juntando AP, quem da AP sai primeiro e a seguinte e de dano", g1 && g2 && junta == V{ AG_STORM_CANNON, AB_JUDEX } && sem[0] == AB_JUDEX);
+				check("bot 1745: quem gasta AP espera, menos se for a unica que fere", guarda[0] == AB_JUDEX && unica[0] == AG_ASTRAL_STRIKE && gasta[0] == AG_ASTRAL_STRIKE);
+				check("bot 1745: com o AP cheio, usa a Climax", cheio[0] == AG_CLIMAX);
+				check("bot 1745: com a Climax ativa o AP fica livre, e perto do fim volta a guardar", livre[0] == AG_ASTRAL_STRIKE && acaba[0] == AB_JUDEX);
+				autocaca_test_end(p);
+				const std::string sug = autocaca_test_sugerir(p, false, false);
+				check("bot 1745: o Sugerir junta AP para a Climax e poe quem da AP na lista", sug.find("[5232,0,1,0,60,0,1]") != std::string::npos && sug.find("[5234,") != std::string::npos);
+				for (const uint16 id : { AG_CLIMAX, AG_STORM_CANNON, AG_ASTRAL_STRIKE }) learn(id, 0);
+				++rev;
+				climax("");
+				bs.ap = ap0;
+				if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
 				volta();
 			}
 			mob_data* borda = nasce(1752, 11);

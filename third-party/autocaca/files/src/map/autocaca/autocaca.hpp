@@ -35,6 +35,8 @@ std::string autocaca_test_turno(map_session_data* sd);
 /// ou sem o preparo ligado.
 void autocaca_test_want(map_session_data* sd, const std::vector<int32>& want);
 std::string autocaca_test_placar(map_session_data* sd);
+/// Testes: o diagnostico do rodizio, "skill:vezes(motivo xN ...)" (#1745).
+std::string autocaca_test_diag(map_session_data* sd);
 /// Autoteste (#1626): grava `nova` na lista do mapa como as cacadas faziam e devolve "desmarcados|alvos da cacada|Cacar MVPs".
 std::string autocaca_test_lista(map_session_data* sd, const char* nova = nullptr);
 std::string autocaca_test_sugerir(map_session_data* sd, bool measured, bool prep);
