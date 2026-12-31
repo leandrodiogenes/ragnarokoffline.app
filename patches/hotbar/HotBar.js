@@ -16,6 +16,7 @@
  */
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
+import Renderer from 'Renderer/Renderer.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
@@ -23,6 +24,7 @@ import WidgetSize from 'UI/WidgetSize.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ShortCut from './ShortCut.js';
 import { EXTRA, LINHAS, MEIO, PADRAO, TOTAL, limpa, lugares, mesmaBarra, tecla } from './HotBarMath.js';
 import { cadeado, enfeite, losangoAp, losangoAuto, losangoPequeno } from './HotBarArte.js';
@@ -254,8 +256,19 @@ ShortCut.setExtra = function (list) {
 // ---------------------------------------------------------------- mouse
 const fundo = () => [
 	{ label: 'Configurar a barra e os buffs…', icon: '⚙', action: abre },
+	{ label: 'Centralizar embaixo', icon: '⊥', submenu: [{ label: 'Nesta tela', action: () => centraliza() }, { label: 'Em todas as telas', action: () => centraliza(true) }] },
 	{ label: 'Travada', checked: c.trava, action: () => configura({ trava: !c.trava }) },
 ];
+/** Põe a barra no centro da base, travada ou não: nesta tela ou em todas as lembradas. Devolve quantas outras telas mudaram. */
+export function centraliza(todas = false) {
+	const h = ShortCut._host, r = h.getBoundingClientRect(), W = Renderer.width, H = Renderer.height;
+	h.style.left = `${Math.round((W - r.width) / 2)}px`;
+	h.style.top = `${Math.round(H - r.height)}px`;
+	WindowPlace.dragStop(ShortCut, true, W, H);
+	const n = todas ? WindowPlace.shareAnchor('ShortCut', { h: 'C', dx: 0, v: 'B', dy: 0 }) : 0;
+	avisa();
+	return n;
+}
 export function abre() { UIManager.getComponent('HotBarConfig')?.open?.(); }
 const teclaF12 = () => { const h = Hotkeys.get('nat.SkillBarSize'); return h ? Hotkeys.label(h.key()) : ''; };
 function menu(x, y) {
@@ -271,7 +284,7 @@ const init = ShortCut.init;
 ShortCut.init = function () {
 	const box = $('#ShortCut');
 	for (const n of box.querySelectorAll('.container')) espaco.set(Number(n.dataset.index), n);
-	this._host.dataset.uiTheme = 'dark';   // fica sobre o jogo: escura nos dois temas
+	UiTheme.widget('ShortCut', this._host, 'escuro');   // fica sobre o jogo: nasce escura; o jogador troca no botão direito → Tema
 	this._host.setAttribute('data-ui-touch', '');
 	// antes dos ouvintes do jogo
 	box.addEventListener('dragstart', e => {
@@ -347,4 +360,4 @@ export function ancora() {
 }
 
 globalThis.__hotbar = { config, configura, ancora };
-export default { config, configura, padrao, copia, igual, poeIgual, onMuda, ancora, abre };
+export default { config, configura, padrao, copia, igual, poeIgual, onMuda, ancora, abre, centraliza };

@@ -92,7 +92,7 @@ ul.ui-list { margin: 0; padding: 0; }
 .rec { margin-top: 8px; }
 .loot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
 .slot { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: var(--ui-r-md); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1px); min-width: 0; }
-.slot .ic { width: 30px; height: 30px; border-radius: 5px; background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); display: grid; place-items: center;
+.slot .ic { width: 30px; height: 30px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); display: grid; place-items: center;
 	font-size: calc(var(--ui-fs) + 3px); flex: none; }
 .slot b { display: block; font-variant-numeric: tabular-nums; }
 .slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

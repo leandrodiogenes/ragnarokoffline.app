@@ -10,6 +10,7 @@ import UIManager from 'UI/UIManager.js';
 import Renderer from 'Renderer/Renderer.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { anchorFor } from 'UI/WindowPlaceMath.js';
 
 const CSS = `
@@ -33,6 +34,10 @@ const CSS = `
 .pw-sz .ui-num{flex:none}
 .pw-sz .ui-num input{width:34px}
 .pw-sz .ui-iconbtn{flex:none}
+.pw-th{display:flex;align-items:center;gap:8px;min-width:0;min-height:34px}
+.pw-th .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pw-th .ui-select{flex:none;width:136px}
+.pw-th select{width:100%}
 .pw-hint{padding:0 12px 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
 .pw-wins .a{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 .pw-empty{padding:10px 12px;color:var(--ui-tx-3)}
@@ -72,6 +77,10 @@ win.render = () => `<div id="PosicoesWindow" class="ui-win">
 		<div class="pw-sizes">${Object.entries(WidgetSize.WIDGETS).map(([name, label]) => `<div class="pw-sz" data-w="${name}"><span class="nm" title="${label}">${label}</span>
 			<span class="ui-num"><button data-s="-1" title="Menor">−</button><input type="text" inputmode="numeric" aria-label="Tamanho: ${label}"><span class="suf">%</span><button data-s="1" title="Maior">+</button></span>
 			<button class="ui-iconbtn" data-s="0" title="Voltar a 100%">↺</button></div>`).join('')}</div></div>
+	<div class="ui-card"><h3 class="ui-sec">Tema dos widgets<span class="grow"></span><button class="ui-btn sm ghost pw-theme-all" title="Todos os widgets passam a seguir o tema de Esc → Aparência">Todos iguais às janelas</button></h3>
+		<div class="pw-hint">Também pelo botão direito no próprio widget. Vale em todas as telas.</div>
+		<div class="pw-sizes pw-themes">${Object.entries(WidgetSize.WIDGETS).map(([name, label]) => `<label class="pw-th"><span class="nm" title="${label}">${label}</span>
+			<span class="ui-select"><select data-tema="${name}">${WidgetSize.TEMAS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></span></label>`).join('')}</div></div>
 	<div class="ui-card pw-opt"><h3 class="ui-sec">Telas lembradas<span class="grow"></span><span class="n pw-ntelas"></span></h3>
 		<div class="pw-list pw-telas ui-list"></div></div>
 	<div class="ui-card pw-opt"><h3 class="ui-sec">Janelas abertas<span class="grow"></span><span class="n pw-tela"></span></h3>
@@ -118,9 +127,12 @@ function syncSizes() {
 	}
 }
 
+function syncThemes() { for (const s of r().querySelectorAll('[data-tema]')) s.value = WidgetSize.theme(s.dataset.tema); }
+
 function sync() {
 	if (!win.__active) return;
 	syncSizes();
+	syncThemes();
 	const s = WindowPlace.state, root = r();
 	for (const radio of root.querySelectorAll('input[name="pw-mode"]')) radio.checked = radio.value === (s.on ? 'ancora' : 'fixo');
 	for (const box of root.querySelectorAll('[data-k]')) box.checked = !!s[box.dataset.k];
@@ -185,9 +197,12 @@ win.init = function () {
 		if (b) put(name, +b.dataset.s ? WidgetSize.get(name) + b.dataset.s * WidgetSize.SCALE.step : 100);
 	});
 	sizes.addEventListener('keydown', e => { if (e.target.matches('input')) { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); } });
+	root.querySelector('.pw-theme-all').addEventListener('click', () => { for (const name of Object.keys(WidgetSize.WIDGETS)) if (WidgetSize.theme(name) !== 'app') WidgetSize.setTheme(name, 'app'); });
+	UiTheme.on(() => { if (win.__active) syncThemes(); });
 	root.querySelector('.pw-size-all').addEventListener('click', () => { WidgetSize.resetAll(); syncSizes(); });
 	root.addEventListener('change', e => {
 		const t = e.target, row = t.closest('.pw-sz');
+		if (t.dataset.tema) { WidgetSize.setTheme(t.dataset.tema, t.value); t.blur(); return; }
 		if (row) { const n = parseInt(t.value, 10); t.blur(); put(row.dataset.w, Number.isFinite(n) ? n : WidgetSize.get(row.dataset.w)); return; }
 		if (t.name === 'pw-mode') WindowPlace.set({ on: t.value === 'ancora' });
 		else if (t.dataset.k) WindowPlace.set({ [t.dataset.k]: t.checked });

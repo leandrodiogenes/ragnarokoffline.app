@@ -85,10 +85,10 @@ const CSS = `
 .kb-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .kb-head .grow{flex:1}
 .kb-leg{display:flex;gap:10px;flex-wrap:wrap;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
-.kb-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;border:1px solid var(--ui-line-2)}
+.kb-leg i{display:inline-block;width:10px;height:10px;border-radius:min(3px, var(--ui-r-max, 99px));margin-right:4px;vertical-align:-1px;border:1px solid var(--ui-line-2)}
 .kb-rows{display:flex;flex-direction:column;gap:3px}
 .kb-row{display:flex;gap:3px;flex-wrap:wrap}
-.k{flex:none;width:32px;height:26px;border-radius:5px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);
+.k{flex:none;width:32px;height:26px;border-radius:min(5px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);
 	display:grid;place-items:center;font:600 calc(var(--ui-fs) - 3px) var(--ui-font);cursor:pointer}
 .k.w15{width:50px}.k.w2{width:66px}.k.w6{width:200px}
 .k.ours, .kb-leg i.ours{background:var(--ui-ac-soft);border-color:var(--ui-ac);color:var(--ui-tx)}

@@ -14,9 +14,9 @@ $C .header .overall-points { background-image: none !important; color: var(--ui-
 $C .header :is(.progress-text, .cat-text) { color: var(--ui-tx-2) !important; text-shadow: none !important; }
 $C :is(.bar-bg) {
 	background-image: none !important; background: var(--ui-well) !important;
-	box-shadow: inset 0 0 0 1px var(--ui-line); border: 0 !important; border-radius: 4px; overflow: hidden;
+	box-shadow: inset 0 0 0 1px var(--ui-line); border: 0 !important; border-radius: min(4px, var(--ui-r-max, 99px)); overflow: hidden;
 }
-$C :is(.bar-fill) { background-image: none !important; background: var(--ui-ac) !important; border-radius: 4px; }
+$C :is(.bar-fill) { background-image: none !important; background: var(--ui-ac) !important; border-radius: min(4px, var(--ui-r-max, 99px)); }
 $C .header .rank-progress .bar-fill { background: var(--ui-exp) !important; }
 
 /* abas laterais (desenho das abas verticais do kit) */
@@ -54,7 +54,7 @@ $L .ach-item .icon, $L .pane-overview .cat-image { mix-blend-mode: multiply; }
 $C .overlay { background: var(--ui-scrim) !important; }
 $C .detail-view {
 	background-image: none !important; background: var(--ui-bg) !important; color: var(--ui-tx) !important;
-	border: 1px solid var(--ui-win-line); border-radius: var(--ui-r-lg); box-shadow: var(--ui-shadow);
+	border: 1px solid var(--ui-win-line); border-radius: var(--ui-r-lg); box-shadow: var(--ui-win-shadow);
 }
 
 /* ícones das categorias (moravam no bitmap de fundo do resumo, que sai no tema) */

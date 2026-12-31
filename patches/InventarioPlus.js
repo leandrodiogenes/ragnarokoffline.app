@@ -72,36 +72,35 @@ function decorate(w) {
 }
 
 const STYLE = `
-:is(#InventoryV3, #Storage) .ip-gear, :is(#InventoryV3, #Storage) .ip-btn { height: 22px; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); cursor: pointer; }
+:is(#InventoryV3, #Storage) .ip-gear, :is(#InventoryV3, #Storage) .ip-btn { height: 22px; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); cursor: pointer; }
 :is(#InventoryV3, #Storage) .ip-gear:hover, :is(#InventoryV3, #Storage) .ip-btn:hover { background: var(--ui-bg); }
 :is(#InventoryV3, #Storage) .ip-btn.confirm { background: var(--ui-ac-soft); border-color: var(--ui-ac-line); color: var(--ui-zeny); font-weight: bold; }
 #InventoryV3 .ip-guardar { display: inline-flex; flex: none; }
 #InventoryV3 .ip-guardar .ip-btn { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: bold; }
 #InventoryV3 .ip-guardar .ip-btn:hover { background: var(--ui-ac); filter: var(--ui-hov-f); }
-#InventoryV3 .ip-guardar .ip-go { border-radius: 5px 0 0 5px; padding: 0 10px; }
-#InventoryV3 .ip-guardar .ip-more { border-radius: 0 5px 5px 0; border-left-color: var(--ui-on-ac); width: 20px; padding: 0; }
+#InventoryV3 .ip-guardar .ip-go { border-radius: min(5px, var(--ui-r-max, 99px)) 0 0 min(5px, var(--ui-r-max, 99px)); padding: 0 10px; }
+#InventoryV3 .ip-guardar .ip-more { border-radius: 0 min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) 0; border-left-color: var(--ui-on-ac); width: 20px; padding: 0; }
 :is(#InventoryV3, #Storage) .ip-bands-row { display: flex; gap: 6px; margin-top: 6px; }
-:is(#InventoryV3, #Storage) .ip-bands-row button { height: 22px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); cursor: pointer; }
+:is(#InventoryV3, #Storage) .ip-bands-row button { height: 22px; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); cursor: pointer; }
 #InventoryV3 .ip-area { display: none; position: absolute; top: 0; right: calc(100% + 6px); padding: 0 6px 6px; background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 10px; box-shadow: 0 10px 36px rgba(0, 0, 0, .35); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 #InventoryV3.ip-area-on .ip-area { display: block; }
 #InventoryV3 .ip-area-head { display: flex; align-items: center; gap: 6px; height: 30px; color: var(--ui-zeny); font-size: calc(var(--ui-fs) - 1px); }
 #InventoryV3 .ip-area-head b { flex: 1; }
 #InventoryV3 .ip-area-head span { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); }
-#InventoryV3 .ip-area-grid { display: grid; grid-auto-rows: 40px; background: var(--ui-bg); border-radius: 6px; }
-#InventoryV3 .ip-cell { position: relative; width: 40px; height: 40px; box-sizing: border-box; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E"); }
-:host-context(html[data-ui-theme="dark"]) #InventoryV3 .ip-cell { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23000000' fill-opacity='.22' stroke='%23ffffff' stroke-opacity='.10'/%3E%3C/svg%3E"); } /* tema: molde de slot vazio (SVG) na versão escura */
+#InventoryV3 .ip-area-grid { display: grid; grid-auto-rows: 40px; background: var(--ui-bg); border-radius: min(6px, var(--ui-r-max, 99px)); }
+#InventoryV3 .ip-cell { position: relative; width: 40px; height: 40px; box-sizing: border-box; background: var(--ui-cell); }
 #InventoryV3 .ip-cell .islot { margin: 2px; }
 #InventoryV3 .ip-cell.ghost .islot { opacity: .35; }
 #InventoryV3 .ip-cell .ip-zero { position: absolute; left: 4px; bottom: 2px; color: var(--ui-bad); font: bold calc(var(--ui-fs) - 3px) var(--ui-font); text-shadow: 0 0 2px #fff; pointer-events: none; }
 #InventoryV3 .ip-area-hint { max-width: 220px; margin: 5px 0 0; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); }
-#InventoryV3 .ip-area-cfg { position: absolute; top: 32px; left: 6px; right: 6px; z-index: 110; display: flex; flex-direction: column; gap: 5px; padding: 9px; background: var(--ui-panel); border: 1px solid var(--ui-ac); border-radius: 7px; box-shadow: 0 6px 18px #0005; }
+#InventoryV3 .ip-area-cfg { position: absolute; top: 32px; left: 6px; right: 6px; z-index: 110; display: flex; flex-direction: column; gap: 5px; padding: 9px; background: var(--ui-panel); border: 1px solid var(--ui-ac); border-radius: min(7px, var(--ui-r-max, 99px)); box-shadow: 0 6px 18px #0005; }
 #InventoryV3 .ip-area-cfg input { width: 48px; margin-left: 4px; }
-#InventoryV3 .ip-area-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) + 1px) var(--ui-font); }
+#InventoryV3 .ip-area-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) + 1px) var(--ui-font); }
 #InventoryV3 .ip-area-toggle:hover, #InventoryV3 .ip-area-toggle[aria-pressed="true"] { background: var(--ui-bg); }
 #InventoryV3 .inv-toolbar, #Storage .st-toolbar { flex-wrap: wrap !important; row-gap: 4px !important; height: auto !important; }
 #InventoryV3 .inv-toolbar .ui-search, #Storage .ui-search:has(> .st-search) { flex: 1 1 110px !important; min-width: 90px !important; }
 #InventoryV3 .footer .inv-tabweight { margin-left: auto !important; padding-right: 22px !important; }
-#InventoryV3 .ip-sell { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-zeny); font: bold calc(var(--ui-fs) + 1px) var(--ui-font); }
+#InventoryV3 .ip-sell { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-zeny); font: bold calc(var(--ui-fs) + 1px) var(--ui-font); }
 #InventoryV3 .ip-sell:hover { background: var(--ui-bg); }
 #InventoryV3 .ip-tudo { color: var(--ui-ac); }
 #Storage .ip-st-countcell { margin-left: auto !important; justify-content: flex-end !important; padding-right: 22px !important; }

@@ -7,8 +7,8 @@
 	width: 340px !important;
 	background: var(--ui-bg) !important;
 	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 10px !important;
-	box-shadow: 0 10px 36px rgba(0, 0, 0, .4) !important;
+	border-radius: min(10px, var(--ui-r-max, 99px)) !important;
+	box-shadow: var(--ui-win-frame, 0 0 0 0 transparent), 0 10px 36px rgba(0, 0, 0, .4) !important;
 	font-family: var(--ui-font) !important;
 	color: var(--ui-tx) !important;
 }
@@ -18,7 +18,7 @@
 	height: 34px !important;
 	background: var(--ui-bg) !important;
 	border-bottom: 1px solid var(--ui-line-2) !important;
-	border-radius: 10px 10px 0 0 !important;
+	border-radius: min(10px, var(--ui-r-max, 99px)) min(10px, var(--ui-r-max, 99px)) 0 0 !important;
 	display: flex !important;
 	align-items: center !important;
 }
@@ -59,7 +59,7 @@
 #EquipmentV4 .tab a {
 	border: 1px solid var(--ui-line-2) !important;
 	border-bottom: none !important;
-	border-radius: 6px 6px 0 0 !important;
+	border-radius: min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0 0 !important;
 	background: var(--ui-bg) !important;
 	color: var(--ui-ac) !important;
 }
@@ -98,7 +98,7 @@
 	height: 36px !important;
 	margin: 1px !important;
 	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 5px !important;
+	border-radius: min(5px, var(--ui-r-max, 99px)) !important;
 	background: var(--ui-bg) !important;
 	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
 	box-sizing: border-box !important;
@@ -164,7 +164,7 @@
 	height: 220px !important;
 	margin: 0 6px !important;
 	border: 1px solid var(--ui-line) !important;
-	border-radius: 8px !important;
+	border-radius: min(8px, var(--ui-r-max, 99px)) !important;
 	background: radial-gradient(ellipse at 50% 62%, var(--ui-panel) 0, var(--ui-bg) 45%, var(--ui-bg) 100%) !important;
 	overflow: hidden !important;
 }
@@ -189,7 +189,7 @@
 	background-image: none !important;
 	background: var(--ui-bg) !important;
 	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 4px !important;
+	border-radius: min(4px, var(--ui-r-max, 99px)) !important;
 	width: auto !important;
 	min-width: 46px !important;
 	height: 18px !important;
@@ -219,7 +219,7 @@
 #EquipmentV4 .titlebar { height: calc(var(--ui-h) + 8px) !important; background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line) !important; }
 #EquipmentV4 .titlebar .text { color: var(--ui-title-tx) !important; font: var(--ui-title-font) !important; letter-spacing: 0 !important; text-shadow: none !important; }
 #EquipmentV4 .titlebar .left .base { display: none !important; }
-#EquipmentV4 .titlebar .right .base { width: 26px !important; height: 26px !important; margin: 0 !important; border: 0 !important; border-radius: 6px !important;
+#EquipmentV4 .titlebar .right .base { width: 26px !important; height: 26px !important; margin: 0 !important; border: 0 !important; border-radius: min(6px, var(--ui-r-max, 99px)) !important;
 	background: none !important; background-image: none !important; color: var(--ui-tx-2) !important; position: relative !important; cursor: pointer !important; }
 #EquipmentV4 .titlebar .right .base::after { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px/1 var(--ui-font); }
 #EquipmentV4 .titlebar .right .base.mini::after { content: '\2013'; }

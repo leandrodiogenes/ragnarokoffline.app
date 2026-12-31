@@ -35,12 +35,12 @@ export default function init(_parameters, api) {
     <style>
       .wm {height:100%; min-height:250px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:12px; background:var(--ui-panel); color:var(--ui-tx); font:calc(var(--ui-fs) + 1px)/1.4 var(--ui-font)}
       .wm * {box-sizing:border-box} .wm input,.wm select,.wm button {font:inherit;color:inherit}
-      .wm select,.wm button {border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);padding:5px 8px}
+      .wm select,.wm button {border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-field);padding:5px 8px}
       .wm button:hover:not(:disabled) {filter:var(--ui-hov-f)}
       .wm .bar>.ui-search {flex:1;min-width:100px} .wm button {cursor:pointer}
       .wm button:disabled {opacity:.5;cursor:default} .wm button.primary {background:var(--ui-ac);color:var(--ui-on-ac)}
       .wm .bar,.wm footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-      .wm .rows {flex:1;min-height:70px;overflow:auto;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-panel)}
+      .wm .rows {flex:1;min-height:70px;overflow:auto;border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-panel)}
       .wm label.row {display:grid;grid-template-columns:18px 26px minmax(40px,1fr) auto;align-items:center;gap:8px;padding:5px 9px;border-bottom:1px solid var(--ui-line);cursor:pointer}
       .wm label.row:hover {background:var(--ui-tile-h)} .wm .row input {width:15px;height:15px;accent-color:var(--ui-ac)}
       .wm .art {width:24px;height:24px;display:grid;place-items:center;color:var(--ui-tx-2)}
@@ -51,7 +51,7 @@ export default function init(_parameters, api) {
       .wm label.row:has(input:checked) {background:var(--ui-sel);box-shadow:inset 0 0 0 1px var(--ui-ac)}
       .wm label.row:focus-within {outline:2px solid var(--ui-ac);outline-offset:-2px}
       .wm .rows.cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));align-content:start;gap:8px;padding:8px}
-      .wm .cards label.row {grid-template-columns:18px 1fr;grid-template-rows:40px auto auto;align-content:start;border:1px solid var(--ui-line-2);border-radius:5px;padding:10px}
+      .wm .cards label.row {grid-template-columns:18px 1fr;grid-template-rows:40px auto auto;align-content:start;border:1px solid var(--ui-line-2);border-radius:min(5px, var(--ui-r-max, 99px));padding:10px}
       .wm .cards .art {justify-self:center;width:32px;height:32px}
       .wm .cards img {width:32px;height:32px}
       .wm .cards .name,.wm .cards .flag,.wm .cards .note {grid-column:1/-1}

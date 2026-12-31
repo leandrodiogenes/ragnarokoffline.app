@@ -27,6 +27,8 @@ import { LAYER } from './EntityLayerOrder.js';
 const CAPE = 3;
 const PART = ['accessory2', 'accessory3', 'accessory', 'robe'];
 const piles = new Map();   // GID -> pilha lida
+const texts = new Map();   // GID -> a mesma pilha em texto, para copiar a aparência (retrato dos dados básicos, #1768)
+export const textOf = gid => texts.get(Number(gid)) || '';
 
 /** Texto -> [{ kind: 'hair' | 'body' | 'base' | 'extra', p, v, hidden }], da frente para trás; null = sem pilha. */
 export function parse(text) {
@@ -42,7 +44,7 @@ export function parse(text) {
 export function receive(text) {
 	const [gid, list] = String(text).trim().split(' ');
 	const pile = parse(list);
-	if (pile) piles.set(+gid, pile); else piles.delete(+gid);
+	if (pile) { piles.set(+gid, pile); texts.set(+gid, list); } else { piles.delete(+gid); texts.delete(+gid); }
 }
 // ---------------------------------------------------------------- seleção de personagem (#1297)
 const kept = Preferences.get('ArmarioPilhas', { p: {} }, 1.0);
@@ -177,5 +179,5 @@ export function draw(entity, view, order, direction, position, paint, placement)
 	color[3] = alpha;
 }
 
-const Camadas = { parse, receive, of, redraw, ready, draw, remember, recall, lacksTable };
+const Camadas = { parse, receive, textOf, of, redraw, ready, draw, remember, recall, lacksTable };
 export default Camadas;

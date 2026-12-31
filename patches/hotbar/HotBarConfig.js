@@ -8,7 +8,7 @@ import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
-import { config, configura, copia, igual, padrao, poeIgual } from './HotBar.js';
+import { centraliza, config, configura, copia, igual, padrao, poeIgual } from './HotBar.js';
 import { COLUNAS, MODELOS, POR } from './HotBarMath.js';
 
 const { min, max, step } = WidgetSize.SCALE;
@@ -27,6 +27,7 @@ const CSS = `
 .hc-2 .ui-seg button{padding:0 9px}
 .hc-g{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;padding:8px 12px 12px;border-top:1px solid var(--ui-line)}
 .hc-g .ui-switch{min-width:0}
+.hc-c{display:flex;gap:6px}
 .hc-t{display:flex;gap:8px;padding:8px 12px 12px}
 .hc-t .ui-btn{flex:1;justify-content:center}
 .hc-pe{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
@@ -50,6 +51,7 @@ win.render = () => `<div id="HotBarConfig" class="ui-win">
 			${linha('Enfeite', seg('enf', [['asas', 'Asas'], ['fio', 'Fio'], ['nada', 'Nenhum']]))}
 			${linha('Cor', seg('cor', [['ouro', 'Dourado'], ['tema', 'Destaque do tema']]))}
 			${linha('Tamanho', faixa('tam', min, max, step))}
+			${linha('Centralizar', '<span class="hc-c"><button class="ui-btn sm" data-a="centro">Nesta tela</button><button class="ui-btn sm" data-a="centros">Em todas as telas</button></span>', 'Põe a barra no centro da base da tela, mesmo travada')}
 			<div class="hc-g">${liga('trava', 'Travada', 'Nem a barra nem os ícones saem do lugar. Soltar uma habilidade ou um item nela continua valendo')}
 			${liga('clique', 'Usar com um clique', 'Desligado, é com dois cliques, como sempre foi')}
 			${liga('lado', 'Botões ao lado', 'Cura e poções do Auto Caça e, sem o losango dele no meio, o próprio Auto Caça')}
@@ -103,6 +105,8 @@ win.init = function () {
 		const { a, k, v, m } = b.dataset;
 		if (a === 'x') return this.close();
 		if (a === 'copia') { const n = copia(); UiTheme.winToast(this, `Copiado para ${n} ${n === 1 ? 'tela' : 'telas'}.`, 'ok'); }
+		if (a === 'centro') { centraliza(); UiTheme.winToast(this, 'No centro da base, nesta tela.', 'ok'); }
+		if (a === 'centros') { const n = centraliza(true); UiTheme.winToast(this, `No centro da base, aqui e em mais ${n} ${n === 1 ? 'tela' : 'telas'}.`, 'ok'); }
 		if (a === 'padrao') { padrao(); UiTheme.winToast(this, 'De volta ao padrão nesta tela.', 'ok'); }
 		if (m) configura(MODELOS[m][1]);
 		if (k) return poe(k, k === 'rows' ? Number(v) : v);

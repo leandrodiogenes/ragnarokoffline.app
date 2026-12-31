@@ -70,7 +70,7 @@ $C #SkillListV2 .content .consume { color: var(--ui-tx-2) !important; }
 
 /* ---- células da árvore ---- */
 $C #SkillListV2 .skillCol {
-	border: 1px dashed var(--ui-line-2) !important; border-radius: 7px !important;
+	border: 1px dashed var(--ui-line-2) !important; border-radius: min(7px, var(--ui-r-max, 99px)) !important;
 	width: 32px !important; height: 32px !important; margin: 13px 15px !important; box-sizing: border-box;
 }
 $C #SkillListV2 .skillCol:has(.skill) { border: 1px solid var(--ui-slot-line) !important; background: var(--ui-slot-bg); }
@@ -86,7 +86,7 @@ $C #SkillListV2 .counterSkill { color: var(--ui-tx) !important; -webkit-text-str
 $C #SkillListV2 :is(.currentDown, .currentUp) {
 	position: relative; width: 14px !important; height: 14px !important; margin: 0 2px;
 	background-image: none !important; background-color: var(--ui-tile) !important;
-	border: 1px solid var(--ui-line-2) !important; border-radius: 4px; box-sizing: border-box; cursor: pointer;
+	border: 1px solid var(--ui-line-2) !important; border-radius: min(4px, var(--ui-r-max, 99px)); box-sizing: border-box; cursor: pointer;
 }
 $C #SkillListV2 :is(.currentDown, .currentUp)::after {
 	position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--ui-font); color: var(--ui-tx-2);

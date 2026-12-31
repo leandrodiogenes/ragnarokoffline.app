@@ -247,6 +247,19 @@ T.testa = async () => {
 	Config.getRoot().querySelector('[data-m="seu"]').click(); ck('modelo Seu ajuste', P.config().rows === 1 && P.config().meio === 'auto', P.config());
 	Config.getRoot().querySelector('[data-a="padrao"]').click(); ck('voltar ao padrão', JSON.stringify(P.config()) === JSON.stringify(M.limpa({ ...M.PADRAO, b: { ...M.PADRAO.b, t: P.config().b.t } })), P.config());
 	Config.close(); T.buffs(10);
+	// centralizar embaixo: travada, em cada tela e em cada tamanho, e só nesta ou em todas
+	const noCentro = () => { const r = rc(ShortCut._host), m = rc(hb('.meio')); return perto((r.left + r.right) / 2, innerWidth / 2) && perto((m.left + m.right) / 2, innerWidth / 2) && perto(r.bottom, innerHeight); };
+	const fora = async () => { const h = ShortCut._host, r = rc(h); h.style.left = `${(innerWidth - r.width) / 2 + 110}px`; h.style.top = `${innerHeight - r.height - 60}px`; WindowPlace.dragStop(ShortCut, true, innerWidth, innerHeight); await espera(20); };
+	P.configura({ trava: true });
+	for (const [w, h] of [[1920, 1009], [2560, 1369]]) for (const tam of [100, 115, 165]) {
+		await vai(w, h); WidgetSize.set('ShortCut', tam); await fora(); ck(`${w} ${tam}% estava fora do centro`, !noCentro());
+		P.centraliza(); await espera(20); ck(`${w} ${tam}% no centro da base`, noCentro(), rc(ShortCut._host));
+		T.teleporte(); await espera(40); ck(`${w} ${tam}% no centro depois do teleporte`, noCentro(), rc(ShortCut._host));
+	}
+	await vai(1920, 1009); await fora(); await vai(2560, 1369); P.centraliza(); await espera(20); await vai(1920, 1009); ck('só nesta tela', !noCentro(), rc(ShortCut._host));
+	await fora(); await vai(2560, 1369); P.centraliza(true); await espera(20); await vai(1920, 1009); ck('em todas as telas', noCentro(), rc(ShortCut._host));
+	await vai(3440, 1300); ck('tela nova já nasce no centro', noCentro(), rc(ShortCut._host));
+	await vai(W0, H0); P.padrao(); await noPe();
 	return [...falhas, ...T.erros];
 };
 document.title = 'pronto';

@@ -17,7 +17,7 @@
 .gn .gw-m.me{cursor:default;border-color:var(--ui-ac);box-shadow:0 0 0 1px var(--ui-ac)}
 .gn .gw-m.morto{cursor:default}
 /* vida */
-.gn :is(.hp,.sp,.ap){position:relative;display:block;overflow:hidden;border-radius:3px;background:var(--gn-trilho)}
+.gn :is(.hp,.sp,.ap){position:relative;display:block;overflow:hidden;border-radius:min(3px, var(--ui-r-max, 99px));background:var(--gn-trilho)}
 .gn :is(.hp,.sp,.ap) i{position:absolute;inset:0 auto 0 0;width:var(--v);transition:width .3s}
 .gn .hp i{background:var(--gn-hp)}
 .gn .meio .hp i,.gn .meio.gw-m .hp i,.gn .gr.meio .hp i{background:var(--gn-meio)}
@@ -202,7 +202,7 @@
 .gn .kg u{position:absolute;right:-3px;top:-1px;width:10px;height:10px;border-radius:50%;background:var(--gn-baixo);color:#fff;font:700 8.5px/10px var(--ui-font);text-align:center;text-decoration:none}
 .gn :is(.kg,.kgc).alto{--gn-kg:var(--gn-meio)}
 .gn :is(.kg,.kgc).ruim{--gn-kg:var(--gn-baixo)}
-.gn .kgc{position:relative;flex:none;display:block;width:6px;height:26px;overflow:hidden;border-radius:3px;background:var(--gn-trilho);box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+.gn .kgc{position:relative;flex:none;display:block;width:6px;height:26px;overflow:hidden;border-radius:min(3px, var(--ui-r-max, 99px));background:var(--gn-trilho);box-shadow:0 0 0 1px rgba(255,255,255,.35)}
 .gn .kgc i{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p) * 1%);background:var(--gn-kg,var(--gn-hp));transition:height .3s}
 /* no Sem painel o ícone é pequeno e a porcentagem vai ao lado: dentro dele não daria para ler */
 .gn-c .kg{width:42px;height:15px}

@@ -41,7 +41,7 @@ $C #PartyFriends .switchtab ui-image, $C #PartyFriends > .footer > ui-image { di
 $C #PartyFriends .member-count-container { position: static !important; width: auto !important; margin-left: auto; align-self: center; display: flex; align-items: center; gap: 6px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
 $C #PartyFriends .count-box {
 	position: static !important; width: auto !important; height: auto !important; padding: 1px 8px;
-	background-image: none !important; background: var(--ui-tile) !important; border: 1px solid var(--ui-line) !important; border-radius: 9px;
+	background-image: none !important; background: var(--ui-tile) !important; border: 1px solid var(--ui-line) !important; border-radius: min(9px, var(--ui-r-max, 99px));
 }
 $C #PartyFriends .count-box .inner-count { position: static !important; width: auto !important; height: auto !important; color: var(--ui-tx-2) !important; text-shadow: none !important; font-weight: 600; }
 $C #PartyFriends .footer-label { color: var(--ui-tx-3) !important; }
@@ -57,7 +57,7 @@ $C #PartyFriends .content .node.selected, $C #PartyFriends .content .node .selec
 $C #PartyFriends .content .node.selected:hover { filter: var(--ui-hov-f); }
 $C #PartyFriends .content .party.info-v2 .node { width: auto !important; background: var(--ui-tile) !important; border-color: var(--ui-line); margin-bottom: 4px; }
 $C #PartyFriends .content .party .node.leader .name, $C #PartyFriends .content .party .node .crown { color: var(--ui-gold) !important; }
-$C #PartyFriends .content .party :is(.life, .hp) { background-color: var(--ui-well) !important; border: 0 !important; border-radius: 3px; overflow: hidden; }
+$C #PartyFriends .content .party :is(.life, .hp) { background-color: var(--ui-well) !important; border: 0 !important; border-radius: min(3px, var(--ui-r-max, 99px)); overflow: hidden; }
 $C #PartyFriends .content .party .node:not(.online) { opacity: .55; }
 
 /* ações embaixo: botões de ícone do kit */

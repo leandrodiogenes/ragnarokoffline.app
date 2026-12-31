@@ -99,7 +99,7 @@
 .small{font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3)}
 .rz{position:absolute;z-index:6;left:0;bottom:0;width:14px;height:14px;cursor:nesw-resize;background:linear-gradient(225deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
 svg.spark{width:100%;height:52px;display:block;border-radius:var(--ui-r-sm);background:var(--ui-well);border:1px solid var(--ui-line)}
-.sk{display:inline-block;height:1em;min-width:3ch;border-radius:3px;background:var(--ui-well)}
+.sk{display:inline-block;height:1em;min-width:3ch;border-radius:min(3px, var(--ui-r-max, 99px));background:var(--ui-well)}
 .slot32{width:32px;height:32px}
 /* Virado para cima (#664): saindo da Compacta na metade de baixo da tela, a janela cresce para cima e a barra vira rodapé.
    Mesma barra (botões, ✕, tamanhos, arrastar); ações logo acima dela, abas acima da lista; a pega da Completa vai para o topo. */

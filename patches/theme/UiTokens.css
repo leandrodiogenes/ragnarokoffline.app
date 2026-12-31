@@ -3,6 +3,8 @@
  *
  * Entra uma vez no <head> (UiTheme.js). Variáveis CSS atravessam o shadow DOM: toda janela recebe.
  * - Um bloco por tema em [data-ui-theme="..."]. Tema novo = bloco novo, nada mais muda.
+ * - Duas famílias (#1775): data-ui-theme diz só se o tema é escuro ou claro; data-ui-skin="ouro" troca a família (Obsidiana e Marfim). O bloco da
+ *   família vem depois e muda só o que difere: o resto vale do escuro ou do claro. Janela nenhuma testa a família: ela lê os tokens.
  * - O <html> recebe data-ui-theme e as opções do cartão Aparência (data-ui-dens, data-ui-title, data-ui-ident...).
  * - Um host próprio (tooltip "sempre escuro") pode pôr data-ui-theme nele mesmo e ganha o tema só ali.
  * - Cores de raridade de afixo NÃO moram aqui: são do AffixRarity (fonte única), que publica as duas variantes.
@@ -20,6 +22,7 @@
 	--ui-r-sm: 4px;
 	--ui-r-md: 7px;
 	--ui-r-lg: 10px;
+	--ui-r-max: 99px;   /* teto do canto escrito em px: border-radius: min(6px, var(--ui-r-max)); a família ouro baixa o teto (#1775) */
 	--ui-strip: 3px;
 	--ui-title-font: 600 calc(var(--ui-fs) + 2px)/1.15 var(--ui-font);
 	--ui-z-dialog: 110;
@@ -28,6 +31,13 @@
 :root[data-ui-dens="compact"] { --ui-h: 25px; --ui-pad: 8px; --ui-gap: 6px; }
 :root[data-ui-title="serif"] { --ui-title-font: bold calc(var(--ui-fs) + 3px)/1.15 Georgia, "Palatino Linotype", serif; }
 :root:not([data-ui-ident="strip"]) { --ui-strip: 0px; }
+/* Medidas de cada família: ouro (Obsidiana e Marfim) tem cantos retos e título com a letra da barra de atalhos. O widget com tema próprio leva
+ * data-ui-skin, -title e -accent no host dele, por isso os seletores não são presos ao :root. */
+[data-ui-skin="padrao"] { --ui-r-sm: 4px; --ui-r-md: 7px; --ui-r-lg: 10px; --ui-r-max: 99px; }
+[data-ui-skin="ouro"] { --ui-r-sm: 0px; --ui-r-md: 0px; --ui-r-lg: 0px; --ui-r-max: 0px; }
+[data-ui-title="sans"]:not(:root) { --ui-title-font: 600 calc(var(--ui-fs) + 2px)/1.15 var(--ui-font); }
+[data-ui-title="serif"]:not(:root) { --ui-title-font: bold calc(var(--ui-fs) + 3px)/1.15 Georgia, "Palatino Linotype", serif; }
+[data-ui-skin="ouro"][data-ui-title="serif"] { --ui-title-font: 700 calc(var(--ui-fs) + 3px)/1.15 "Palatino Linotype", "Book Antiqua", Georgia, serif; }
 
 /* ---------- cor de destaque escolhida pelo jogador (Esc → Aparência → Destaque, #464) ----------
  * Cada cor tem a versão para o tema escuro (-d, viva) e para o claro (-l, escura o bastante para texto branco em cima),
@@ -43,14 +53,15 @@
 	--acc-red-d: #ef7a6a;    --acc-red-do: #2a0d0a;    --acc-red-l: #c23b3b;    --acc-red-lo: #ffffff;
 	--acc-orange-d: #f39a4c; --acc-orange-do: #2a1505; --acc-orange-l: #b85a12; --acc-orange-lo: #ffffff;
 }
-:root[data-ui-accent="gold"]   { --acc-d: var(--acc-gold-d);   --acc-do: var(--acc-gold-do);   --acc-l: var(--acc-gold-l);   --acc-lo: var(--acc-gold-lo); }
-:root[data-ui-accent="blue"]   { --acc-d: var(--acc-blue-d);   --acc-do: var(--acc-blue-do);   --acc-l: var(--acc-blue-l);   --acc-lo: var(--acc-blue-lo); }
-:root[data-ui-accent="green"]  { --acc-d: var(--acc-green-d);  --acc-do: var(--acc-green-do);  --acc-l: var(--acc-green-l);  --acc-lo: var(--acc-green-lo); }
-:root[data-ui-accent="teal"]   { --acc-d: var(--acc-teal-d);   --acc-do: var(--acc-teal-do);   --acc-l: var(--acc-teal-l);   --acc-lo: var(--acc-teal-lo); }
-:root[data-ui-accent="purple"] { --acc-d: var(--acc-purple-d); --acc-do: var(--acc-purple-do); --acc-l: var(--acc-purple-l); --acc-lo: var(--acc-purple-lo); }
-:root[data-ui-accent="pink"]   { --acc-d: var(--acc-pink-d);   --acc-do: var(--acc-pink-do);   --acc-l: var(--acc-pink-l);   --acc-lo: var(--acc-pink-lo); }
-:root[data-ui-accent="red"]    { --acc-d: var(--acc-red-d);    --acc-do: var(--acc-red-do);    --acc-l: var(--acc-red-l);    --acc-lo: var(--acc-red-lo); }
-:root[data-ui-accent="orange"] { --acc-d: var(--acc-orange-d); --acc-do: var(--acc-orange-do); --acc-l: var(--acc-orange-l); --acc-lo: var(--acc-orange-lo); }
+[data-ui-accent="theme"]  { --acc-d: initial; --acc-do: initial; --acc-l: initial; --acc-lo: initial; }
+[data-ui-accent="gold"]   { --acc-d: var(--acc-gold-d);   --acc-do: var(--acc-gold-do);   --acc-l: var(--acc-gold-l);   --acc-lo: var(--acc-gold-lo); }
+[data-ui-accent="blue"]   { --acc-d: var(--acc-blue-d);   --acc-do: var(--acc-blue-do);   --acc-l: var(--acc-blue-l);   --acc-lo: var(--acc-blue-lo); }
+[data-ui-accent="green"]  { --acc-d: var(--acc-green-d);  --acc-do: var(--acc-green-do);  --acc-l: var(--acc-green-l);  --acc-lo: var(--acc-green-lo); }
+[data-ui-accent="teal"]   { --acc-d: var(--acc-teal-d);   --acc-do: var(--acc-teal-do);   --acc-l: var(--acc-teal-l);   --acc-lo: var(--acc-teal-lo); }
+[data-ui-accent="purple"] { --acc-d: var(--acc-purple-d); --acc-do: var(--acc-purple-do); --acc-l: var(--acc-purple-l); --acc-lo: var(--acc-purple-lo); }
+[data-ui-accent="pink"]   { --acc-d: var(--acc-pink-d);   --acc-do: var(--acc-pink-do);   --acc-l: var(--acc-pink-l);   --acc-lo: var(--acc-pink-lo); }
+[data-ui-accent="red"]    { --acc-d: var(--acc-red-d);    --acc-do: var(--acc-red-do);    --acc-l: var(--acc-red-l);    --acc-lo: var(--acc-red-lo); }
+[data-ui-accent="orange"] { --acc-d: var(--acc-orange-d); --acc-do: var(--acc-orange-do); --acc-l: var(--acc-orange-l); --acc-lo: var(--acc-orange-lo); }
 
 /* ---------- tema escuro ---------- */
 [data-ui-theme="dark"] {
@@ -89,6 +100,8 @@
 	--ui-info: #6aa7ff;
 	--ui-shadow: 0 16px 44px rgba(0, 0, 0, .55);
 	--ui-shadow-sm: 0 4px 14px rgba(0, 0, 0, .45);
+	--ui-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23000000' fill-opacity='.22' stroke='%23ffffff' stroke-opacity='.10'/%3E%3C/svg%3E");   /* quadradinho vazio das grades de 40 px do jogo (Mochila, Descartes); url() não lê token, por isso mora aqui */
+	--ui-win-shadow: var(--ui-shadow);   /* sombra da janela inteira; a família ouro põe a moldura dupla aqui */
 	--ui-scrim: rgba(5, 8, 14, .62);
 	--ui-menu-bg: #182031;
 	--ui-slot-bg: linear-gradient(#1d232e, #12161c);
@@ -154,6 +167,8 @@
 	--ui-info: #2f66c8;
 	--ui-shadow: 0 12px 34px rgba(30, 40, 60, .30);
 	--ui-shadow-sm: 0 3px 10px rgba(30, 40, 60, .18);
+	--ui-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E");
+	--ui-win-shadow: var(--ui-shadow);
 	--ui-scrim: rgba(40, 50, 70, .35);
 	--ui-menu-bg: #ffffff;
 	--ui-slot-bg: linear-gradient(#ffffff, #e9eef6);
@@ -174,4 +189,71 @@
 	--rank-c: #23854a;
 	--ui-hp: #23854a;
 	--ui-sp: #2160c4;
+}
+
+/* ---------- família ouro (#1775): o visual da barra de atalhos ----------
+ * O 2º seletor é o host com tema próprio (chat, tooltip "sempre escuro", barra de atalhos): ele diz só escuro ou claro e herda a família do <html>. */
+/* Obsidiana: quase preto, com ouro */
+[data-ui-theme="dark"][data-ui-skin="ouro"],
+[data-ui-skin="ouro"] [data-ui-theme="dark"]:not([data-ui-skin]) {
+	--ui-bg: #12151d;
+	--ui-title-bg: linear-gradient(#1c1f29, #12151d);
+	--ui-title-tx: #f3dca6;
+	--ui-win-line: #94743a;
+	--ui-panel: #0b0d13;
+	--ui-tile: rgba(255, 244, 220, .04);
+	--ui-card: rgba(255, 244, 220, .04);
+	--ui-card-h: rgba(255, 244, 220, .08);
+	--ui-tile-h: rgba(255, 238, 200, .09);
+	--ui-btn-bg: rgba(255, 244, 220, .06);   /* cor lisa: degradê translúcido vaza por baixo da borda */
+	--ui-btn-bg-h: rgba(255, 238, 200, .13);
+	--ui-line: rgba(233, 199, 125, .15);
+	--ui-line-2: rgba(233, 199, 125, .30);
+	--ui-tx: #ece7da;
+	--ui-tx-2: #b0a794;
+	--ui-tx-3: #7f7868;
+	--ui-ac-theme: var(--acc-d, #e6bf6c);
+	--ui-menu-bg: #171a23;
+	--ui-slot-bg: linear-gradient(#1d1f27, #101218);
+	--ui-slot-line: #54472d;
+	--ui-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='0' fill='%23000000' fill-opacity='.24' stroke='%23e9c77d' stroke-opacity='.16'/%3E%3C/svg%3E");
+	--ui-win-frame: 0 0 0 2px var(--ui-bg), 0 0 0 3px color-mix(in srgb, var(--ui-win-line) 60%, transparent);   /* moldura dupla, por fora: não mexe no conteúdo */
+	--ui-win-shadow: var(--ui-win-frame), var(--ui-shadow);
+}
+
+/* Marfim: papel claro, com ouro velho */
+[data-ui-theme="light"][data-ui-skin="ouro"],
+[data-ui-skin="ouro"] [data-ui-theme="light"]:not([data-ui-skin]) {
+	--ui-bg: #f6efdf;
+	--ui-title-bg: linear-gradient(#fffaf0, #eee1c5);
+	--ui-title-tx: #674510;
+	--ui-win-line: #a9782c;
+	--ui-panel: #fffdf7;
+	--ui-field: #fffdf8;
+	--ui-well: rgba(110, 80, 30, .10);
+	--ui-tile: rgba(243, 234, 214, .9);
+	--ui-card: #fffdf7;
+	--ui-card-bg: #fffdf7;
+	--ui-card-h: #fdf5e3;
+	--ui-tile-h: rgba(236, 223, 194, .9);
+	--ui-btn-bg: linear-gradient(#fffdf8, #f2e6cc);
+	--ui-btn-bg-h: linear-gradient(#fffdf8, #ebdab3);
+	--ui-line: #dfd0ae;
+	--ui-line-2: #c9b58a;
+	--ui-tx: #2e2618;
+	--ui-tx-2: #64563d;
+	--ui-tx-3: #857556;
+	--ui-ac-theme: var(--acc-l, #8a5c14);
+	--ui-shadow: 0 12px 34px rgba(60, 42, 12, .34);
+	--ui-shadow-sm: 0 3px 10px rgba(60, 42, 12, .20);
+	--ui-scrim: rgba(60, 48, 26, .36);
+	--ui-menu-bg: #fffaf0;
+	--ui-slot-bg: linear-gradient(#fffdf8, #f0e5cb);
+	--ui-slot-line: #c9ad74;
+	--ui-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='0' fill='%23ffffff' fill-opacity='.5' stroke='%23d9c69c'/%3E%3C/svg%3E");
+	--ui-glass-rgb: 250, 245, 233;
+	--ui-gold: #966514;
+	--ui-zeny: #8a5c0c;
+	--ui-win-frame: 0 0 0 2px var(--ui-bg), 0 0 0 3px color-mix(in srgb, var(--ui-win-line) 60%, transparent);   /* moldura dupla, por fora: não mexe no conteúdo */
+	--ui-win-shadow: var(--ui-win-frame), var(--ui-shadow);
 }

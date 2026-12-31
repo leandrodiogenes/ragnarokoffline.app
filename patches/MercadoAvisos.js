@@ -26,10 +26,10 @@ const save = () => prefs.save?.();
 
 // ---------------------------------------------------------------- peças do cartão
 const CSS = `
-.mca-slot{width:52px;height:52px;border-radius:8px;display:grid;place-items:center;background:var(--ui-tile);border:1px solid var(--ui-line-2);box-sizing:border-box}
+.mca-slot{width:52px;height:52px;border-radius:min(8px, var(--ui-r-max, 99px));display:grid;place-items:center;background:var(--ui-tile);border:1px solid var(--ui-line-2);box-sizing:border-box}
 /* .nc-t .ic img (56 px) do NotifyCenter vence regra mais fraca: as do ícone levam .nc-t .ic na frente */
 .nc-t .ic .mca-slot img{width:24px;height:24px;image-rendering:pixelated;transform:scale(1.5)}
-.mca-mosaic{width:52px;height:52px;border-radius:8px;background:var(--ui-tile);border:1px solid var(--ui-line-2);display:grid;grid-template-columns:24px 24px;grid-template-rows:24px 24px;place-items:center;place-content:center;gap:0;padding:1px;box-sizing:border-box;overflow:hidden}
+.mca-mosaic{width:52px;height:52px;border-radius:min(8px, var(--ui-r-max, 99px));background:var(--ui-tile);border:1px solid var(--ui-line-2);display:grid;grid-template-columns:24px 24px;grid-template-rows:24px 24px;place-items:center;place-content:center;gap:0;padding:1px;box-sizing:border-box;overflow:hidden}
 .nc-t .ic .mca-mosaic img{width:24px;height:24px;image-rendering:pixelated}
 .nc-t .ic .mca-mosaic .mais{font:bold calc(var(--ui-fs) - 3px) var(--ui-font);color:var(--ui-tx-2)}
 .mca-tx{display:flex;flex-direction:column;min-width:0}

@@ -20,15 +20,15 @@ const css = `:host{width:${WIDTH}px;height:${HEIGHT}px;pointer-events:none}
 #AlvoWidget{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 14px 8px 8px;background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:0 4px 14px #0008;transition:opacity .2s;font-family:var(--ui-font)}
 #AlvoWidget.off{opacity:0}
 #AlvoWidget.mvp{border-color:var(--ui-warn);box-shadow:0 0 0 1px color-mix(in srgb, var(--ui-warn) 40%, transparent),0 4px 14px #0008}
-.art{flex:none;box-sizing:border-box;width:60px;height:60px;border-radius:6px;background:var(--ui-panel);border:1px solid var(--ui-line)}
+.art{flex:none;box-sizing:border-box;width:60px;height:60px;border-radius:min(6px, var(--ui-r-max, 99px));background:var(--ui-panel);border:1px solid var(--ui-line)}
 .info{flex:1;min-width:0}
 .top{display:flex;align-items:center;gap:7px;margin-bottom:6px}
-.rank{flex:none;box-sizing:border-box;width:19px;height:18px;border:1px solid var(--ui-line);border-radius:3px;font:bold calc(var(--ui-fs) - 1px)/16px var(--ui-font);text-align:center}
+.rank{flex:none;box-sizing:border-box;width:19px;height:18px;border:1px solid var(--ui-line);border-radius:min(3px, var(--ui-r-max, 99px));font:bold calc(var(--ui-fs) - 1px)/16px var(--ui-font);text-align:center}
 .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:bold calc(var(--ui-fs) + 2px)/18px var(--ui-font);color:var(--ui-tx)}
-.tag{display:none;flex:none;padding:1px 6px;border-radius:3px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px)/15px var(--ui-font)}
+.tag{display:none;flex:none;padding:1px 6px;border-radius:min(3px, var(--ui-r-max, 99px));background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px)/15px var(--ui-font)}
 .mvp .tag{display:block}
 .lvl{flex:none;color:var(--ui-tx-2);font:var(--ui-fs)/18px var(--ui-font)}
-.bar{position:relative;box-sizing:border-box;height:22px;border:1px solid var(--ui-line);border-radius:4px;background:var(--ui-panel);overflow:hidden}
+.bar{position:relative;box-sizing:border-box;height:22px;border:1px solid var(--ui-line);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-panel);overflow:hidden}
 .fill{position:absolute;inset:0;transform-origin:0 50%;transition:transform .18s linear,background-color .25s}
 .hp{position:absolute;inset:0;font:bold var(--ui-fs)/20px var(--ui-font);text-align:center;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000;font-variant-numeric:tabular-nums}`;
 

@@ -41,18 +41,18 @@ p.dp-note { margin: 8px 0 0; }
 .dp-brow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-tx); min-width: 0; }
 .dp-brow .nm small { color: var(--ui-tx-3); }
 .dp-brow .track { height: 12px; border-radius: 6px; background: var(--ui-well); overflow: hidden; }
-.dp-brow .track i { display: block; height: 100%; border-radius: 6px; background: var(--c); }
+.dp-brow .track i { display: block; height: 100%; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--c); }
 .dp-brow .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ui-tx); }
 .dp-brow .p { text-align: right; font-variant-numeric: tabular-nums; color: var(--ui-tx-3); }
 
 /* skill: ícone + nome */
 .dp-sk { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .dp-sk > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dp-ico { width: 24px; height: 24px; flex: none; image-rendering: pixelated; border-radius: 3px; background: var(--ui-well); }
+.dp-ico { width: 24px; height: 24px; flex: none; image-rendering: pixelated; border-radius: min(3px, var(--ui-r-max, 99px)); background: var(--ui-well); }
 .dp-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--c); }
 .ui-table td, .ui-table th { white-space: nowrap; }
 .dp-cellbar { position: relative; }
-.dp-cellbar::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--w); background: var(--c); opacity: .22; border-radius: 3px; }
+.dp-cellbar::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--w); background: var(--c); opacity: .22; border-radius: min(3px, var(--ui-r-max, 99px)); }
 tr.dp-click { cursor: pointer; }
 
 /* ataque básico */

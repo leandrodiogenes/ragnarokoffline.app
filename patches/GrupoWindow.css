@@ -90,7 +90,7 @@
 #GrupoWindow .gwn-eq{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 #GrupoWindow .gwn-eqi{display:flex;gap:6px;align-items:center;padding:3px 6px;border-radius:var(--ui-r-sm);background:var(--ui-well);font-size:calc(var(--ui-fs) - 1px);min-width:0}
 #GrupoWindow .gwn-eqi > span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#GrupoWindow .gwn-slot{flex:none;width:28px;height:28px;border-radius:4px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line)}
+#GrupoWindow .gwn-slot{flex:none;width:28px;height:28px;border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line)}
 #GrupoWindow .gwn-skills{display:flex;flex-wrap:wrap;gap:6px}
 #GrupoWindow .gwn-skills span{padding:3px 8px;border-radius:var(--ui-r-sm);background:var(--ui-well)}
 #GrupoWindow .gwn-skills b{color:var(--ui-ac)}

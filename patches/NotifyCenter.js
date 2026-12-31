@@ -77,20 +77,20 @@ const CSS = `
 .nc-slot{display:flex;flex-direction:column;align-items:center;gap:8px}
 .nc-slot:empty{display:none}
 .nc-t{pointer-events:auto;cursor:pointer;position:relative;display:flex;align-items:center;gap:10px;min-width:300px;max-width:560px;padding:9px 16px 9px 12px;overflow:hidden;
- font:var(--ui-fs) var(--ui-font);color:var(--ui-tx);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);border-radius:9px;box-shadow:0 0 18px color-mix(in srgb, var(--ui-trait) 40%, transparent),0 6px 18px #000a;animation:nc-in .35s ease-out}
+ font:var(--ui-fs) var(--ui-font);color:var(--ui-tx);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);border-radius:min(9px, var(--ui-r-max, 99px));box-shadow:0 0 18px color-mix(in srgb, var(--ui-trait) 40%, transparent),0 6px 18px #000a;animation:nc-in .35s ease-out}
 .nc-t.fav{border-color:var(--ui-line-2);box-shadow:0 0 20px color-mix(in srgb, var(--ui-gold) 47%, transparent),0 6px 18px #000a}
 .nc-t.rank{border-color:var(--ui-line-2);background:var(--ui-menu-bg);box-shadow:0 0 20px color-mix(in srgb, var(--ui-ok) 40%, transparent),0 6px 18px #000a}
 .nc-t .ic{flex:none;font-size:calc(var(--ui-fs) + 9px);color:var(--ui-trait);display:grid;place-items:center}.nc-t.fav .ic{color:var(--ui-gold)}.nc-t.rank .ic{color:var(--ui-ok)}
 .nc-t .ic canvas,.nc-t .ic img{width:56px;height:56px}
 .nc-t b{display:block;color:var(--ui-gold);font:bold calc(var(--ui-fs) + 1px) var(--ui-font)}
 .nc-t small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);margin-top:1px}
-.nc-t .nc-btn{flex:none;margin-left:4px;padding:5px 12px;border:1px solid var(--ui-line-2);border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold var(--ui-fs) var(--ui-font);cursor:pointer}
+.nc-t .nc-btn{flex:none;margin-left:4px;padding:5px 12px;border:1px solid var(--ui-line-2);border-radius:min(7px, var(--ui-r-max, 99px));background:var(--ui-ac);color:var(--ui-on-ac);font:bold var(--ui-fs) var(--ui-font);cursor:pointer}
 .nc-bar{position:absolute;left:0;bottom:0;height:2px;width:100%;background:currentColor;opacity:.3;transform-origin:0 50%;pointer-events:none}
 .nc-t .nc-bar{color:var(--ui-trait)}.nc-t.fav .nc-bar{color:var(--ui-gold)}.nc-t.rank .nc-bar{color:var(--ui-ok)}
 .nc-out{animation:nc-out .45s ease-in forwards !important}
 @keyframes nc-in{from{opacity:0;transform:translateY(-14px) scale(.97)}}
 @keyframes nc-out{to{opacity:0;transform:translateY(-10px)}}
-.nc-loot{position:relative;display:flex;flex-direction:column;gap:3px;min-width:260px;max-width:420px;padding:7px 12px 9px;border-radius:9px;overflow:hidden;
+.nc-loot{position:relative;display:flex;flex-direction:column;gap:3px;min-width:260px;max-width:420px;padding:7px 12px 9px;border-radius:min(9px, var(--ui-r-max, 99px));overflow:hidden;
  background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);box-shadow:0 6px 18px #000a;color:var(--ui-tx-2);animation:nc-in .3s ease-out;font:var(--ui-fs) var(--ui-font)}
 .nc-loot .hd{display:flex;justify-content:space-between;gap:16px;font:bold calc(var(--ui-fs) - 2px) var(--ui-font);letter-spacing:.08em;text-transform:uppercase;color:var(--ui-tx-2)}
 .nc-loot .row{display:flex;align-items:center;gap:8px;color:var(--ui-tx);animation:nc-in .25s ease-out;white-space:nowrap}

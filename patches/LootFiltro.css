@@ -40,7 +40,7 @@
 
 /* grade: 36 px + 4 px; largura e altura saem de colunas x linhas */
 #LootFiltro .lf-g{display:grid;grid-template-columns:repeat(var(--c),36px);grid-auto-rows:36px;gap:4px;padding:6px 6px 4px}
-#LootFiltro .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:7px;
+#LootFiltro .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:min(7px, var(--ui-r-max, 99px));
   background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line)}
 #LootFiltro .ls:hover{border-color:var(--ui-ac)}
 #LootFiltro .ls .lq{position:absolute;left:2px;bottom:0;z-index:2;pointer-events:none;color:var(--ui-on-mod);font:700 calc(var(--ui-fs) - 3px)/12px var(--ui-font);

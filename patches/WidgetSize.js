@@ -1,5 +1,5 @@
 /**
- * UI/WidgetSize.js — tamanho em % de cada widget da tela, lembrado por tamanho de tela (#1753).
+ * UI/WidgetSize.js — tamanho em % de cada widget da tela, lembrado por tamanho de tela (#1753), e o tema de cada um (#1775).
  *
  * O jogador muda clicando com o botão direito no widget (Tamanho: − 125% +) ou em Esc → Janelas na tela, que lista todos.
  * Quem guarda é o UI/WindowPlace.js (`Posicoes.telas[...].escalas`) e quem desenha é o UI/UIScale.js; aqui ficam a lista, o menu e
@@ -11,17 +11,22 @@
  *      `component.scale`. O left/top do host é em pixels da tela e NÃO se divide;
  *   3. entradas próprias no menu do botão direito: `WidgetSize.extras.MeuWidget = () => [...]`;
  *   4. widget com clique direito próprio no fundo junta `...WidgetSize.entries('MeuWidget')` ao menu dele.
+ * O tema (Igual às janelas, Escuro, Claro, Obsidiana, Marfim) entra sozinho em todo widget da lista e vale em todas as telas; quem guarda e pinta é o
+ * UiTheme (`setWidget`). Para mudar as cores, o widget só precisa usar os tokens.
  * Widget que já guarda o próprio tamanho (barra do Grupo): WidgetSize.adapt(nome, { get, set, off }).
  */
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import { SCALE, cleanScale } from 'UI/WindowPlaceMath.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 
 /** Os widgets e o nome que o jogador reconhece, na ordem da lista de Esc → Janelas na tela. */
 export const WIDGETS = Object.freeze({
-	BasicInfo: 'Informações básicas',
+	DadosBasicos: 'Dados básicos com retrato',
+	BasicInfo: 'Informações básicas (janela do jogo)',
 	ShortCut: 'Barra de atalhos',
+	HudDock: 'Atalhos da HUD',
 	GrupoWidget: 'Barra do Grupo',
 	ResumoCaca: 'Resumo da Caça',
 	LootCounter: 'Contador de Loot',
@@ -57,14 +62,22 @@ export function set(name, value) {
 /** Todos de volta a 100%, nesta tela. */
 export function resetAll() { for (const name of Object.keys(WIDGETS)) set(name, 100); }
 
+/** Os temas que um widget pode ter: [chave, nome]. */
+export const TEMAS = [['app', 'Igual às janelas'], ...Object.entries(UiTheme.THEMES).map(([k, t]) => [k, t[2]])];
+export const theme = name => UiTheme.widgetTheme(name);
+export function setTheme(name, v) {
+	UiTheme.setWidget(name, v, Object.values(UIManager.components).filter(c => c?._host && nameOf(c.name) === name).map(c => c._host));
+}
+
 /** Entradas a mais no menu de um widget: `extras.MeuWidget = () => [...]`, antes das de tamanho (#1761). */
 export const extras = {};
-/** As entradas de tamanho para o menu do botão direito (PopupMenu). */
+/** As entradas de tema e tamanho para o menu do botão direito (PopupMenu). */
 export function entries(name) {
 	return [
 		...(extras[name]?.() || []),
+		{ label: 'Tema', icon: '◐', submenu: TEMAS.map(([v, label]) => ({ label, checked: theme(name) === v, action: () => setTheme(name, v) })) },
 		{ label: 'Tamanho', disabled: !!off(name), hint: off(name), stepper: { ...SCALE, base: 100, suffix: '%', get: () => get(name), set: n => set(name, n) } },
-		{ label: 'Tamanho de todos os widgets…', icon: '▦', action: () => UIManager.getComponent('PosicoesWindow').open() },
+		{ label: 'Tema e tamanho de todos os widgets…', icon: '▦', action: () => UIManager.getComponent('PosicoesWindow').open() },
 	];
 }
 
@@ -79,5 +92,5 @@ document.addEventListener('contextmenu', e => {
 	PopupMenu.open(e.clientX, e.clientY, [{ title: WIDGETS[name] }, ...entries(name)]);
 });
 
-const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, extras };
+const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, extras, TEMAS, theme, setTheme };
 export default WidgetSize;

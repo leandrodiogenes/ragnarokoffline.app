@@ -115,7 +115,7 @@ export const CSS = `
 .ma-f .gg{min-width:0}
 .ma-f .gg small{display:block;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ma-f .rg{position:relative;height:10px;border-radius:5px;background:var(--ui-well);border:1px solid var(--ui-line);margin-right:6px}
-.ma-f .rg .m{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--ui-ac-soft)}
+.ma-f .rg .m{position:absolute;top:0;bottom:0;border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-ac-soft)}
 .ma-f .rg .md{position:absolute;top:0;bottom:0;width:2px;background:var(--ui-tx-3)}
 .ma-f .rg .d{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--ui-ac)}
 .ma-f .rg.w .d{background:var(--ui-warn)}

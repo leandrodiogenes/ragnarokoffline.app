@@ -30,7 +30,7 @@ const AMMO = 10, MAX_SIDE = 2;
 
 const CSS = `
 .itile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box !important;
-	width: ${SIZE}px !important; height: ${SIZE}px !important; border: 1px solid var(--ui-slot-line); border-radius: 7px; background: var(--ui-slot-bg); }
+	width: ${SIZE}px !important; height: ${SIZE}px !important; border: 1px solid var(--ui-slot-line); border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-slot-bg); }
 .itile > .icon { position: absolute; left: 11px !important; top: 11px !important; }   /* .icon e .amount: os das janelas nativas */
 .itile > b, .itile > i, .itile > span, .itile > .amount { text-shadow: none !important; }
 .itile > .it-n, .itile > .amount, .itile > .it-lv, .itile > .it-x, .itile > i.ib-ref { position: absolute; z-index: 2; pointer-events: none; color: var(--ui-tx); font: 700 10px/12px Arial, sans-serif !important; white-space: nowrap; }
@@ -53,14 +53,14 @@ const CSS = `
 .itile > .it-side { position: absolute; right: -1px; top: 11px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
 .itile > .it-side > * { flex: none; }
 .it-side > i { width: 12px; height: 12px; font: 700 9px/12px Arial, sans-serif; font-style: normal; text-align: center; background: center / contain no-repeat; }
-.it-side > i.eq { border-radius: 3px 0 0 3px; background: var(--ui-ac); color: var(--ui-on-ac); }
+.it-side > i.eq { border-radius: min(3px, var(--ui-r-max, 99px)) 0 0 min(3px, var(--ui-r-max, 99px)); background: var(--ui-ac); color: var(--ui-on-ac); }
 .it-side > i.st { color: var(--ui-gold); font-size: 12px; }
 .it-side > i.sw { color: var(--ui-ac); font-size: 11px; }
 .it-side > i.pn { color: var(--ui-ac); font-size: 12px; }
 .it-side > i.sell::before, .it-side > i.drop::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-top: 2px; border-radius: 50%; background: var(--ui-zeny); }
 .it-side > i.drop::before { border-radius: 2px; background: var(--ui-bad); }
 .itile > .it-cr { position: absolute; right: 1px; top: 0; z-index: 2; display: flex; pointer-events: none; }
-.it-cr > i { width: 11px; height: 11px; border-radius: 3px; font: 700 9px/11px Arial, sans-serif; font-style: normal; text-align: center; color: #fff; } /* tema: letra sobre a cor do ofício */
+.it-cr > i { width: 11px; height: 11px; border-radius: min(3px, var(--ui-r-max, 99px)); font: 700 9px/11px Arial, sans-serif; font-style: normal; text-align: center; color: #fff; } /* tema: letra sobre a cor do ofício */
 .itile > .it-dot { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-ac); pointer-events: none; }
 .itile > .it-goal { position: absolute; left: 3px; right: 3px; bottom: 1px; height: 3px; border-radius: 2px; overflow: hidden; background: var(--ui-well); pointer-events: none; }
 .itile > .it-goal > i { display: block; height: 100%; background: var(--ui-ac); }

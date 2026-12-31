@@ -36,7 +36,7 @@ svg.hb-edges path { fill: none; stroke: var(--ui-line-2); stroke-width: 1.6; str
 svg.hb-edges path.met { stroke: var(--ui-ac); stroke-dasharray: none; opacity: .75; }
 svg.hb-edges path.plan { stroke: var(--ui-ok); stroke-dasharray: none; }
 svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
-.hb-lbl { position: absolute; z-index: 2; translate: -50% -50%; padding: 0 5px; border-radius: 8px; font-size: calc(var(--ui-fs) - 3px); line-height: 15px; white-space: nowrap;
+.hb-lbl { position: absolute; z-index: 2; translate: -50% -50%; padding: 0 5px; border-radius: min(8px, var(--ui-r-max, 99px)); font-size: calc(var(--ui-fs) - 3px); line-height: 15px; white-space: nowrap;
 	background: var(--ui-bg); border: 1px solid var(--ui-line-2); color: var(--ui-tx-3); pointer-events: none; }
 .hb-lbl.met { border-color: var(--ui-ac-line); color: var(--ui-ac); }
 .hb-lbl.plan { border-color: var(--ui-ok); color: var(--ui-ok); }
@@ -59,10 +59,10 @@ svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
 .card .lv .v b { color: var(--ui-tx); }
 .card .lv .d { font-size: calc(var(--ui-fs) - 3px); font-weight: 700; }
 /* pré-requisito de outra aba: etiqueta na borda de cima, à esquerda (dentro da linha do nível ela empurrava o − / + para fora) */
-.card .ex { position: absolute; top: -9px; left: 44px; max-width: calc(var(--cw) - 110px); font-size: calc(var(--ui-fs) - 4px); line-height: 16px; padding: 0 6px; border-radius: 5px;
+.card .ex { position: absolute; top: -9px; left: 44px; max-width: calc(var(--cw) - 110px); font-size: calc(var(--ui-fs) - 4px); line-height: 16px; padding: 0 6px; border-radius: min(5px, var(--ui-r-max, 99px));
 	border: 1px solid var(--ui-line-2); background: var(--ui-bg); color: var(--ui-tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .ex.bad { color: var(--ui-bad); border-color: color-mix(in srgb, var(--ui-bad) 45%, transparent); }
-.card .pm { width: 19px; height: 19px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); color: var(--ui-tx-2);
+.card .pm { width: 19px; height: 19px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); color: var(--ui-tx-2);
 	font: 700 13px/1 var(--ui-font); cursor: pointer; flex: none; }
 .card .pm:hover:enabled { background: var(--ui-btn-bg-h); color: var(--ui-tx); border-color: var(--ui-ac-line); }
 .card .pm:disabled { opacity: .3; cursor: default; }
@@ -134,9 +134,9 @@ svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
 .build .meta { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .build .note { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); line-height: 1.4; border-left: 2px solid var(--ui-line-2); padding-left: 8px; margin: 0; white-space: pre-line; }
 .build .icons { display: flex; gap: 3px; flex-wrap: wrap; }
-.build .icons span { position: relative; width: 26px; height: 26px; border-radius: 5px; background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); display: grid; place-items: center; }
+.build .icons span { position: relative; width: 26px; height: 26px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); display: grid; place-items: center; }
 .build .icons img { width: 20px; height: 20px; }
-.build .icons em { position: absolute; right: -3px; bottom: -4px; font: 700 9px/1 var(--ui-font); font-style: normal; color: var(--ui-tx); background: var(--ui-bg); border-radius: 4px; padding: 1px 2px; }
+.build .icons em { position: absolute; right: -3px; bottom: -4px; font: 700 9px/1 var(--ui-font); font-style: normal; color: var(--ui-tx); background: var(--ui-bg); border-radius: min(4px, var(--ui-r-max, 99px)); padding: 1px 2px; }
 .build .acts { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
 .build .acts .grow { flex: 1; }
 .tag-claude { --t: var(--ui-info); }
@@ -173,7 +173,7 @@ svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
 .dlg-body .hint { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); line-height: 1.35; }
 .dlg-body ul { margin: 0; padding-left: 18px; color: var(--ui-tx-2); max-height: 180px; overflow: auto; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; color: var(--ui-tx-2); }
-.sw { width: 34px; height: 18px; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-tile); }
+.sw { width: 34px; height: 18px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line-2); background: var(--ui-tile); }
 .sw.up { border-color: var(--ui-ok); box-shadow: 0 0 0 1px var(--ui-ok); }
 .sw.dn { border-color: var(--ui-bad); box-shadow: 0 0 0 1px var(--ui-bad); }
 .sw.lk { opacity: .5; }

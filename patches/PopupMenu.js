@@ -39,14 +39,14 @@ const CSS = `
 :host { all: initial; }
 .cm {
 	position: fixed; min-width: 170px; max-width: 280px; padding: 3px; box-sizing: border-box;
-	background: var(--ui-panel); border: 1px solid var(--ui-line-2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+	background: var(--ui-panel); border: 1px solid var(--ui-line-2); border-radius: min(6px, var(--ui-r-max, 99px)); box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
 	font: calc(var(--ui-fs) - 1.5px) var(--ui-font); color: var(--ui-tx); user-select: none; pointer-events: auto;
 }
 .cm .t {
 	padding: 4px 10px 5px; margin-bottom: 2px; border-bottom: 1px solid var(--ui-line); font-weight: bold;
 	color: var(--ui-ac); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.cm .mi { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 4px; white-space: nowrap; }
+.cm .mi { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: min(4px, var(--ui-r-max, 99px)); white-space: nowrap; }
 .cm .mi:not(.off) { cursor: pointer; } /* o cursor do jogo lê esta regra e vira a mão (#581); esmaecida fica a seta */
 .cm .mi .ic { width: 14px; text-align: center; flex: none; font-size: calc(var(--ui-fs) - 2px); }
 .cm .mi .lb { flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -59,7 +59,7 @@ const CSS = `
 .cm.wide { min-width: 320px; max-width: 480px; }
 .cm { max-height: calc(100vh - 8px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 .cm .sr { position: sticky; top: -3px; z-index: 1; margin: -3px -3px 3px; padding: 5px; background: var(--ui-panel); border-bottom: 1px solid var(--ui-line); }
-.cm .sr input { width: 100%; box-sizing: border-box; height: 24px; padding: 0 8px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-field, var(--ui-bg)); color: var(--ui-tx); font: inherit; outline: none; user-select: text; }
+.cm .sr input { width: 100%; box-sizing: border-box; height: 24px; padding: 0 8px; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-field, var(--ui-bg)); color: var(--ui-tx); font: inherit; outline: none; user-select: text; }
 .cm .sr input:focus { border-color: var(--ui-ac); }
 .cm .mi[hidden], .cm hr[hidden] { display: none; }
 .cm .none { padding: 6px 10px; color: var(--ui-tx-3); }
@@ -73,10 +73,10 @@ const CSS = `
 .cm .st button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); background: var(--ui-bg); color: var(--ui-tx-2); font: 15px/1 var(--ui-font); cursor: pointer; }
 .cm .st button:hover:enabled { border-color: var(--ui-ac); color: var(--ui-ac); }
 .cm .st button:disabled { opacity: .4; cursor: default; }
-.cm .st .dn { border-radius: 5px 0 0 5px; }
-.cm .st .up { border-radius: 0 5px 5px 0; }
+.cm .st .dn { border-radius: min(5px, var(--ui-r-max, 99px)) 0 0 min(5px, var(--ui-r-max, 99px)); }
+.cm .st .up { border-radius: 0 min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) 0; }
 .cm .st output { box-sizing: border-box; width: 46px; height: 24px; border: 1px solid var(--ui-line-2); border-width: 1px 0; font: calc(var(--ui-fs) - 1px)/22px var(--ui-font); text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-tx); }
-.cm .st .bk { margin-left: 5px; border-radius: 5px; }
+.cm .st .bk { margin-left: 5px; border-radius: min(5px, var(--ui-r-max, 99px)); }
 .cm .mi .lb .dt { display: block; font: calc(var(--ui-fs) - 3px) var(--ui-mono, Consolas, monospace); color: var(--ui-tx-3); overflow: hidden; text-overflow: ellipsis; }
 .cm .mi .nt { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); font-variant-numeric: tabular-nums; margin-left: 8px; align-self: flex-start; padding-top: 1px; }
 `;

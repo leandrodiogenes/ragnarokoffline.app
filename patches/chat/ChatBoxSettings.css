@@ -6,7 +6,7 @@
 	font-size: calc(var(--ui-fs) - 0.5px);
 	background: var(--ui-bg);
 	border: 1px solid var(--ui-win-line);
-	border-radius: 8px;
+	border-radius: min(8px, var(--ui-r-max, 99px));
 	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
 	user-select: none;
 }
@@ -19,7 +19,7 @@
 	padding: 0 8px 0 14px;
 	border-bottom: 1px solid var(--ui-line);
 	background: var(--ui-title-bg);
-	border-radius: 8px 8px 0 0;
+	border-radius: min(8px, var(--ui-r-max, 99px)) min(8px, var(--ui-r-max, 99px)) 0 0;
 	cursor: move;
 }
 .cs-diamond { width: 7px; height: 7px; background: var(--ui-ac); transform: rotate(45deg); flex: none; }
@@ -30,7 +30,7 @@
 	height: 24px;
 	padding: 0 8px;
 	border: 1px solid var(--ui-line);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-panel);
 	color: var(--ui-gold);
 	font: var(--ui-fs) var(--ui-font);
@@ -43,7 +43,7 @@
 	height: 24px;
 	padding: 0 6px;
 	border: 1px solid var(--ui-line);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-panel);
 	color: var(--ui-tx-2);
 	font: calc(var(--ui-fs) - 1px) var(--ui-font);
@@ -53,7 +53,7 @@
 	width: 26px;
 	height: 26px;
 	border: 0;
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: transparent;
 	color: var(--ui-tx-2);
 	font: calc(var(--ui-fs) + 7px)/24px var(--ui-font);
@@ -93,7 +93,7 @@
 	margin-bottom: 10px;
 	background: var(--ui-bg);
 	border: 1px solid var(--ui-line);
-	border-radius: 5px;
+	border-radius: min(5px, var(--ui-r-max, 99px));
 }
 .cs-group + .cs-group { margin-top: 0; }
 .cs-gtitle { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--ui-line); color: var(--ui-tx); }
@@ -104,7 +104,7 @@
 	gap: 8px;
 	height: 25px;
 	padding: 0 4px;
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 }
 .cs-ch:hover { background: var(--ui-tile); }
 .cs-ch .cs-check { flex: 1; }
@@ -112,7 +112,7 @@
 	min-width: 56px;
 	padding: 0 5px;
 	border: 1px solid color-mix(in srgb, var(--c) 42%, transparent);
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: color-mix(in srgb, var(--c) 16%, var(--ui-panel));
 	color: var(--c);
 	font-size: calc(var(--ui-fs) - 2.5px);
@@ -124,7 +124,7 @@
 	height: 18px;
 	padding: 0;
 	border: 1px solid var(--ui-line);
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: none;
 	cursor: pointer;
 }
@@ -140,7 +140,7 @@
 	width: 14px;
 	height: 14px;
 	border: 1px solid var(--ui-line-2);
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: var(--ui-panel);
 }
 .cs-check input:checked + i { border-color: var(--ui-ac); background: var(--ui-tile); }
@@ -175,7 +175,7 @@
 	min-width: 30px;
 	padding: 0 8px;
 	border: 1px solid var(--ui-line);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-tile);
 	color: var(--ui-tx-2);
 	font: calc(var(--ui-fs) - 1.5px) var(--ui-font);
@@ -192,7 +192,7 @@
 	flex: none;
 	min-width: 48px;
 	padding: 0 4px;
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: color-mix(in srgb, var(--c) 16%, var(--ui-panel));
 	color: var(--c);
 	font-size: calc(var(--ui-fs) - 2.5px);
@@ -205,7 +205,7 @@
 	width: 20px;
 	height: 20px;
 	border: 0;
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: transparent;
 	color: var(--ui-tx-2);
 	font-size: calc(var(--ui-fs) + 2px);
@@ -225,7 +225,7 @@
 	height: 30px;
 	padding: 0 16px;
 	border: 1px solid var(--ui-line);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-btn-bg);
 	color: var(--ui-tx);
 	font: calc(var(--ui-fs) - 0.5px) var(--ui-font);

@@ -19,7 +19,7 @@
 
 #CacadasWindow .cw-meta { display: flex; align-items: center; gap: 12px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-refresh {
-	cursor: pointer; width: 26px; height: 26px; padding: 0; border-radius: 6px;
+	cursor: pointer; width: 26px; height: 26px; padding: 0; border-radius: min(6px, var(--ui-r-max, 99px));
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-gold); font-size: calc(var(--ui-fs) + 1px);
 }
 #CacadasWindow .cw-refresh:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
@@ -32,7 +32,7 @@
 #CacadasWindow .cw-list { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; }
 #CacadasWindow .cw-card {
 	width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
-	padding: 7px 10px 7px 7px; border-radius: 7px; color: inherit; font: inherit;
+	padding: 7px 10px 7px 7px; border-radius: min(7px, var(--ui-r-max, 99px)); color: inherit; font: inherit;
 	background: var(--ui-field); border: 1px solid var(--ui-line);
 }
 #CacadasWindow .cw-card:hover { background: linear-gradient(var(--ui-sel), var(--ui-sel)) var(--ui-field); border-color: var(--ui-ac-line); }
@@ -41,7 +41,7 @@
 #CacadasWindow .cw-card.ready { border-color: var(--ui-line-2); }
 #CacadasWindow .cw-card.ready.selected { box-shadow: inset 3px 0 0 var(--ui-ok); }
 #CacadasWindow .cw-card-map {
-	flex: none; width: 46px; height: 46px; border-radius: 5px; overflow: hidden;
+	flex: none; width: 46px; height: 46px; border-radius: min(5px, var(--ui-r-max, 99px)); overflow: hidden;
 	background: var(--ui-well); border: 1px solid var(--ui-line);
 }
 #CacadasWindow .cw-card-map img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -58,7 +58,7 @@
 	padding: 2px 7px; border-radius: 9px; background: var(--ui-tile); color: var(--ui-gold); border: 1px solid var(--ui-line);
 }
 #CacadasWindow .cw-card-go {
-	flex: none; width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+	flex: none; width: 26px; height: 26px; border-radius: min(6px, var(--ui-r-max, 99px)); display: flex; align-items: center; justify-content: center;
 	background: var(--ui-ac); border: 1px solid var(--ui-ac); color: var(--ui-on-ac); font-size: var(--ui-fs);
 }
 #CacadasWindow .cw-card-go:hover { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
@@ -73,7 +73,7 @@
 /* Detalhe */
 #CacadasWindow .cw-detail {
 	display: flex; flex-direction: column; min-height: 0;
-	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); border-radius: 8px; overflow: hidden; box-shadow: var(--ui-shadow-sm);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); overflow: hidden; box-shadow: var(--ui-shadow-sm);
 }
 #CacadasWindow .cw-stage {
 	position: relative; height: 170px; flex: none;
@@ -84,7 +84,7 @@
 #CacadasWindow .cw-stage.map-only .cw-sprite { display: none; }
 #CacadasWindow .cw-stage-map { position: absolute; right: 8px; top: 8px; }
 #CacadasWindow .cw-stage-minimap {
-	width: 64px; height: 64px; border-radius: 6px; overflow: hidden;
+	width: 64px; height: 64px; border-radius: min(6px, var(--ui-r-max, 99px)); overflow: hidden;
 	border: 1px solid var(--ui-line-2); background: var(--ui-well); box-shadow: 0 2px 6px #0008;
 }
 #CacadasWindow .cw-stage-minimap img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -103,7 +103,7 @@
 #CacadasWindow .cw-objectives { display: flex; flex-direction: column; gap: 4px; }
 #CacadasWindow .cw-obj {
 	display: grid; grid-template-columns: minmax(0, 1fr) 70px 46px; align-items: center; gap: 8px;
-	width: 100%; padding: 5px 8px; border-radius: 5px; text-align: left; cursor: pointer;
+	width: 100%; padding: 5px 8px; border-radius: min(5px, var(--ui-r-max, 99px)); text-align: left; cursor: pointer;
 	background: var(--ui-field); border: 1px solid var(--ui-line); color: inherit; font: inherit;
 }
 #CacadasWindow .cw-obj:hover { border-color: var(--ui-line-2); }
@@ -111,10 +111,10 @@
 #CacadasWindow .cw-obj.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-obj-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #CacadasWindow .cw-obj-count { text-align: right; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); }
-#CacadasWindow .cw-req { margin-top: 8px; padding: 6px 8px; border-radius: 5px; background: var(--ui-tile); border: 1px solid var(--ui-line-2); color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); }
+#CacadasWindow .cw-req { margin-top: 8px; padding: 6px 8px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line-2); color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-rewards { display: flex; flex-wrap: wrap; gap: 5px; }
 #CacadasWindow .cw-reward {
-	display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px;
+	display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: min(5px, var(--ui-r-max, 99px));
 	background: var(--ui-field); border: 1px solid var(--ui-line);
 }
 #CacadasWindow .cw-reward b { color: var(--ui-gold); }
@@ -149,7 +149,7 @@
 
 /* Fase 2: rastreador, desafio, bônus */
 #CacadasWindow .cw-track {
-	cursor: pointer; height: 26px; padding: 0 10px; border-radius: 6px;
+	cursor: pointer; height: 26px; padding: 0 10px; border-radius: min(6px, var(--ui-r-max, 99px));
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 2px) var(--ui-font);
 }
 #CacadasWindow .cw-track.on { color: var(--ui-ac); border-color: var(--ui-ac); background: var(--ui-field); }
@@ -158,14 +158,14 @@
 	flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
 	background: var(--ui-field); border: 1px solid var(--ui-bad); color: var(--ui-bad); font-size: calc(var(--ui-fs) - 1px);
 }
-#CacadasWindow .cw-warn { margin: 0 0 6px; padding: 6px 8px; border-radius: 5px; background: var(--ui-field); border: 1px solid var(--ui-bad); color: var(--ui-bad); font-size: calc(var(--ui-fs) - 2px); line-height: 1.4; }
+#CacadasWindow .cw-warn { margin: 0 0 6px; padding: 6px 8px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-field); border: 1px solid var(--ui-bad); color: var(--ui-bad); font-size: calc(var(--ui-fs) - 2px); line-height: 1.4; }
 #CacadasWindow .cw-reward.buff { border-color: var(--ui-line-2); background: var(--ui-field); }
 #CacadasWindow .cw-reward.buff .cw-reward-name { color: var(--ui-tx); }
 #CacadasWindow .cw-buff-icon { color: var(--ui-info); }
 #CacadasWindow .cw-btn.danger.armed { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
 #CacadasWindow .cw-btn.danger.armed:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-admin {
-	cursor: pointer; height: 26px; padding: 0 10px; border-radius: 6px;
+	cursor: pointer; height: 26px; padding: 0 10px; border-radius: min(6px, var(--ui-r-max, 99px));
 	border: 1px solid var(--ui-line-2); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 2px) var(--ui-font);
 }
 #CacadasWindow .cw-admin:hover { background: var(--ui-sel); }
@@ -201,24 +201,24 @@
 #CacadasWindow .cw-obj.boss.dead .cw-obj-name { text-decoration: line-through; }
 /* semanal com vários MVPs: selo "×N" encostado na miniatura do MVP */
 #CacadasWindow .cw-mvpx {
-	flex: none; align-self: flex-end; margin-left: -22px; margin-right: 2px; padding: 0 5px; border-radius: 8px;
+	flex: none; align-self: flex-end; margin-left: -22px; margin-right: 2px; padding: 0 5px; border-radius: min(8px, var(--ui-r-max, 99px));
 	font-size: calc(var(--ui-fs) - 2px); font-weight: bold; line-height: 16px; color: var(--ui-on-ac); background: var(--ui-ac); border: 1px solid var(--ui-ac);
 }
 #CacadasWindow .cw-note { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); margin-top: 5px; line-height: 1.4; }
-#CacadasWindow .cw-boss-stats { margin-top: 6px; padding: 7px 9px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 5px; }
+#CacadasWindow .cw-boss-stats { margin-top: 6px; padding: 7px 9px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: min(5px, var(--ui-r-max, 99px)); }
 #CacadasWindow .cw-stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
 #CacadasWindow .cw-stats .k { color: var(--ui-tx-2); }
 #CacadasWindow .cw-stats .v { color: var(--ui-tx); }
 #CacadasWindow .cw-stats .v.weak { color: var(--ui-gold); }
 #CacadasWindow .cw-map-mobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; }
-#CacadasWindow .cw-map-mob { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--ui-field); border: 1px solid var(--ui-line); border-radius: 5px; color: var(--ui-tx); font: inherit; text-align: left; cursor: pointer; }
+#CacadasWindow .cw-map-mob { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--ui-field); border: 1px solid var(--ui-line); border-radius: min(5px, var(--ui-r-max, 99px)); color: var(--ui-tx); font: inherit; text-align: left; cursor: pointer; }
 #CacadasWindow .cw-map-mob:hover { border-color: var(--ui-ac); background: linear-gradient(var(--ui-sel), var(--ui-sel)) var(--ui-field); }
 #CacadasWindow .cw-map-mob.selected { border-color: var(--ui-ac); background: var(--ui-tile); }
 #CacadasWindow .cw-map-mob.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-map-mob .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #CacadasWindow .cw-map-mob .cw-lv { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-map-mob .cw-obj-count { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
-#CacadasWindow .cw-mobtip { position: absolute; z-index: 1000; min-width: 220px; max-width: 300px; padding: 8px 10px; background: var(--ui-menu-bg); border: 1px solid var(--ui-line-2); border-radius: 6px; box-shadow: 0 6px 18px #000a; pointer-events: none; }
+#CacadasWindow .cw-mobtip { position: absolute; z-index: 1000; min-width: 220px; max-width: 300px; padding: 8px 10px; background: var(--ui-menu-bg); border: 1px solid var(--ui-line-2); border-radius: min(6px, var(--ui-r-max, 99px)); box-shadow: 0 6px 18px #000a; pointer-events: none; }
 #CacadasWindow .cw-mobtip-title { color: var(--ui-gold); font-weight: bold; margin-bottom: 5px; }
 #CacadasWindow .cw-card.frag .cw-card-title { margin-bottom: 4px; }
 
@@ -232,8 +232,8 @@
 /* Nível e dificuldade */
 #CacadasWindow .cw-card-where { display: flex; align-items: center; gap: 6px; }
 #CacadasWindow .cw-mapname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#CacadasWindow .cw-lv { flex: none; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); padding: 0 6px; border-radius: 8px; background: var(--ui-tile); border: 1px solid var(--ui-line); }
-#CacadasWindow .cw-diff { flex: none; font-size: calc(var(--ui-fs) - 3px); font-weight: bold; text-transform: uppercase; letter-spacing: .4px; padding: 0 7px; border-radius: 8px; border: 1px solid; line-height: 16px; }
+#CacadasWindow .cw-lv { flex: none; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); padding: 0 6px; border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line); }
+#CacadasWindow .cw-diff { flex: none; font-size: calc(var(--ui-fs) - 3px); font-weight: bold; text-transform: uppercase; letter-spacing: .4px; padding: 0 7px; border-radius: min(8px, var(--ui-r-max, 99px)); border: 1px solid; line-height: 16px; }
 #CacadasWindow .cw-diff.easy { color: var(--ui-ok); border-color: var(--ui-line-2); background: var(--ui-tile); }
 #CacadasWindow .cw-diff.normal { color: var(--ui-info); border-color: var(--ui-line-2); background: var(--ui-tile); }
 #CacadasWindow .cw-diff.hard { color: var(--ui-warn); border-color: var(--ui-line-2); background: var(--ui-tile); }
@@ -249,20 +249,20 @@
 
 /* Carta do MVP (fragmentos e aba MVPs) */
 #CacadasWindow .cw-frag-card {
-	flex: none; width: 34px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+	flex: none; width: 34px; height: 34px; border-radius: min(6px, var(--ui-r-max, 99px)); display: flex; align-items: center; justify-content: center;
 	background: radial-gradient(circle at 50% 40%, transparent 0%, var(--ui-well) 80%); border: 1px solid var(--ui-line-2); cursor: help;
 }
 #CacadasWindow .cw-frag-card:hover { border-color: var(--ui-ac); box-shadow: 0 0 6px color-mix(in srgb, var(--ui-ac) 33%, transparent); }
 #CacadasWindow .cw-frag-card.none { border-color: var(--ui-line); cursor: default; opacity: .4; }
 #CacadasWindow .cw-frag-card-img { width: 24px; height: 24px; image-rendering: pixelated; }
-#CacadasWindow .cw-card-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 5px 8px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 6px; }
+#CacadasWindow .cw-card-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 5px 8px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); }
 #CacadasWindow .cw-card-line > span:not(.cw-frag-card):not(.cw-kind) { color: var(--ui-tx); font-weight: bold; }
 #CacadasWindow .cw-card-line small { flex: 1; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
 #CacadasWindow .cw-card-art { display: none; }
 #CacadasWindow .cw-stage.card { height: 250px; }
 #CacadasWindow .cw-stage.card .cw-card-art {
 	display: block; position: absolute; left: 14px; top: 10px; height: 210px; max-width: 46%; object-fit: contain;
-	border-radius: 6px; box-shadow: 0 4px 14px #000c; border: 1px solid var(--ui-line-2); background: var(--ui-panel); cursor: help;
+	border-radius: min(6px, var(--ui-r-max, 99px)); box-shadow: 0 4px 14px #000c; border: 1px solid var(--ui-line-2); background: var(--ui-panel); cursor: help;
 }
 #CacadasWindow .cw-stage.card .cw-card-art:not([src]) { visibility: hidden; }
 #CacadasWindow .cw-stage.card .cw-sprite { left: auto; right: 6px; top: 30px; transform: none; }
@@ -273,7 +273,7 @@
 #CacadasWindow .cw-card.mvp-row.done { opacity: .7; }
 #CacadasWindow .cw-mvp-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 5px; }
 #CacadasWindow .cw-mvp-map {
-	display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 6px; cursor: pointer;
+	display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: pointer;
 	background: var(--ui-field); border: 1px solid var(--ui-line); color: var(--ui-tx); font: inherit; text-align: left;
 }
 #CacadasWindow .cw-mvp-map:hover { border-color: var(--ui-ac); background: linear-gradient(var(--ui-sel), var(--ui-sel)) var(--ui-field); }
@@ -281,7 +281,7 @@
 #CacadasWindow .cw-mvp-map.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-mvp-map .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #CacadasWindow .cw-mvp-map .cw-obj-count { color: var(--ui-trait); font-size: calc(var(--ui-fs) - 2px); font-weight: bold; }
-#CacadasWindow .cw-mvp-map-mini { flex: none; width: 34px; height: 34px; border-radius: 4px; overflow: hidden; background: var(--ui-well); border: 1px solid var(--ui-line); }
+#CacadasWindow .cw-mvp-map-mini { flex: none; width: 34px; height: 34px; border-radius: min(4px, var(--ui-r-max, 99px)); overflow: hidden; background: var(--ui-well); border: 1px solid var(--ui-line); }
 #CacadasWindow .cw-mvp-map-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #CacadasWindow .cw-lv.mvpq { color: var(--ui-trait); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-mapinfo .cw-detail-meta { margin: 0 0 6px; flex-wrap: wrap; }
@@ -305,7 +305,7 @@
 #CacadasWindow .cw-rs.soon { color: var(--ui-tx); border-color: var(--ui-line-2); background: var(--ui-tile); }
 #CacadasWindow .cw-rs.off { color: var(--ui-tx-3); border-color: var(--ui-line); background: var(--ui-tile); }
 #CacadasWindow .cw-respawn { display: flex; flex-direction: column; gap: 4px; }
-#CacadasWindow .cw-respawn-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 6px; }
+#CacadasWindow .cw-respawn-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); }
 #CacadasWindow .cw-respawn-txt { color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); }
 
 /* Favoritos de MVP */
@@ -334,13 +334,13 @@
 }
 #CacadasWindow .cw-go-box {
 	width: 420px; max-width: calc(100% - 40px); display: flex; flex-direction: column; gap: 8px; padding: 16px 18px;
-	background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 10px; box-shadow: 0 10px 30px #000c;
+	background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: min(10px, var(--ui-r-max, 99px)); box-shadow: 0 10px 30px #000c;
 }
 #CacadasWindow .cw-go-box h4 { margin: 0; font: bold calc(var(--ui-fs) + 3px) var(--ui-font); color: var(--ui-gold); }
 #CacadasWindow .cw-go-sub { margin: 0 0 4px; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx-2); }
 #CacadasWindow .cw-go-opt {
 	display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 12px; text-align: left; cursor: pointer;
-	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); border-radius: 7px; color: var(--ui-tx);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); border-radius: min(7px, var(--ui-r-max, 99px)); color: var(--ui-tx);
 }
 #CacadasWindow .cw-go-opt b { font: bold calc(var(--ui-fs) + 1px) var(--ui-font); color: var(--ui-gold); }
 #CacadasWindow .cw-go-opt small { font-size: calc(var(--ui-fs) - 1.5px); color: var(--ui-tx-2); line-height: 1.35; }
@@ -352,12 +352,12 @@
 /* ---- Fila do bot (aba Ativas) ---- */
 #CacadasWindow .cw-fila {
 	display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; padding: 8px 10px;
-	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); border-radius: 7px; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); border-radius: min(7px, var(--ui-r-max, 99px)); font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx);
 }
 #CacadasWindow .cw-fila-t { flex: 1 1 100%; font-weight: bold; color: var(--ui-gold); }
 #CacadasWindow .cw-fila-ent { display: flex; align-items: center; gap: 5px; cursor: pointer; }
 #CacadasWindow .cw-fila-ent input { accent-color: var(--ui-ac); }
-#CacadasWindow .cw-fila-modo { height: 26px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; }
+#CacadasWindow .cw-fila-modo { height: 26px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: min(5px, var(--ui-r-max, 99px)); }
 #CacadasWindow .cw-fila-go { margin-left: auto; min-width: 150px; }
 #CacadasWindow .cw-fila.todas { flex-direction: column; align-items: stretch; gap: 5px; }
 #CacadasWindow .cw-fila-l { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
@@ -368,7 +368,7 @@
 /* ---- Coletar tudo (#1186): faixa presa no alto da aba Ativas e o quadro do resultado ---- */
 #CacadasWindow .cw-coleta {
 	position: sticky; top: 0; z-index: 4; flex: none; box-sizing: border-box; height: 52px; display: flex; align-items: center; gap: 8px; margin: 0 0 2px; padding: 8px 10px;
-	background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 7px; font-size: calc(var(--ui-fs) - 1px);
+	background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: min(7px, var(--ui-r-max, 99px)); font-size: calc(var(--ui-fs) - 1px);
 }
 #CacadasWindow .cw-coleta-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; color: var(--ui-gold); font-variant-numeric: tabular-nums; }
 #CacadasWindow .cw-coleta .cw-btn { flex: none; white-space: nowrap; }
@@ -390,20 +390,20 @@
 #CacadasWindow .cw-q.on { opacity: 1; background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); font-weight: bold; }
 #CacadasWindow .cw-q.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-mvph-max.larga { width: 68px !important; }
-#CacadasWindow .cw-mvph-max { width: 52px; height: 24px; margin: 0 2px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; text-align: center; }
+#CacadasWindow .cw-mvph-max { width: 52px; height: 24px; margin: 0 2px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: min(5px, var(--ui-r-max, 99px)); text-align: center; }
 
 /* Caçadas agrupadas por mapa (2+ no mesmo mapa) */
-#CacadasWindow .cw-mapgroup { display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: 8px;
+#CacadasWindow .cw-mapgroup { display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: min(8px, var(--ui-r-max, 99px));
 	border: 1px solid var(--ui-line-2); background: color-mix(in srgb,var(--ui-ac) 5%,transparent); flex-shrink: 0; }
 #CacadasWindow .cw-mapgroup-head { display: flex; align-items: baseline; gap: 8px; padding: 1px 3px 2px; }
 #CacadasWindow .cw-mapgroup-name { color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #CacadasWindow .cw-mapgroup-n { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); white-space: nowrap; }
-#CacadasWindow .cw-samemap { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: calc(var(--ui-fs) - 3px); white-space: nowrap;
+#CacadasWindow .cw-samemap { margin-left: 6px; padding: 0 5px; border-radius: min(4px, var(--ui-r-max, 99px)); font-size: calc(var(--ui-fs) - 3px); white-space: nowrap;
 	color: var(--ui-ok); background: color-mix(in srgb,var(--ui-ok) 18%,transparent); border: 1px solid color-mix(in srgb,var(--ui-ok) 45%,transparent); }
 #CacadasWindow .cw-mapgroup-head .cw-samemap { margin-left: auto; }
 
 /* ---- Aba Chefões (#404, #406): Todos | MVPs | Chefes, filtros e grade com sprite ---- */
-#CacadasWindow .cw-seg { display: inline-flex; align-self: flex-start; flex: none; border: 1px solid var(--ui-line); border-radius: 7px; overflow: hidden; }
+#CacadasWindow .cw-seg { display: inline-flex; align-self: flex-start; flex: none; border: 1px solid var(--ui-line); border-radius: min(7px, var(--ui-r-max, 99px)); overflow: hidden; }
 #CacadasWindow .cw-seg-b { display: flex; align-items: baseline; gap: 6px; padding: 6px 14px; border: 0; background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
 #CacadasWindow .cw-seg-b + .cw-seg-b { border-left: 1px solid var(--ui-line); }
 #CacadasWindow .cw-seg-b:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
@@ -416,7 +416,7 @@
 	padding: 4px 0; background: var(--ui-tile);
 }
 #CacadasWindow .cw-boss-filters .ui-search { flex: 1 1 200px; min-width: 160px; }
-#CacadasWindow .cw-fchip { flex: none; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
+#CacadasWindow .cw-fchip { flex: none; padding: 5px 10px; border-radius: min(14px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
 #CacadasWindow .cw-flab { flex: none; color: var(--ui-tx-3); }
 /* ✓ num lugar que existe sempre: ligar o filtro não muda a largura dele */
 #CacadasWindow .cw-fchip i { display: inline-block; width: 13px; font-style: normal; font-weight: 700; }
@@ -430,7 +430,7 @@
 #CacadasWindow .cw-boss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 6px; }
 #CacadasWindow .cw-boss {
 	position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 5px 5px;
-	border-radius: 7px; background: var(--ui-field); border: 1px solid var(--ui-line); color: inherit; font: inherit; text-align: center; cursor: pointer;
+	border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-field); border: 1px solid var(--ui-line); color: inherit; font: inherit; text-align: center; cursor: pointer;
 }
 #CacadasWindow .cw-boss:hover { background: var(--ui-sel); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-boss.selected { border-color: var(--ui-ac); background: var(--ui-sel); box-shadow: inset 0 0 0 1px var(--ui-ac); }
@@ -453,24 +453,24 @@
 #CacadasWindow .cw-ab-row .cw-obj-count { font-variant-numeric: tabular-nums; }
 #CacadasWindow .cw-ab-row.ok { opacity: .5; }
 #CacadasWindow .cw-ab-quem { display: flex; flex-wrap: wrap; gap: 4px; }
-#CacadasWindow .cw-boss-frag { position: absolute; right: 4px; top: 36px; padding: 0 5px; border-radius: 8px; font: bold calc(var(--ui-fs) - 3px) var(--ui-font); background: var(--ui-tile); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
+#CacadasWindow .cw-boss-frag { position: absolute; right: 4px; top: 36px; padding: 0 5px; border-radius: min(8px, var(--ui-r-max, 99px)); font: bold calc(var(--ui-fs) - 3px) var(--ui-font); background: var(--ui-tile); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 #CacadasWindow .cw-boss-frag.s3 { background: var(--ui-well); color: var(--ui-ok); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-boss-foot { width: 100%; min-height: 20px; margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 #CacadasWindow .cw-boss-bot { padding: 1px 5px; font-size: calc(var(--ui-fs) - 2px); }
-#CacadasWindow .cw-boss-kind { padding: 1px 6px; border-radius: 4px; font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); letter-spacing: .3px; }
+#CacadasWindow .cw-boss-kind { padding: 1px 6px; border-radius: min(4px, var(--ui-r-max, 99px)); font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); letter-spacing: .3px; }
 #CacadasWindow .cw-boss-kind.chefe { background: var(--ui-ac); color: var(--ui-on-ac); }
 #CacadasWindow .cw-boss-kind.mvp { background: var(--ui-ac); color: var(--ui-on-ac); }
 #CacadasWindow .cw-boss-kind.abates { background: var(--ui-well); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 
 /* Indicar chefes (#411) */
 #CacadasWindow .cw-fchip.manage.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-warn); }
-#CacadasWindow .cw-chefe-manage { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 7px; background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); }
+#CacadasWindow .cw-chefe-manage { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); }
 #CacadasWindow .cw-chefe-manage-head { display: flex; flex-direction: column; gap: 2px; }
 #CacadasWindow .cw-chefe-manage-head b { color: var(--ui-warn); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); }
 #CacadasWindow .cw-chefe-manage-head small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1.35; }
 #CacadasWindow .cw-chefe-manage .ui-search { flex: none; }
 #CacadasWindow .cw-chefe-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px; max-height: 200px; overflow-y: auto; }
-#CacadasWindow .cw-chefe-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; background: var(--ui-field); border: 1px solid var(--ui-line); }
+#CacadasWindow .cw-chefe-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-field); border: 1px solid var(--ui-line); }
 #CacadasWindow .cw-chefe-row .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #CacadasWindow .cw-chefe-row .cw-btn.small { margin: 0; }
 #CacadasWindow .cw-chefe-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: calc(var(--ui-fs) - 2px); color: var(--ui-tx-2); }
@@ -525,7 +525,7 @@
 #CacadasWindow .cw-fr-go small { color: var(--ui-tx-3); text-align: center; }
 #CacadasWindow .cw-fr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; padding: 2px 2px 8px; }
 #CacadasWindow .cw-fr-empty { grid-column: 1 / -1; }
-#CacadasWindow .cw-fr-own { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 6px; }
+#CacadasWindow .cw-fr-own { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); }
 #CacadasWindow .cw-fr-own .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 #CacadasWindow .cw-fr-own .lab { color: var(--ui-tx-2); }
 #CacadasWindow .cw-fr-own .val { font-weight: 700; font-variant-numeric: tabular-nums; }

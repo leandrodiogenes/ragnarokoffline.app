@@ -118,7 +118,7 @@ const CSS = `
 .ne-big{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:16px}
 .ne-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 24px;align-items:start}
 .ne-cols .ln{grid-template-columns:100px minmax(0,1fr)}.ne-cols .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ne-cols .islot,.ne-cols .no{width:30px;height:30px;flex:none}.ne-cols .no{box-sizing:border-box;border:1px dashed var(--ui-line-2);border-radius:7px}.ne-cols .sl{display:flex;flex:none}
+.ne-cols .islot,.ne-cols .no{width:30px;height:30px;flex:none}.ne-cols .no{box-sizing:border-box;border:1px dashed var(--ui-line-2);border-radius:min(7px, var(--ui-r-max, 99px))}.ne-cols .sl{display:flex;flex:none}
 .ne-cols .ui-seg button{min-width:80px}.ne-cols .ui-select{flex:1;min-width:0}.ne-cols .ui-select select{width:100%}
 .ne-look{flex-direction:row;align-items:center;gap:18px}.ne-dirs{display:grid;grid-template-columns:repeat(3,38px);gap:4px}.ne-dirs button{width:38px;height:34px;padding:0;justify-content:center}
 .ne-wins{flex:1;min-height:120px;overflow:hidden scroll;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));grid-auto-rows:44px;gap:6px;align-content:start;padding:6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well)}

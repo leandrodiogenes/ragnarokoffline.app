@@ -4,7 +4,7 @@
 .ui-tabs.vert button { width: 100%; display: flex; gap: 8px; }
 .ui-tabs.vert .c { margin-left: auto; min-width: 44px; text-align: center; }
 .fa-desc, .fa-nao { height: 16px; flex: none; }
-.fa-act { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
+.fa-act { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-panel); }
 .fa-act .n { width: 104px; }
 .fa-act .ui-select { width: 116px; }
 .fa-in { width: 200px; text-align: right; }

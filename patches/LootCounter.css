@@ -25,7 +25,7 @@
 #LootCounter .gw{position:relative;flex:none;order:2;padding:6px;overflow:hidden}
 #LootCounter.exp .gw{overflow-y:scroll;padding-right:0}
 #LootCounter .g{display:grid;grid-template-columns:repeat(var(--c),36px);grid-auto-rows:36px;gap:4px}
-#LootCounter .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:7px;
+#LootCounter .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:min(7px, var(--ui-r-max, 99px));
   background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);cursor:default}
 #LootCounter.exp .ls{content-visibility:auto;contain-intrinsic-size:36px 36px}
 #LootCounter .ls:hover{border-color:var(--ui-ac)}

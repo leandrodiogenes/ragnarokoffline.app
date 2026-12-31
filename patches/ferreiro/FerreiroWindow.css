@@ -16,7 +16,7 @@
 .fe-shead p b { color: var(--ui-ok); }
 .fe-doll { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 132px minmax(0, 1fr); gap: 8px; padding: 10px; }
 .fe-dc { display: grid; gap: 6px; align-content: start; }
-.pc { height: 44px; display: grid; grid-template-columns: 34px minmax(0, 1fr) 18px; gap: 8px; align-items: center; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); cursor: pointer; text-align: left; }
+.pc { height: 44px; display: grid; grid-template-columns: 34px minmax(0, 1fr) 18px; gap: 8px; align-items: center; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); cursor: pointer; text-align: left; }
 .pc:hover { background: var(--ui-tile-h); }
 .pc.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
 .pc.off { opacity: .45; cursor: default; background: none; border-style: dashed; }
@@ -26,7 +26,7 @@
 .fe-sum .ui-btn { height: auto; }
 .r-pec { grid-template-columns: 34px minmax(0, 1.5fr) minmax(0, 1fr) 74px 78px 118px; }
 .fe-fornos { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 138px; }
-.fo { border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.fo { border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .fo:hover { background: var(--ui-tile-h); }
 .fo.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
 .fo.ready { border-color: var(--ui-ok); }
@@ -36,7 +36,7 @@
 .fo .bt { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
 .fe-lg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 10px; align-content: start; }
 .fe-lg h3 { grid-column: 1 / -1; margin: 4px 0 0; font-size: var(--ui-fs); color: var(--ui-sec-tx, var(--ui-tx-2)); }
-.lc { border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); padding: 9px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; height: 104px; align-content: start; }
+.lc { border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); padding: 9px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; height: 104px; align-content: start; }
 .lc:hover { background: var(--ui-tile-h); }
 .lc.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
 .lc .h { display: flex; gap: 9px; align-items: center; }
@@ -63,7 +63,7 @@
 .islot.has { border-color: var(--ui-ok); }
 .fe-armas { flex: none; height: 46px; display: flex; align-items: center; gap: 5px; padding: 0 10px; overflow: hidden; }
 .fe-armas small { width: 170px; flex: none; }
-.fe-armas .ar { border-radius: 8px; cursor: pointer; display: inline-flex; }
+.fe-armas .ar { border-radius: min(8px, var(--ui-r-max, 99px)); cursor: pointer; display: inline-flex; }
 .fe-armas .ar.on { box-shadow: 0 0 0 2px var(--ui-ac); }
 .fe-nav button { width: 100%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 0; border-bottom: 1px solid var(--ui-line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fe-nav button:hover { background: var(--ui-tile-h); }
@@ -76,7 +76,7 @@
 .mk.go { --t: var(--ui-ac); }
 .mk.mat { --t: var(--ui-tx-3); }
 .mk.lock { --t: var(--ui-warn); }
-.fe-gate { flex: none; height: 58px; display: grid; gap: 5px; align-content: center; padding: 0 11px; border-radius: 8px; border: 1px solid var(--ui-line); background: var(--ui-tile); }
+.fe-gate { flex: none; height: 58px; display: grid; gap: 5px; align-content: center; padding: 0 11px; border-radius: min(8px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line); background: var(--ui-tile); }
 .fe-gate.no { border-color: var(--ui-warn); }
 .fe-gate.no b { color: var(--ui-warn); }
 .fe-gate.ok b { color: var(--ui-ok); }

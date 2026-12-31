@@ -20,7 +20,7 @@ $C .ui-component-root > div:not(.ro-custom-scrollbar) {
 	scrollbar-color: var(--ui-line-2) transparent;
 	font-family: var(--ui-font);
 }
-$C .ui-component-root > div:has(.titlebar) { box-shadow: var(--ui-shadow); border-radius: var(--ui-r-lg) !important; }
+$C .ui-component-root > div:has(.titlebar) { box-shadow: var(--ui-win-shadow); border-radius: var(--ui-r-lg) !important; }
 /* Loja de NPC (NpcStore): o 1º bloco (#NpcStore) é um contêiner do tamanho da tela que só segura as duas janelas
    (InputWindow = itens da loja, OutputWindow = carrinho). Com o fundo da regra acima a tela inteira ficava clara
    (14/12/2026, loja do Jakk). O contêiner fica transparente e cada janela de dentro ganha o fundo da janela. */
@@ -29,7 +29,7 @@ $C #NpcStore > .InputWindow, $C #NpcStore > .OutputWindow {
 	background-color: var(--ui-bg) !important;
 	color: var(--ui-tx) !important;
 	border-color: var(--ui-win-line) !important;
-	box-shadow: var(--ui-shadow);
+	box-shadow: var(--ui-win-shadow);
 	border-radius: var(--ui-r-lg) !important;
 }
 /* Comprar/Vender ficam à esquerda do Cancelar, que com o rótulo em português é mais largo que o bitmap (sobrepunha) */
@@ -87,7 +87,7 @@ $C [data-cs-sys] {
 	background-image: none !important;
 	background-color: transparent !important;
 	border: 0 !important;
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	color: var(--ui-tx-2);
 	cursor: pointer;
 }
@@ -177,7 +177,7 @@ $C :is(input[type="checkbox"], input[type="radio"]) {
 	-webkit-appearance: none; appearance: none;
 	position: relative; flex: none;
 	width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px;
-	border: 1px solid var(--ui-line-2) !important; border-radius: 4px;
+	border: 1px solid var(--ui-line-2) !important; border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-field) !important; cursor: pointer;
 }
 $C input[type="radio"] { border-radius: 50%; }
@@ -193,7 +193,7 @@ $C input[type="radio"]:checked::after { content: ""; position: absolute; inset: 
 /* caixinha em bitmap do jogo (o estado vem do nome do bitmap: data-cs-bm) */
 $C :is([data-cs-bm^="checkbox_"], [data-cs-bm^="bt_check_"], [data-cs-bm^="chk_save"]) {
 	background-image: none !important; background-color: var(--ui-field) !important;
-	border: 1px solid var(--ui-line-2) !important; border-radius: 4px !important; box-sizing: border-box;
+	border: 1px solid var(--ui-line-2) !important; border-radius: min(4px, var(--ui-r-max, 99px)) !important; box-sizing: border-box;
 	position: relative; cursor: pointer; color: transparent !important;
 }
 $C :is([data-cs-bm^="checkbox_"], [data-cs-bm^="bt_check_"], [data-cs-bm^="chk_save"]) > * { visibility: hidden; }

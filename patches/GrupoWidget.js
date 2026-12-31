@@ -29,6 +29,7 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Client from 'Core/Client.js';
 import Mesa from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
 import { pinta, lookDe } from 'UI/Components/CharRetrato/CharRetrato.js';
@@ -43,7 +44,7 @@ const POLL = 3000;
 export const INTERVALOS = [500, 1000, 2000, 3000];
 // horiz: #843 (cartões lado a lado); baixo: cabeçalho embaixo do painel; lado: 'auto' (pela posição na tela), 'cima' ou 'baixo'
 // aviso: onde aparece o resultado das ações ('baixo' ou 'cima' do painel, flutuando: não mexe nos cartões)
-// #1749: d = desenho; cor dele ('escura', 'clara' ou 'tema'); zoom em %; cols = por linha, deitada (h) e em pé (v), 0 = automático; op = opções mudadas de cada desenho
+// #1749: d = desenho; cor de nascença ('escura', 'clara' ou 'tema'; a escolha de hoje é o tema do widget, #1775); zoom em %; cols = por linha, deitada (h) e em pé (v), 0 = automático; op = opções mudadas de cada desenho
 const PADRAO = { d: 'e', cor: 'escura', zoom: 100, cols: { h: 0, v: 0 }, op: {} };
 const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo', ...structuredClone(PADRAO) }, 2.0);
 if (!DESENHOS[prefs.d]) prefs.d = PADRAO.d;
@@ -96,9 +97,9 @@ function draw() {
 	const outro = widget.getRoot().querySelector(classico() ? '#GrupoNovo' : '#GrupoWidget');   // #1749
 	if (!outro.hidden) outro.hidden = true;
 	b.hidden = !visivel();
-	// a cor da barra vale só no host dela; "Sem painel" é sempre a escura, porque o texto fica direto no jogo
-	const tema = classico() || (prefs.cor === 'tema' && prefs.d !== 'c') ? '' : prefs.cor === 'clara' && prefs.d !== 'c' ? 'light' : 'dark';
-	if ((widget._host.dataset.uiTheme || '') !== tema) { if (tema) widget._host.dataset.uiTheme = tema; else delete widget._host.dataset.uiTheme; }
+	// tema de todo widget (#1775), por cima da cor antiga da barra; "Sem painel" é sempre escura, porque o texto fica direto no jogo
+	const solta = !classico() && prefs.d === 'c';
+	UiTheme.widget('GrupoWidget', widget._host, classico() || (prefs.cor === 'tema' && !solta) ? 'app' : prefs.cor === 'clara' && !solta ? 'claro' : 'escuro', solta);
 	Comida.sou(state?.me || 0);
 	if (!classico()) return drawNovo(b);
 	b.classList.toggle('compact', !!prefs.compact);
@@ -576,7 +577,7 @@ function menu(e, cid) {
 		mine && { label: 'Todos no meu alvo', icon: '⌖', disabled: !!fora, action: () => acao('alvo') },
 		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
 		mine && { label: 'Configurar a barra…', icon: '⚙', action: () => UIManager.getComponent('GrupoBarraConfig')?.open?.() },
-		mine && WidgetSize.entries('GrupoWidget')[0],
+		...(mine ? WidgetSize.entries('GrupoWidget').slice(0, 2) : []),   // tema e tamanho
 		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell e Auto Store de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },

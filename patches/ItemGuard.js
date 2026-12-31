@@ -195,19 +195,19 @@ ItemBadges.addFlag('guard', { color: COLOR, rank: 10, label: 'Protegido da venda
 // ---------------------------------------------------------------- painel de proteções
 const CSS = `
 .ig-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; padding: 14px; background: var(--ui-scrim); }
-.ig-box { width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--ui-line-2); border-radius: 8px;
+.ig-box { width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--ui-line-2); border-radius: min(8px, var(--ui-r-max, 99px));
 	background: var(--ui-bg); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); line-height: 1.45; }
 .ig-box * { box-sizing: border-box; }
 .ig-box h3 { margin: 0 0 6px; color: var(--ui-tx); font: bold calc(var(--ui-fs) + 4px) var(--ui-font); }
 .ig-box h4 { margin: 14px 0 4px; color: var(--ui-tx); font-size: var(--ui-fs); }
 .ig-box p { margin: 0 0 8px; color: var(--ui-tx-2); }
-.ig-box button, .ig-box input, .ig-box select { font: inherit; color: var(--ui-tx); background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 5px; padding: 4px 8px; }
+.ig-box button, .ig-box input, .ig-box select { font: inherit; color: var(--ui-tx); background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); padding: 4px 8px; }
 .ig-box button { cursor: pointer; } .ig-box button:hover:enabled { background: var(--ui-bg); border-color: var(--ui-ac); } .ig-box button:disabled { opacity: .5; cursor: default; }
 .ig-box input[type=checkbox] { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--ui-ac); }
 .ig-kafra { display: flex; gap: 18px; flex-wrap: wrap; }
 .ig-kafra label, .ig-mod { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
 .ig-swatch { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px; background: ${COLOR}; clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.ig-list { border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-panel); max-height: 210px; overflow: auto; }
+.ig-list { border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-panel); max-height: 210px; overflow: auto; }
 .ig-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--ui-line); }
 .ig-row:first-child { border-top: 0; }
 .ig-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -59,7 +59,7 @@ $C #Reputation .rep_group_wrapper {
 }
 $C #Reputation .rep_group_wrapper * { border-color: var(--ui-line) !important; }
 $C #Reputation [class*="gauge"], $C #Reputation [class*="bar"] { background-image: none; }
-$C #Reputation [class*="gauge_bg"], $C #Reputation [class*="bar_bg"] { background: var(--ui-well) !important; border-radius: 4px; }
+$C #Reputation [class*="gauge_bg"], $C #Reputation [class*="bar_bg"] { background: var(--ui-well) !important; border-radius: min(4px, var(--ui-r-max, 99px)); }
 $C #Reputation .select-arrow::after, $C #Reputation :is(.page_prev, .page_next)::after { font-size: 13px; }
 
 /* ---------- Navegação ---------- */

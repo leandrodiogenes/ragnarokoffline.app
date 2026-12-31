@@ -12,7 +12,7 @@ $C #BasicInfoV5 {
 	display: flex; flex-direction: column;
 	background-image: none !important; background-color: var(--ui-bg) !important;
 	border: 1px solid var(--ui-win-line) !important; border-radius: var(--ui-r-lg);
-	box-shadow: var(--ui-shadow);
+	box-shadow: var(--ui-win-shadow);
 	font: 400 var(--ui-fs)/1.35 var(--ui-font) !important; color: var(--ui-tx) !important;
 }
 /* faixa da cor do módulo (como a .ui-win) */
@@ -62,14 +62,14 @@ $C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar) {
 $C #BasicInfoV5 .large .hp_bar { grid-row: 2; } $C #BasicInfoV5 .large .sp_bar { grid-row: 3; } $C #BasicInfoV5 .large .ap_bar { grid-row: 4; }
 $C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar)::before {
 	content: ""; position: absolute; left: 0; width: 94px; top: 50%; height: 8px; margin-top: -4px;
-	border-radius: 4px; background: var(--ui-well); box-shadow: inset 0 0 0 1px var(--ui-line);
+	border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-well); box-shadow: inset 0 0 0 1px var(--ui-line);
 }
 $C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar) > div { float: none !important; }
 $C #BasicInfoV5 .large :is(.hp_bar_left, .hp_bar_right, .sp_bar_left, .sp_bar_right, .ap_bar_left, .ap_bar_right) { display: none !important; }
 $C #BasicInfoV5 .large :is(.hp_bar_middle, .sp_bar_middle, .ap_bar_middle) {
 	position: absolute !important; left: 0; top: 50%; height: 8px !important; margin-top: -4px;
 	transform: scaleX(.7402); transform-origin: left center; /* o jogo dá 127px para 100%; o trilho tem 94px */
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background-image: none !important; background-color: var(--cs-bar) !important;
 }
 $C #BasicInfoV5 .large .hp_bar { --cs-bar: var(--ui-hp); }
@@ -104,7 +104,7 @@ $C #BasicInfoV5 .large .blvl { grid-row: 5; margin-top: 4px !important; } $C #Ba
 $C #BasicInfoV5 .large :is(.blvl_value, .jlvl_value) { color: var(--ui-tx) !important; font-weight: 600; }
 $C #BasicInfoV5 .large :is(.bexp, .jexp) {
 	grid-column: 3 / -1; position: relative !important; height: 8px !important;
-	background: var(--ui-well) !important; border: 0 !important; border-radius: 4px; overflow: hidden;
+	background: var(--ui-well) !important; border: 0 !important; border-radius: min(4px, var(--ui-r-max, 99px)); overflow: hidden;
 	box-shadow: inset 0 0 0 1px var(--ui-line);
 }
 $C #BasicInfoV5 .large .bexp { grid-row: 5; margin-top: 4px !important; } $C #BasicInfoV5 .large .jexp { grid-row: 6; }

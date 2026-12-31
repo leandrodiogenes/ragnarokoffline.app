@@ -21,7 +21,7 @@
 	background: var(--ui-menu-bg);
 	color: var(--ui-tx);
 	border: 1px solid var(--ui-line-2);
-	border-radius: 6px;
+	border-radius: min(6px, var(--ui-r-max, 99px));
 	box-shadow: 0 6px 18px #000a;
 	font: calc(var(--ui-fs) - 1px) var(--ui-font);
 	line-height: 1.35;
@@ -31,7 +31,7 @@
 /* topo: arte + nome */
 .tip .head { display: flex; gap: 10px; align-items: flex-start; }
 .tip .art {
-	flex: none; width: 64px; height: 64px; border-radius: 5px; overflow: hidden;
+	flex: none; width: 64px; height: 64px; border-radius: min(5px, var(--ui-r-max, 99px)); overflow: hidden;
 	background: #fff; border: 1px solid var(--ui-line-2); display: flex; align-items: center; justify-content: center; /* tema: arte do item vem em fundo branco */
 }
 .tip .art.card { width: 66px; height: 88px; background: #fff; } /* tema: arte em fundo branco */
@@ -72,12 +72,12 @@
 .tip .slot .cicon { flex: none; width: 24px; height: 24px; align-self: center; background: center / contain no-repeat; }
 .tip .cards .slot { align-items: center; margin: 1px 0; }
 .tip .slot.full span { color: var(--ui-tx); }
-.tip .seal { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 2px; }
+.tip .seal { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 2px; }
 .tip .seal b { color: var(--ui-info); }
 .tip .seal span { color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); }
 
 /* Runas (opções aleatórias / afixos) */
-.tip .rbox { border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-bg); padding: 4px 6px; }
+.tip .rbox { border: 1px solid var(--ui-line-2); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-bg); padding: 4px 6px; }
 .tip .rune { display: flex; gap: 6px; align-items: baseline; }
 .tip .rune i { font-style: normal; color: var(--ui-trait); font-size: calc(var(--ui-fs) - 3px); }
 .tip .rune .rt { flex: 1; color: var(--ui-tx); }
@@ -92,7 +92,7 @@
 /* Runas × banco da Oficina de Afixos */
 .tip .rhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .tip .rsum { display: flex; gap: 4px; font-size: calc(var(--ui-fs) - 2.5px); }
-.tip .rsum span { border-radius: 3px; padding: 0 5px; }
+.tip .rsum span { border-radius: min(3px, var(--ui-r-max, 99px)); padding: 0 5px; }
 .tip .rsum .s-new { background: var(--ui-tile); color: var(--ui-gold); }
 .tip .rsum .s-up { background: var(--ui-menu-bg); color: var(--ui-ok); }
 .tip .rsum .s-none { color: var(--ui-tx-3); }
@@ -101,7 +101,7 @@
 .tip .rune .bk b { color: var(--ui-tx); }
 .tip .rune .bk b.lo { color: var(--ui-ok); }
 .tip .rune .bk b.hi { color: var(--ui-bad); }
-.tip .rune .badge { font-style: normal; font-size: calc(var(--ui-fs) - 3.5px); font-weight: bold; border-radius: 3px; padding: 0 4px; margin-left: 5px; vertical-align: 1px; white-space: nowrap; }
+.tip .rune .badge { font-style: normal; font-size: calc(var(--ui-fs) - 3.5px); font-weight: bold; border-radius: min(3px, var(--ui-r-max, 99px)); padding: 0 4px; margin-left: 5px; vertical-align: 1px; white-space: nowrap; }
 .tip .rune.new { border-left-color: var(--ui-line-2); background: linear-gradient(90deg, color-mix(in srgb,var(--ui-ac) 10%,transparent), transparent 75%); }
 .tip .rune.new .badge { background: var(--ui-ac); color: var(--ui-on-ac); }
 .tip .rune.up { border-left-color: var(--ui-line-2); background: linear-gradient(90deg, color-mix(in srgb,var(--ui-ok) 9%,transparent), transparent 75%); }
@@ -133,12 +133,12 @@
 .tip .desc .dsep { column-span: none; }
 
 /* #308: o que vale agora (verde), o que não vale (apagado), o que depende de outra peça (neutro) */
-.tip .desc .blk { border-radius: 3px; margin: 0 -4px; padding: 1px 4px; }
+.tip .desc .blk { border-radius: min(3px, var(--ui-r-max, 99px)); margin: 0 -4px; padding: 1px 4px; }
 .tip .desc .blk + .blk { margin-top: 3px; }
 .tip .desc .blk.on { background: linear-gradient(90deg, color-mix(in srgb,var(--ui-ok) 8%,transparent), transparent 80%); box-shadow: inset 2px 0 0 var(--ui-ok); }
 .tip .desc .blk.off { opacity: .45; }
 .tip .desc .blk.neutral { box-shadow: inset 2px 0 0 var(--ui-tx-3); }
-.tip .desc .tag { float: right; font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); border-radius: 3px; padding: 0 4px; margin: 1px 0 0 6px; }
+.tip .desc .tag { float: right; font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); border-radius: min(3px, var(--ui-r-max, 99px)); padding: 0 4px; margin: 1px 0 0 6px; }
 .tip .desc .tag.ok { background: var(--ui-ac); color: var(--ui-on-ac); }
 .tip .desc .tag.no { background: var(--ui-menu-bg); color: var(--ui-tx); }
 .tip .desc .calc { color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); }
@@ -150,19 +150,19 @@
 .tip .desc .setcont { border-left: 2px solid var(--ui-line-2); padding-left: 6px; margin: 2px 0 0 2px; }
 .tip .desc .setcont .contlbl { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
 .tip .desc .pieces { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; }
-.tip .desc .pc { font-size: calc(var(--ui-fs) - 2.5px); border-radius: 3px; padding: 0 5px; }
+.tip .desc .pc { font-size: calc(var(--ui-fs) - 2.5px); border-radius: min(3px, var(--ui-r-max, 99px)); padding: 0 5px; }
 .tip .desc .pc.y { background: var(--ui-menu-bg); color: var(--ui-ok); }
 .tip .desc .pc.n { background: var(--ui-menu-bg); color: var(--ui-bad); }
 
 /* #309: carta com a ilustração grande */
 .tip.cardtip { width: 652px; display: grid; grid-template-columns: 300px 1fr; column-gap: 12px; align-items: start; padding: 10px; }
 .tip.cardtip.split { width: 1000px; }
-.tip.cardtip .big { width: 300px; height: 400px; border-radius: 6px; overflow: hidden; border: 1px solid var(--ui-line-2); background: var(--ui-menu-bg); box-shadow: 0 0 0 1px #000, 0 4px 14px #0008; }
+.tip.cardtip .big { width: 300px; height: 400px; border-radius: min(6px, var(--ui-r-max, 99px)); overflow: hidden; border: 1px solid var(--ui-line-2); background: var(--ui-menu-bg); box-shadow: 0 0 0 1px #000, 0 4px 14px #0008; }
 .tip.cardtip .big img { width: 300px; height: 400px; display: block; }
 .tip.cardtip .ctitle { font: bold calc(var(--ui-fs) + 1px) var(--ui-font); color: var(--ui-tx); }
 .tip.cardtip .ctitle .sub { margin-top: 2px; font: calc(var(--ui-fs) - 1px) var(--ui-font); color: var(--ui-gold); }
 .tip.cardtip .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
-.tip.cardtip .chip { font-size: calc(var(--ui-fs) - 2.5px); border-radius: 3px; padding: 1px 6px; background: var(--ui-menu-bg); border: 1px solid var(--ui-line-2); color: var(--ui-tx); }
+.tip.cardtip .chip { font-size: calc(var(--ui-fs) - 2.5px); border-radius: min(3px, var(--ui-r-max, 99px)); padding: 1px 6px; background: var(--ui-menu-bg); border: 1px solid var(--ui-line-2); color: var(--ui-tx); }
 .tip.cardtip .chip.gold { background: var(--ui-menu-bg); border-color: var(--ui-line-2); color: var(--ui-zeny); }
 .tip.cardtip .ctext > .desc { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ui-line); }
 
@@ -172,10 +172,10 @@
 /* comparação: item vestido no mesmo slot */
 .tip.cmp { border-color: var(--ui-line-2); }
 .tip .cmphead {
-	margin: -9px -10px 7px; padding: 3px 10px; border-radius: 6px 6px 0 0;
+	margin: -9px -10px 7px; padding: 3px 10px; border-radius: min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0 0;
 	background: var(--ui-menu-bg); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 2px) var(--ui-font); letter-spacing: .3px;
 }
-.tip .album { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 2px; }
+.tip .album { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 2px; }
 .tip .album .ahead { display: flex; justify-content: space-between; gap: 8px; }
 .tip .album b { color: var(--ui-gold); }
 .tip .album em { font-style: normal; color: var(--ui-tx); }
@@ -197,7 +197,7 @@
 .tip .album .amini.full i { color: var(--ui-ok); }
 .tip .album .amore { color: var(--ui-tx-3); align-self: center; }
 /* Atlas: onde cai (#344) */
-.tip .atlas { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 1px; }
+.tip .atlas { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 1px; }
 .tip .atlas .ahead { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 1px; }
 .tip .atlas b { color: var(--ui-gold); }
 .tip .atlas em { font-style: normal; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }

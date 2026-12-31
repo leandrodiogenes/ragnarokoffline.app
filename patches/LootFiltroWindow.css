@@ -117,7 +117,7 @@
 #LootFiltroWindow .lfw-cbd .op:hover,#LootFiltroWindow .lfw-cbd .op.hl{background:var(--ui-tile-h)}
 #LootFiltroWindow .lfw-cbd .op b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #LootFiltroWindow .lfw-cbd .op.cur b::after{content:" ●";color:var(--ui-ok)}
-#LootFiltroWindow .lfw-cbd .op .nf{text-align:center;border-radius:9px;color:var(--ui-bad);background:color-mix(in srgb,var(--ui-bad) 18%,transparent);font-size:calc(var(--ui-fs) - 2px)}
+#LootFiltroWindow .lfw-cbd .op .nf{text-align:center;border-radius:min(9px, var(--ui-r-max, 99px));color:var(--ui-bad);background:color-mix(in srgb,var(--ui-bad) 18%,transparent);font-size:calc(var(--ui-fs) - 2px)}
 #LootFiltroWindow .lfw-cbd .op .nf:empty{background:none}
 #LootFiltroWindow .lfw-cbd .foot{height:24px;display:flex;align-items:center;padding:0 10px;border-top:1px solid var(--ui-line);color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
 #LootFiltroWindow .none{padding:10px;color:var(--ui-tx-3)}
@@ -126,7 +126,7 @@
 #LootFiltroWindow .lfw-ac{position:relative;flex:1;min-width:200px}
 #LootFiltroWindow .lfw-ac > .ui-search{width:100%}
 #LootFiltroWindow .lfw-chip{position:absolute;left:30px;top:50%;transform:translateY(-50%);display:none;align-items:center;max-width:calc(100% - 40px);height:20px;padding:0 8px;
-  border-radius:10px;border:1px solid var(--ui-ac-line);background:var(--ui-ac-soft);color:var(--ui-ac);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;
+  border-radius:min(10px, var(--ui-r-max, 99px));border:1px solid var(--ui-ac-line);background:var(--ui-ac-soft);color:var(--ui-ac);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;pointer-events:none}
 #LootFiltroWindow .lfw-ac.has .lfw-chip{display:flex}
 #LootFiltroWindow .lfw-ac.has input{color:transparent}

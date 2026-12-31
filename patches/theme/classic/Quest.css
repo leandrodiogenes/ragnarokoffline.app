@@ -59,7 +59,7 @@ $L #Quest .quest-item-icon-image { mix-blend-mode: multiply; }
 $C #Quest :is(.quest-item-toggle-image, .quest-item-display-image) { background-color: transparent !important; filter: none !important; mix-blend-mode: normal !important; cursor: pointer; }
 $C #Quest .quest-item-display-image[data-cs-bm^="bt_check"] {
 	background-image: none !important; width: 16px !important; height: 16px !important; margin: 0 !important;
-	border: 1px solid var(--ui-line-2) !important; border-radius: 4px; background-color: var(--ui-field) !important; position: relative;
+	border: 1px solid var(--ui-line-2) !important; border-radius: min(4px, var(--ui-r-max, 99px)); background-color: var(--ui-field) !important; position: relative;
 }
 $C #Quest .quest-item-display-image[data-cs-bm="bt_check_on"] { background-color: var(--ui-ac) !important; border-color: var(--ui-ac) !important; }
 $C #Quest .quest-item-display-image[data-cs-bm="bt_check_on"]::after {

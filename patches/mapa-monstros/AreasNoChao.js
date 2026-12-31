@@ -78,7 +78,7 @@ function labels(modelView, projection) {
 	}
 	while (box.children.length < list.length) {
 		const e = document.createElement('span');
-		e.style.cssText = 'position:absolute;left:0;top:0;padding:2px 8px;border-radius:5px;background:rgba(8,12,20,.85);white-space:nowrap;will-change:transform';   /* tema:sobre-o-jogo */
+		e.style.cssText = 'position:absolute;left:0;top:0;padding:2px 8px;border-radius:min(5px, var(--ui-r-max, 99px));background:rgba(8,12,20,.85);white-space:nowrap;will-change:transform';   /* tema:sobre-o-jogo */
 		box.append(e);
 	}
 	[...box.children].forEach((e, i) => {

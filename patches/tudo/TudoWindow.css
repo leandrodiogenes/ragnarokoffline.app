@@ -22,13 +22,13 @@
 .td-pl.drop { border-color: var(--ui-ac); background: var(--ui-ac-soft); }
 .td-pl .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .td-pl .n { flex: none; width: 40px; text-align: right; color: var(--ui-tx-3); font-variant-numeric: tabular-nums; font-size: calc(var(--ui-fs) - 1px); }
-.td-pl .tg { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--ui-tx-2); border-radius: 4px; }
+.td-pl .tg { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--ui-tx-2); border-radius: min(4px, var(--ui-r-max, 99px)); }
 .td-pl .tg:hover { background: var(--ui-tile-h); color: var(--ui-tx); }
 /* ícone do depósito, o mesmo da Kafra; sem ícone, o número na cor dele */
-.td-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 4px; border: 1px solid transparent; }
+.td-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: min(4px, var(--ui-r-max, 99px)); border: 1px solid transparent; }
 .td-ic.pic { border-color: var(--pc); }
 .td-ic > img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
-.td-ic > b { width: 18px; height: 18px; border-radius: 4px; font: 700 11px/18px var(--ui-font); text-align: center; color: #fff; background: var(--pc, var(--ui-tx-3)); } /* tema: número sobre a cor escolhida pelo jogador */
+.td-ic > b { width: 18px; height: 18px; border-radius: min(4px, var(--ui-r-max, 99px)); font: 700 11px/18px var(--ui-font); text-align: center; color: #fff; background: var(--pc, var(--ui-tx-3)); } /* tema: número sobre a cor escolhida pelo jogador */
 
 /* itens */
 .td-area { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 10px 0; gap: 8px; }
@@ -64,7 +64,7 @@
 .td-it .td-ic { width: 16px; height: 16px; background: var(--ui-bg); }
 .td-it .td-ic > img { width: 14px; height: 14px; }
 .td-it .td-ic > b { width: 14px; height: 14px; font: 700 9px/14px var(--ui-font); }
-.td-leg i { min-width: 12px; height: 12px; border-radius: 3px; font: 700 9px/12px var(--ui-font); text-align: center; color: #fff; background: var(--k); font-style: normal; } /* tema: letra sobre a cor do ofício */
+.td-leg i { min-width: 12px; height: 12px; border-radius: min(3px, var(--ui-r-max, 99px)); font: 700 9px/12px var(--ui-font); text-align: center; color: #fff; background: var(--k); font-style: normal; } /* tema: letra sobre a cor do ofício */
 .k2 { --k: #b4540a; } /* tema: dado, a cor de cada ofício é igual nos dois temas */
 .k3 { --k: #23854a; } /* tema: dado */
 .k4 { --k: #a03434; } /* tema: dado */

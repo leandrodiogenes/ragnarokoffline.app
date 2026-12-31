@@ -6,8 +6,8 @@
 #InventoryV3 {
 	background: var(--ui-bg) !important;
 	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 10px !important;
-	box-shadow: 0 10px 36px rgba(0, 0, 0, .4) !important;
+	border-radius: min(10px, var(--ui-r-max, 99px)) !important;
+	box-shadow: var(--ui-win-frame, 0 0 0 0 transparent), 0 10px 36px rgba(0, 0, 0, .4) !important;
 	font-family: var(--ui-font) !important;
 	color: var(--ui-tx) !important;
 }
@@ -17,7 +17,7 @@
 	height: 34px !important;
 	background: var(--ui-bg) !important;
 	border-bottom: 1px solid var(--ui-line-2) !important;
-	border-radius: 10px 10px 0 0 !important;
+	border-radius: min(10px, var(--ui-r-max, 99px)) min(10px, var(--ui-r-max, 99px)) 0 0 !important;
 	display: flex !important;
 	align-items: center !important;
 }
@@ -67,7 +67,7 @@
 	padding: 5px 14px !important;
 	border: 1px solid var(--ui-line-2) !important;
 	border-bottom: none !important;
-	border-radius: 6px 6px 0 0 !important;
+	border-radius: min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0 0 !important;
 	background: var(--ui-bg) !important;
 	color: var(--ui-ac) !important;
 	transform: none !important;
@@ -100,7 +100,7 @@
 	height: 25px !important;
 	padding: 0 4px !important;
 	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 6px !important;
+	border-radius: min(6px, var(--ui-r-max, 99px)) !important;
 	background: var(--ui-panel) !important;
 	color: var(--ui-tx) !important;
 	font: calc(var(--ui-fs) - 2px) var(--ui-font) !important;
@@ -120,7 +120,7 @@
  * por cima. Sem padding horizontal pra alinhar com content = largura*40. */
 #InventoryV3 .content {
 	background-color: var(--ui-bg) !important;
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E") !important;
+	background-image: var(--ui-cell) !important;
 	background-repeat: repeat !important;
 	background-position: 0 0 !important;
 	grid-template-columns: repeat(auto-fill, 40px) !important;
@@ -137,7 +137,7 @@
 	height: 36px !important;
 	margin: 2px !important;
 	border: 1px solid var(--ui-slot-line) !important;
-	border-radius: 5px !important;
+	border-radius: min(5px, var(--ui-r-max, 99px)) !important;
 	background: var(--ui-slot-bg) !important;
 	box-shadow: none !important;
 	box-sizing: border-box !important;
@@ -166,7 +166,7 @@
 	height: 28px !important;
 	background: var(--ui-bg) !important;
 	border-top: 1px solid var(--ui-line-2) !important;
-	border-radius: 0 0 10px 10px !important;
+	border-radius: 0 0 min(10px, var(--ui-r-max, 99px)) min(10px, var(--ui-r-max, 99px)) !important;
 }
 /* grip de redimensionar (.extend = onResize) bem visivel/pegavel no canto */
 #InventoryV3 .footer .extend {
@@ -180,13 +180,12 @@
 }
 
 /* Tema escuro (épico 33): o molde dos slots vazios é um SVG (token não entra em data URI), então tem a versão escura. */
-:host-context(html[data-ui-theme="dark"]) #InventoryV3 .content:not(.igrid-grouped) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23000000' fill-opacity='.22' stroke='%23ffffff' stroke-opacity='.10'/%3E%3C/svg%3E") !important; }
 
 /* ===== Tema global (épico 33): título e abas no padrão do kit (ui-win-title, ui-titlebtn, ui-tabs) ===== */
 #InventoryV3 .titlebar { height: calc(var(--ui-h) + 8px) !important; background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line) !important; }
 #InventoryV3 .titlebar .text { color: var(--ui-title-tx) !important; font: var(--ui-title-font) !important; letter-spacing: 0 !important; text-shadow: none !important; }
 #InventoryV3 .titlebar .left .base { display: none !important; }
-#InventoryV3 .titlebar .right .base { width: 26px !important; height: 26px !important; margin: 0 !important; border: 0 !important; border-radius: 6px !important;
+#InventoryV3 .titlebar .right .base { width: 26px !important; height: 26px !important; margin: 0 !important; border: 0 !important; border-radius: min(6px, var(--ui-r-max, 99px)) !important;
 	background: none !important; background-image: none !important; color: var(--ui-tx-2) !important; position: relative !important; cursor: pointer !important; }
 #InventoryV3 .titlebar .right .base::after { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px/1 var(--ui-font); }
 #InventoryV3 .titlebar .right .base.mini::after { content: '\2013'; }

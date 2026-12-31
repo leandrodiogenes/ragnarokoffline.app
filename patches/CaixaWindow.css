@@ -10,7 +10,7 @@
 .cx-name button:hover, .cx-bar button:hover, .cx-footer button:hover, .cx-dialog button:hover { filter: var(--ui-hov-f); background: var(--ui-btn-bg-h); }
 .cx-bar button:disabled { opacity: .5; cursor: default; }
 .cx-grid { display: grid; grid-template-columns: repeat(8, 40px); gap: 2px; justify-content: center; padding: 4px 8px; }
-.cx-cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--ui-line); border-radius: 4px; background: var(--ui-panel); box-sizing: border-box; }
+.cx-cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--ui-line); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-panel); box-sizing: border-box; }
 .cx-cell.drop { border-color: var(--ui-ac); background: var(--ui-bg); }
 .cx-cell .islot { cursor: grab; }
 .cx-grid.busy { opacity: .6; pointer-events: none; }
@@ -22,9 +22,9 @@
 .cx-message.error { color: var(--ui-bad); }
 .cx-message.good { color: var(--ui-ok); }
 /* Diálogo por cima da janela: z-index 110 (a barra de rolagem do client usa 100). */
-.cx-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--ui-tx-2); }
+.cx-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tx-2); }
 .cx-over[hidden] { display: none; }
-.cx-dialog { width: 250px; padding: 10px; border: 1px solid var(--ui-line-2); border-radius: 6px; background: var(--ui-panel); box-shadow: 0 3px 12px #0006; }
+.cx-dialog { width: 250px; padding: 10px; border: 1px solid var(--ui-line-2); border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-panel); box-shadow: 0 3px 12px #0006; }
 .cx-dialog p { margin: 0 0 8px; line-height: 1.4; }
 .cx-dialog input{ width: 80px; height: 20px; padding: 0 4px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); font: inherit; user-select: text; }
 .cx-dialog .cx-row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }

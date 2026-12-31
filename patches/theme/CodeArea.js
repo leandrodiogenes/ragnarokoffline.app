@@ -265,7 +265,7 @@ export function attach(box, { value = '', placeholder = '', lang = 'rathena', on
 		},
 		setPlaceholder(text) { view.dispatch({ effects: ph.reconfigure(text ? cmPlaceholder(text) : []) }); },
 		focus() { view.focus(); },
-		destroy() { view.destroy(); untheme(); unlayer(); box.removeAttribute('data-ui-theme'); box.classList.remove('ui-code'); },
+		destroy() { view.destroy(); untheme(); unlayer(); box.removeAttribute('data-ui-theme'); box.removeAttribute('data-ui-skin'); box.classList.remove('ui-code'); },
 	};
 	return api;
 }

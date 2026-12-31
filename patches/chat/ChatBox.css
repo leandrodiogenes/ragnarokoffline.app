@@ -51,7 +51,7 @@
 	padding: 0 11px;
 	border: 1px solid var(--ui-line);
 	border-bottom: 0;
-	border-radius: 5px 5px 0 0;
+	border-radius: min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) 0 0;
 	background: rgba(var(--cb-bg), calc(var(--cb-alpha) * 0.62));
 	color: var(--ui-tx-2);
 	font: calc(var(--ui-fs) - 1px) var(--ui-font);
@@ -75,7 +75,7 @@
 	height: 18px;
 	padding: 0 4px;
 	border: 1px solid var(--cb-gold-dim);
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	background: var(--ui-panel);
 	color: var(--ui-tx);
 	font: calc(var(--ui-fs) - 1px) var(--ui-font);
@@ -86,7 +86,7 @@
 	min-width: 16px;
 	height: 15px;
 	padding: 0 4px;
-	border-radius: 8px;
+	border-radius: min(8px, var(--ui-r-max, 99px));
 	background: var(--ui-ac);
 	color: var(--ui-on-ac);
 	font: 600 calc(var(--ui-fs) - 3px)/15px var(--ui-font);
@@ -106,7 +106,7 @@
 	margin-bottom: 2px;
 	padding: 0;
 	border: 0;
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: rgba(var(--cb-bg), calc(var(--cb-alpha) * 0.62)) center / 14px 14px no-repeat;
 	color: var(--ui-tx-2);
 	font: calc(var(--ui-fs) + 3px)/22px var(--ui-font);
@@ -142,7 +142,7 @@
 	padding: 0 6px;
 	background: var(--ui-scrim);
 	border-bottom: 1px solid var(--cb-line);
-	border-radius: 0 6px 0 0;
+	border-radius: 0 min(6px, var(--ui-r-max, 99px)) 0 0;
 }
 #chatbox.searching .cb-search { display: flex; }
 #chatbox.searching .contentwrapper { top: 30px; }
@@ -157,7 +157,7 @@
 	background: rgba(var(--cb-bg), var(--cb-alpha));
 	border: 1px solid var(--ui-line);
 	border-bottom: 0;
-	border-radius: 0 6px 0 0;
+	border-radius: 0 min(6px, var(--ui-r-max, 99px)) 0 0;
 	transition: background-color 0.45s ease, border-color 0.45s ease;
 }
 .contentwrapper { position: absolute; inset: 0; }
@@ -168,7 +168,7 @@
 	background: rgba(var(--cb-bg), calc(var(--cb-alpha) + (1 - var(--cb-alpha)) * 0.35));
 	border: 1px solid var(--ui-line);
 	border-top: 1px solid var(--cb-line);
-	border-radius: 0 0 6px 6px;
+	border-radius: 0 0 min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px));
 	transition: background-color 0.45s ease;
 }
 .battlemode { display: none; }
@@ -197,7 +197,7 @@
 	min-width: 62px;
 	padding: 0 18px 0 9px;
 	border: 1px solid color-mix(in srgb, var(--send) 55%, transparent);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: color-mix(in srgb, var(--send) 18%, var(--ui-panel))
 		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23cfc9bb' stroke-width='1.4'/%3E%3C/svg%3E") right 6px center / 8px no-repeat;
 	color: var(--send);
@@ -210,7 +210,7 @@
 	height: 22px;
 	padding: 0 7px;
 	border: 1px solid var(--ui-line);
-	border-radius: 4px;
+	border-radius: min(4px, var(--ui-r-max, 99px));
 	background: var(--ui-scrim);
 	color: var(--ui-trait);
 	font: calc(var(--ui-fs) - 1px) var(--ui-font);
@@ -259,7 +259,7 @@
 #chatbox.minimal .cb-head,
 #chatbox.minimal .cb-search,
 #chatbox.minimal .cb-body { display: none; }
-#chatbox.minimal .cb-foot { border-radius: 6px; }
+#chatbox.minimal .cb-foot { border-radius: min(6px, var(--ui-r-max, 99px)); }
 
 /* ---- redimensionar: WinResize do kit (.ui-rs, #1016) ---- */
 /* Pegas na borda de cima, nas laterais e nos cantos de cima (a base fica parada). Aqui só o que é do chat: a pega
@@ -276,7 +276,7 @@
 	height: 11px;
 	border-top: 2px solid var(--ui-line-2);
 	border-right: 2px solid var(--ui-line-2);
-	border-radius: 0 3px 0 0;
+	border-radius: 0 min(3px, var(--ui-r-max, 99px)) 0 0;
 	opacity: 0.3;
 	transition: opacity 0.2s;
 	pointer-events: none;
@@ -313,7 +313,7 @@
 	flex-direction: column;
 	background: var(--ui-scrim);
 	border: 1px solid color-mix(in srgb,var(--ui-ac) 35%,transparent);
-	border-radius: 6px;
+	border-radius: min(6px, var(--ui-r-max, 99px));
 	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
 	overflow: hidden;
 }
@@ -346,7 +346,7 @@
 .sg-kind {
 	flex: none;
 	padding: 0 5px;
-	border-radius: 3px;
+	border-radius: min(3px, var(--ui-r-max, 99px));
 	font: 600 calc(var(--ui-fs) - 3.5px)/15px var(--ui-font);
 	letter-spacing: 0.3px;
 	text-transform: uppercase;

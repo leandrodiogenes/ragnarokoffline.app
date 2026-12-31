@@ -797,7 +797,7 @@ report.onKeyDown = function (event) { if (event.key !== 'Escape') return true; t
 const BADGE = { 0: ['off', '■', 'OFF'], 1: ['on', '●', 'AUTO'], 2: ['pause', '❚❚', 'PAUSA'], 3: ['dead', '✚', 'AUTO'] };
 const BADGE_CSS = `
 .rc-life-badge{position:absolute;z-index:2;pointer-events:none;overflow:hidden;
-  display:inline-flex;align-items:center;gap:3px;padding:0 5px;border-radius:3px;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:3px;padding:0 5px;border-radius:min(3px, var(--ui-r-max, 99px));white-space:nowrap;
   font:700 calc(var(--ui-fs) - 4px)/12px var(--ui-font);letter-spacing:.5px;color:var(--ui-on-mod);background:var(--ui-ok);
   box-shadow:0 0 0 1px color-mix(in srgb,var(--ui-bg) 70%,transparent)}
 .rc-life-badge i{font-style:normal;font-size:calc(var(--ui-fs) - 6px)}

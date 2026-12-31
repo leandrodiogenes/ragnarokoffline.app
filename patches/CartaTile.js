@@ -15,17 +15,17 @@
  */
 
 export const cartaTileCss = `
-.ct-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 5px 7px;background:var(--ui-field);border:1px solid var(--ui-line);border-radius:7px;cursor:pointer;min-width:0;transition:transform .1s,border-color .1s;content-visibility:auto;contain-intrinsic-size:auto 214px}
+.ct-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 5px 7px;background:var(--ui-field);border:1px solid var(--ui-line);border-radius:min(7px, var(--ui-r-max, 99px));cursor:pointer;min-width:0;transition:transform .1s,border-color .1s;content-visibility:auto;contain-intrinsic-size:auto 214px}
 .ct-card[hidden]{display:none}
 .ct-card:hover{transform:translateY(-2px);border-color:var(--ui-ac)}
 .ct-card.on{border-color:var(--ui-ac);background:var(--ui-sel);box-shadow:0 0 0 1px var(--ui-gold) inset}
 .ct-art{position:relative;width:96px;height:135px;border-radius:4px;background:var(--ui-panel);box-shadow:0 2px 6px #000a;overflow:hidden} /* tema:amostra (sombra igual ao Álbum) */
-.ct-art img{width:100%;height:100%;object-fit:contain;border-radius:4px}
+.ct-art img{width:100%;height:100%;object-fit:contain;border-radius:min(4px, var(--ui-r-max, 99px))}
 .ct-art img:not([src]){visibility:hidden}
 .ct-card.zero .ct-art img{filter:grayscale(.85) brightness(.55)}
 .ct-card.part .ct-art img{filter:grayscale(.35) brightness(.85)}
 .ct-card.ready .ct-art{box-shadow:0 0 0 2px var(--ui-gold),0 2px 8px #000a} /* tema:amostra */
-.ct-tier{position:absolute;top:4px;left:4px;z-index:1;padding:1px 6px;border-radius:4px;font:bold calc(var(--ui-fs) - 3px) var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac)}
+.ct-tier{position:absolute;top:4px;left:4px;z-index:1;padding:1px 6px;border-radius:min(4px, var(--ui-r-max, 99px));font:bold calc(var(--ui-fs) - 3px) var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac)}
 .ct-corner{position:absolute;top:4px;right:4px;z-index:1;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:9px;font:bold calc(var(--ui-fs) - 3px) var(--ui-font);background:var(--ui-bg);color:var(--ui-gold);border:1px solid var(--ui-gold)}
 .ct-corner[hidden]{display:none}
 .ct-corner::before{content:"";width:7px;height:9px;background:var(--ui-gold);clip-path:polygon(50% 0,100% 30%,100% 70%,50% 100%,0 70%,0 30%)}

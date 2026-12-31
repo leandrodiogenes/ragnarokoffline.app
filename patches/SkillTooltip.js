@@ -140,12 +140,12 @@ function info(id) {
 
 // ---------------------------------------------------------------- tooltip
 export const CSS = `
-.sk-ico{flex:none;width:44px;height:44px;border-radius:6px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center}
+.sk-ico{flex:none;width:44px;height:44px;border-radius:min(6px, var(--ui-r-max, 99px));background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center}
 .sk-ico img{width:32px;height:32px;image-rendering:pixelated}
 .tx{color:var(--ui-tx)}.tx2{color:var(--ui-tx-2)}
 .desc{font-size:calc(var(--ui-fs) - 1px);line-height:1.45;color:var(--ui-tx)}
 .lvs{display:flex;flex-direction:column;gap:1px;font-size:calc(var(--ui-fs) - 1.5px)}
-.lvr{display:grid;grid-template-columns:38px 1fr;gap:6px;padding:2px 5px;border-radius:4px;line-height:1.35}
+.lvr{display:grid;grid-template-columns:38px 1fr;gap:6px;padding:2px 5px;border-radius:min(4px, var(--ui-r-max, 99px));line-height:1.35}
 .lvr>b{color:var(--ui-tx-3);font-weight:600;font-variant-numeric:tabular-nums}
 .lvr.cur{background:var(--ui-sel);box-shadow:inset 2px 0 0 var(--ui-ac)}.lvr.cur>b{color:var(--ui-ac)}
 .lvr.next>b{color:var(--ui-tx-2)}

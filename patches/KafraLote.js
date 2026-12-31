@@ -49,10 +49,10 @@ const pageName = (st, id) => st.stPageName?.(id) || `Storage ${id}`;
 
 const CSS = `
 .kl-toggle.on { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
-.kl-bar { display: none; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 6px; box-sizing: border-box; background: var(--ui-bg); border: 1px solid var(--ui-ac); border-radius: 6px; color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
+.kl-bar { display: none; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 6px; box-sizing: border-box; background: var(--ui-bg); border: 1px solid var(--ui-ac); border-radius: min(6px, var(--ui-r-max, 99px)); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 .kl-bar.on { display: flex; }
 .kl-bar b { min-width: 78px; }
-.kl-bar button, .kl-bar select { height: 22px; padding: 0 7px; border: 1px solid var(--ui-ac); border-radius: 5px; background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
+.kl-bar button, .kl-bar select { height: 22px; padding: 0 7px; border: 1px solid var(--ui-ac); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 .kl-bar select { max-width: 150px; padding: 0 3px; }
 .kl-bar button:hover:not(:disabled) { background: var(--ui-bg); }
 .kl-bar button:disabled { opacity: .45; }

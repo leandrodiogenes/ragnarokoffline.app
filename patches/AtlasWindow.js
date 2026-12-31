@@ -54,10 +54,10 @@ input{width:100%;border:0;border-bottom:1px solid var(--ui-line);background:var(
 .opts{max-height:360px;overflow:auto;padding:4px 0}
 .opt{display:flex;align-items:center;gap:9px;padding:5px 12px;cursor:pointer}.opt.on,.opt:hover{background:var(--ui-sel)}
 .opt.on:hover { filter: var(--ui-hov-f); }
-.pic{width:34px;height:34px;flex:none;border-radius:4px;overflow:hidden;background:var(--ui-panel);border:1px solid var(--ui-line)}.pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.pic{width:34px;height:34px;flex:none;border-radius:min(4px, var(--ui-r-max, 99px));overflow:hidden;background:var(--ui-panel);border:1px solid var(--ui-line)}.pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
 .opt b{display:block;font-size:var(--ui-fs)}.opt small{color:var(--ui-tx-2)}.opt .r{margin-left:auto;color:var(--ui-tx-2);white-space:nowrap}
 .foot{padding:6px 12px;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3);border-top:1px solid var(--ui-line);display:flex;gap:14px}
-kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;color:var(--ui-tx);background:var(--ui-tile)}
+kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:min(4px, var(--ui-r-max, 99px));color:var(--ui-tx);background:var(--ui-tile)}
 .none{padding:12px;color:var(--ui-tx-2)}
 `);
 quick.render = () => '<div class="pal"><input placeholder="Para onde? Digite um título, favorito ou mapa"><div class="opts"></div><div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> escolher</span><span><kbd>Enter</kbd> teleportar</span><span><kbd>Esc</kbd> fechar</span><span style="margin-left:auto">Favoritos e títulos primeiro</span></div></div>';

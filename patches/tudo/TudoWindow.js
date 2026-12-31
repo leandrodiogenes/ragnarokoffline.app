@@ -98,12 +98,12 @@ function placeIcon(k, tip = false) {
 	const color = p?.kind === 'k' ? Paginas.color(p.id) : 'var(--ui-tx-3)', pic = p?.kind === 'k' ? Paginas.icon(p.id) : 0;
 	box.className = `td-ic${pic ? ' pic' : ''}`;
 	box.style.setProperty('--pc', color);
-	if (tip) box.style.cssText += `;flex:none;width:22px;height:22px;display:grid;place-items:center;border-radius:4px;border:1px solid ${pic ? color : 'transparent'}`;
+	if (tip) box.style.cssText += `;flex:none;width:22px;height:22px;display:grid;place-items:center;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid ${pic ? color : 'transparent'}`;
 	if (pic) box.append(ItemSlot.img(pic));
 	else {
 		const b = document.createElement('b');
 		b.textContent = p?.kind === 'k' ? p.id : p ? p.name[0] : k === 'g:*' ? 'T' : '∑';
-		if (tip) b.style.cssText = `width:18px;height:18px;border-radius:4px;font:700 11px/18px var(--ui-font);text-align:center;color:#fff;background:${color}`;   // tema: dado, a cor escolhida pelo jogador
+		if (tip) b.style.cssText = `width:18px;height:18px;border-radius:min(4px, var(--ui-r-max, 99px));font:700 11px/18px var(--ui-font);text-align:center;color:#fff;background:${color}`;   // tema: dado, a cor escolhida pelo jogador
 		box.append(b);
 	}
 	return box;

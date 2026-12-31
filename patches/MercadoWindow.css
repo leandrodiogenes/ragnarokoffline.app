@@ -7,11 +7,11 @@
 #MercadoWindow .mw-title{display: flex;align-items: center;gap: 8px}
 #MercadoWindow .mw-title-icon {
 	width: 18px; height: 14px; display: inline-block; position: relative;
-	border: 2px solid var(--ui-line-2); border-radius: 3px 3px 5px 5px;
+	border: 2px solid var(--ui-line-2); border-radius: min(3px, var(--ui-r-max, 99px)) min(3px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px));
 }
 #MercadoWindow .mw-title-icon::before {
 	content: ''; position: absolute; left: 2px; right: 2px; top: -7px; height: 6px;
-	border: 2px solid var(--ui-line-2); border-bottom: none; border-radius: 6px 6px 0 0;
+	border: 2px solid var(--ui-line-2); border-bottom: none; border-radius: min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0 0;
 }
 
 /* ---- Corpo ---- */
@@ -22,14 +22,14 @@
 	background: var(--ui-tile); border-right: 1px solid var(--ui-line);
 }
 #MercadoWindow .mw-nav {
-	text-align: left; padding: 9px 12px; border-radius: 6px; cursor: pointer;
+	text-align: left; padding: 9px 12px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: pointer;
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font);
 }
 #MercadoWindow .mw-nav:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-field); }
 #MercadoWindow .mw-nav.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
 #MercadoWindow .mw-nav.on:hover { background: var(--ui-ac); filter: var(--ui-hov-f); }
 #MercadoWindow .mw-nav:disabled { opacity: .45; cursor: default; }
-#MercadoWindow .mw-box { margin-top: 6px; padding: 8px 9px; border-radius: 6px; background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); box-shadow: var(--ui-shadow-sm); }
+#MercadoWindow .mw-box { margin-top: 6px; padding: 8px 9px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); box-shadow: var(--ui-shadow-sm); }
 #MercadoWindow .mw-box small { display: block; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); text-transform: uppercase; letter-spacing: .4px; }
 #MercadoWindow .mw-box b { display: block; margin-top: 2px; font-size: calc(var(--ui-fs) + 1px); color: var(--ui-gold); }
 #MercadoWindow .mw-whbar { margin-top: 5px; height: 4px; border-radius: 3px; background: var(--ui-panel); overflow: hidden; }
@@ -48,7 +48,7 @@
 #MercadoWindow .mw-cats { width: 150px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--ui-line); background: var(--ui-tile); }
 #MercadoWindow .mw-cat {
 	display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; margin-bottom: 2px;
-	border: none; border-radius: 5px; background: none; color: var(--ui-tx-2); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; text-align: left;
+	border: none; border-radius: min(5px, var(--ui-r-max, 99px)); background: none; color: var(--ui-tx-2); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; text-align: left;
 }
 #MercadoWindow .mw-cat:hover { background: var(--ui-tile-h); color: var(--ui-tx); }
 #MercadoWindow .mw-cat.on { background: var(--ui-sel); color: var(--ui-ac); font-weight: bold; }
@@ -94,7 +94,7 @@
 #MercadoWindow .mw-head span:nth-child(n+3), #MercadoWindow .mw-row > :nth-child(n+3) { text-align: right; }
 #MercadoWindow .mw-rows, #MercadoWindow .mw-offers { flex: 1; overflow-y: auto; padding: 4px 6px; }
 #MercadoWindow .mw-row {
-	padding: 4px 6px; border-radius: 5px; cursor: pointer; border: 1px solid transparent;
+	padding: 4px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); cursor: pointer; border: 1px solid transparent;
 }
 #MercadoWindow .mw-row:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mw-row:hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
@@ -102,7 +102,7 @@
 #MercadoWindow .mw-skicon { width: 30px; height: 30px; }
 #MercadoWindow .mw-skbar { height: 12px; }
 #MercadoWindow .mw-skrow > :nth-child(n+3) { justify-self: end; }
-#MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--ui-panel); border: 1px solid var(--ui-line); }
+#MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line); }
 #MercadoWindow .mw-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
 #MercadoWindow .mw-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-tx); }
 #MercadoWindow .mw-name small { margin-left: 6px; color: var(--ui-info); font-size: calc(var(--ui-fs) - 2px); }
@@ -124,7 +124,7 @@
 }
 #MercadoWindow .mw-ohead span:nth-child(4), #MercadoWindow .mw-ohead span:nth-child(5),
 #MercadoWindow .mw-orow > :nth-child(4), #MercadoWindow .mw-orow > :nth-child(5) { text-align: right; }
-#MercadoWindow .mw-orow { padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; }
+#MercadoWindow .mw-orow { padding: 4px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid transparent; }
 /* #742: o nome ocupa a altura toda da linha (área do tooltip), não só a linha do texto */
 #MercadoWindow .mw-orow > .mw-name { align-self: stretch; display: block; line-height: 30px; min-width: 0; }
 #MercadoWindow .mw-dicon, #MercadoWindow .mw-dname { cursor: default; }
@@ -141,7 +141,7 @@
 }
 #MercadoWindow .mw-grid.dropping { outline: 2px dashed var(--ui-line-2); outline-offset: -6px; background: var(--ui-tile); }
 #MercadoWindow .mw-cell {
-	position: relative; width: 44px; height: 44px; border-radius: 6px; cursor: grab;
+	position: relative; width: 44px; height: 44px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: grab;
 	background: var(--ui-panel); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
 }
 #MercadoWindow .mw-cell:hover { border-color: var(--ui-ac); background: var(--ui-tile); }
@@ -169,10 +169,10 @@
 #MercadoWindow .mw-sf { display: flex; flex-direction: column; gap: 8px; }
 #MercadoWindow .mw-sf-head { display: flex; align-items: center; gap: 8px; }
 #MercadoWindow .mw-sf-name { color: var(--ui-gold); font: bold var(--ui-fs) var(--ui-font); }
-#MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: 6px; background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
+#MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #MercadoWindow .mw-sf-info b { color: var(--ui-gold); text-align: right; }
 #MercadoWindow .mw-sf-row { display: flex; align-items: center; justify-content: space-between; }
-#MercadoWindow .mw-sf-total { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 8px; border-radius: 6px; background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); }
+#MercadoWindow .mw-sf-total { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 8px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); }
 #MercadoWindow .mw-sf-total b { text-align: right; color: var(--ui-tx); }
 #MercadoWindow .mw-sf-total b.rec { color: var(--ui-gold); font-size: calc(var(--ui-fs) + 1px); }
 #MercadoWindow .mw-sf-total .aviso { grid-column: 1 / -1; color: var(--ui-warn); font-size: calc(var(--ui-fs) - 2px); }
@@ -187,7 +187,7 @@
 #MercadoWindow .mw-cmp { display: block; font-size: calc(var(--ui-fs) - 2.5px); font-weight: normal; color: var(--ui-tx-2); }
 #MercadoWindow .mw-orders { height: 165px; flex: none; overflow-y: auto; padding: 4px 6px; }
 #MercadoWindow .mw-ordrow, #MercadoWindow .mw-mrow {
-	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 70px 100px 130px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; border: 1px solid transparent;
+	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 70px 100px 130px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid transparent;
 }
 #MercadoWindow .mw-ordrow:nth-child(odd), #MercadoWindow .mw-mrow:nth-child(odd) { background: var(--ui-tile); }
 /* #628: hover nas linhas do Gerenciar (anúncios, ordens, histórico) */
@@ -197,7 +197,7 @@
 
 /* ---- Gerenciar ---- */
 #MercadoWindow .mw-subtabs { display: flex; gap: 6px; padding: 8px 10px 4px; }
-#MercadoWindow .mw-sub { padding: 6px 12px; border-radius: 5px; border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); box-shadow: var(--ui-shadow-sm); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer; }
+#MercadoWindow .mw-sub { padding: 6px 12px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); box-shadow: var(--ui-shadow-sm); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer; }
 #MercadoWindow .mw-sub:hover { background: var(--ui-btn-bg-h); border-color: var(--ui-ac-line); }
 #MercadoWindow .mw-sub.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
 #MercadoWindow .mw-sub.on:hover { background: var(--ui-sel); filter: var(--ui-hov-f); }
@@ -206,7 +206,7 @@
 #MercadoWindow .mw-mrow > :nth-child(6) { text-align: right; }
 #MercadoWindow .mw-total { color: var(--ui-gold); }
 #MercadoWindow .mw-mhead, #MercadoWindow .mw-mhead:nth-child(odd) { background: none; color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 2.5px) var(--ui-font); padding-top: 0; padding-bottom: 2px; }
-#MercadoWindow .mw-tag { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-well); color: var(--ui-tx-2); }
+#MercadoWindow .mw-tag { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-well); color: var(--ui-tx-2); }
 #MercadoWindow .mw-tag.V { background: var(--ui-well); color: var(--ui-ok); }
 #MercadoWindow .mw-tag.O { background: var(--ui-well); color: var(--ui-info); }
 #MercadoWindow .mw-tag.X { background: var(--ui-well); color: var(--ui-bad); }
@@ -225,7 +225,7 @@
 #MercadoWindow .mw-page[data-page="admin"] { flex-direction: column; }
 #MercadoWindow .mw-adm { flex: 1; min-height: 0; display: flex; }
 #MercadoWindow .mw-adm-list { flex: 1; overflow-y: auto; padding: 6px 10px; }
-#MercadoWindow .mw-adm-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 60px 64px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; }
+#MercadoWindow .mw-adm-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 60px 64px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid transparent; }
 #MercadoWindow .mw-adm-row:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mw-adm-row:hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
 #MercadoWindow .mw-adm-row label { color: var(--ui-tx); }
@@ -248,7 +248,7 @@
 #MercadoWindow .mw-ai-tools { display: flex; align-items: center; gap: 8px; }
 #MercadoWindow .mw-ai-tools .ui-search:has(> .mw-ai-search) { flex: 1; min-width: 0; }
 #MercadoWindow .ui-search:has(> .mw-ai-listsearch) { width: 190px; flex: none; }
-#MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+#MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); cursor: pointer; }
 #MercadoWindow .mw-ai-row.sel { outline: 1px solid var(--ui-ac); background: var(--ui-sel); }
 #MercadoWindow .mw-ai-row.sel:hover { filter: var(--ui-hov-f); }
 #MercadoWindow .mw-ai-main { min-width: 0; }
@@ -326,7 +326,7 @@
 #MercadoWindow .mw-lote-rulebox select { height: 24px; padding: 0 4px; }
 #MercadoWindow .mw-lote-pct { width: 56px; }
 #MercadoWindow .mw-lote-list { display: flex; flex-direction: column; gap: 3px; }
-#MercadoWindow .mw-lote-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 84px 20px; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 5px; background: var(--ui-tile); }
+#MercadoWindow .mw-lote-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 84px 20px; align-items: center; gap: 6px; padding: 3px 4px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-tile); }
 #MercadoWindow .mw-lote-row.off { opacity: .45; }
 #MercadoWindow .mw-lote-row .mw-icon { width: 26px; height: 26px; }
 #MercadoWindow .mw-lote-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1.5px); }
@@ -357,8 +357,8 @@
 #MercadoWindow .mk-per, #MercadoWindow .mk-filtro { display: inline-flex; gap: 4px; }
 #MercadoWindow .mk-filtro { margin-bottom: 6px; }
 #MercadoWindow .mk-nota { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); margin: 4px 0; line-height: 1.4; }
-#MercadoWindow .mk-hrow, #MercadoWindow .mk-hhead { display: grid; grid-template-columns: 90px minmax(0, 1fr) 60px 110px 110px; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 5px; }
-#MercadoWindow .mk-bhead, #MercadoWindow .mk-brow { display: grid; grid-template-columns: minmax(0, 1fr) 60px 120px 120px; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 5px; }
+#MercadoWindow .mk-hrow, #MercadoWindow .mk-hhead { display: grid; grid-template-columns: 90px minmax(0, 1fr) 60px 110px 110px; gap: 8px; align-items: center; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); }
+#MercadoWindow .mk-bhead, #MercadoWindow .mk-brow { display: grid; grid-template-columns: minmax(0, 1fr) 60px 120px 120px; gap: 8px; align-items: center; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); }
 #MercadoWindow .mk-hhead, #MercadoWindow .mk-bhead { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); text-transform: uppercase; letter-spacing: .4px; }
 #MercadoWindow .mk-hrow:nth-child(odd), #MercadoWindow .mk-brow:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mk-hrow > :nth-child(n+3), #MercadoWindow .mk-hhead > :nth-child(n+3),
@@ -381,7 +381,7 @@
 #MercadoWindow .mw-do-pcts { display: inline-flex; gap: 3px; }
 #MercadoWindow .mw-do-pcts .mw-sub { padding: 2px 7px; font-size: calc(var(--ui-fs) - 2.5px); }
 /* Vender: resumo do item */
-#MercadoWindow .mw-sf-mk { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 6px; background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1.5px); color: var(--ui-tx-2); }
+#MercadoWindow .mw-sf-mk { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1.5px); color: var(--ui-tx-2); }
 #MercadoWindow .mw-sf-mk b { color: var(--ui-tx); }
 #MercadoWindow .mw-sf-mk .mw-btn { width: 100%; margin-top: 4px; }
 #MercadoWindow .mw-sf-fila { font-size: calc(var(--ui-fs) - 2px); }
@@ -389,23 +389,23 @@
 #MercadoWindow .mw-reserva { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--ui-line); font-size: calc(var(--ui-fs) - 2px); }
 #MercadoWindow .mw-reserva[hidden] { display: none; }
 #MercadoWindow .mw-reserva .rl { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-tx-2); white-space: nowrap; }
-#MercadoWindow .mw-reserva .rl em { font-style: normal; min-width: 16px; padding: 0 5px; border-radius: 8px; text-align: center; background: var(--ui-tile); border: 1px solid var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); line-height: 1.4; }
+#MercadoWindow .mw-reserva .rl em { font-style: normal; min-width: 16px; padding: 0 5px; border-radius: min(8px, var(--ui-r-max, 99px)); text-align: center; background: var(--ui-tile); border: 1px solid var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); line-height: 1.4; }
 #MercadoWindow .mw-reserva .rv { margin-left: auto; color: var(--ui-tx-1); font-weight: 600; white-space: nowrap; }
 
 /* ---- #725: Admin > Ajustes em seções ---- MercadoAdmin.js */
 #MercadoWindow .mw-adm-list.adm2 { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 #MercadoWindow .adm2-corpo { flex: 1; min-height: 0; display: flex; }
 #MercadoWindow .adm2-nav { width: 190px; flex: none; }
-#MercadoWindow .adm2-nav .mw-cat em.n { background: var(--ui-ac); color: var(--ui-on-ac); border-radius: 8px; padding: 0 6px; font-weight: bold; }
+#MercadoWindow .adm2-nav .mw-cat em.n { background: var(--ui-ac); color: var(--ui-on-ac); border-radius: min(8px, var(--ui-r-max, 99px)); padding: 0 6px; font-weight: bold; }
 #MercadoWindow .adm2-secs { flex: 1; min-width: 0; overflow-y: auto; }
 #MercadoWindow .adm2-sec .mw-sectitle { position: sticky; top: 0; z-index: 2; background: var(--ui-card-bg, var(--ui-bg)); border-top: none; }
 #MercadoWindow .adm2-sec .mw-sectitle em { font-style: normal; font-weight: normal; color: var(--ui-ac); font-size: calc(var(--ui-fs) - 2px); }
-#MercadoWindow .adm2-intro { margin: 8px 12px; padding: 8px 10px; border-left: 3px solid var(--ui-ac-line); background: var(--ui-tile); border-radius: 0 6px 6px 0; color: var(--ui-tx-2); line-height: 1.45; }
+#MercadoWindow .adm2-intro { margin: 8px 12px; padding: 8px 10px; border-left: 3px solid var(--ui-ac-line); background: var(--ui-tile); border-radius: 0 min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0; color: var(--ui-tx-2); line-height: 1.45; }
 #MercadoWindow .adm2-intro.adm2-leve { border: 0; background: none; padding: 0 0 0 2px; margin-bottom: 6px; }
 #MercadoWindow .adm2-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 4px 16px; padding: 8px 12px; border-bottom: 1px solid var(--ui-line); }
 #MercadoWindow .adm2-row.mudou { background: var(--ui-sel); }
 #MercadoWindow .adm2-row .nome { color: var(--ui-tx); font-weight: bold; }
-#MercadoWindow .adm2-row .nome em { font-style: normal; font-weight: normal; font-size: calc(var(--ui-fs) - 3px); margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--ui-well); }
+#MercadoWindow .adm2-row .nome em { font-style: normal; font-weight: normal; font-size: calc(var(--ui-fs) - 3px); margin-left: 6px; padding: 0 6px; border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-well); }
 #MercadoWindow .adm2-row .nome em.aj { color: var(--ui-gold); }
 #MercadoWindow .adm2-row .nome em.ms { color: var(--ui-ac); border: 1px solid var(--ui-ac-line); }
 #MercadoWindow .adm2-row .curto { display: block; color: var(--ui-tx-2); margin-top: 2px; }
@@ -428,7 +428,7 @@
 #MercadoWindow .adm2-dlg > .box { width: min(620px, 92%); }
 #MercadoWindow .adm2-dlg .c { padding: 0 14px; color: var(--ui-tx-2); }
 #MercadoWindow .adm2-dlg .dl-lista { max-height: 300px; overflow: auto; margin: 0 0 10px; }
-#MercadoWindow .adm2-dlg .dl-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 120px; gap: 8px; padding: 3px 6px; border-radius: 5px; }
+#MercadoWindow .adm2-dlg .dl-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 120px; gap: 8px; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); }
 #MercadoWindow .adm2-dlg .dl-row:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .adm2-dlg .dl-row > :nth-child(n+2) { text-align: right; }
 #MercadoWindow .adm2-dlg .de { color: var(--ui-tx-3); text-decoration: line-through; }
@@ -464,7 +464,7 @@
 
 /* ---- #752: ordens dos comerciantes por item (tabela) e ofertas do item (detalhe com Voltar) ---- */
 #MercadoWindow .mw-ogrow, #MercadoWindow .mw-odrow {
-	display: grid; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; border: 1px solid transparent;
+	display: grid; align-items: center; gap: 8px; padding: 3px 6px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid transparent;
 }
 #MercadoWindow .mw-ogrow { grid-template-columns: 34px minmax(0, 1fr) 100px 80px 150px 80px 130px; cursor: pointer; }
 #MercadoWindow .mw-odrow { grid-template-columns: 24px minmax(0, 1fr) 70px 150px 110px 120px; cursor: pointer; }

@@ -1,4 +1,4 @@
-/* Barra de atalhos (HotBar.js). Fica sobre o jogo: sempre no tema escuro (data-ui-theme no host). Os tamanhos são os do HotBarMath.js.
+/* Barra de atalhos (HotBar.js). Fica sobre o jogo, com tema próprio no host (UiTheme.widget): escuro de começo; o claro muda só o bloco do fim. Os tamanhos são os do HotBarMath.js.
  * --g: cor da moldura; --ec: cor do estado do Auto Caça. O host não pega o mouse: entre as peças o clique é do jogo. */
 :host { position: absolute; overflow: visible; pointer-events: none; }
 #ShortCut { --g: var(--ui-gold); --gd: color-mix(in srgb, var(--g) 55%, black); --tinta: color-mix(in srgb, var(--ui-tx) 88%, var(--ui-gold)); --serif: "Palatino Linotype", "Book Antiqua", Georgia, serif; position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
@@ -47,7 +47,7 @@
 #ShortCut .d .g { fill: none; stroke: var(--tinta); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 #ShortCut .d:hover .fd { stroke: var(--g); }
 #ShortCut .d:active svg, #ShortCut .meio:active svg { transform: scale(.97); }
-#ShortCut .d .tx { position: absolute; left: 50%; top: -8px; width: 38px; transform: translateX(-50%); border-radius: 3px; font: 700 8.5px/11px var(--ui-font); letter-spacing: .4px; text-align: center; color: var(--ui-on-mod); background: var(--ec); }
+#ShortCut .d .tx { position: absolute; left: 50%; top: -8px; width: 38px; transform: translateX(-50%); border-radius: min(3px, var(--ui-r-max, 99px)); font: 700 8.5px/11px var(--ui-font); letter-spacing: .4px; text-align: center; color: var(--ui-on-mod); background: var(--ec); }
 #ShortCut .d.ac[data-e="off"] .tx { color: var(--ui-tx-2); background: var(--ui-panel); }
 #ShortCut .d.ac::after { content: attr(data-k); position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; font: 700 10.5px/1 var(--serif); color: var(--tinta); text-shadow: 0 0 2px black, 0 0 3px black, 0 1px 2px black; }
 
@@ -92,3 +92,20 @@
 @media (prefers-reduced-motion: reduce) { #ShortCut * { animation: none !important; } }
 
 .shortcut-tooltip { display: none !important; } /* a dica do jogo; a skill usa o SkillTooltip e o item o ItemTooltip */
+
+/* ---------- tema claro (#1775) ----------
+ * O texto solto ganha halo claro, e o que é escuro por natureza (losango do meio, ícone de skill) continua. */
+:host([data-ui-theme="light"]) #ShortCut .container { box-shadow: 0 0 0 1px rgba(255, 255, 255, .75), 0 2px 5px rgba(0, 0, 0, .3); }
+:host([data-ui-theme="light"]) #ShortCut .container:hover { box-shadow: 0 0 0 1px rgba(255, 255, 255, .8), 0 0 9px color-mix(in srgb, var(--g) 55%, transparent); }
+:host([data-ui-theme="light"]) #ShortCut .container[data-k]::after, :host([data-ui-theme="light"]) #ShortCut .d.ac::after { text-shadow: 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white; }
+/* sobre o ícone de skill, que é escuro, a tecla continua clara */
+:host([data-ui-theme="light"]) #ShortCut .container[data-k]:has(.icon:not(.item))::after { color: white; text-shadow: 0 0 2px black, 0 0 2px black, 0 0 3px black, 0 1px 2px black; }
+:host([data-ui-theme="light"]) #ShortCut .trava { filter: drop-shadow(0 0 2px white) drop-shadow(0 0 1px white); }
+:host([data-ui-theme="light"]) #ShortCut .trava:hover { color: color-mix(in srgb, var(--g) 70%, black); }
+:host([data-ui-theme="light"]) #ShortCut .d .fd { stroke: var(--g); }
+:host([data-ui-theme="light"]) #ShortCut .meio { --ec: color-mix(in srgb, var(--ui-tx-2) 70%, white); }
+:host([data-ui-theme="light"]) #ShortCut .meio[data-e="on"] { --ec: color-mix(in srgb, var(--ui-ok) 78%, white); }
+:host([data-ui-theme="light"]) #ShortCut .meio[data-e="pausa"] { --ec: color-mix(in srgb, var(--ui-warn) 78%, white); }
+:host([data-ui-theme="light"]) #ShortCut .meio[data-e="caido"] { --ec: color-mix(in srgb, var(--ui-bad) 78%, white); }
+:host([data-ui-theme="light"]) #ShortCut .ac text.tk { fill: var(--ui-tx); stroke: none; }
+:host([data-ui-theme="light"]) #ShortCut .container[data-index="50"] { box-shadow: none; }

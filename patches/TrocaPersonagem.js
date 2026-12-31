@@ -623,23 +623,23 @@ const CSS = `
 .tp{--bg:color-mix(in srgb,var(--ui-bg) 96%,transparent);--bg2:color-mix(in srgb,var(--ui-bg) 93%,var(--ui-tx) 3%);--tile:var(--ui-tile);--tile-h:var(--ui-tile-h);--line:var(--ui-line);--line2:var(--ui-line-2);
 	--tx:var(--ui-tx);--tx2:var(--ui-tx-2);--tx3:var(--ui-tx-3);--ac:var(--ui-ac);--ac2:var(--ui-ac-soft);--ok:var(--ui-ok);--bad:var(--ui-bad);--hp:var(--ui-ok);--spc:var(--ui-info);--cls:var(--ui-info);
 	position:relative;width:1200px;height:780px;display:grid;grid-template-rows:auto 1fr auto;color:var(--tx);font:calc(var(--ui-fs) + 1px)/1.35 var(--ui-font);
-	background:linear-gradient(180deg,var(--bg2),var(--bg));border:1px solid var(--ui-win-line);border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden}
+	background:linear-gradient(180deg,var(--bg2),var(--bg));border:1px solid var(--ui-win-line);border-radius:min(14px, var(--ui-r-max, 99px));box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden}
 .tp *{box-sizing:border-box}
 .tp button{font:inherit;color:inherit}
-.tp kbd{font:600 calc(var(--ui-fs) - 3px)/1 var(--ui-font);border:1px solid var(--line2);border-radius:4px;padding:3px 5px;color:var(--tx2);background:var(--ui-field)}
+.tp kbd{font:600 calc(var(--ui-fs) - 3px)/1 var(--ui-font);border:1px solid var(--line2);border-radius:min(4px, var(--ui-r-max, 99px));padding:3px 5px;color:var(--tx2);background:var(--ui-field)}
 .wh{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line);cursor:move;user-select:none}
 .ttl-ic{width:18px;height:18px;color:var(--ac)}
 .ttl{font-weight:600;font-size:calc(var(--ui-fs) + 2px)}
 .cnt{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px)}
 .sp{flex:1}
-.ib{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2)}
+.ib{width:30px;height:30px;border-radius:min(8px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2)}
 .ib:hover{background:var(--tile-h);color:var(--tx)}
 .ib svg{width:15px;height:15px}
 .wb{display:grid;grid-template-columns:1fr 300px;min-height:0}
 .left{display:flex;flex-direction:column;min-height:0}
 .grid{flex:1;min-height:0;padding:14px;overflow:auto;display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-content:start;scrollbar-width:thin;scrollbar-color:var(--ui-tx-3) transparent}
 .none{grid-column:1/-1;padding:40px;text-align:center;color:var(--tx3)}
-.ch{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;padding:8px 8px 10px;border-radius:11px;border:1px solid var(--line);background:var(--tile);cursor:pointer;min-width:0}
+.ch{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;padding:8px 8px 10px;border-radius:min(11px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;min-width:0}
 .ch:hover{background:var(--tile-h);border-color:var(--line2)}
 .ch.sel{border-color:var(--ac);background:var(--ac2);box-shadow:0 0 0 1px var(--ac) inset}
 .ch.sel:hover { filter: var(--ui-hov-f); }
@@ -647,7 +647,7 @@ const CSS = `
 .ch.ins-antes::after,.ch.ins-depois::after{content:"";position:absolute;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--ac);box-shadow:0 0 8px var(--ac);pointer-events:none}
 .ch.ins-antes::after{left:-2px}
 .ch.ins-depois::after{right:-2px}
-.por{position:relative;width:100%;height:164px;border-radius:8px;margin-bottom:6px;background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field)}
+.por{position:relative;width:100%;height:164px;border-radius:min(8px, var(--ui-r-max, 99px));margin-bottom:6px;background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field)}
 .por canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .ch.cur .por::after{content:"";position:absolute;left:8px;top:8px;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 8px var(--ok)}
 .nm{font-weight:600;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -664,15 +664,15 @@ const CSS = `
 .det .nm{font-size:calc(var(--ui-fs) + 4px);color:var(--ui-gold)}
 .det .cl{font-size:calc(var(--ui-fs) + 1px)}
 .det .lv{font-size:calc(var(--ui-fs) - 0.5px)}
-.unk{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px);text-align:center;padding:6px 4px;border:1px dashed var(--line2);border-radius:8px}
+.unk{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px);text-align:center;padding:6px 4px;border:1px dashed var(--line2);border-radius:min(8px, var(--ui-r-max, 99px))}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:calc(var(--ui-fs) - 0.5px)}
 .kv span{color:var(--tx3)}
 .bars{display:grid;gap:7px;font-size:calc(var(--ui-fs) - 1.5px);color:var(--tx2)}
 .bars .r{display:flex;justify-content:space-between}
 .bar{height:7px;border-radius:4px;background:var(--ui-tile-h);overflow:hidden;margin-top:3px}
-.bar i{display:block;height:100%;border-radius:4px}
+.bar i{display:block;height:100%;border-radius:min(4px, var(--ui-r-max, 99px))}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.stats div{border:1px solid var(--line);border-radius:8px;padding:5px 7px;display:flex;justify-content:space-between;font-size:calc(var(--ui-fs) - 1px);background:var(--tile)}
+.stats div{border:1px solid var(--line);border-radius:min(8px, var(--ui-r-max, 99px));padding:5px 7px;display:flex;justify-content:space-between;font-size:calc(var(--ui-fs) - 1px);background:var(--tile)}
 .stats div span{color:var(--tx3);font-size:calc(var(--ui-fs) - 2.5px);font-weight:600;letter-spacing:.04em}
 .traits div{border-color:color-mix(in srgb,var(--ui-trait) 35%,transparent);background:color-mix(in srgb,var(--ui-trait) 7%,transparent)}
 .traits div span{color:var(--ui-trait)}
@@ -687,7 +687,7 @@ const CSS = `
 .help span{display:inline-flex;align-items:center;gap:5px}
 .hk{display:inline-flex;align-items:center;gap:6px}
 .hk .hk-record{min-width:80px}
-.wait{display:none;align-items:center;gap:12px;margin:12px 14px 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ui-ac) 45%,transparent);background:color-mix(in srgb,var(--ui-ac) 10%,transparent);font-size:var(--ui-fs)}
+.wait{display:none;align-items:center;gap:12px;margin:12px 14px 0;padding:10px 12px;border-radius:min(10px, var(--ui-r-max, 99px));border:1px solid color-mix(in srgb,var(--ui-ac) 45%,transparent);background:color-mix(in srgb,var(--ui-ac) 10%,transparent);font-size:var(--ui-fs)}
 .wait.on{display:flex}
 .ring{width:34px;height:34px;flex:none;position:relative}
 .ring svg{width:34px;height:34px;transform:rotate(-90deg)}
@@ -697,7 +697,7 @@ const CSS = `
 .wait label{font-size:calc(var(--ui-fs) - 1px);color:var(--tx2);display:flex;gap:5px;align-items:center;cursor:pointer}
 .dlg{position:absolute;inset:0;z-index:100;display:none;place-items:center;background:var(--ui-scrim)}
 .dlg.on{display:grid}
-.dlg .box{width:400px;padding:18px;border-radius:12px;border:1px solid var(--line2);background:var(--ui-bg);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.dlg .box{width:400px;padding:18px;border-radius:min(12px, var(--ui-r-max, 99px));border:1px solid var(--line2);background:var(--ui-bg);box-shadow:0 20px 50px rgba(0,0,0,.5)}
 .dlg h4{margin:0 0 6px;font-size:calc(var(--ui-fs) + 2px)}
 .dlg p{margin:0 0 14px;color:var(--tx2);font-size:var(--ui-fs)}
 .dlg .row{display:flex;justify-content:flex-end;gap:8px}
@@ -706,7 +706,7 @@ const CSS = `
 const OVERLAY_CSS = `
 .ov{position:fixed;inset:0;display:grid;place-items:center;font:calc(var(--ui-fs) + 1px)/1.35 var(--ui-font);color:var(--ui-tx);background:radial-gradient(ellipse at 50% 40%,var(--ui-bg) 0,var(--ui-panel) 70%);animation:in .3s}
 .card{width:440px;text-align:center}
-.por{position:relative;margin:0 auto 14px;width:220px;height:200px;border-radius:14px;background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-ac) 25%,transparent),transparent 72%)}
+.por{position:relative;margin:0 auto 14px;width:220px;height:200px;border-radius:min(14px, var(--ui-r-max, 99px));background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-ac) 25%,transparent),transparent 72%)}
 .por canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 h2{margin:0;font-size:calc(var(--ui-fs) + 9px);font-weight:600}
 h2 b{color:var(--ui-gold)}

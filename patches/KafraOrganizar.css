@@ -27,7 +27,7 @@
 .ko-band > header { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; background: var(--ui-tile); border-bottom: 1px solid var(--ui-line); font-weight: 600; }
 .ko-band > header .sub { font-weight: 400; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx-3); }
 .ko-band > header .n { font-weight: 400; color: var(--ui-tx-3); font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
-.ko-band > header .ico { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--ui-on-ac); }
+.ko-band > header .ico { flex: none; width: 22px; height: 22px; border-radius: min(6px, var(--ui-r-max, 99px)); display: grid; place-items: center; color: var(--ui-on-ac); }
 .ko-band.go .ico { background: var(--ui-ac); } .ko-band.rev .ico { background: var(--ui-warn); } .ko-band.stay .ico { background: var(--ui-tx-3); }
 .ko-band.stay > header { cursor: pointer; }
 .ko-band.stay > header:hover { background: var(--ui-tile-h); }
@@ -55,7 +55,7 @@
 .ko-rv .islot { cursor: default; }
 .ko-rv .dst { max-width: 66px; font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ko-ch { display: flex; gap: 2px; }
-.ko-ch button { width: 21px; height: 19px; padding: 0; min-height: 0; border-radius: 4px; border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg, var(--ui-tile)); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1; cursor: pointer; }
+.ko-ch button { width: 21px; height: 19px; padding: 0; min-height: 0; border-radius: min(4px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg, var(--ui-tile)); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1; cursor: pointer; }
 .ko-ch button:hover { border-color: var(--ui-ac-line); }
 .ko-rv.g { border-color: var(--ui-ac); background: var(--ui-ac-soft); }
 .ko-rv.g .bg { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }

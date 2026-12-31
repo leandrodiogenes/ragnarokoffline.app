@@ -45,7 +45,7 @@ import { decorate, stackable } from 'UI/Components/ItemBadges/ItemBadges.js';
 const CSS = `
 .islot {
 	position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-	width: 36px; height: 36px; box-sizing: border-box; border-radius: 7px;
+	width: 36px; height: 36px; box-sizing: border-box; border-radius: min(7px, var(--ui-r-max, 99px));
 	background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line);
 }
 /* .islot.light: sem efeito desde o tema global (épico 33); a moldura segue --ui-slot-bg/--ui-slot-line */

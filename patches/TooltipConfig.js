@@ -23,13 +23,13 @@ h3{margin:0 0 6px;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--
 label{display:flex;gap:6px;align-items:flex-start;padding:2px 0;cursor:pointer;line-height:1.35}label small{color:var(--ui-tx-2)}
 label input{margin:2px 0 0;flex:none}
 .key{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
-select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:4px;font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
+select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
 details{margin-top:4px}summary{cursor:pointer;color:var(--ui-info);padding:2px 0}details label{padding-left:8px}
 details .grp{margin:4px 0 1px 8px;color:var(--ui-sec-tx);font-size:calc(var(--ui-fs) - 2.5px);text-transform:uppercase;letter-spacing:.3px}
 .rule{margin-top:6px;padding:6px 8px;background:var(--ui-panel);border-left:2px solid var(--ui-line-2);color:var(--ui-tx);line-height:1.5;font-size:calc(var(--ui-fs) - 1.5px)}
-kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;background:var(--ui-tile)}
+kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-tile)}
 .tc-foot{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-top:1px solid var(--ui-line);color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
-.tc-foot button{height:24px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
+.tc-foot button{height:24px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
 `;
 
 const win = new GUIComponent('TooltipConfig', CSS);

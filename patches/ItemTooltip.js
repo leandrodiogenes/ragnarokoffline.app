@@ -1369,7 +1369,8 @@ export function previewInto(target, item, options = {}) {
 		shadow = target.attachShadow({ mode: 'open' });
 		const style = document.createElement('style');
 		// os tokens de cada tema valem também aqui dentro (o seletor do <head> não entra em shadow root)
-		const tokens = String(TOKENS).replace(/\[data-ui-theme="(\w+)"\]/g, ':host([data-ui-theme="$1"])');
+		const tokens = String(TOKENS).replace(/,\s*\[data-ui-skin="\w+"\] \[data-ui-theme="\w+"\]:not\(\[data-ui-skin\]\)/g, '')
+			.replace(/\[data-ui-theme="(\w+)"\](\[data-ui-skin="\w+"\])?/g, (_, t, skin = '') => `:host([data-ui-theme="${t}"]${skin})`);
 		style.textContent = `${tokens}\n${css} .group{position:static;display:block;pointer-events:auto} .tip{position:static!important;max-width:none}`;
 		shadow.append(style, Object.assign(document.createElement('div'), { className: 'group' }));
 	}
@@ -1379,6 +1380,7 @@ export function previewInto(target, item, options = {}) {
 	else {
 		target.removeAttribute('data-ui-surface');
 		target.setAttribute('data-ui-theme', theme);
+		target.setAttribute('data-ui-skin', globalThis.__uiTheme?.skin?.() || 'padrao');
 	}
 	const group = shadow.querySelector('.group');
 	if (!it) { group.replaceChildren(); return; }

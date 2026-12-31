@@ -9,7 +9,7 @@
 
 /* ---- Cabeçalho ---- */
 #AutoSellWindow .aw-head {
-	flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px;
+	flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line);
 }
 #AutoSellWindow .aw-switch { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: bold; color: var(--ui-tx); }
@@ -24,7 +24,7 @@
 /* ---- Fontes ---- */
 #AutoSellWindow .aw-sources { flex: none; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--ui-line); }
 #AutoSellWindow .aw-src {
-	padding: 6px 14px; border: 1px solid var(--ui-line); border-bottom: none; border-radius: 6px 6px 0 0;
+	padding: 6px 14px; border: 1px solid var(--ui-line); border-bottom: none; border-radius: min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) 0 0;
 	background: var(--ui-btn-bg); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer;
 }
 #AutoSellWindow .aw-src:hover { background: var(--ui-btn-bg-h); color: var(--ui-tx); }
@@ -43,12 +43,12 @@
 	border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
 #AutoSellWindow .aw-chip:hover { background: var(--ui-field); }
-#AutoSellWindow .aw-chip em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 18px; padding: 1px 5px; border-radius: 8px; background: var(--ui-panel); color: var(--ui-tx-2); text-align: center; }
+#AutoSellWindow .aw-chip em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 18px; padding: 1px 5px; border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-tx-2); text-align: center; }
 #AutoSellWindow .aw-chip.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
 #AutoSellWindow .aw-chip.on:hover { filter: var(--ui-hov-f); }
 
 #AutoSellWindow .aw-batch {
-	flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
+	flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2);
 }
 #AutoSellWindow .aw-selcount { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
@@ -67,13 +67,13 @@
 
 /* ---- Lista ---- */
 #AutoSellWindow .aw-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; }
-#AutoSellWindow .aw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
+#AutoSellWindow .aw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
 #AutoSellWindow .aw-section:first-child { margin-top: 0; }
 #AutoSellWindow .aw-shead {
 	display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--ui-well); border-bottom: 1px solid var(--ui-line);
 	color: var(--ui-tx); font-weight: bold;
 }
-#AutoSellWindow .aw-shead em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-panel); color: var(--ui-tx-2); }
+#AutoSellWindow .aw-shead em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-tx-2); }
 #AutoSellWindow .aw-shead small { color: var(--ui-tx-3); font-weight: normal; margin-left: auto; }
 #AutoSellWindow .aw-row {
 	display: grid; grid-template-columns: 20px 36px minmax(0, 1fr) auto; align-items: center; gap: 9px;
@@ -88,7 +88,7 @@
 #AutoSellWindow .aw-sel input { accent-color: var(--ui-ac); cursor: pointer; }
 #AutoSellWindow .aw-icon {
 	width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; position: relative;
-	border-radius: 7px; background: var(--ui-panel); border: 1px solid var(--ui-line); cursor: default;
+	border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line); cursor: default;
 }
 #AutoSellWindow .aw-icon img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
 /* quantidade, +refino e bolinhas de afixo: ItemSlot/ItemBadges */
@@ -101,7 +101,7 @@
 #AutoSellWindow .aw-meta .warn { color: var(--ui-gold); }
 #AutoSellWindow .aw-meta .bad { color: var(--ui-bad); }
 #AutoSellWindow .aw-tag {
-	flex: none; font-size: calc(var(--ui-fs) - 3px); font-weight: bold; padding: 1px 7px; border-radius: 8px; border: 1px solid var(--ui-line);
+	flex: none; font-size: calc(var(--ui-fs) - 3px); font-weight: bold; padding: 1px 7px; border-radius: min(8px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line);
 	background: var(--ui-well); color: var(--ui-tx-2);
 }
 #AutoSellWindow .aw-tag.id { background: var(--ui-well); color: var(--ui-info); border-color: var(--ui-line-2); }
@@ -110,7 +110,7 @@
 #AutoSellWindow .aw-tag.prot { background: var(--ui-tile); color: var(--ui-tx-2); }
 #AutoSellWindow .aw-mk { width: 13px; height: 13px; flex: none; }
 #AutoSellWindow .aw-actions { display: flex; align-items: center; gap: 5px; }
-#AutoSellWindow .aw-hiddennote { margin-bottom: 8px; padding: 6px 10px; border-radius: 6px; background: var(--ui-tile); border: 1px dashed var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
+#AutoSellWindow .aw-hiddennote { margin-bottom: 8px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px dashed var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #AutoSellWindow .aw-empty { padding: 34px 10px; text-align: center; color: var(--ui-tx-3); line-height: 1.5; }
 
 /* ---- Editor ---- */
@@ -119,19 +119,19 @@
 	background: var(--ui-tile); border-top: 1px solid var(--ui-line-2);
 }
 #AutoSellWindow .aw-ed-head { display: flex; align-items: center; gap: 10px; }
-#AutoSellWindow .aw-ed-icon { width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--ui-panel); border: 1px solid var(--ui-line-2); }
+#AutoSellWindow .aw-ed-icon { width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line-2); }
 #AutoSellWindow .aw-ed-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
 #AutoSellWindow .aw-ed-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #AutoSellWindow .aw-ed-name { color: var(--ui-gold); font: bold var(--ui-fs) var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #AutoSellWindow .aw-ed-sub { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
-#AutoSellWindow .aw-modes { display: flex; border: 1px solid var(--ui-line); border-radius: 6px; overflow: hidden; flex: none; }
+#AutoSellWindow .aw-modes { display: flex; border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); overflow: hidden; flex: none; }
 #AutoSellWindow .aw-mode { padding: 5px 12px; border: none; background: var(--ui-field); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer; }
 #AutoSellWindow .aw-mode + .aw-mode { border-left: 1px solid var(--ui-line); }
 #AutoSellWindow .aw-mode.on[data-mode="id"] { background: var(--ui-sel); color: var(--ui-info); }
 #AutoSellWindow .aw-mode.on[data-mode="sig"] { background: var(--ui-sel); color: var(--ui-trait); }
 #AutoSellWindow .aw-mode:disabled { opacity: .35; cursor: default; }
 #AutoSellWindow .aw-ed-hint { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1.4; }
-#AutoSellWindow .aw-ed-warn { color: var(--ui-bad); font-weight: bold; font-size: calc(var(--ui-fs) - 1.5px); padding: 6px 9px; border-radius: 5px; background: var(--ui-field); border: 1px solid var(--ui-bad); }
+#AutoSellWindow .aw-ed-warn { color: var(--ui-bad); font-weight: bold; font-size: calc(var(--ui-fs) - 1.5px); padding: 6px 9px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-field); border: 1px solid var(--ui-bad); }
 #AutoSellWindow .aw-ed-fields { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 #AutoSellWindow .aw-ed-fields label:not(.aw-check) { display: flex; flex-direction: column; gap: 3px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #AutoSellWindow .aw-ed-fields input[type="text"], #AutoSellWindow .aw-ed-fields select{

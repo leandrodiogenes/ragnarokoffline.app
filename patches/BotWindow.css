@@ -7,7 +7,7 @@
 
 /* ---- Topo: chave, mapa, perfil ---- */
 #BotWindow .bw-top { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 10px 10px 0; } /* #806: com o grupo entram Personagem e Perfil */
-#BotWindow .bw-top > * { min-height: 46px; border-radius: 6px; background: var(--ui-card); border: 1px solid var(--ui-line); padding: 6px 12px; }
+#BotWindow .bw-top > * { min-height: 46px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-card); border: 1px solid var(--ui-line); padding: 6px 12px; }
 #BotWindow .bw-box { display: flex; flex-direction: column; justify-content: center; }
 #BotWindow .bw-box small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); }
 #BotWindow .bw-box b { font: bold calc(var(--ui-fs) + 1px) var(--ui-font); color: var(--ui-tx); }
@@ -46,7 +46,7 @@
 #BotWindow .bw-pane { display: none; flex-direction: column; gap: 8px; }
 #BotWindow .bw-pane.on { display: flex; }
 
-#BotWindow .bw-card { border-radius: 6px; background: var(--ui-card); border: 1px solid var(--ui-line-2); padding: 10px 12px; }
+#BotWindow .bw-card { border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-card); border: 1px solid var(--ui-line-2); padding: 10px 12px; }
 #BotWindow .bw-card h4 { margin: 0 0 4px; font: bold var(--ui-fs) var(--ui-font); color: var(--ui-gold); }
 #BotWindow .bw-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
 #BotWindow .bw-card-head h4 { margin: 0; }
@@ -68,7 +68,7 @@
 /* ---- Monstros ---- */
 #BotWindow .bw-mobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin-top: 8px; }
 #BotWindow .bw-mob {
-	display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 6px; border-radius: 6px; cursor: pointer;
+	display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 6px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: pointer;
 	background: var(--ui-tile); border: 1px solid var(--ui-line); min-height: 52px;
 }
 #BotWindow .bw-mob:hover { border-color: var(--ui-ac); }
@@ -97,7 +97,7 @@
 #BotWindow .bw-sk-list, #BotWindow .bw-sk-learn { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
 #BotWindow .bw-sk-learn { flex-direction: row; flex-wrap: wrap; }
 #BotWindow .bw-sk {
-	display: flex; flex-direction: column; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line);
+	display: flex; flex-direction: column; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-sk.off { opacity: .6; }
 #BotWindow .bw-sk-main { display: flex; align-items: center; gap: 8px; padding: 5px 8px; }
@@ -115,7 +115,7 @@
 }
 #BotWindow .bw-cond input[type=number] { width: 52px; padding: 0 4px; }
 #BotWindow .bw-ico {
-	width: 24px; height: 24px; padding: 0; border-radius: 4px; cursor: pointer; flex: none;
+	width: 24px; height: 24px; padding: 0; border-radius: min(4px, var(--ui-r-max, 99px)); cursor: pointer; flex: none;
 	background: var(--ui-field); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font);
 }
 #BotWindow .bw-ico:hover:not(:disabled) { border-color: var(--ui-ac); }
@@ -131,7 +131,7 @@
 }
 #BotWindow .bw-cond label { display: flex; align-items: center; gap: 5px; }
 #BotWindow .bw-learn {
-	display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 6px; border-radius: 6px;
+	display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 6px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-tile); border: 1px dashed var(--ui-line-2); max-width: 260px;
 }
 #BotWindow .bw-learn .bw-sk-name { max-width: 150px; }
@@ -148,7 +148,7 @@
 /* ---- Sobrevivência / Consumíveis ---- */
 #BotWindow .bw-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 #BotWindow .bw-pot, #BotWindow .bw-subcard {
-	display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line);
+	display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-pot .bw-switch, #BotWindow .bw-subcard .bw-switch, #BotWindow .bw-asa-grid .bw-switch { font: bold calc(var(--ui-fs) - 1px) var(--ui-font); }
 #BotWindow .bw-pot .bw-switch i, #BotWindow .bw-subcard .bw-switch i, #BotWindow .bw-asa-grid .bw-switch i { width: 34px; height: 18px; }
@@ -159,20 +159,20 @@
 #BotWindow .bw-full-preview { display: flex; align-items: center; gap: 8px; color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 #BotWindow .bw-full-preview img { width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated; }
 #BotWindow .bw-sel, #BotWindow .bw-num {
-	height: 26px; border-radius: 4px; background: var(--ui-panel); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font);
+	height: 26px; border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font);
 }
 #BotWindow .bw-num { width: 60px; padding: 0 6px; }
 #BotWindow .bw-num:disabled, #BotWindow .bw-sel:disabled { opacity: .45; }
 #BotWindow .bw-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #BotWindow .bw-item {
-	display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 6px; cursor: pointer;
+	display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: pointer;
 	background: var(--ui-tile); border: 1px solid var(--ui-line); font: calc(var(--ui-fs) - 2px) var(--ui-font); color: var(--ui-tx);
 }
 #BotWindow .bw-item span { color: var(--ui-tx); }
 
 /* ---- Suporte / Grupo ---- */
 #BotWindow .bw-tag {
-	display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 8px; font: bold calc(var(--ui-fs) - 4px) var(--ui-font); letter-spacing: .5px;
+	display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: min(8px, var(--ui-r-max, 99px)); font: bold calc(var(--ui-fs) - 4px) var(--ui-font); letter-spacing: .5px;
 	vertical-align: 1px; background: var(--ui-ac); color: var(--ui-on-ac);
 }
 #BotWindow .bw-tag.c1 { background: var(--ui-ac); color: var(--ui-on-ac); }
@@ -183,7 +183,7 @@
 #BotWindow .bw-item.never span { text-decoration: line-through; }
 #BotWindow .bw-postures { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 #BotWindow .bw-posture {
-	display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+	display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px)); cursor: pointer;
 	background: var(--ui-tile); border: 1px solid var(--ui-line); text-align: left; color: var(--ui-tx);
 }
 #BotWindow .bw-posture:hover { border-color: var(--ui-ac); }
@@ -211,23 +211,23 @@
 #BotWindow .bw-mun-modes small { color: var(--ui-tx-2); }
 #BotWindow .bw-mun-modes input { accent-color: var(--ui-ac); margin: 0; }
 #BotWindow .bw-mun-pause {
-	display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: 6px;
+	display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-tile); border: 1px solid var(--ui-line-2); color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px);
 }
 #BotWindow .bw-mun-pause span { flex: 1; }
 #BotWindow .bw-mun-rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-top: 6px; }
-#BotWindow .bw-rule { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line); font-size: calc(var(--ui-fs) - 2px); }
+#BotWindow .bw-rule { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line); font-size: calc(var(--ui-fs) - 2px); }
 #BotWindow .bw-rule span { flex: 1; color: var(--ui-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #BotWindow .bw-rule select { max-width: 120px; }
 #BotWindow .bw-search { position: relative; margin-top: 8px; }
 #BotWindow .bw-search input, #BotWindow .bw-prof-name {
-	width: 100%; height: 30px; padding: 0 10px; border-radius: 5px; background: var(--ui-panel); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font);
+	width: 100%; height: 30px; padding: 0 10px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font);
 }
 #BotWindow .bw-col-res { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-height: 170px; overflow-y: auto; }
 #BotWindow .bw-item .bw-x { color: var(--ui-bad); font-weight: bold; margin-left: 2px; }
 #BotWindow .bw-prof-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 #BotWindow .bw-prof {
-	display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line);
+	display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-prof.on { border-color: var(--ui-ac); }
 #BotWindow .bw-prof b { flex: 1; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1px); }
@@ -262,7 +262,7 @@
 
 /* ---- Status ao vivo + rodapé ---- */
 #BotWindow .bw-live {
-	flex: none; display: flex; align-items: center; gap: 8px; margin: 0 10px; padding: 7px 12px; border-radius: 6px;
+	flex: none; display: flex; align-items: center; gap: 8px; margin: 0 10px; padding: 7px 12px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-card); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-tile-h); flex: none; }
@@ -292,7 +292,7 @@
 #BotWindow .bw-prep-grid .bw-switch input:checked + i::after { left: 18px; }
 #BotWindow .bw-prep-grid select { max-width: 280px; }
 #BotWindow .bw-txt {
-	height: 26px; max-width: 240px; padding: 0 8px; border-radius: 5px; font: calc(var(--ui-fs) - 1px) var(--ui-font);
+	height: 26px; max-width: 240px; padding: 0 8px; border-radius: min(5px, var(--ui-r-max, 99px)); font: calc(var(--ui-fs) - 1px) var(--ui-font);
 	background: var(--ui-panel); border: 1px solid var(--ui-line); color: var(--ui-tx);
 }
 #BotWindow .bw-txt:focus { outline: none; border-color: var(--ui-ac); }
@@ -304,7 +304,7 @@
 
 /* ---- Classes (#480-#491): sugestão, dicas, recursos da classe, diagnóstico ---- */
 #BotWindow .bw-cls .bw-btn.gold { height: 28px; padding: 0 14px; }
-#BotWindow .bw-cls-new { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 6px;
+#BotWindow .bw-cls-new { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-ac-soft); border: 1px solid var(--ui-ac-line); color: var(--ui-tx); font-weight: bold; }
 #BotWindow .bw-cls-new .bw-btn.gold { height: 26px; padding: 0 12px; }
 #BotWindow .bw-cls-new .bw-cls-new-text { flex: 1; min-width: 0; }

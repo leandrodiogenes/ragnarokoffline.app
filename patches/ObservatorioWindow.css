@@ -10,14 +10,14 @@ button.on{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac
 .ob-char{margin-left:auto;min-width:150px}
 .ob-message{min-height:18px;padding:0 12px;color:var(--ui-tx-2)}.ob-message.error{color:var(--ui-bad)}
 .ob-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:6px 12px 10px}
-.ob-card{background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px;padding:8px 10px;min-height:62px}
+.ob-card{background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:min(6px, var(--ui-r-max, 99px));padding:8px 10px;min-height:62px}
 .ob-card span{display:block;color:var(--ui-tx-2)}
 .ob-card b{display:block;font-size:calc(var(--ui-fs) + 4px);margin:3px 0 2px;color:var(--ui-tx);white-space:nowrap}
 .ob-card small{color:var(--ui-tx-2)}
 .good{color:var(--ui-ok)!important}.bad{color:var(--ui-bad)!important}
 .ob-tabs{padding:0 12px}
 
-.ob-body{height:330px;overflow:auto;margin:0 12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:0 6px 6px 6px}
+.ob-body{height:330px;overflow:auto;margin:0 12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:0 min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px)) min(6px, var(--ui-r-max, 99px))}
 table{width:100%;border-collapse:collapse}
 th{position:sticky;top:0;background:var(--ui-tile);color:var(--ui-tx);text-align:right;padding:8px;white-space:nowrap}
 th.sort{cursor:pointer}th.sort:hover{color:var(--ui-tx)}th.on{color:var(--ui-ac)}
@@ -28,7 +28,7 @@ td small{color:var(--ui-tx-2);margin-left:6px}
 .ob-empty{padding:28px;text-align:center;color:var(--ui-tx-2);line-height:1.6}
 .ob-flows{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:12px}
 .ob-flows h4{display:flex;justify-content:space-between;margin:0 0 8px;font-size:var(--ui-fs)}
-.ob-flow{position:relative;display:flex;justify-content:space-between;gap:10px;padding:6px 8px;margin-bottom:4px;background:var(--ui-tile);border-radius:4px;overflow:hidden}
+.ob-flow{position:relative;display:flex;justify-content:space-between;gap:10px;padding:6px 8px;margin-bottom:4px;background:var(--ui-tile);border-radius:min(4px, var(--ui-r-max, 99px));overflow:hidden}
 .ob-flow i{position:absolute;left:0;top:0;bottom:0;background:var(--ui-tile-h)}
 .ob-flow.out i{background:var(--ui-tile-h)}
 .ob-flow span,.ob-flow b{position:relative}
@@ -42,7 +42,7 @@ td small{color:var(--ui-tx-2);margin-left:6px}
 .ob-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:40px;padding:6px 12px;color:var(--ui-tx-2)}
 .ob-footer button{padding:4px 8px;margin-left:4px}
 .ob-help-back{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim);padding:16px}
-.ob-help-box{width:min(540px,100%);max-height:100%;overflow:auto;background:var(--ui-bg);border:1px solid var(--ui-line-2);border-radius:8px;padding:16px 18px;line-height:1.5}
+.ob-help-box{width:min(540px,100%);max-height:100%;overflow:auto;background:var(--ui-bg);border:1px solid var(--ui-line-2);border-radius:min(8px, var(--ui-r-max, 99px));padding:16px 18px;line-height:1.5}
 .ob-help-box h3{margin:0 0 8px;color:var(--ui-tx);font:bold calc(var(--ui-fs) + 5px) var(--ui-font)}
 .ob-help-box p{margin:0 0 10px}
 .ob-help-done{float:right;background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}

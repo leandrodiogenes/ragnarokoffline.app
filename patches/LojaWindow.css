@@ -7,7 +7,7 @@
 /* ---- Corpo ---- */
 #LojaWindow .lw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 10px 0; gap: 8px; }
 #LojaWindow .lw-zeny {
-	flex: none; text-align: right; padding: 7px 12px; border-radius: 6px;
+	flex: none; text-align: right; padding: 7px 12px; border-radius: min(6px, var(--ui-r-max, 99px));
 	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); color: var(--ui-tx-2);
 }
 #LojaWindow .lw-zeny b { color: var(--ui-zeny); font-size: var(--ui-fs); }
@@ -16,7 +16,7 @@
 #LojaWindow .lw-bar > .ui-search { flex: 1; min-width: 0; } /* campo de busca do kit (#555) */
 #LojaWindow .lw-sortbox {
 	flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px;
-	border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-card-bg, var(--ui-tile)); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px);
+	border-radius: min(6px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line); background: var(--ui-card-bg, var(--ui-tile)); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px);
 }
 #LojaWindow .lw-sort {
 	height: 26px; border: none; outline: none; background: var(--ui-panel); color: var(--ui-info);
@@ -27,12 +27,12 @@
 #LojaWindow .lw-chips { flex: none; display: flex; flex-wrap: wrap; gap: 5px; }
 #LojaWindow .lw-chip {
 	display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 5px 0 10px;
-	border-radius: 12px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx);
+	border-radius: min(12px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx);
 	font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
 #LojaWindow .lw-chip:hover { background: var(--ui-field); }
 #LojaWindow .lw-chip em {
-	font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 18px; padding: 1px 5px; border-radius: 8px;
+	font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 18px; padding: 1px 5px; border-radius: min(8px, var(--ui-r-max, 99px));
 	background: var(--ui-panel); color: var(--ui-tx-2); text-align: center;
 }
 #LojaWindow .lw-chip.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
@@ -68,14 +68,14 @@
 	flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px;
 }
 #LojaWindow .lw-list.dropping { outline: 2px dashed var(--ui-line-2); outline-offset: -4px; background: var(--ui-tile); }
-#LojaWindow .lw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
+#LojaWindow .lw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
 #LojaWindow .lw-section:first-child { margin-top: 0; }
 #LojaWindow .lw-shead {
 	display: flex; align-items: center; justify-content: space-between; padding: 7px 10px;
 	background: var(--ui-well); border-bottom: 1px solid var(--ui-line); color: var(--ui-tx); font-weight: bold;
 }
 #LojaWindow .lw-shead em {
-	font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 20px; padding: 1px 6px; border-radius: 8px;
+	font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 20px; padding: 1px 6px; border-radius: min(8px, var(--ui-r-max, 99px));
 	background: var(--ui-panel); color: var(--ui-tx-2); text-align: center;
 }
 #LojaWindow .lw-row {
@@ -91,7 +91,7 @@
 
 #LojaWindow .lw-icon {
 	width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer;
-	border-radius: 7px; background: var(--ui-panel); border: 1px solid var(--ui-line);
+	border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-panel); border: 1px solid var(--ui-line);
 }
 #LojaWindow .lw-row.sel .lw-icon { border-color: var(--ui-ac); }
 #LojaWindow .lw-icon img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
@@ -101,7 +101,7 @@
 #LojaWindow .lw-meta { margin-top: 3px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #LojaWindow .lw-meta b { color: var(--ui-tx-2); font-weight: normal; }
 #LojaWindow .lw-warn {
-	flex: none; display: inline-block; padding: 0 6px; border-radius: 8px; font-size: calc(var(--ui-fs) - 3px); font-weight: bold;
+	flex: none; display: inline-block; padding: 0 6px; border-radius: min(8px, var(--ui-r-max, 99px)); font-size: calc(var(--ui-fs) - 3px); font-weight: bold;
 	background: var(--ui-field); color: var(--ui-gold); border: 1px solid var(--ui-line-2);
 }
 
@@ -116,13 +116,13 @@
 #LojaWindow .lw-unit.better { color: var(--ui-ok); }
 #LojaWindow .lw-qty { display: flex; align-items: center; gap: 4px; }
 #LojaWindow .lw-step {
-	width: 24px; height: 24px; padding: 0; border-radius: 5px; cursor: pointer;
+	width: 24px; height: 24px; padding: 0; border-radius: min(5px, var(--ui-r-max, 99px)); cursor: pointer;
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) + 1px) var(--ui-font); line-height: 20px;
 }
 #LojaWindow .lw-step:hover:not(:disabled) { background: var(--ui-field); border-color: var(--ui-ac); }
 #LojaWindow .lw-step:disabled { opacity: .35; cursor: default; }
 #LojaWindow .lw-num {
-	width: 52px; height: 24px; padding: 0 4px; border-radius: 5px; text-align: center;
+	width: 52px; height: 24px; padding: 0 4px; border-radius: min(5px, var(--ui-r-max, 99px)); text-align: center;
 	border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); user-select: text; outline: none;
 }
 #LojaWindow .lw-num:focus { border-color: var(--ui-ac); }
@@ -148,7 +148,7 @@
 #LojaWindow .lw-sum-after .mid { color: var(--ui-gold); }
 #LojaWindow .lw-sum-after .bad { color: var(--ui-bad); }
 #LojaWindow .lw-go {
-	flex: none; width: 120px; height: 38px; border-radius: 7px; cursor: pointer;
+	flex: none; width: 120px; height: 38px; border-radius: min(7px, var(--ui-r-max, 99px)); cursor: pointer;
 	border: 1px solid var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac);
 	font: bold calc(var(--ui-fs) + 1px) var(--ui-font);
 }

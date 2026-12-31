@@ -32,6 +32,7 @@ import { EFFECT as COZINHA } from 'UI/Components/CozinhaWindow/CozinhaDados.js';
 import { EFFECT as ALQUIMIA } from 'UI/Components/AlquimiaWindow/AlquimiaDados.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import HotBar from 'UI/Components/ShortCut/HotBar.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { B, dentro, lugarBuff, ordena, passoBuff } from 'UI/Components/ShortCut/HotBarMath.js';
 import { anchorOf, placeOf } from 'UI/WindowPlaceMath.js';
 import StatusIcons from './StatusIcons.js';
@@ -231,14 +232,14 @@ function arruma() {
 		if (!veio && !fila.length) return;
 		fila = [];
 		for (const p of ['left', 'top', 'right']) host.style.removeProperty(p);
-		host.removeAttribute('data-ui-theme');
+		UiTheme.widget('StatusIcons', host, 'app');
 		ORDER.forEach((slot, k) => { const s = seats.get(slot).root; s.style.left = ''; s.style.top = `${k * STEP}px`; });
 		for (const n of states) n.style.removeProperty('left');
 		fit();
 		if (StatusIcons.__active) arrange();
 		return;
 	}
-	host.dataset.uiTheme = 'dark';   // sobre o jogo, como a barra de atalhos
+	UiTheme.widget('StatusIcons', host, 'escuro');   // sobre o jogo, com o tema da barra de atalhos
 	fila = ordena(fila, states);
 	const k = StatusIcons.scale, W = innerWidth, H = innerHeight, tempo = b.tempo, alto = passoBuff(tempo).alto, cima = b.lugar === 'cima', A = HotBar.ancora();
 	const porCima = (A.topo + A.pe) / 2 > H / 2;   // presa na barra: do lado que tem mais tela
@@ -447,7 +448,7 @@ tip.addSection({ id: 'what', order: 20, label: 'O que faz', render(id) {
 } });
 tip.addSection({ id: 'foot', order: 99, label: 'Linha de atalhos', render: id => seatOf(id) ? footer('buff', ['Clique no espaço para escolher o que usar'], { more: false }) : footer('buff') });
 addCss(`
-.bf-ico{flex:none;width:44px;height:44px;border-radius:6px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center}
+.bf-ico{flex:none;width:44px;height:44px;border-radius:min(6px, var(--ui-r-max, 99px));background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center}
 .bf-ico img,.bf-ico canvas{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
 .bf-ico svg{width:26px;height:26px;fill:none;stroke:var(--ui-tx-2);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .bf-row{display:flex;justify-content:space-between;gap:12px;min-height:18px;font-size:calc(var(--ui-fs) - 1px)}
@@ -456,7 +457,7 @@ addCss(`
 .bf-now{min-height:54px}
 .bf-stock{min-height:110px}
 .bf-none{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
-.bf-lv{display:flex;gap:8px;margin-top:5px;padding:4px 7px;border-radius:4px;background:var(--ui-sel);font-size:calc(var(--ui-fs) - 1px)}
+.bf-lv{display:flex;gap:8px;margin-top:5px;padding:4px 7px;border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-sel);font-size:calc(var(--ui-fs) - 1px)}
 .bf-lv>b{flex:none;color:var(--ui-ac)}
 `);
 

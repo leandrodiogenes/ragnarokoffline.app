@@ -591,7 +591,7 @@ basicTip.addSection({ id: 'head', order: 0, label: 'Ícone e nome', render(key) 
 	const d = document.createElement('div');
 	const ent = key === 'me' ? Session.Entity : EntityManager.get(+key);
 	d.className = 'h';
-	d.innerHTML = `<div class="sk-ico" style="flex:none;width:44px;height:44px;border-radius:6px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center"><img style="width:32px;height:32px;image-rendering:pixelated" src="${basicIcon(ent?.weapon)}" alt=""></div>`
+	d.innerHTML = `<div class="sk-ico" style="flex:none;width:44px;height:44px;border-radius:min(6px, var(--ui-r-max, 99px));background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);display:flex;align-items:center;justify-content:center"><img style="width:32px;height:32px;image-rendering:pixelated" src="${basicIcon(ent?.weapon)}" alt=""></div>`
 		+ `<div class="n"><b>Ataque básico</b><div class="l1">${esc(key === 'me' ? 'Você' : ent?.display?.name || '')}</div><div class="l2">Golpe comum da arma</div></div>`;
 	return d;
 } });

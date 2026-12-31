@@ -51,7 +51,7 @@ const css = `:host{width:330px}
 .aw-body .ui-seg{align-self:stretch;display:flex}
 .aw-body .ui-seg button{flex:1}
 .aw-list{display:flex;flex-direction:column;gap:3px;max-height:300px;overflow-y:auto;padding-right:2px}
-.aw-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:7px;align-items:center;padding:3px 5px;border-radius:5px;border:1px solid transparent}
+.aw-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:7px;align-items:center;padding:3px 5px;border-radius:min(5px, var(--ui-r-max, 99px));border:1px solid transparent}
 .aw-row:hover{border-color:var(--ui-line-2);background:var(--ui-tile-h)}
 .aw-row.marked{border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
 .aw-row canvas{width:40px;height:40px;image-rendering:pixelated}
@@ -72,13 +72,13 @@ const css = `:host{width:330px}
 .aw-al .ui-progress{height:5px}
 .aw-empty{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);padding:6px 0}
 .aw-waves{display:flex;flex-direction:column;gap:4px}
-.aw-wave{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;padding:5px 7px;border-radius:5px;border:1px solid var(--ui-line-2)}
+.aw-wave{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;padding:5px 7px;border-radius:min(5px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2)}
 .aw-wave b{color:var(--ui-ac)}
 .aw-wave.now{border-color:var(--ui-ok)}
 .aw-wave.now b{color:var(--ui-ok)}
 .aw-wave.done{opacity:.5}
 .aw-wave span{font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-2)}
-.aw-auto{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:5px;border:1px solid var(--ui-line-2)}
+.aw-auto{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:min(5px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2)}
 .aw-auto .row{display:flex;align-items:center;gap:8px}
 .aw-auto .row .lab{flex:1;color:var(--ui-tx-2)}
 .aw-auto .ui-num{height:24px}

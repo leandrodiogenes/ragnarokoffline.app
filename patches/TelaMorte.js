@@ -325,23 +325,23 @@ h1{margin:0;font:600 calc(var(--ui-fs) + 31px)/1.1 var(--ui-font);letter-spacing
 .pen svg{width:15px;height:15px;flex:none} /* tema:sobre-o-jogo */
 .opts{margin-top:22px;text-align:left}
 .list{display:grid;gap:10px}
-.opt{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;cursor:pointer;background:var(--ui-panel);border:1px solid var(--line2);
+.opt{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:min(14px, var(--ui-r-max, 99px));cursor:pointer;background:var(--ui-panel);border:1px solid var(--line2);
 	box-shadow:0 10px 30px rgba(0,0,0,.4);backdrop-filter:blur(10px);transition:border-color .12s,background .12s,transform .08s}
 .opt:hover{border-color:color-mix(in srgb,var(--ui-ac) 55%,transparent);background:var(--ui-tile)}
 .opt:active{transform:scale(.99)}
-.opt .oi{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+.opt .oi{width:44px;height:44px;border-radius:min(12px, var(--ui-r-max, 99px));display:grid;place-items:center;flex:none}
 .opt .oi svg{width:24px;height:24px}
 .opt .ot{flex:1;min-width:0}
 .opt .ot b{display:block;font-size:calc(var(--ui-fs) + 2px);font-weight:600}
 .opt .ot small{color:var(--tx2);font-size:calc(var(--ui-fs) - 0.5px)}
-.opt kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:5px;padding:4px 7px;font:600 calc(var(--ui-fs) - 2px)/1 var(--ui-font)}
+.opt kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:min(5px, var(--ui-r-max, 99px));padding:4px 7px;font:600 calc(var(--ui-fs) - 2px)/1 var(--ui-font)}
 .opt.here .oi{background:color-mix(in srgb,var(--ui-ok) 14%,transparent);color:var(--ui-ok)}
 .opt.save .oi{background:color-mix(in srgb,var(--ui-ac) 14%,transparent);color:var(--ui-gold)}
 .opt.wait .oi{background:color-mix(in srgb,var(--ui-info) 12%,transparent);color:var(--ui-info)}
 .opt.off{opacity:.5;cursor:not-allowed}
 .opt.off:hover{border-color:var(--line2);background:var(--ui-panel)}
 .cnt{font-size:calc(var(--ui-fs) - 1px);color:var(--ui-ok);background:color-mix(in srgb,var(--ui-ok) 12%,transparent);border-radius:10px;padding:2px 8px;margin-left:6px;font-weight:600}
-.auto{margin-bottom:10px;padding:12px 16px;border-radius:14px;background:var(--ui-panel);border:1px solid var(--line2);color:var(--tx2)}
+.auto{margin-bottom:10px;padding:12px 16px;border-radius:min(14px, var(--ui-r-max, 99px));background:var(--ui-panel);border:1px solid var(--line2);color:var(--tx2)}
 .auto b{color:var(--tx)}
 .dlinks{margin-top:14px;display:flex;justify-content:center;gap:16px;font-size:calc(var(--ui-fs) - 0.5px)} /* tema:sobre-o-jogo */
 .dlinks button{background:none;border:0;color:#cfd3dc;cursor:pointer;text-shadow:0 1px 3px #000;padding:2px} /* tema:sobre-o-jogo */

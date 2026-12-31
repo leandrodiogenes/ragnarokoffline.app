@@ -24,7 +24,7 @@
 .bi-pad { position: relative; }
 .bi-none { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
 .bi-none .bi-retry { pointer-events: auto; cursor: pointer; }
-.bi-slot { width: 34px; height: 34px; flex: none; display: grid; place-items: center; position: relative; border: 1px solid var(--ui-slot-line); border-radius: 6px; background: var(--ui-slot-bg); }
+.bi-slot { width: 34px; height: 34px; flex: none; display: grid; place-items: center; position: relative; border: 1px solid var(--ui-slot-line); border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-slot-bg); }
 .bi-slot > img { max-width: 30px; max-height: 30px; image-rendering: pixelated; }
 .bi-row { position: absolute; left: 0; right: 0; height: 46px; display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, .95fr) 14px 16px; gap: 10px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
 .bi-row:hover { background: var(--ui-tile-h); }
@@ -33,7 +33,7 @@
 .bi-from { color: var(--ui-tx-2); }
 .bi-mk { font-weight: 700; color: var(--ui-ac); text-align: center; }
 .bi-mk.m2 { color: var(--ui-tx-3); }
-.bi-tile { position: absolute; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); cursor: pointer; overflow: hidden; }
+.bi-tile { position: absolute; border: 1px solid var(--ui-line); border-radius: min(7px, var(--ui-r-max, 99px)); background: var(--ui-tile); cursor: pointer; overflow: hidden; }
 .bi-tile:hover { background: var(--ui-tile-h); }
 .bi-tile.on { border-color: var(--ui-ac); background: var(--ui-sel); }
 .bi-tile canvas { display: block; margin: 14px auto 0; image-rendering: pixelated; }
@@ -48,7 +48,7 @@
 .bi-head .t { flex: 1; min-width: 0; }
 .bi-head .t b { font-size: calc(var(--ui-fs) + 3px); }
 .bi-head .ui-seg button { width: calc(var(--ui-fs) * 7.4); padding: 0; }   /* largura fixa: a letra da opção ligada é mais larga */
-.bi-look { height: 100px; flex: none; display: grid; grid-template-columns: 84px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
+.bi-look { height: 100px; flex: none; display: grid; grid-template-columns: 84px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-panel); }
 .bi-look canvas { display: block; image-rendering: pixelated; }
 .bi-look > div { min-width: 0; }
 .bi-strip { display: flex; gap: 7px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 2px; height: 56px; scrollbar-width: thin; }
@@ -56,7 +56,7 @@
 .bi-strip .bi-slot.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
 .bi-slot > .bi-dot { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; font-size: 9px; pointer-events: none; }
 .bi-acts { display: grid; gap: 6px; }
-.bi-best { height: 64px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--t) 40%, transparent); background: color-mix(in srgb, var(--t) 9%, transparent); overflow: hidden; }
+.bi-best { height: 64px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: min(8px, var(--ui-r-max, 99px)); border: 1px solid color-mix(in srgb, var(--t) 40%, transparent); background: color-mix(in srgb, var(--t) 9%, transparent); overflow: hidden; }
 .bi-best.s0 { --t: var(--ui-ok); }
 .bi-best.s1 { --t: var(--ui-warn); }
 .bi-best.s2, .bi-best.s-1 { --t: var(--ui-tx-3); }

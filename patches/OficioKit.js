@@ -60,21 +60,21 @@ const CSS = `
 .ck-tec div { min-width: 0; }
 .ck-tec b, .ck-tec small { display: block; line-height: 1.3; }
 .ck-tec small { color: var(--ui-tx-2); }
-.ck-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--ui-line); background: var(--ui-tile); }
+.ck-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 12px; border-radius: min(8px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line); background: var(--ui-tile); }
 .ck-head small { display: block; color: var(--ui-tx-2); }
 .ck-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.ck-need { height: 88px; overflow: auto; padding: 5px; border-radius: 6px; background: var(--ui-well); align-content: flex-start; }
-.ck-chips .chip { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 4px; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line); }
+.ck-need { height: 88px; overflow: auto; padding: 5px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-well); align-content: flex-start; }
+.ck-chips .chip { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 4px; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line); }
 .ck-chips .chip.shop { border-style: dashed; }
 .ck-chips .islot { width: 28px; height: 28px; }
 .ck-chips .islot > img.is-img { width: 22px; height: 22px; }
 .ck-chips b { min-width: 22px; font-variant-numeric: tabular-nums; color: var(--ui-tx); }
-.ck-hunt { flex: 1 1 0 !important; min-height: 0; overflow: auto; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 6px; }
+.ck-hunt { flex: 1 1 0 !important; min-height: 0; overflow: auto; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); }
 .ck-hunt tr[data-map] { cursor: pointer; }
 .ck-hunt tr[data-map]:hover { background: var(--ui-tile); }
 .ck-hunt small { color: var(--ui-tx-3); }
 .ck-hunt td.r { font-variant-numeric: tabular-nums; }
-.ck-foot { height: 46px; overflow: auto; padding: 5px 9px; border-radius: 5px; background: var(--ui-well); color: var(--ui-tx-2); line-height: 1.5; }
+.ck-foot { height: 46px; overflow: auto; padding: 5px 9px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-well); color: var(--ui-tx-2); line-height: 1.5; }
 .ck-foot b { color: var(--ui-tx); }
 `;
 

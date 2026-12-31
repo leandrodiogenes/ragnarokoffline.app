@@ -27,7 +27,7 @@ $C #Rodex .iconbar { position: absolute !important; top: 7px; right: 38px; width
 $C #Rodex .iconbar button {
 	position: relative !important; top: auto !important; right: auto !important;
 	width: 28px !important; height: 28px !important; padding: 0 !important;
-	background-image: none !important; background: transparent !important; border: 0 !important; border-radius: 6px !important; color: var(--ui-tx-2) !important;
+	background-image: none !important; background: transparent !important; border: 0 !important; border-radius: min(6px, var(--ui-r-max, 99px)) !important; color: var(--ui-tx-2) !important;
 }
 $C #Rodex .iconbar button::after { content: none !important; }
 $C #Rodex .iconbar button::before { height: auto; visibility: visible; overflow: visible; padding: 0; display: block; /* desfaz a cópia invisível do rótulo ([data-cl]::before) */
@@ -154,7 +154,7 @@ $C :is(#ReadRodex, #WriteRodex) .content .content-text {
 $C :is(#ReadRodex, #WriteRodex) :is(.items, .zeny) { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; min-height: 34px; }
 $C :is(#ReadRodex, #WriteRodex) :is(.items, .zeny) > * { position: relative !important; top: auto !important; left: auto !important; right: auto !important; }
 $C :is(#ReadRodex, #WriteRodex) .items .item-list { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
-$C :is(#ReadRodex, #WriteRodex) .items .item-list .item { background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); border-radius: 5px; padding: 2px; }
+$C :is(#ReadRodex, #WriteRodex) .items .item-list .item { background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); border-radius: min(5px, var(--ui-r-max, 99px)); padding: 2px; }
 $C :is(#ReadRodex, #WriteRodex) .items .item .amount { color: var(--ui-tx) !important; text-shadow: 0 0 2px var(--ui-bg), 0 0 2px var(--ui-bg) !important; }
 $C :is(#ReadRodex, #WriteRodex) :is(.get-content, .get-zeny) { width: auto !important; min-width: 74px; height: calc(var(--ui-h) - 4px) !important; padding: 0 10px !important; }
 $C :is(#ReadRodex, #WriteRodex) .zeny .value { color: var(--ui-zeny) !important; font-weight: 600; flex: 1; }

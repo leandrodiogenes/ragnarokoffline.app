@@ -58,7 +58,7 @@
 #GrupoWidget .gw-bars{display:grid;grid-template-columns:auto 1fr auto;gap:3px 7px;align-items:center}
 #GrupoWidget .gw-lb{font:700 calc(var(--ui-fs) - 4px)/1 var(--ui-font);color:var(--ui-tx-2);letter-spacing:.03em}
 #GrupoWidget .gw-bar-hp,#GrupoWidget .gw-bar-sp{position:relative;height:6px;border-radius:3px;background:var(--ui-well);overflow:hidden}
-#GrupoWidget .gw-bars i{position:absolute;inset:0 auto 0 0;width:var(--v);border-radius:3px;transition:width .25s}
+#GrupoWidget .gw-bars i{position:absolute;inset:0 auto 0 0;width:var(--v);border-radius:min(3px, var(--ui-r-max, 99px));transition:width .25s}
 #GrupoWidget .gw-bar-hp i{background:var(--ui-bad)}
 #GrupoWidget .gw-bar-hp.low i{animation:gw-pisca 1s ease-in-out infinite alternate}
 @keyframes gw-pisca{to{opacity:.45}}

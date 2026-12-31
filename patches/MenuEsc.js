@@ -23,12 +23,19 @@ import BattleMode from 'Controls/BattleMode.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
 import TouchScroll from 'UI/TouchScroll.js';
+import Configs from 'Core/Configs.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { hotkeyTyping, mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 
 // ---------------------------------------------------------------- ícones (traço simples, 24x24)
 export const P = {
+	bank: '<path d="M3 9l9-5 9 5zM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18"/>',
+	mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+	trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.5 5M17 6h3c0 3-1 5-3.5 5M12 14v4M8 20h8"/>',
+	calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
+	medal: '<circle cx="12" cy="15" r="5"/><path d="M9 11 6 3h4l2 5 2-5h4l-3 8"/>',
+	sparkle: '<path d="M12 3l1.8 6.2L20 11l-6.200 1.800L12 19l-1.800-6.200L4 11l6.200-1.800z"/>',
 	user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
 	shield: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/>',
 	bag: '<path d="M6 8h12l-1 13H7z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
@@ -125,6 +132,14 @@ const NATIVE = [
 	['Guild', 'TOGGLE', 'social', 'Clã', 'banner', 'guild cla'],
 	['Emoticons', 'TOGGLE', 'social', 'Emotes', 'smile', 'emocoes emote'],
 	['ChatRoomCreate', 'TOGGLE', 'social', 'Sala de chat', 'chat', 'chat room sala'],
+	// só existiam na janela de dados básicos (#1767); o último campo é a opção do client que liga a janela. O Companions fica fora: é do mod desligado.
+	['Navigation', 'TOGGLE', 'hunt', 'Navegação', 'compass', 'navegar caminho rota navigation'],
+	['Bank', 'TOGGLE', 'item', 'Banco (zeny)', 'bank', 'banco zeny depositar sacar bank', 'enableBank'],
+	['Rodex', 'TOGGLE', 'social', 'Correio', 'mail', 'carta mail rodex correio mensagem'],
+	['Achievement', 'TOGGLE', 'char', 'Conquistas', 'trophy', 'achievement conquista titulo', 'enableAchievements'],
+	['CheckAttendance', 'TOGGLE', 'char', 'Presença diária', 'calendar', 'attendance presenca premio diario', 'enableCheckAttendance'],
+	['Reputation', 'TOGGLE', 'char', 'Reputação', 'medal', 'reputation reputacao faccao'],
+	['AdventureGuide', 'TOGGLE', 'char', 'Guia de aventura', 'sparkle', 'adventure guide aventura'],
 ];
 
 // Módulos do HudButtonDock, pelo rótulo: categoria, ícone e palavras de busca. Módulo novo sem linha aqui cai em Itens com o
@@ -218,13 +233,14 @@ function keyLabel(component, cmd) {
 	} catch { return ''; }
 }
 
-// Monta a lista a cada abertura: módulo novo, contador do ícone e botão novo no Esc entram sem reiniciar.
-function collect() {
+// A lista de tudo o que se abre no jogo, montada a cada abertura: módulo novo, contador do ícone e botão novo no Esc entram sem reiniciar.
+// É a fonte única também dos botões da HUD (#1767): o HudButtonDock a pede por `setCatalog`. `id` não muda de uma versão para outra (fixados e vagas o guardam).
+function itens() {
 	const list = [];
-	for (const [name, cmd, c, l, i, kw] of NATIVE) {
+	for (const [name, cmd, c, l, i, kw, liga] of NATIVE) {
 		const component = comp(name);
-		if (!component) continue;
-		list.push({ id: `nat:${name}:${cmd}`, c, l, i, kw, k: keyLabel(name, cmd), run() {
+		if (!component || (liga && !Configs.get(liga))) continue;
+		list.push({ id: `nat:${name}:${cmd}`, c, l, i, kw, k: keyLabel(name, cmd), tecla: () => keyLabel(name, cmd), run() {
 			if (cmd === 'TOGGLE' && shown(component)) return component.focus?.();
 			if (typeof component.onShortCut === 'function') component.onShortCut({ cmd });
 			else component.toggle?.();
@@ -260,8 +276,18 @@ function collect() {
 		const id = known ? known[0] : (btn.classList.contains('hooked') ? `hook:${label}` : `esc:${cls}`);
 		list.push({ id, c: 'cfg', l: label, i: known ? known[2] : 'gear', kw: known ? known[3] : '', run() { btn.click(); } });
 	});
-	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat classicas classico originais antigas editor codigo script', self: 'look' });
-	list.push({ id: 'escm', c: 'cfg', l: 'Menu Esc', i: 'gear', kw: 'layout fixados gaveta painel atalho', self: 'cfg' });
+	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat classicas classico originais antigas editor codigo script', self: 'look', run: () => abreAqui('look') });
+	list.push({ id: 'escm', c: 'cfg', l: 'Menu Esc', i: 'gear', kw: 'layout fixados gaveta painel atalho', self: 'cfg', run: () => abreAqui('cfg') });
+	return list;
+}
+/** Aparência e Menu Esc abrem dentro do próprio menu: um botão da HUD precisa abrir o menu antes. */
+function abreAqui(tela) {
+	show();
+	view = tela;
+	renderBody();
+}
+function collect() {
+	const list = itens();
 	ITEMS = list;
 	BY = Object.fromEntries(list.map(x => [x.id, x]));
 	if (!Array.isArray(prefs.pins)) {
@@ -406,13 +432,15 @@ function renderLook() {
 	const o = UiTheme.get();
 	const seg = (key, opts) => `<span class="seg2">${opts.map(([v, l]) => `<button data-look="${key}" data-v="${v}" class="${String(o[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 	const opt = key => UiTheme.OPTIONS[key];
-	const th = (v, l, sub) => `<button class="th ${v}${o.theme === v ? ' on' : ''}" data-look="theme" data-v="${v}">
+	// quatro temas (#1775): cada cartão é uma família (skin) no escuro ou no claro; com "Seguir o Windows" o cartão ligado é o que está valendo
+	const th = (v, theme, skin, l, sub) => `<button class="th ${v}${o.resolved === theme && o.skin === skin ? ' on' : ''}" data-theme="${theme}" data-skin="${skin}">
 		<div class="sw8"><div class="tb"></div><div class="ct"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b>${l}</b><small>${sub}</small></button>`;
 	$('.body').innerHTML = `
 	<div class="cfg-top"><button class="back" data-back>${svg('left')}Voltar</button><div><h2>Aparência</h2><div class="sub">Vale para todas as janelas do jogo, fica salvo neste computador e muda na hora.</div></div></div>
 	<div class="card"><h3>Tema</h3>
-		<div class="theme-pick three">${th('dark', 'Escuro', 'Azul-noite com dourado.')}${th('light', 'Claro', 'As cores da Mochila.')}${th('auto', 'Seguir o Windows', 'Muda com o tema do sistema.')}</div>
-		<div class="row"><div class="lab"><b>Cor de destaque</b><small>Botão principal, aba e opção ligadas, campo em foco. Cada cor tem uma versão para o escuro e outra para o claro.</small></div></div>
+		<div class="theme-pick four">${th('dark', 'dark', 'padrao', 'Escuro', 'Azul-noite com dourado.')}${th('light', 'light', 'padrao', 'Claro', 'As cores da Mochila.')}${th('obsidiana', 'dark', 'ouro', 'Obsidiana', 'O visual da barra de atalhos.')}${th('marfim', 'light', 'ouro', 'Marfim', 'Papel claro com ouro velho.')}</div>
+		<div class="row"><div class="lab"><b>Seguir o Windows</b><small>Alterna entre o escuro e o claro do par escolhido (Escuro e Claro, ou Obsidiana e Marfim).</small></div><button class="sw${o.theme === 'auto' ? ' on' : ''}" data-themeauto aria-label="Seguir o Windows"></button></div>
+		<div class="row"><div class="lab"><b>Cor de destaque</b><small>Botão principal, aba e opção ligadas, campo em foco. Cada cor tem uma versão para o escuro e outra para o claro. Obsidiana e Marfim guardam a escolha delas.</small></div></div>
 		<div class="acc-pick">${opt('accent').map(([v, l]) => `<button class="acc${String(o.accent) === v ? ' on' : ''}" data-look="accent" data-v="${v}" title="${l}" style="--d: var(${v === 'theme' ? '--ui-ac-theme' : `--acc-${v}-d`}); --l: var(${v === 'theme' ? '--ui-ac-theme' : `--acc-${v}-l`})"><i class="${v === 'theme' ? 'th-dot' : ''}"></i><span>${l}</span></button>`).join('')}</div>
 	</div>
 	<div class="card"><h3>Janelas</h3>
@@ -424,6 +452,7 @@ function renderLook() {
 	</div>
 	<div class="card"><h3>Sobre o jogo</h3>
 		<div class="row"><div class="lab"><b>Tooltips e avisos</b><small>Sempre escuros lê melhor sobre mapas claros.</small></div>${seg('tips', opt('tips'))}</div>
+		<div class="row"><div class="lab"><b>Widgets</b><small>Cada um pode ter o seu tema: botão direito nele → Tema, ou a lista com todos.</small></div><button class="btn" data-widgetthemes>Abrir a lista</button></div>
 		<div class="row"><div class="lab"><b>Chat</b><small>Tema da janela do chat e das abas destacadas, separado do resto.</small></div>${seg('chat', opt('chat'))}</div>
 		<div class="row"><div class="lab"><b>Editores de código</b><small>Campos de script com cores (Editor de itens e outros editores), separados do resto.</small></div>${seg('code', opt('code'))}</div>
 		<div class="row"><div class="lab"><b>Barra de rolagem</b><small>Nas janelas novas e nas clássicas no tema. Do jogo é a barra em imagem antiga.</small></div>${seg('sb', opt('sb'))}</div>
@@ -688,9 +717,12 @@ function bind() {
 	const body = $('.body');
 	mx.addEventListener('mousedown', event => { if (!event.target.closest('.ctx')) hideCtx(); });
 	mx.addEventListener('click', event => {
-		const el = event.target.closest('[data-look],[data-lookreset],[data-star],[data-open],[data-set],[data-sw],[data-back],[data-resetpins],[data-sysres],.tile,.pin[data-id],.tab,[data-sys]');
+		const el = event.target.closest('[data-look],[data-theme],[data-themeauto],[data-widgetthemes],[data-lookreset],[data-star],[data-open],[data-set],[data-sw],[data-back],[data-resetpins],[data-sysres],.tile,.pin[data-id],.tab,[data-sys]');
 		if (!el) return;
 		if (el.dataset.look) { UiTheme.set({ [el.dataset.look]: el.dataset.v }); renderLook(); return; }
+		if (el.dataset.theme) { UiTheme.set({ theme: el.dataset.theme, skin: el.dataset.skin }); renderLook(); return; }
+		if ('widgetthemes' in el.dataset) { hide(); UIManager.getComponent('PosicoesWindow')?.open?.(); return; }
+		if ('themeauto' in el.dataset) { const t = UiTheme.get(); UiTheme.set({ theme: t.theme === 'auto' ? t.resolved : 'auto' }); renderLook(); return; }
 		if ('lookreset' in el.dataset) { UiTheme.reset(); renderLook(); toast('Aparência restaurada'); return; }
 		if (el.dataset.star) { event.stopPropagation(); togglePin(el.dataset.star); return; }
 		if (el.dataset.open) { openItem(el.dataset.open); return; }
@@ -802,6 +834,8 @@ function attach(escape) {
 	escape.canStartDrag = () => false;
 	escape._host.setAttribute('data-ui-touch', '');
 	bind();
+	HudButtonDock.setFiguras(P);
+	HudButtonDock.setCatalog(itens);
 	window.addEventListener('keydown', onKey, true);
 	let was = escape._host.style.display !== 'none';
 	new MutationObserver(() => {
@@ -839,18 +873,18 @@ const CSS = `
 .menu{position:absolute;display:grid;color:var(--tx);background:linear-gradient(180deg,var(--bg2),var(--bg));border:1px solid var(--line2);
 	box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(14px);animation:mIn .16s ease-out}
 @keyframes mIn{from{opacity:0}to{opacity:1}}
-.menu.central{left:50%;top:50%;width:min(1060px,94%);height:min(720px,86%);border-radius:16px;transform:translate(-50%,-50%);
+.menu.central{left:50%;top:50%;width:min(1060px,94%);height:min(720px,86%);border-radius:min(16px, var(--ui-r-max, 99px));transform:translate(-50%,-50%);
 	grid-template-columns:1fr;grid-template-rows:auto auto auto 1fr auto;grid-template-areas:"head" "pins" "tabs" "body" "foot"}
 .menu.lateral{top:0;bottom:0;width:min(660px,96%);grid-template-columns:172px 1fr;grid-template-rows:auto auto 1fr auto;
 	grid-template-areas:"head head" "pins pins" "tabs body" "foot foot"}
-.menu.lateral.dir{right:0;border-radius:16px 0 0 16px;border-right:0}
-.menu.lateral.esq{left:0;border-radius:0 16px 16px 0;border-left:0}
+.menu.lateral.dir{right:0;border-radius:min(16px, var(--ui-r-max, 99px)) 0 0 min(16px, var(--ui-r-max, 99px));border-right:0}
+.menu.lateral.esq{left:0;border-radius:0 min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px)) 0;border-left:0}
 /* faixa do topo (personagem, busca, fixados) em cartão: no claro fica branca sobre o cinza da grade (tiles também em --ui-card) */
 .head,.pins{background:var(--ui-card)}
-.menu.central .head{border-radius:16px 16px 0 0}.menu.lateral.dir .head{border-radius:16px 0 0 0}.menu.lateral.esq .head{border-radius:0 16px 0 0}
+.menu.central .head{border-radius:min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px)) 0 0}.menu.lateral.dir .head{border-radius:min(16px, var(--ui-r-max, 99px)) 0 0 0}.menu.lateral.esq .head{border-radius:0 min(16px, var(--ui-r-max, 99px)) 0 0}
 .head{grid-area:head;display:flex;align-items:center;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
 .char{display:flex;align-items:center;gap:11px;min-width:0;margin-right:4px}
-.avatar{width:44px;height:44px;border-radius:12px;flex:none;display:grid;place-items:center;font-weight:700;font-size:calc(var(--ui-fs) + 2px);background:var(--ui-ac-soft);border:1px solid var(--line2);color:var(--ui-ac)}
+.avatar{width:44px;height:44px;border-radius:min(12px, var(--ui-r-max, 99px));flex:none;display:grid;place-items:center;font-weight:700;font-size:calc(var(--ui-fs) + 2px);background:var(--ui-ac-soft);border:1px solid var(--line2);color:var(--ui-ac)}
 .char .nm{font-weight:600;font-size:calc(var(--ui-fs) + 2px);white-space:nowrap}
 .char .sub{color:var(--tx2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 .char .sub i{font-style:normal;color:var(--tx3);margin:0 5px}
@@ -858,9 +892,9 @@ const CSS = `
 .search.ui-search{flex:1;gap:8px;min-width:120px;height:38px;padding:0 10px 0 12px;border-radius:10px}
 .search svg{width:16px;height:16px}
 .search input{user-select:text}
-.search kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:3px 5px}
+.search kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:min(4px, var(--ui-r-max, 99px));padding:3px 5px}
 .mx.nosearch .search{visibility:hidden}
-.hbtn{width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2);flex:none;padding:0}
+.hbtn{width:36px;height:36px;border-radius:min(9px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2);flex:none;padding:0}
 .hbtn:hover{background:var(--tile-h);color:var(--tx)}
 .hbtn.on{color:var(--ac);border-color:color-mix(in srgb,var(--ui-ac) 40%,transparent);background:var(--ac2)}
 .hbtn.on:hover { filter: var(--ui-hov-f); }
@@ -879,14 +913,14 @@ const CSS = `
 .sec .lnk{color:var(--tx3);font-weight:500;letter-spacing:0;text-transform:none}
 .pinrow{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
 .menu.lateral .pinrow{grid-template-columns:repeat(5,1fr)}
-.pin{position:relative;height:80px;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--ui-ac) 10%,transparent),color-mix(in srgb,var(--ui-ac) 3%,transparent));
+.pin{position:relative;height:80px;border-radius:min(12px, var(--ui-r-max, 99px));border:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--ui-ac) 10%,transparent),color-mix(in srgb,var(--ui-ac) 3%,transparent));
 	display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:6px 4px;transition:transform .08s,background .12s,border-color .12s}
 .pin:hover{border-color:color-mix(in srgb,var(--ui-ac) 45%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--ui-ac) 18%,transparent),color-mix(in srgb,var(--ui-ac) 5%,transparent))}
 .pin:active{transform:scale(.97)}
 .pin svg{width:24px;height:24px;color:var(--ui-gold)}
 .pin .l{font-size:calc(var(--ui-fs) - 1.5px);text-align:center;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin .k{position:absolute;left:6px;top:5px;color:var(--tx3);font-size:calc(var(--ui-fs) - 3px);font-weight:700}
-.pin kbd{position:absolute;right:5px;top:5px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:4px;padding:2px 3px;font-size:calc(var(--ui-fs) - 4px)}
+.pin kbd{position:absolute;right:5px;top:5px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 3px;font-size:calc(var(--ui-fs) - 4px)}
 .pin.empty{background:none;border:1px dashed var(--line2);color:var(--tx3);cursor:default}
 .pin.empty .l{font-size:calc(var(--ui-fs) - 2px)}
 .pin.drop{border-color:var(--ac);border-style:solid;background:var(--ac2)}
@@ -897,11 +931,11 @@ const CSS = `
 .note{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:calc(var(--ui-fs) - 3px);color:var(--ok)}
 .pin.has-note .l{margin-bottom:8px}
 .pin.has-note svg{margin-top:-4px}
-.art{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;background:var(--ui-title-bg);border:1px solid var(--ui-line-2);color:var(--ui-tx);font-size:calc(var(--ui-fs) + 3px);overflow:hidden}
+.art{display:grid;place-items:center;width:30px;height:30px;border-radius:min(7px, var(--ui-r-max, 99px));background:var(--ui-title-bg);border:1px solid var(--ui-line-2);color:var(--ui-tx);font-size:calc(var(--ui-fs) + 3px);overflow:hidden}
 .art svg,.art img{width:22px!important;height:22px!important;color:var(--ui-tx)}
 .art .ui-hudglyph{color:var(--ui-gold);font-size:18px;line-height:1}.chip .art .ui-hudglyph{font-size:11px}
 .tabs{grid-area:tabs;display:flex;gap:4px;padding:10px 18px 0;border-bottom:1px solid var(--line)}
-.tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;color:var(--tx2);border-radius:8px 8px 0 0;white-space:nowrap}
+.tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;color:var(--tx2);border-radius:min(8px, var(--ui-r-max, 99px)) min(8px, var(--ui-r-max, 99px)) 0 0;white-space:nowrap}
 .tab svg{width:16px;height:16px;opacity:.8;flex:none}
 .tab .c{font-size:calc(var(--ui-fs) - 2px);color:var(--tx3);background:var(--ui-tile);border-radius:10px;padding:1px 6px}
 .tab:hover{color:var(--tx);background:var(--tile)}
@@ -910,7 +944,7 @@ const CSS = `
 .tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--ac)}
 .tab.on svg{color:var(--ac);opacity:1}
 .menu.lateral .tabs{flex-direction:column;padding:12px 8px;border-bottom:0;border-right:1px solid var(--line);gap:2px}
-.menu.lateral .tab{border-radius:8px;padding:9px 10px}
+.menu.lateral .tab{border-radius:min(8px, var(--ui-r-max, 99px));padding:9px 10px}
 .menu.lateral .tab .c{margin-left:auto}
 .menu.lateral .tab.on{background:var(--ac2)}
 .menu.lateral .tab.on::after{left:-8px;right:auto;top:8px;bottom:8px;width:3px;height:auto}
@@ -919,19 +953,19 @@ const CSS = `
 .group+.group{margin-top:18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
 .mx.compact .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
-.tile{position:relative;height:92px;border-radius:12px;border:1px solid var(--line);background:var(--tile);cursor:pointer;
+.tile{position:relative;height:92px;border-radius:min(12px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;
 	display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px 6px;outline:0;transition:background .12s,border-color .12s,transform .08s}
 .mx.compact .tile{height:76px;gap:6px}
 .tile:hover,.tile:focus-visible{background:var(--tile-h);border-color:var(--line2)}
 .tile:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--ui-ac) 55%,transparent)}
 .tile:active{transform:scale(.97)}
-.tile .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--ui-tile)}
+.tile .ic{width:38px;height:38px;border-radius:min(10px, var(--ui-r-max, 99px));display:grid;place-items:center;background:var(--ui-tile)}
 .mx.compact .tile .ic{width:30px;height:30px}
 .tile .ic>svg{width:22px;height:22px}
 .mx.compact .tile .ic>svg{width:19px;height:19px}
 .tile .l{font-size:calc(var(--ui-fs) - 0.5px);text-align:center;line-height:1.15;max-width:100%}
-.tile kbd{position:absolute;right:6px;top:6px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
-.tile .star{position:absolute;left:5px;top:5px;width:22px;height:22px;border-radius:6px;display:none;place-items:center;color:var(--tx3);cursor:pointer}
+.tile kbd{position:absolute;right:6px;top:6px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 4px}
+.tile .star{position:absolute;left:5px;top:5px;width:22px;height:22px;border-radius:min(6px, var(--ui-r-max, 99px));display:none;place-items:center;color:var(--tx3);cursor:pointer}
 .tile:hover .star,.tile.pinned .star{display:grid}
 .tile.pinned .star{color:var(--ac)}
 .tile .star:hover{background:var(--ui-tile-h);color:var(--ac)}
@@ -947,18 +981,18 @@ const CSS = `
 .chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border-radius:14px;border:1px solid var(--line);background:var(--tile);cursor:pointer;font-size:calc(var(--ui-fs) - 1px);color:var(--tx2)}
 .chip:hover{background:var(--tile-h);color:var(--tx)}
 .chip>svg{width:14px;height:14px}
-.chip .art{width:18px;height:18px;border-radius:4px}
+.chip .art{width:18px;height:18px;border-radius:min(4px, var(--ui-r-max, 99px))}
 .chip .art svg,.chip .art img{width:13px!important;height:13px!important}
-.res{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border-radius:9px;border:1px solid transparent;background:none;cursor:pointer;text-align:left}
+.res{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border-radius:min(9px, var(--ui-r-max, 99px));border:1px solid transparent;background:none;cursor:pointer;text-align:left}
 .res:hover,.res.sel{background:var(--tile-h);border-color:var(--line)}
 .res.sel:hover { filter: var(--ui-hov-f); }
-.res .ic{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none}
+.res .ic{width:32px;height:32px;border-radius:min(8px, var(--ui-r-max, 99px));display:grid;place-items:center;flex:none}
 .res .ic>svg{width:18px;height:18px}
 .res .t{flex:1;min-width:0}
 .res .t b{font-weight:600}
 .res .t mark{background:none;color:var(--ac)}
 .res .t small{display:block;color:var(--tx3);font-size:calc(var(--ui-fs) - 1.5px)}
-.res kbd{color:var(--tx3);border:1px solid var(--line);border-radius:4px;padding:3px 5px}
+.res kbd{color:var(--tx3);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:3px 5px}
 .res .go{color:var(--tx3);font-size:calc(var(--ui-fs) - 2px)}
 .res.act .ic{color:var(--ui-trait);background:color-mix(in srgb,var(--ui-trait) 12%,transparent)}
 .empty-s{color:var(--tx3);padding:30px;text-align:center}
@@ -967,10 +1001,10 @@ const CSS = `
 .hk .hk-record{min-width:120px}
 .cfg-top h2{margin:0;font-size:calc(var(--ui-fs) + 3px);font-weight:600}
 .cfg-top .sub{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px)}
-.back{height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--tile);cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--tx2)}
+.back{height:30px;padding:0 10px;border-radius:min(8px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--tx2)}
 .back:hover{background:var(--tile-h);color:var(--tx)}
 .back svg{width:14px;height:14px}
-.card{border:1px solid var(--line);border-radius:12px;background:var(--ui-card);margin-bottom:12px}
+.card{border:1px solid var(--line);border-radius:min(12px, var(--ui-r-max, 99px));background:var(--ui-card);margin-bottom:12px}
 .card h3{margin:0;padding:11px 14px 0;font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ui-sec-tx)}
 .row{display:flex;align-items:center;gap:16px;padding:11px 14px;border-top:1px solid var(--line)}
 .card h3+.row{border-top:0}
@@ -986,8 +1020,8 @@ const CSS = `
 .acc i{width:16px;height:16px;border-radius:50%;background:var(--d);box-shadow:0 0 0 1px color-mix(in srgb,var(--tx) 25%,transparent)}
 :host-context(html[data-ui-theme="light"]) .acc i{background:var(--l)}
 .acc i.th-dot,:host-context(html[data-ui-theme="light"]) .acc i.th-dot{background:linear-gradient(135deg,var(--acc-gold-d) 50%,var(--acc-blue-l) 50%)}
-.seg2{display:inline-flex;padding:3px;gap:3px;border-radius:9px;background:var(--ui-field);border:1px solid var(--line)}
-.seg2 button{border:0;background:none;padding:5px 11px;border-radius:6px;cursor:pointer;color:var(--tx2);font-size:calc(var(--ui-fs) - 0.5px)}
+.seg2{display:inline-flex;padding:3px;gap:3px;border-radius:min(9px, var(--ui-r-max, 99px));background:var(--ui-field);border:1px solid var(--line)}
+.seg2 button{border:0;background:none;padding:5px 11px;border-radius:min(6px, var(--ui-r-max, 99px));cursor:pointer;color:var(--tx2);font-size:calc(var(--ui-fs) - 0.5px)}
 .seg2 button:hover{color:var(--tx)}
 .seg2 button.on{background:var(--ac);color:var(--ui-on-ac);font-weight:600}
 .seg2 button.on:hover { filter: var(--ui-hov-f); }
@@ -995,9 +1029,9 @@ const CSS = `
 .sw::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
 .sw.on{background:var(--ac)}
 .sw.on::after{left:19px;background:#fff}
-.theme-pick.three{grid-template-columns:1fr 1fr 1fr}
+.theme-pick.four{grid-template-columns:repeat(4,1fr)}
 .lay-pick,.theme-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:4px 14px 14px}
-.lay,.th{border:1px solid var(--line);border-radius:10px;background:var(--ui-field);padding:10px;cursor:pointer;text-align:left}
+.lay,.th{border:1px solid var(--line);border-radius:min(10px, var(--ui-r-max, 99px));background:var(--ui-field);padding:10px;cursor:pointer;text-align:left}
 .lay:hover,.th:hover{border-color:var(--line2)}
 .lay.on,.th.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
 .th.on:hover { filter: var(--ui-hov-f); }
@@ -1006,24 +1040,25 @@ const CSS = `
 .lay small,.th small{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px)}
 .lay .mini{position:relative;height:78px;border-radius:6px;background:linear-gradient(160deg,#3f6337,#2c4528);overflow:hidden} /* tema:amostra */
 .lay .mini i{position:absolute;background:rgba(18,24,36,.92);border:1px solid rgba(255,255,255,.18);border-radius:4px} /* tema:amostra */
-.th .sw8{height:58px;border-radius:6px;overflow:hidden;display:grid;grid-template-rows:14px 1fr;border:1px solid rgba(0,0,0,.2)}
+.th .sw8{height:58px;border-radius:min(6px, var(--ui-r-max, 99px));overflow:hidden;display:grid;grid-template-rows:14px 1fr;border:1px solid rgba(0,0,0,.2)}
 .th .sw8 .ct{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:6px}
-.th .sw8 .ct i{border-radius:3px;height:14px}
+.th .sw8 .ct i{border-radius:min(3px, var(--ui-r-max, 99px));height:14px}
 .th.dark .sw8 .tb{background:#1a2030}.th.dark .sw8 .ct{background:#121722}.th.dark .sw8 .ct i{background:#262d3d}.th.dark .sw8 .ct i:first-child{background:#5b4a28} /* tema:amostra */
-.th.auto .sw8{background:linear-gradient(90deg,#121722 50%,#fff 50%)}.th.auto .sw8 .tb{background:linear-gradient(90deg,#1a2030 50%,#dde3ee 50%)}.th.auto .sw8 .ct{background:none}.th.auto .sw8 .ct i{background:#8a94a8} /* tema:amostra */
+.th.obsidiana .sw8{border-color:#94743a;border-radius:0}.th.obsidiana .sw8 .tb{background:linear-gradient(#1c1f29,#12151d);border-bottom:1px solid #94743a}.th.obsidiana .sw8 .ct{background:#0b0d13}.th.obsidiana .sw8 .ct i{background:#1d1f27;border:1px solid #54472d;border-radius:0}.th.obsidiana .sw8 .ct i:first-child{border-color:#e6bf6c} /* tema:amostra */
+.th.marfim .sw8{border-color:#a9782c;border-radius:0}.th.marfim .sw8 .tb{background:linear-gradient(#fffaf0,#eee1c5);border-bottom:1px solid #a9782c}.th.marfim .sw8 .ct{background:#f6efdf}.th.marfim .sw8 .ct i{background:#fffdf8;border:1px solid #c9ad74;border-radius:0}.th.marfim .sw8 .ct i:first-child{border-color:#8a5c14} /* tema:amostra */
 .th.light .sw8 .tb{background:linear-gradient(#f7f9fc,#dde3ee)}.th.light .sw8 .ct{background:#fff}.th.light .sw8 .ct i{background:linear-gradient(#fff,#e9eef6);border:1px solid #b7c0d0}.th.light .sw8 .ct i:first-child{border-color:#dca23a} /* tema:amostra */
-.foot{grid-area:foot;display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--ui-field);border-radius:0 0 16px 16px}
-.menu.lateral .foot{border-radius:0 0 0 16px}
-.menu.lateral.esq .foot{border-radius:0 0 16px 0}
+.foot{grid-area:foot;display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--ui-field);border-radius:0 0 min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px))}
+.menu.lateral .foot{border-radius:0 0 0 min(16px, var(--ui-r-max, 99px))}
+.menu.lateral.esq .foot{border-radius:0 0 min(16px, var(--ui-r-max, 99px)) 0}
 .foot .help{flex:1;color:var(--tx3);font-size:calc(var(--ui-fs) - 1.5px);display:flex;gap:14px;flex-wrap:wrap;min-width:0}
-.foot .help kbd{color:var(--tx2);border:1px solid var(--line2);border-radius:4px;padding:2px 5px;margin-right:4px}
+.foot .help kbd{color:var(--tx2);border:1px solid var(--line2);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 5px;margin-right:4px}
 .menu.lateral .foot .help{visibility:hidden}
-.ctx{position:absolute;z-index:150;min-width:190px;padding:5px;border-radius:10px;background:var(--ui-menu-bg);border:1px solid var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.5);display:none}
-.ctx button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 10px;border:0;background:none;border-radius:7px;cursor:pointer;text-align:left;font-size:var(--ui-fs)}
+.ctx{position:absolute;z-index:150;min-width:190px;padding:5px;border-radius:min(10px, var(--ui-r-max, 99px));background:var(--ui-menu-bg);border:1px solid var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.5);display:none}
+.ctx button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 10px;border:0;background:none;border-radius:min(7px, var(--ui-r-max, 99px));cursor:pointer;text-align:left;font-size:var(--ui-fs)}
 .ctx button:hover{background:var(--tile-h)}
 .ctx button svg{width:15px;height:15px;color:var(--tx2)}
 .toast{position:absolute;left:50%;bottom:84px;transform:translate(-50%,20px);z-index:160;background:var(--ui-menu-bg);border:1px solid var(--line2);color:var(--tx);
-	padding:9px 16px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transition:.18s;pointer-events:none}
+	padding:9px 16px;border-radius:min(10px, var(--ui-r-max, 99px));box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transition:.18s;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
 `;

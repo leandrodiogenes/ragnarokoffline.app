@@ -207,7 +207,7 @@ export function hotPins(host, reg) {
 export const PIN_CSS = `
 .atlas-marks{position:absolute;inset:0;pointer-events:none;z-index:3}
 .atlas-marks svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
-.atlas-reg{position:absolute;border-radius:3px;pointer-events:none;box-shadow:inset 0 0 0 1.5px var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);transition:box-shadow .15s,background .15s}
+.atlas-reg{position:absolute;border-radius:min(3px, var(--ui-r-max, 99px));pointer-events:none;box-shadow:inset 0 0 0 1.5px var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);transition:box-shadow .15s,background .15s}
 .atlas-reg.hot{box-shadow:inset 0 0 0 2px #fff,0 0 0 3px var(--c),0 0 18px 4px var(--c);background:color-mix(in srgb,var(--c) 35%,transparent);z-index:2}
 .atlas-reg.dim,.atlas-pin.dim{opacity:.25}.atlas-pin.dim{pointer-events:none}
 .atlas-pin{position:absolute;z-index:3;pointer-events:auto;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);
@@ -217,7 +217,7 @@ export const PIN_CSS = `
 .atlas-pin.title{background:#dcdcdc}
 .atlas-pin i{position:absolute;right:-9px;top:-9px;transform:rotate(45deg);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#141821;color:#fff;
 	border:1px solid #fff;font:bold 10px/14px Arial;font-style:normal;text-align:center;box-sizing:border-box}
-.atlas-tag{position:absolute;z-index:4;pointer-events:auto;transform:translate(-50%,-50%);white-space:nowrap;padding:2px 7px;border-radius:4px;font:bold 11px/14px Arial,sans-serif;color:#1d1608;
+.atlas-tag{position:absolute;z-index:4;pointer-events:auto;transform:translate(-50%,-50%);white-space:nowrap;padding:2px 7px;border-radius:min(4px, var(--ui-r-max, 99px));font:bold 11px/14px Arial,sans-serif;color:#1d1608;
 	background:var(--c);border:1px solid #000a;box-shadow:0 1px 4px #000c;cursor:pointer;box-sizing:border-box}
 .atlas-tag.title{background:#dcdcdc}
 .atlas-tag:hover,.atlas-tag.hot{outline:2px solid #fff;z-index:6}

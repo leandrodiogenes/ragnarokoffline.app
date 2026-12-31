@@ -9,7 +9,7 @@
 #ConfigSalvasWindow button.main { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
 #ConfigSalvasWindow button.main:hover { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #ConfigSalvasWindow input[type=text]{ height: calc(var(--ui-h) - 6px); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); background: var(--ui-panel); color: var(--ui-tx); font: inherit; user-select: text; }
-.cs-fresh { display: flex; align-items: center; gap: 10px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--ui-ac-line); border-radius: 4px; background: var(--ui-card-bg, var(--ui-tile)); line-height: 1.45; }
+.cs-fresh { display: flex; align-items: center; gap: 10px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--ui-ac-line); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-card-bg, var(--ui-tile)); line-height: 1.45; }
 .cs-fresh span { flex: 1; }
 .cs-on { flex: 1; }
 .cs-off { display: flex; flex: 1; align-items: center; gap: 10px; margin: 24px 16px; line-height: 1.5; }
@@ -38,11 +38,11 @@
 .cs-message.error { color: var(--ui-bad); }
 .cs-message.good { color: var(--ui-ok); }
 /* Diálogo por cima da janela: z-index 110 (a barra de rolagem do client usa 100). */
-.cs-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--ui-tx-2); }
-.cs-dialog { width: 400px; max-height: 92%; overflow-y: auto; padding: 12px; border: 1px solid var(--ui-line-2); border-radius: 6px; background: var(--ui-panel); box-shadow: 0 3px 12px #0006; }
+.cs-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-tx-2); }
+.cs-dialog { width: 400px; max-height: 92%; overflow-y: auto; padding: 12px; border: 1px solid var(--ui-line-2); border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-panel); box-shadow: 0 3px 12px #0006; }
 .cs-dialog h4 { margin: 0 0 8px; font-size: var(--ui-fs); }
 .cs-dialog p { margin: 0 0 8px; line-height: 1.45; }
-.cs-dialog p.warn { padding: 6px 8px; border: 1px solid var(--ui-ac-line); border-radius: 4px; background: var(--ui-bg); }
+.cs-dialog p.warn { padding: 6px 8px; border: 1px solid var(--ui-ac-line); border-radius: min(4px, var(--ui-r-max, 99px)); background: var(--ui-bg); }
 .cs-dialog input[type=text] { width: 100%; }
 .cs-check { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; }
 .cs-check small { color: var(--ui-tx-2); }

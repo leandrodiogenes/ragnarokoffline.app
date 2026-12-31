@@ -13,7 +13,7 @@
 .c3 { --c: conic-gradient(var(--ui-gold) 33%, var(--ui-trait) 0 66%, var(--ui-info) 0); }
 .te-sec { flex: none; margin: 2px 0 0; font-size: var(--ui-fs); font-weight: 600; color: var(--ui-sec-tx, var(--ui-tx-2)); }
 .te-tecs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.tc { border: 1px solid var(--ui-line); border-top: 3px solid var(--c); border-radius: 8px; background: var(--ui-tile); padding: 10px; cursor: pointer; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.tc { border: 1px solid var(--ui-line); border-top: 3px solid var(--c); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); padding: 10px; cursor: pointer; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .tc:hover { background: var(--ui-tile-h); }
 .tc.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
 .te-h { display: flex; gap: 10px; align-items: center; }
@@ -21,7 +21,7 @@
 .tc .f { display: flex; justify-content: space-between; }
 .te-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .te-par { display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0, 1fr); }
-.fio { border: 1px solid var(--ui-line); border-left: 3px solid var(--c); border-radius: 8px; background: var(--ui-panel); padding: 10px; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }
+.fio { border: 1px solid var(--ui-line); border-left: 3px solid var(--c); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-panel); padding: 10px; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }
 .te-kv { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 3px 8px; }
 .te-kv > span:nth-child(odd) { color: var(--ui-tx-3); }
 .te-box { height: 92px; padding: 10px; display: grid; gap: 8px; flex: none; align-content: start; overflow: hidden; }
@@ -48,6 +48,6 @@
 .te-ol .ui-select select { width: 100%; }
 .te-ol .ui-num, .te-ol .ui-btn { flex: none; }
 .te-copias { overflow-x: auto; overflow-y: hidden; }
-.te-copias .ar { flex: none; display: inline-flex; border-radius: 8px; cursor: pointer; }
+.te-copias .ar { flex: none; display: inline-flex; border-radius: min(8px, var(--ui-r-max, 99px)); cursor: pointer; }
 .te-copias .ar.on { box-shadow: 0 0 0 2px var(--ui-ac); }
 .te-panos .te-bola { display: inline-block; }

@@ -4032,19 +4032,19 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker *{box-sizing:border-box}
 #CacadasTracker .ct-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:var(--ui-title-bg);border-bottom:1px solid var(--ui-line-2)}
 #CacadasTracker .ct-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-gold);text-shadow:var(--ui-tx-shadow)}
-#CacadasTracker .ct-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
+#CacadasTracker .ct-head button{width:18px;height:18px;padding:0;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
 #CacadasTracker .ct-head button:hover{background:var(--ui-sel)}
 #CacadasTracker .ct-head button.on{background:var(--ui-sel);border-color:var(--ui-ac)}
 #CacadasTracker .ct-cfgbox{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-bottom:1px solid var(--ui-line-2);background:var(--ui-bg)}
 #CacadasTracker .ct-cfgbox[hidden]{display:none}
 #CacadasTracker .ct-cfg-h{display:flex;align-items:center;justify-content:space-between;color:var(--ui-gold)}
-#CacadasTracker .ct-cfg-x{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);cursor:pointer}
+#CacadasTracker .ct-cfg-x{width:18px;height:18px;padding:0;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);cursor:pointer}
 #CacadasTracker .ct-cfgbox .ui-seg{display:flex}
 #CacadasTracker .ct-cfgbox .ui-seg button{flex:1;padding:0 4px}
 #CacadasTracker .ct-cfgbox small{color:var(--ui-tx-3);line-height:1.3}
 #CacadasTracker .ct-body{padding:6px;display:flex;flex-direction:column;gap:5px;max-height:420px;overflow-y:auto}
 #CacadasTracker.collapsed .ct-obj{display:none}
-#CacadasTracker .ct-hunt{padding:6px 7px;border-radius:5px;background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
+#CacadasTracker .ct-hunt{padding:6px 7px;border-radius:min(5px, var(--ui-r-max, 99px));background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
 #CacadasTracker .ct-hunt:hover{ filter: var(--ui-hov-f);background:var(--ui-field)}
 #CacadasTracker .ct-hunt.ready{border-left-color:var(--ui-line-2);border-color:var(--ui-line-2)}
 #CacadasTracker .ct-name{font-weight:bold;color:var(--ui-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -4058,8 +4058,8 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-bar i{display:block;height:100%;background:var(--ui-ac)}
 #CacadasTracker .ct-obj.full .ct-bar i{background:var(--ui-ok)}
 #CacadasTracker .ct-empty{padding:6px 4px;color:var(--ui-tx-3);text-align:center}
-#CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
-#CacadasTracker .ct-coletar{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ok);background:color-mix(in srgb,var(--ui-ok) 14%,var(--ui-tile));color:var(--ui-tx);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:min(5px, var(--ui-r-max, 99px));cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-coletar{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:min(5px, var(--ui-r-max, 99px));cursor:pointer;border:1px solid var(--ui-ok);background:color-mix(in srgb,var(--ui-ok) 14%,var(--ui-tile));color:var(--ui-tx);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
 #CacadasTracker .ct-coletar b{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
 #CacadasTracker .ct-coletar:hover:enabled{filter:var(--ui-hov-f)}
 #CacadasTracker .ct-coletar:disabled{border-color:var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-3);cursor:default}
@@ -4077,17 +4077,17 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-who i{width:8px;height:8px;border-radius:50%;background:var(--c)}
 #CacadasTracker .ct-feitas{margin-top:6px;color:var(--ui-ok)}
 #CacadasTracker .ct-dono{font-weight:normal;color:var(--ui-tx-2)}
-#CacadasTracker .ct-who .eu{padding:0 5px;border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font-size:9px}
+#CacadasTracker .ct-who .eu{padding:0 5px;border-radius:min(7px, var(--ui-r-max, 99px));background:var(--ui-ac);color:var(--ui-on-ac);font-size:9px}
 #CacadasTracker .ct-who .cont{color:var(--ui-tx-3);font-weight:400}
 #CacadasTracker .ct-who .pr{margin-left:auto;color:var(--ui-ok);font-weight:700}
 #CacadasTracker .ct-hunt.de{border-left-color:var(--c)}
 #CacadasTracker .ct-filtro{display:flex;gap:4px}
-#CacadasTracker .ct-filtro button{flex:1;padding:2px 4px;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasTracker .ct-filtro button{flex:1;padding:2px 4px;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #CacadasTracker{position:relative}
 #CacadasTracker.ui-fixh .ct-cfgbox:not([hidden]){flex:0 1 auto;min-height:0;overflow-y:auto}
 #CacadasTracker .ct-head button{position:relative;z-index:9}
 #CacadasTracker .ct-fila-fixo{position:sticky;top:-6px;z-index:2;padding:5px 0 0;margin-top:-5px;background:var(--ui-bg)}
-#CacadasTracker .ct-fila-go{display:block;width:100%;padding:5px 8px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-fila-go{display:block;width:100%;padding:5px 8px;border-radius:min(5px, var(--ui-r-max, 99px));cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
 #CacadasTracker .ct-fila-go:hover:enabled{filter:var(--ui-hov-f)}
 #CacadasTracker .ct-filtro .n{margin-left:4px;font-variant-numeric:tabular-nums;opacity:.85}
 #CacadasTracker .ct-fila-go.on{background:var(--ui-bad);border-color:var(--ui-bad)}
@@ -4459,27 +4459,27 @@ const mvpTrackerCss = `:host{width:250px}
 #CacadasMvpTracker.ui-fixh .mt-msg{position:absolute;left:0;right:0;bottom:0;background:var(--ui-bg)}
 #CacadasMvpTracker .mt-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:var(--ui-field);border-bottom:1px solid var(--ui-line-2)}
 #CacadasMvpTracker .mt-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-tx);text-shadow:var(--ui-tx-shadow)}
-#CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
+#CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
 #CacadasMvpTracker .mt-head button:hover{background:var(--ui-sel)}
 #CacadasMvpTracker .mt-body{padding:6px;display:flex;flex-direction:column;gap:4px;max-height:420px;overflow-y:auto}
-#CacadasMvpTracker .mt-mvp{padding:5px 7px;border-radius:5px;background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
+#CacadasMvpTracker .mt-mvp{padding:5px 7px;border-radius:min(5px, var(--ui-r-max, 99px));background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
 #CacadasMvpTracker .mt-mvp:hover{ filter: var(--ui-hov-f);background:var(--ui-field)}
 #CacadasMvpTracker .mt-mvp.alive{border-left-color:var(--ui-line-2)}
 #CacadasMvpTracker .mt-mvp.off{border-left-color:var(--ui-line);opacity:.7}
 #CacadasMvpTracker .mt-top{display:flex;align-items:center;gap:7px}
-#CacadasMvpTracker .mt-sprite{flex:none;width:40px;height:40px;border-radius:5px;background:radial-gradient(circle at 50% 70%,var(--ui-field) 0%,var(--ui-panel) 75%);border:1px solid var(--ui-line-2)}
+#CacadasMvpTracker .mt-sprite{flex:none;width:40px;height:40px;border-radius:min(5px, var(--ui-r-max, 99px));background:radial-gradient(circle at 50% 70%,var(--ui-field) 0%,var(--ui-panel) 75%);border:1px solid var(--ui-line-2)}
 #CacadasMvpTracker.collapsed .mt-sprite{width:26px;height:26px}
 #CacadasMvpTracker .mt-info{flex:1;min-width:0}
 #CacadasMvpTracker .mt-name{display:flex;align-items:center;gap:6px;font-weight:bold;color:var(--ui-tx)}
 #CacadasMvpTracker .mt-name span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#CacadasMvpTracker .mt-rs{flex:none;font-size:calc(var(--ui-fs) - 3px);font-weight:bold;padding:0 6px;border-radius:8px;border:1px solid}
+#CacadasMvpTracker .mt-rs{flex:none;font-size:calc(var(--ui-fs) - 3px);font-weight:bold;padding:0 6px;border-radius:min(8px, var(--ui-r-max, 99px));border:1px solid}
 #CacadasMvpTracker .mt-rs.alive{color:var(--ui-ok);border-color:var(--ui-line-2);background:var(--ui-tile)}
 #CacadasMvpTracker .mt-rs.dead{color:var(--ui-warn);border-color:var(--ui-line-2);background:var(--ui-tile)}
 #CacadasMvpTracker .mt-rs.soon{color:var(--ui-tx);border-color:var(--ui-line-2);background:var(--ui-tile)}
 #CacadasMvpTracker .mt-rs.off{color:var(--ui-tx-3);border-color:var(--ui-line);background:var(--ui-tile)}
-#CacadasMvpTracker .mt-map{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;color:var(--ui-tx-2);min-height:17px;border-radius:3px;padding:0 2px}
+#CacadasMvpTracker .mt-map{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;color:var(--ui-tx-2);min-height:17px;border-radius:min(3px, var(--ui-r-max, 99px));padding:0 2px}
 #CacadasMvpTracker .mt-map:hover{background:var(--ui-tile-h)}
-#CacadasMvpTracker .mt-go{display:none;flex:none;height:16px;padding:0 7px;border-radius:4px;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px)/14px var(--ui-font);cursor:pointer}
+#CacadasMvpTracker .mt-go{display:none;flex:none;height:16px;padding:0 7px;border-radius:min(4px, var(--ui-r-max, 99px));border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px)/14px var(--ui-font);cursor:pointer}
 #CacadasMvpTracker .mt-go:hover{background:var(--ui-ac);filter:var(--ui-hov-f)}
 #CacadasMvpTracker .mt-map:hover .mt-go{display:block}
 #CacadasMvpTracker .mt-map:hover b{display:none}

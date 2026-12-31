@@ -10,6 +10,10 @@
  * - Tooltip/aviso com a opção "Sempre escuros": UiTheme.surface(host) põe o tema certo no host.
  * - Chat com tema próprio (opção "Chat"): UiTheme.chatSurface(host) em cada host do chat.
  * - Editores de código com tema próprio (opção "Editores de código", #1035): UiTheme.codeSurface(el) em cada CodeArea.
+ * - Tema por widget (#1775): UiTheme.widget(nome, host, base) no widget que nasce com tema próprio; os outros entram sozinhos ao ganhar uma escolha
+ *   (setWidget). O jogador escolhe no botão direito do widget → Tema (UI/WidgetSize.js) ou em Esc → Janelas na tela.
+ * - Família (#1775): `theme` diz escuro/claro/Windows; `skin` diz a família ('padrao' = Escuro e Claro, 'ouro' = Obsidiana e Marfim). A cor de destaque e a
+ *   letra do título são guardadas por família: o padrão da família ouro é o dourado dela e o título serifado.
  * - Janelas clássicas do jogo (opção "Janelas clássicas", épico 38): o GUIComponent chama UiTheme.classic(componente);
  *   a pele mora no ClassicSkin.js/.css e só vale com data-classic no host.
  *
@@ -22,16 +26,19 @@ import { winToast, winResult, clearWinToasts } from './UiToast.js';   // aviso d
 import { winConfirm } from './WinConfirm.js';   // confirmação na janela (#1282)
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
-export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', code: 'app', accent: 'theme', classic: 'theme' };
+/** Os quatro temas: [escuro ou claro, família, nome]. */
+export const THEMES = { dark: ['dark', 'padrao', 'Escuro'], light: ['light', 'padrao', 'Claro'], obsidiana: ['dark', 'ouro', 'Obsidiana'], marfim: ['light', 'ouro', 'Marfim'] };
+export const DEFAULTS = { theme: 'dark', skin: 'padrao', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', code: 'app', accent: 'theme', classic: 'theme' };
 export const OPTIONS = {
 	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
+	skin: [['padrao', 'Escuro e Claro'], ['ouro', 'Obsidiana e Marfim']],
 	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
 	fs: [[12, '12'], [13, '13'], [14, '14']],
 	title: [['sans', 'Mesma fonte'], ['serif', 'Serifado']],
 	dens: [['compact', 'Compacta'], ['normal', 'Normal']],
 	tips: [['theme', 'Seguem o tema'], ['dark', 'Sempre escuros']],
 	sb: [['theme', 'Do tema'], ['game', 'Do jogo']],
-	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
+	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro'], ['obsidiana', 'Obsidiana'], ['marfim', 'Marfim']],
 	code: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
 	accent: [['theme', 'Do tema'], ['gold', 'Dourado'], ['blue', 'Azul'], ['green', 'Verde'], ['teal', 'Turquesa'],
 		['purple', 'Roxo'], ['pink', 'Rosa'], ['red', 'Vermelho'], ['orange', 'Laranja']],
@@ -52,11 +59,22 @@ for (const [k, v] of Object.entries(DEFAULTS)) {
 	if (!OPTIONS[k].some(([o]) => String(o) === String(prefs[k]))) prefs[k] = v;
 }
 
+// Escolhas que cada família guarda para si: { accent, title } da família ouro em prefs.ouro (as da padrão continuam em prefs.accent e prefs.title).
+const OURO = { accent: 'theme', title: 'serif' };
+prefs.ouro = { ...OURO, ...(prefs.ouro || {}) };
+for (const [k, v] of Object.entries(OURO)) if (!OPTIONS[k].some(([o]) => o === prefs.ouro[k])) prefs.ouro[k] = v;
+
+// Tema escolhido para cada widget: { ShortCut: 'marfim', ... }; 'app' = igual às janelas; sem entrada = o de nascença do widget.
+prefs.widgets = Object.fromEntries(Object.entries(prefs.widgets || {}).filter(([, v]) => v === 'app' || v in THEMES));
+
 const listeners = new Set();
 const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
 let preview = null; // opções aplicadas sem salvar (teste), por cima das salvas
 
-function current() { return preview ? { ...prefs, ...preview } : prefs; }
+function current() {
+	const o = preview ? { ...prefs, ...preview } : prefs;
+	return o.skin === 'ouro' ? { ...o, ...prefs.ouro, ...(preview || {}) } : o;
+}
 function resolved(o = current()) { return o.theme === 'auto' ? (media?.matches ? 'light' : 'dark') : o.theme; }
 
 function ensureTokens() {
@@ -72,6 +90,7 @@ function apply() {
 	ensureTokens();
 	const o = current(), html = document.documentElement, d = html.dataset;
 	d.uiTheme = resolved(o);
+	d.uiSkin = o.skin;
 	d.uiIdent = o.ident;
 	d.uiTitle = o.title;
 	d.uiDens = o.dens;
@@ -82,6 +101,7 @@ function apply() {
 	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
 	for (const host of chatHosts) paintChat(host);
 	for (const el of codeHosts) paintCode(el);
+	for (const host of widgetHosts.keys()) paintWidget(host);
 	for (const host of classicHosts) paintClassic(host);
 	for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
 }
@@ -93,20 +113,41 @@ function paintSurface(host) {
 
 // Hosts do chat (janela principal e abas destacadas): tema próprio, opção "Chat" do Aparência (#477).
 const chatHosts = new Set();
-function chatTheme(o = current()) { return o.chat === 'dark' || o.chat === 'light' ? o.chat : resolved(o); }
+function chatTheme(o = current()) { return THEMES[o.chat]?.[0] || resolved(o); }
 // Host fora da tela (aba destacada fechada) continua na lista: ao voltar já está no tema certo. São poucos.
-function paintChat(host) { host.setAttribute('data-ui-theme', chatTheme()); }
+function paintChat(host) { paintHost(host, current().chat); }
 
 // Editores de código (CodeArea do kit, #1035): tema próprio, opção "Editores de código" do Aparência, como a do chat.
 const codeHosts = new Set();
 function codeTheme(o = current()) { return o.code === 'dark' || o.code === 'light' ? o.code : resolved(o); }
-function paintCode(el) { el.setAttribute('data-ui-theme', codeTheme()); }
+// O campo mora num shadow root, com uma cópia dos tokens: ali a família do <html> não chega pelo seletor e precisa estar no próprio elemento.
+function paintCode(el) { el.setAttribute('data-ui-theme', codeTheme()); el.setAttribute('data-ui-skin', current().skin); }
+
+/**
+ * Põe um tema num host: uma chave de THEMES (escuro/claro, família, destaque e título dela), 'escuro' ou 'claro' (da família das janelas) ou 'app'
+ * (igual às janelas). `escuro` = true não deixa ficar claro (texto solto sobre o jogo).
+ */
+function paintHost(host, v, escuro = false) {
+	const o = current(), t = THEMES[v], own = t && (t[1] === 'ouro' ? prefs.ouro : prefs);
+	const at = { theme: escuro ? 'dark' : t ? t[0] : v === 'escuro' ? 'dark' : v === 'claro' ? 'light' : resolved(o), skin: t?.[1], accent: own?.accent, title: own?.title };
+	for (const [k, x] of Object.entries(at)) {
+		if (x) { if (host.getAttribute(`data-ui-${k}`) !== x) host.setAttribute(`data-ui-${k}`, x); } else host.removeAttribute(`data-ui-${k}`);
+	}
+}
+// Widgets com tema próprio (#1775): host -> { name, base, escuro }. Nome sem a versão (BasicInfoV5 é BasicInfo), como no WidgetSize.
+const widgetHosts = new Map();
+const widgetName = n => String(n || '').replace(/V\d+$/, '');
+function paintWidget(host) {
+	const w = widgetHosts.get(host);
+	paintHost(host, prefs.widgets[w.name] || w.base, w.escuro);
+	if (classicHosts.has(host)) paintClassic(host);
+}
 
 // Janelas clássicas do jogo com a pele do tema (épico 38): data-classic="dark|light" liga a pele; sem ele, original.
 const classicHosts = new Set();
 function paintClassic(host) {
 	const o = current();
-	if (o.classic === 'theme') host.setAttribute('data-classic', resolved(o)); else host.removeAttribute('data-classic');
+	if (o.classic === 'theme') host.setAttribute('data-classic', widgetHosts.has(host) ? host.getAttribute('data-ui-theme') : resolved(o)); else host.removeAttribute('data-classic');
 	if (o.sb === 'theme') host.setAttribute('data-cs-sb', ''); else host.removeAttribute('data-cs-sb');
 }
 
@@ -238,19 +279,21 @@ const UiTheme = {
 	get: state,
 	/** 'dark' | 'light' em uso agora. */
 	theme: () => resolved(),
+	/** 'padrao' | 'ouro' em uso agora. Só para quem desenha fora da CSS; janela lê tokens. */
+	skin: () => current().skin,
 	isLight: () => resolved() === 'light',
 	/** Muda e salva uma ou mais opções: UiTheme.set({ theme: 'light' }). */
 	set(changes) {
 		for (const [k, v] of Object.entries(changes || {})) {
 			if (!(k in DEFAULTS)) continue;
 			const opt = OPTIONS[k].find(([o]) => String(o) === String(v));
-			if (opt) prefs[k] = opt[0];
+			if (opt) (prefs.skin === 'ouro' && k in OURO ? prefs.ouro : prefs)[k] = opt[0];
 		}
 		prefs.save();
 		apply();
 	},
-	/** Volta tudo ao padrão (o tema fica). */
-	reset() { const t = prefs.theme; Object.assign(prefs, DEFAULTS, { theme: t }); prefs.save(); apply(); },
+	/** Volta tudo ao padrão (o tema e a família ficam). */
+	reset() { const { theme, skin } = prefs; Object.assign(prefs, DEFAULTS, { theme, skin, ouro: { ...OURO } }); prefs.save(); apply(); },
 	/** Aplica sem salvar (teste/print); preview(null) volta às salvas. */
 	preview(changes) { preview = changes ? { ...changes } : null; apply(); },
 	/** Avisado a cada mudança (tema, letra, densidade...). Devolve a função que desliga. */
@@ -312,6 +355,31 @@ const UiTheme = {
 		paintCode(el);
 		return () => codeHosts.delete(el);
 	},
+	THEMES,
+	/**
+	 * Widget com tema de nascença: `base` = 'app' (igual às janelas), 'escuro' ou 'claro' (da família das janelas) ou uma chave de THEMES. A escolha do
+	 * jogador vence. `escuro` = true: nunca claro. Pode ser chamado a cada desenho: sem mudança não faz nada.
+	 */
+	widget(name, host, base = 'app', escuro = false) {
+		const w = widgetHosts.get(host);
+		if (!host || (w && w.base === base && w.escuro === escuro)) return host;
+		widgetHosts.set(host, { name: widgetName(name), base, escuro });
+		paintWidget(host);
+		return host;
+	},
+	/** O tema que vale agora no widget: uma chave de THEMES ou 'app'. */
+	widgetTheme(name) {
+		const v = prefs.widgets[name] || [...widgetHosts.values()].find(w => w.name === name)?.base || 'app', ouro = current().skin === 'ouro';
+		return v === 'escuro' ? (ouro ? 'obsidiana' : 'dark') : v === 'claro' ? (ouro ? 'marfim' : 'light') : v;
+	},
+	/** Muda e guarda o tema de um widget; null volta ao de nascença. `hosts`: os da janela dele que ainda não têm tema próprio. */
+	setWidget(name, v, hosts = []) {
+		if (v === 'app' || v in THEMES) prefs.widgets[name] = v; else delete prefs.widgets[name];
+		prefs.save();
+		for (const h of hosts) if (h && !widgetHosts.has(h)) widgetHosts.set(h, { name, base: 'app', escuro: false });
+		for (const [h, w] of widgetHosts) if (w.name === name) paintWidget(h);
+		for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
+	},
 	/** 'dark' | 'light' do chat agora (opção "Chat": segue o app ou fixo). */
 	chatTheme: () => chatTheme(),
 	/**
@@ -321,7 +389,7 @@ const UiTheme = {
 	chatSurface(host) {
 		if (!host) return host;
 		chatHosts.add(host);
-		host.setAttribute('data-ui-theme', chatTheme());
+		paintChat(host);
 		return host;
 	},
 	/**
@@ -330,6 +398,7 @@ const UiTheme = {
 	 */
 	classic(comp) {
 		// Toda janela passa aqui depois de montar: input marcado com data-ui-search vira o campo de busca do kit (#555).
+		if (comp?._host && prefs.widgets[widgetName(comp.name)]) UiTheme.widget(comp.name, comp._host);   // widget com tema escolhido (#1775)
 		try { UiTheme.searchAll(comp?._container); } catch (e) { console.error('[UiTheme] busca', comp?.name, e); }
 		try {
 			return classicAttach({ name: comp?.name, host: comp?._host, shadow: comp?._shadow, container: comp?._container },

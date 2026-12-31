@@ -6,6 +6,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
+import WidgetSize from 'UI/WidgetSize.js';
 import { SCALE } from 'UI/WindowPlaceMath.js';
 import { config, configura, configuraPadrao } from './GrupoWidget.js';
 import { DESENHOS, OPCOES, ONDE, PESO, DESTAQUE, LUGAR_BOTOES, QUAIS, opcoesDe } from './GrupoDesenhos.js';
@@ -19,7 +20,6 @@ const M = {
 	d: '<path class="b" d="M6 9h80v25H6z"/><path class="r" d="M20 4a7 7 0 0 1 4 13c5 2 7 8 7 17H9c0-9 2-15 7-17a7 7 0 0 1 4-13z"/><path class="v" d="M38 18h42"/><path class="s" d="M38 25h30"/>',
 	e: '<path class="b" d="M4 9h46v25H4zM54 17h9v17h-9zM66 17h9v17h-9zM78 17h9v17h-9z"/><path class="r" d="M15 4a6 6 0 0 1 3 11c4 2 6 8 6 19H6c0-11 2-17 6-19a6 6 0 0 1 3-11zM58.500 20a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM70.500 20a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM82.500 20a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/><path class="v" d="M28 19h18M56 30h5M68 30h5M80 30h5"/><path class="s" d="M28 25h13"/>',
 };
-const CORES = [['escura', 'Escura'], ['clara', 'Clara'], ['tema', 'Do tema']];
 
 const CSS = `
 :host{width:900px;--ui-mod:#6f9bd1}
@@ -58,7 +58,7 @@ win.render = () => `<div id="GrupoBarraConfig" class="ui-win">
 			<div class="ui-row"><div class="lab">Posição</div>${seg('horiz', [['1', 'Deitada'], ['', 'Em pé']])}</div>
 			<div class="ui-row"><div class="lab">Tamanho</div>${numero('zoom', '%', `De ${SCALE.min}% a ${SCALE.max}%`)}</div>
 			<div class="ui-row"><div class="lab">Por linha<small>0 = automático</small></div>${numero('cols', '', 'Quantos personagens em cada linha')}</div>
-			<div class="ui-row"><div class="lab">Cor</div>${seg('cor', CORES)}</div></div>
+			<div class="ui-row"><div class="lab">Tema</div><span class="ui-select"><select data-tema>${WidgetSize.TEMAS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></span></div></div>
 		</div><div>
 		<div class="ui-card"><h3 class="ui-sec">O que aparece</h3>
 			<div class="gc-g">${Object.entries(OPCOES).map(([k, [t, d]]) => `<label class="ui-switch" title="${d || t}"><input type="checkbox" data-o="${k}"><i></i>${t}</label>`).join('')}</div>
@@ -79,9 +79,10 @@ function desenha() {
 	const c = config(), op = opcoesDe(c.d, c.op?.[c.d]), velho = c.d === 'classico';
 	for (const b of $$('[data-k]')) {
 		const { k, v } = b.dataset;
-		b.classList.toggle('on', k === 'd' ? c.d === v : k === 'horiz' ? !!c.horiz === !!v : k === 'cor' ? !velho && (c.d === 'c' ? v === 'escura' : c.cor === v) : op[k] === v);
-		b.disabled = k === 'cor' ? velho || c.d === 'c' : k === 'onde' ? op.onde === undefined || !(c.d === 'e' ? op.mini : op.comida) : k === 'bts' ? velho || !op.botoes : k === 'destaque' || k === 'peso' ? velho : false;
+		b.classList.toggle('on', k === 'd' ? c.d === v : k === 'horiz' ? !!c.horiz === !!v : op[k] === v);
+		b.disabled = k === 'onde' ? op.onde === undefined || !(c.d === 'e' ? op.mini : op.comida) : k === 'bts' ? velho || !op.botoes : k === 'destaque' || k === 'peso' ? velho : false;
 	}
+	for (const t of $$('[data-tema]')) { t.value = WidgetSize.theme('GrupoWidget'); t.title = c.d === 'c' ? 'Sem painel, o texto fica direto no jogo: dos temas claros só muda a família' : ''; }
 	for (const b of $$('[data-q]')) { b.classList.toggle('on', !velho && op.quais.split(',').includes(b.dataset.q)); b.disabled = velho || !op.botoes; }
 	for (const i of $$('[data-i]')) { if (win.getRoot().activeElement !== i) i.value = String(valor(c, i.dataset.i)); i.disabled = velho; }
 	for (const b of $$('[data-n]')) b.disabled = velho;
@@ -105,8 +106,8 @@ win.init = function () {
 		if (!b || b.disabled) return;
 		const { a, k, v, n, d, q } = b.dataset;
 		if (a === 'x') return this.close();
-		if (a === 'padrao') configuraPadrao();
-		if (k === 'd' || k === 'cor') configura({ [k]: v });
+		if (a === 'padrao') { configuraPadrao(); WidgetSize.setTheme('GrupoWidget', null); }
+		if (k === 'd') configura({ d: v });
 		if (k === 'horiz') configura({ horiz: !!v });
 		if (['onde', 'destaque', 'peso', 'bts'].includes(k)) configura({}, [k, v]);
 		if (q) {   // na ordem de sempre
@@ -118,7 +119,8 @@ win.init = function () {
 		desenha();
 	});
 	r.addEventListener('change', e => {
-		const { o, i } = e.target.dataset;
+		const { o, i, tema } = e.target.dataset;
+		if (tema !== undefined) { WidgetSize.setTheme('GrupoWidget', e.target.value); e.target.blur(); desenha(); return; }
 		if (o) { configura({}, [o, e.target.checked]); e.target.blur(); desenha(); }
 		if (i) { e.target.blur(); poe(i, e.target.value); }
 	});

@@ -53,7 +53,7 @@ const SPEECH_CSS = `
 .who{font-weight:600;color:var(--ev-tone,var(--ui-ac));margin-bottom:3px;display:flex;justify-content:space-between;gap:8px}
 .who small{color:var(--ui-tx-3);font-weight:400;font-size:.85em}
 .who .nm{flex:1}
-.grip{cursor:move;color:var(--ui-tx-3);font-weight:400;padding:0 4px;margin-left:-6px;border-radius:4px;opacity:.55;user-select:none}
+.grip{cursor:move;color:var(--ui-tx-3);font-weight:400;padding:0 4px;margin-left:-6px;border-radius:min(4px, var(--ui-r-max, 99px));opacity:.55;user-select:none}
 .ev-talk:hover .grip{opacity:1}.grip:hover{background:var(--ui-well);color:var(--ui-tx)}
 :host(.moving) .bubble{outline:2px dashed var(--ui-ac);outline-offset:2px}
 :host(.moving) .ph .bubble{outline:none}

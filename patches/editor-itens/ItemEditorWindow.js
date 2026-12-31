@@ -131,7 +131,7 @@ const CSS = `
 .col{display:flex;flex-direction:column;gap:var(--ui-gap);min-width:0;min-height:0;overflow:auto}
 .col.fixed{flex:none}
 .col.grow{flex:1}
-.isplit{width:9px;flex:none;cursor:col-resize;touch-action:none;border-radius:4px;position:relative}
+.isplit{width:9px;flex:none;cursor:col-resize;touch-action:none;border-radius:min(4px, var(--ui-r-max, 99px));position:relative}
 .isplit:hover,.isplit.drag{background:var(--ui-ac-soft)}
 .pics{display:flex;gap:14px;align-items:flex-end}
 .pics.two{justify-content:center;gap:28px;padding:10px 0}
@@ -274,7 +274,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 .colors{display:grid;grid-template-columns:1fr;gap:2px}
 .colors button{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;border:1px solid transparent;border-radius:var(--ui-r-sm);background:none;color:var(--ui-tx);cursor:pointer}
 .colors button:hover{background:var(--ui-tile-h)}
-.colors .sw{display:inline-flex;gap:0;border:1px solid var(--ui-line-2);border-radius:4px;overflow:hidden;flex:none}
+.colors .sw{display:inline-flex;gap:0;border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));overflow:hidden;flex:none}
 .colors .sw span{padding:1px 6px;font-weight:600}
 .colors .sw .d{background:var(--ie-dark,#1d2230)} /* tema:amostra */
 .colors .sw .l{background:var(--ie-light,#ffffff)} /* tema:amostra */
@@ -1713,7 +1713,7 @@ function insertModel(m, f) {
 function tipLook(el) {
 	const t = prefs.tipTheme;
 	if (!el) return el;
-	if (t === 'dark' || t === 'light') { el.removeAttribute('data-ui-surface'); el.setAttribute('data-ui-theme', t); }
+	if (t === 'dark' || t === 'light') { el.removeAttribute('data-ui-surface'); el.setAttribute('data-ui-theme', t); el.setAttribute('data-ui-skin', globalThis.__uiTheme?.skin?.() || 'padrao'); }
 	else globalThis.__uiTheme?.surface?.(el);
 	return el;
 }

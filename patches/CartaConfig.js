@@ -21,14 +21,14 @@ label{display:flex;gap:6px;align-items:flex-start;padding:2px 0;cursor:pointer;l
 label input{margin:2px 0 0;flex:none}
 .rg{display:grid;grid-template-columns:118px 1fr 40px;align-items:center;gap:6px;padding:2px 0}
 .rg span:last-child{text-align:right;color:var(--ui-tx)}
-select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:4px;font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
+select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
 .prev{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
-.prev button{height:24px;padding:0 9px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
+.prev button{height:24px;padding:0 9px;border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
 .prev button.s{border-color:var(--ui-line-2)}.prev button.e{border-color:var(--ui-line-2);color:var(--ui-tx)}.prev button.g{border-color:var(--ui-line-2);color:var(--ui-gold)}.prev button.p{border-color:var(--ui-line-2);color:var(--ui-tx)}
 .rule{grid-column:1/3;padding:6px 8px;background:var(--ui-panel);border-left:2px solid var(--ui-line-2);color:var(--ui-tx);line-height:1.5;font-size:calc(var(--ui-fs) - 1.5px)}
-kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;background:var(--ui-tile)}
+kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-tile)}
 .cc-foot{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-top:1px solid var(--ui-line);color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
-.cc-foot button{height:24px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
+.cc-foot button{height:24px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:min(4px, var(--ui-r-max, 99px));background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
 `;
 
 const RANGES = [

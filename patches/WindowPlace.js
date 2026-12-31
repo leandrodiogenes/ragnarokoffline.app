@@ -27,7 +27,7 @@ import { phoneLayout, geometryKey } from 'Plugins/Ragnarok/LayoutProfile.mjs';
 import ClampToViewport from 'UI/ClampToViewport.js';
 import UIScale from 'UI/UIScale.js';
 import {
-	anchorOf, placeOf, anchorFor, recordMove, recordSize, sizeFor, scalesFor, recordScale, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
+	validAnchor, anchorOf, placeOf, anchorFor, recordMove, recordSize, sizeFor, scalesFor, recordScale, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
 } from 'UI/WindowPlaceMath.js';
 
 /**
@@ -373,6 +373,15 @@ const WindowPlace = {
 		}
 		save();
 		return others.length;
+	},
+	/** A posição de `name` passa a ser esta âncora em todas as telas lembradas e nas novas. Quem chama põe a janela no lugar. Devolve quantas outras telas mudaram. */
+	shareAnchor(name, anchor) {
+		if (!state.on || !validAnchor(anchor)) return 0;
+		const all = Object.values(state.telas);
+		for (const t of all) t.janelas[name] = { ...anchor };
+		state.geral[name] = { ...anchor };
+		save();
+		return Math.max(0, all.length - 1);
 	},
 	/** Esquece uma tela lembrada (a âncora geral fica). */
 	forget(key) { delete state.telas[key]; refreshScales(); save(); },

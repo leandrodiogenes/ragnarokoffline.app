@@ -71,7 +71,7 @@ pill.init = function () {
 		start = null;
 	});
 	b.addEventListener('pointercancel', () => { stop(); start = null; });
-	b.addEventListener('contextmenu', e => e.preventDefault());
+	b.addEventListener('contextmenu', e => { if (start || held) e.preventDefault(); });   // segurar no toque é a roda; o botão direito abre o menu do widget
 	b.addEventListener('click', () => { if (held) { held = false; return; } win.toggle(); });
 };
 pill.onAppend = draw;

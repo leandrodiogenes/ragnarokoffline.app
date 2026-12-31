@@ -309,4 +309,58 @@ T.testa3 = async () => {
 	T.casos3 = n;
 	return [...falhas, ...T.erros];
 };
+/** O tema de cada widget (#1775): cinco escolhas em todos, com as janelas nos quatro temas, o menu do botão direito, a lista e o que fica guardado. */
+T.testa4 = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { n++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	let n = 0;
+	const quatro = Object.entries(UiTheme.THEMES), tk = (h, t) => getComputedStyle(h).getPropertyValue(t).trim(), amostra = {};
+	for (const nome of Object.keys(W)) WidgetSize.setTheme(nome, null);
+	await T.monta();
+	const sonda = document.createElement('div'); document.body.append(sonda);
+	const TK = ['--ui-bg', '--ui-tx', '--ui-win-line', '--ui-r-md', '--ui-title-font'];
+	for (const [k, [theme, skin]] of quatro) { UiTheme.set({ theme, skin }); amostra[k] = TK.map(t => tk(document.documentElement, t)).join('|'); }
+	ck('os quatro temas são diferentes', new Set(Object.values(amostra)).size === 4, amostra);
+	const le = nome => TK.map(t => tk(W[nome]._host, t)).join('|');
+	for (const [app, [theme, skin]] of quatro) {
+		UiTheme.set({ theme, skin });
+		for (const nome of Object.keys(W)) {
+			WidgetSize.setTheme(nome, 'app');
+			ck(`${nome} igual às janelas (${app})`, le(nome) === amostra[app], [le(nome), amostra[app]]);
+			for (const [k] of quatro) { WidgetSize.setTheme(nome, k); ck(`${nome} em ${k}, janelas em ${app}`, le(nome) === amostra[k] && WidgetSize.theme(nome) === k, [le(nome), amostra[k]]); }
+			const h = W[nome]._host.getAttribute('data-classic');
+			if (h) ck(`${nome}: pele clássica no tema dele`, h === 'light', h);
+		}
+		ck(`as janelas não mudam (${app})`, TK.map(t => tk(document.documentElement, t)).join('|') === amostra[app]);
+	}
+	// destaque: cada família tem o seu, também dentro do widget
+	UiTheme.set({ theme: 'light', skin: 'ouro' }); UiTheme.set({ accent: 'theme' }); UiTheme.set({ skin: 'padrao' }); UiTheme.set({ accent: 'purple' });
+	WidgetSize.setTheme('LootCounter', 'marfim'); const m = tk(W.LootCounter._host, '--acc-l'); WidgetSize.setTheme('LootCounter', 'light');
+	ck('destaque por família', m === '' && tk(W.LootCounter._host, '--acc-l') === tk(document.documentElement, '--acc-l'), [m, tk(W.LootCounter._host, '--acc-l')]);
+	UiTheme.set({ accent: 'theme' });
+	// de nascença: a barra de atalhos é escura, da família das janelas
+	WidgetSize.setTheme('ShortCut', null);
+	for (const [skin, k] of [['padrao', 'dark'], ['ouro', 'obsidiana']]) { UiTheme.set({ theme: 'light', skin }); ck(`barra de nascença (${skin})`, le('ShortCut') === amostra[k] && WidgetSize.theme('ShortCut') === k, [le('ShortCut'), WidgetSize.theme('ShortCut')]); }
+	// menu do botão direito: o item Tema aparece, marca o de agora e muda
+	for (const nome of Object.keys(W)) {
+		WidgetSize.setTheme(nome, 'obsidiana');
+		const e = WidgetSize.entries(nome).find(x => x.label === 'Tema');
+		ck(`${nome}: menu`, e?.submenu.length === 5 && e.submenu.filter(x => x.checked).map(x => x.label).join() === 'Obsidiana', e?.submenu);
+		e?.submenu[4].action(); ck(`${nome}: o menu muda`, le(nome) === amostra.marfim, le(nome));
+	}
+	// teleporte, e a lista de Janelas na tela
+	for (const c of Object.values(W)) c.remove();
+	await T.monta();
+	for (const nome of Object.keys(W)) ck(`${nome} depois do teleporte`, le(nome) === amostra.marfim, le(nome));
+	const semTela = Object.keys(WidgetSize.WIDGETS).filter(x => !W[x]); for (const x of semTela) WidgetSize.setTheme(x, 'marfim');   // os que esta página não monta também estão na lista
+	Posicoes.open(); await espera(60);
+	const sel = [...Posicoes.getRoot().querySelectorAll('[data-tema]')];
+	ck('a lista tem todos', sel.length === Object.keys(WidgetSize.WIDGETS).length && sel.every(s => s.value === 'marfim'), sel.map(s => s.value));
+	sel[2].value = 'light'; sel[2].dispatchEvent(new Event('change', { bubbles: true })); ck('a lista muda', WidgetSize.theme(sel[2].dataset.tema) === 'light', sel[2].dataset.tema);
+	Posicoes.getRoot().querySelector('.pw-theme-all').click(); ck('todos iguais às janelas', sel.every(s => s.value === 'app') && Object.keys(W).every(x => WidgetSize.theme(x) === 'app'), sel.map(s => s.value));
+	Posicoes.remove(); sonda.remove();
+	const g = JSON.parse(localStorage.UiTheme).widgets; ck('guardado', Object.values(g).every(v => v === 'app') && Object.keys(g).length === Object.keys(WidgetSize.WIDGETS).length, g);
+	for (const nome of Object.keys(WidgetSize.WIDGETS)) WidgetSize.setTheme(nome, null);
+	T.casos4 = n;
+	return [...falhas, ...T.erros];
+};
 document.title = 'pronto';

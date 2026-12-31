@@ -3,11 +3,12 @@
  * prévia aprovada: docs/tema/hud/radial.html.
  *
  * Este arquivo tem a geometria das vagas fixas e a camada sobre o jogo: o fundo e o centro do radial inteiro, o lápis e o
- * modo de edição inteiro (vagas, cópias dos atalhos, bandeja Disponíveis, Salvar/Cancelar). Quem posiciona os botões de
+ * modo de edição inteiro (vagas, cópias dos atalhos, a lista Disponíveis, Salvar/Cancelar). Quem posiciona os botões de
  * verdade no uso é o HudButtonDock; na edição eles somem e esta camada desenha cópias.
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 
 // ---------- vagas fixas ----------
 export const RINGS = {
@@ -26,7 +27,10 @@ for (const kind of ['full', 'quarter']) {
 }
 export const NSLOTS = { full: GEO.full.length, quarter: GEO.quarter.length };   // 42 e 31
 export const HALF = 28, LABEL = 20, MARGIN = 8;
-const TRAY_W = 392, TRAY_COLS = 5;
+const TRAY_W = 392, TRAY_H = 520;
+// Lista Disponíveis (#1772): tudo o que o Menu Esc abre, com busca e categorias. Move-se pelo título e lembra onde ficou.
+const CATS = [['', 'Todos'], ['char', 'Personagem'], ['item', 'Itens'], ['hunt', 'Caça'], ['event', 'Eventos'], ['social', 'Social'], ['cfg', 'Ajustes']];
+const limpo = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const W = () => window.innerWidth, H = () => window.innerHeight;
 export const clamp = (v, a, b) => (a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)));
 
@@ -68,8 +72,8 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .it .art svg,.it .art img{width:26px;height:26px;object-fit:contain}
 .it .ui-hudglyph{font-size:22px;line-height:26px;color:var(--ui-gold)}
 .it .ui-hudkey{left:-6px;top:-6px;font-size:9.5px;box-shadow:none}
-.it .nm{position:absolute;top:59px;left:50%;width:84px;transform:translateX(-50%);padding:1px 4px;border-radius:6px;text-align:center;background:color-mix(in srgb,var(--ui-title-bg) 88%,transparent);color:var(--ui-tx);font:600 10.5px/1.15 var(--ui-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.it .new{display:none;position:absolute;left:-8px;top:-8px;padding:2px 5px;border-radius:6px;font:700 9.5px/1 var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac);box-shadow:0 0 0 2px var(--ui-title-bg);pointer-events:none}
+.it .nm{position:absolute;top:59px;left:50%;width:84px;transform:translateX(-50%);padding:1px 4px;border-radius:min(6px, var(--ui-r-max, 99px));text-align:center;background:color-mix(in srgb,var(--ui-title-bg) 88%,transparent);color:var(--ui-tx);font:600 10.5px/1.15 var(--ui-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.it .new{display:none;position:absolute;left:-8px;top:-8px;padding:2px 5px;border-radius:min(6px, var(--ui-r-max, 99px));font:700 9.5px/1 var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac);box-shadow:0 0 0 2px var(--ui-title-bg);pointer-events:none}
 .it.fresh .new{display:block}
 .it.fresh .ui-hudkey{display:none}
 .it .rm{display:none;position:absolute;right:-7px;top:-7px;width:24px;height:24px;border-radius:50%;place-items:center;font:700 16px/1 var(--ui-font);background:var(--ui-bad);color:var(--ui-on-mod);box-shadow:0 0 0 2px var(--ui-title-bg);cursor:pointer;transition:transform .15s,filter .15s}
@@ -101,22 +105,40 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .hubtxt.show{opacity:1}
 .hubtxt b{display:block;font:600 calc(var(--ui-fs) + 0px) var(--ui-font);color:var(--ui-tx);text-shadow:0 1px 2px var(--ui-bg)}
 .hubtxt small{display:block;font:600 calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx-2)}
-.tray{position:absolute;left:0;top:0;z-index:4;width:${TRAY_W}px;display:flex;flex-direction:column;border-radius:var(--ui-r-lg);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);box-shadow:var(--ui-shadow);opacity:0;transform:translate(var(--x),var(--y)) translateX(var(--slide,30px)) scale(.97);transition:opacity .25s,transform .35s cubic-bezier(.2,.9,.3,1.1),border-color .15s,box-shadow .15s}
+.tray{position:absolute;left:0;top:0;z-index:20;width:${TRAY_W}px;display:flex;flex-direction:column;border-radius:var(--ui-r-lg);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);box-shadow:var(--ui-win-shadow);opacity:0;transform:translate(var(--x),var(--y)) translateX(var(--slide,30px)) scale(.97);transition:opacity .25s,transform .35s cubic-bezier(.2,.9,.3,1.1),border-color .15s}
 .editing .tray{opacity:1;pointer-events:auto;transform:translate(var(--x),var(--y))}
-.tray.drop{border-color:var(--ui-ac);box-shadow:var(--ui-shadow),0 0 0 4px var(--ui-ac-soft)}
-.tray .hd{padding:12px 16px 0;height:76px;box-sizing:border-box}
-.tray .hd h3{margin:0;display:flex;align-items:center;gap:8px;font:600 calc(var(--ui-fs) + 1px) var(--ui-font);color:var(--ui-tx)}
-.tray .hd h3 em{font-style:normal;font:700 calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 7px;border-radius:9px;background:var(--ui-field);border:1px solid var(--ui-line);color:var(--ui-tx-2)}
-.tray .hd .cnt{margin-left:auto;font:400 calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-tx-2)}
+.tray.puxa{transition:none}
+.tray.drop{border-color:var(--ui-ac)}
+.tray .hd{padding:10px 14px 8px;cursor:move;touch-action:none}
+.tray .hd h3{margin:0;display:flex;align-items:center;gap:8px;font:var(--ui-title-font);color:var(--ui-title-tx)}
+.tray .hd h3 em{font-style:normal;font:700 calc(var(--ui-fs) - 2px) var(--ui-font);min-width:16px;text-align:center;padding:1px 7px;border-radius:9px;background:var(--ui-field);border:1px solid var(--ui-line);color:var(--ui-tx-2);font-variant-numeric:tabular-nums}
+.tray .hd .cnt{margin-left:auto;font:400 calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-tx-2);font-variant-numeric:tabular-nums}
 .tray .hd .cnt b{color:var(--ui-tx)}
 .tray .hd p{margin:4px 0 0;font-size:calc(var(--ui-fs) - 1px);line-height:1.3;color:var(--ui-tx-2)}
-.tray .bd{flex:1;position:relative;margin:0 10px;border-radius:var(--ui-r-md);background:color-mix(in srgb,var(--ui-field) 70%,transparent);border:1px dashed transparent;transition:border-color .15s}
+.tray .fi{padding:0 14px 8px;display:flex;flex-direction:column;gap:7px}
+.tray .cats{display:flex;flex-wrap:wrap;gap:4px}
+.tray .cats button{padding:3px 8px;border:1px solid var(--ui-line-2);border-radius:min(5px, var(--ui-r-max, 99px));background:var(--ui-btn-bg);color:var(--ui-tx-2);font:400 calc(var(--ui-fs) - 1.5px)/1.3 var(--ui-font);cursor:pointer}
+.tray .cats button:hover{background:var(--ui-btn-bg-h);color:var(--ui-tx)}
+.tray .cats button.on{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac)}
+.tray .cats button.on:hover{filter:var(--ui-hov-f)}
+.tray .bd{flex:1;min-height:0;position:relative;margin:0 10px;border-radius:var(--ui-r-md);background:color-mix(in srgb,var(--ui-field) 70%,transparent);border:1px dashed transparent;transition:border-color .15s}
 .tray.drop .bd{border-color:var(--ui-ac)}
-.tray .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);text-align:center;padding:20px;opacity:0;transition:opacity .2s}
+.tray .rol{position:absolute;inset:0;overflow:auto;padding:8px 6px;display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:66px;gap:4px;align-content:start}
+.tb{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 1px 4px;margin:0;border:1px solid var(--ui-line);border-bottom:2px solid color-mix(in srgb,var(--ui-mod,var(--ui-gold)) 60%,var(--ui-line));border-radius:min(7px, var(--ui-r-max, 99px));background:var(--ui-tile);color:var(--ui-tx);font:600 10px/1.1 var(--ui-font);cursor:grab;touch-action:pan-y}
+.tb:hover{background:var(--ui-tile-h);border-color:var(--ui-ac-line)}
+.tb .art{width:24px;height:24px;display:grid;place-items:center;pointer-events:none}
+.tb .art svg,.tb .art img{width:24px;height:24px;object-fit:contain}
+.tb .ui-hudglyph{font-size:21px;line-height:24px;color:var(--ui-gold)}
+.tb .nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.tb .ky{position:absolute;left:3px;top:2px;font:600 8.5px/1.2 var(--ui-font);color:var(--ui-tx-3);pointer-events:none}
+.tb .new{position:absolute;right:2px;top:2px;padding:1px 4px;font:700 8.5px/1.2 var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac);pointer-events:none}
+.tb.sel{border-color:var(--ui-ac);box-shadow:0 0 0 2px var(--ui-ac)}
+.tb.puxado{opacity:.3}
+.tray .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);text-align:center;padding:20px;opacity:0;pointer-events:none}
 .tray .empty.show{opacity:1}
-.tray .drophint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-ac);opacity:0;transition:opacity .15s}
-.tray.drop .drophint,.dragging-slot .tray .drophint{opacity:1}
-.tray .ft{display:flex;align-items:center;gap:6px;padding:12px 12px 12px 14px}
+.tray .drophint{position:absolute;inset:0;display:grid;place-items:center;font:600 var(--ui-fs) var(--ui-font);color:var(--ui-ac);background:color-mix(in srgb,var(--ui-menu-bg) 82%,transparent);opacity:0;pointer-events:none;transition:opacity .15s}
+.dragging-slot .tray .drophint{opacity:1}
+.tray .ft{display:flex;align-items:center;gap:6px;padding:10px 12px 12px 14px}
 .tray .ft .grow{flex:1}`;
 
 /**
@@ -125,6 +147,8 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
  *   slots(kind)        vagas salvas (cópia); defaults(kind) vagas do "Restaurar padrão"
  *   fresh()            ids novos que esperam em Disponíveis
  *   save(kind, arr)    grava as vagas (e zera os novos)
+ *   modules()          ids dos módulos à mostra, na ordem do jogador (botão Completar)
+ *   trayAt(at?)        lê ou guarda onde a lista Disponíveis ficou: { x, y } em px
  *   launcherBox()      { cx, cy, sx, sy, left, top } do botão Atalhos (origem do ¼)
  *   onEdit(on, saved)  a edição começou/terminou: o dock esconde/mostra os botões de verdade
  *   toast(texto)       aviso no topo (NotifyCenter)
@@ -136,16 +160,17 @@ export function createLayer(api) {
 	comp.render = () => `<div id="HudRadial">
 <div class="scrim"></div><div class="fan"></div>
 <svg class="shift" aria-hidden="true"><line></line><circle r="4"></circle></svg>
-<div class="tray"><div class="hd"><h3>Disponíveis <em class="tcount">0</em><span class="cnt"></span></h3><p>Arraste para uma vaga do radial, ou toque no atalho e depois na vaga. Para tirar, arraste de volta para cá ou toque no −.</p></div>
-<div class="bd"><div class="empty">Todos os atalhos já estão no radial.</div><div class="drophint">Solte aqui para tirar do radial</div></div>
-<div class="ft"><button class="ui-btn ghost b-reset" title="Volta as vagas ao padrão (na ordem de Esc → Atalhos da HUD)">Restaurar padrão</button><span class="grow"></span><button class="ui-btn b-cancel">Cancelar</button><button class="ui-btn pri b-save">Salvar</button></div></div>
+<div class="tray"><div class="hd" title="Arraste para mudar a lista de lugar"><h3>Disponíveis <em class="tcount">0</em><span class="cnt"></span></h3><p>Arraste para uma vaga, ou toque no botão e depois na vaga.</p></div>
+<div class="fi"><input class="busca" data-ui-search placeholder="Buscar um botão…"><div class="cats">${CATS.map(([c, l]) => `<button data-cat="${c}">${l}</button>`).join('')}</div></div>
+<div class="bd"><div class="rol"></div><div class="empty"></div><div class="drophint">Solte aqui para tirar do radial</div></div>
+<div class="ft"><button class="ui-btn ghost b-reset" title="Volta as vagas ao padrão (na ordem de Esc → Atalhos da HUD)">Padrão</button><button class="ui-btn ghost b-fill" title="Põe nas vagas vazias os módulos que ainda não estão no radial">Completar</button><span class="grow"></span><button class="ui-btn b-cancel">Cancelar</button><button class="ui-btn pri b-save" title="Enter também salva">Salvar</button></div></div>
 <div class="hubtxt"><b></b><small></small></div>
 <button class="pen" title="Editar o radial">${PEN_SVG}<i></i></button></div>`;
 	comp.needFocus = false;
 	comp.escapeManaged = false;
 	comp.mouseMode = GUIComponent.MouseMode.STOP;
 
-	const S = { use: null, edit: null, hoverId: null };
+	const S = { use: null, edit: null, hoverId: null, termo: '', cat: '' };
 	let $root = null, items = [], byId = new Map();
 	const tiles = new Map();
 	const slotEls = { full: [], quarter: [] };
@@ -155,6 +180,7 @@ export function createLayer(api) {
 		if (!comp.__active) comp.append();
 		comp._host.style.setProperty('z-index', S.edit ? '2147483150' : '2147483050', 'important');
 		comp._host.setAttribute('data-ui-touch', '');
+		UiTheme.widget('HudDock', comp._host, 'app');   // mesmo tema dos botões (#1783)
 		comp._host.style.position = 'fixed';
 		return $root;
 	}
@@ -179,14 +205,26 @@ export function createLayer(api) {
 		q('.scrim').addEventListener('pointerdown', () => { if (S.edit?.sel) { S.edit.sel = null; render(); } });
 		q('.tray').addEventListener('click', event => {
 			const e = S.edit;
-			if (!e || event.target.closest('button')) return;
+			if (!e || event.target.closest('button, input, label')) return;
 			if (e.sel && e.sel.from.slot != null) { applyMove(e.sel.id, e.sel.from, { tray: true }); e.sel = null; render(); }
 		});
 		q('.b-save').addEventListener('click', () => save());
 		q('.b-cancel').addEventListener('click', () => cancel());
 		q('.b-reset').addEventListener('click', () => { if (!S.edit) return; S.edit.draft = api.defaults(S.edit.kind); S.edit.sel = null; render(); });
-		// Enter = Salvar (o foco fica na camada durante a edição)
+		q('.b-fill').addEventListener('click', () => {
+			const e = S.edit;
+			if (!e) return;
+			const o = origin(), tem = new Set(e.draft), faltam = api.modules().filter(id => has(id) && !tem.has(id));
+			GEO[e.kind].forEach((g, i) => { if (faltam.length && !(e.draft[i] && has(e.draft[i])) && !isOff(e.kind, slotXY(e.kind, i, o, e.L))) e.draft[i] = faltam.shift(); });
+			e.sel = null;
+			render();
+		});
+		q('.busca').addEventListener('input', () => { S.termo = limpo(q('.busca').value); lista(true); });
+		q('.cats').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { S.cat = b.dataset.cat; lista(true); } });
+		wireTray();
+		// Enter = Salvar (o foco fica na camada durante a edição); na busca, não
 		this._host.addEventListener('keydown', event => {
+			if (event.composedPath()[0]?.tagName === 'INPUT') { if (event.key !== 'Escape') event.stopPropagation(); return; }
 			if (!S.edit || event.key !== 'Enter') return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -208,14 +246,18 @@ export function createLayer(api) {
 	// ---------- geometria da edição ----------
 	const cur = () => (S.edit ? S.edit.draft : null);
 	const has = id => byId.has(id);
-	const trayH = () => 76 + Math.ceil(Math.max(items.length, 1) / TRAY_COLS) * 84 + 8 + 56;
+	const trayH = () => Math.min(TRAY_H, H() - 24);
 	function origin() {
 		const e = S.edit;
 		if (e.kind === 'full') return e.center;
 		return { x: e.L.cx, y: e.L.cy };
 	}
-	/** Bandeja ao lado do radial, do lado com mais espaço (o radial anda se precisar); no ¼, no canto oposto. */
+	/** Onde a lista fica: onde o jogador a deixou; senão ao lado do radial, do lado com mais espaço (o radial anda se precisar), e no ¼ no canto oposto. */
 	function trayRect() {
+		const t = defaultTray(), at = api.trayAt();
+		return at ? { ...t, x: clamp(at.x, 0, W() - TRAY_W), y: clamp(at.y, 0, H() - t.h) } : t;
+	}
+	function defaultTray() {
 		const e = S.edit, h = trayH(), w = W();
 		if (e.kind === 'full') {
 			const R = RINGS.full[RINGS.full.length - 1].r, need = R + HALF + LABEL + MARGIN;
@@ -230,6 +272,103 @@ export function createLayer(api) {
 		}
 		const L = e.L;
 		return { x: L.left ? w - TRAY_W - 16 : 16, y: L.top ? H() - h - 16 : 16, h, side: L.left ? 'right' : 'left' };
+	}
+
+	// ---------- a lista Disponíveis ----------
+	/** Redesenha os botões que não estão no radial, pela busca e pela categoria. `topo` = volta a rolagem ao começo. */
+	function lista(topo = false) {
+		const e = S.edit;
+		if (!e) return;
+		const rol = q('.rol'), usados = new Set(e.draft.filter(Boolean)), fresh = api.fresh();
+		const fora = items.filter(d => !usados.has(d.id));
+		const ver = fora.filter(d => (!S.cat || d.cat === S.cat) && (!S.termo || limpo(d.full).includes(S.termo)))
+			.sort((a, b) => fresh.includes(b.id) - fresh.includes(a.id));
+		const y = topo ? 0 : rol.scrollTop;
+		rol.replaceChildren(...ver.map(d => {
+			const b = document.createElement('button');
+			b.className = `tb${e.sel?.id === d.id ? ' sel' : ''}`;
+			b.dataset.id = d.id;
+			if (d.mod) b.style.setProperty('--ui-mod', d.mod);
+			b.title = d.full + (d.key ? ` [${d.key}]` : '');
+			const art = document.createElement('span');
+			art.className = 'art';
+			if (d.art) art.append(d.art.cloneNode(true));
+			b.append(art, Object.assign(document.createElement('span'), { className: 'nm', textContent: d.short }));
+			if (d.key) b.append(Object.assign(document.createElement('span'), { className: 'ky', textContent: d.key }));
+			if (fresh.includes(d.id)) b.append(Object.assign(document.createElement('span'), { className: 'new', textContent: 'Novo' }));
+			wireItem(b, d);
+			return b;
+		}));
+		rol.scrollTop = y;
+		q('.tcount').textContent = fora.length;
+		q('.empty').textContent = fora.length ? 'Nada com esse nome nesta categoria.' : 'Todos os botões já estão no radial.';
+		q('.empty').classList.toggle('show', !ver.length);
+		for (const c of $root.querySelectorAll('.cats button')) c.classList.toggle('on', c.dataset.cat === S.cat);
+	}
+	/** Botão da lista: puxar leva uma cópia redonda até a vaga; menos de 6 px é toque (marca). No toque, para cima e para baixo rola a lista. */
+	function wireItem(b, d) {
+		b.addEventListener('pointerdown', event => {
+			if (!S.edit || event.button > 0) return;
+			const x0 = event.clientX, y0 = event.clientY;
+			let el = null, target = null;
+			const move = ev => {
+				if (!el) {
+					if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+					try { b.setPointerCapture(event.pointerId); } catch { /* ponteiro sintético */ }
+					S.edit.sel = null;
+					$root.classList.remove('picking');
+					el = tileEl(d);
+					el.classList.remove('inslot');
+					el.classList.add('show', 'drag');
+					b.classList.add('puxado');
+				}
+				el.style.setProperty('--dx', `${ev.clientX - HALF}px`);
+				el.style.setProperty('--dy', `${ev.clientY - HALF}px`);
+				target = findTarget(ev.clientX, ev.clientY);
+				highlight(target?.tray ? null : target, d.id);
+			};
+			const fim = ok => {
+				window.removeEventListener('pointermove', move, true);
+				window.removeEventListener('pointerup', up, true);
+				window.removeEventListener('pointercancel', cancelado, true);
+				if (!S.edit) return;
+				highlight(null);
+				if (!el) { if (ok) tap({ id: d.id, from: { tray: true } }); return; }
+				el.style.setProperty('--tx', el.style.getPropertyValue('--dx'));
+				el.style.setProperty('--ty', el.style.getPropertyValue('--dy'));
+				el.classList.remove('drag');
+				void el.offsetWidth;
+				if (ok && target?.slot != null) applyMove(d.id, { tray: true }, target);
+				render();
+			};
+			const up = () => fim(true), cancelado = () => fim(false);
+			window.addEventListener('pointermove', move, true);
+			window.addEventListener('pointerup', up, true);
+			window.addEventListener('pointercancel', cancelado, true);
+		});
+	}
+	/** A lista muda de lugar pelo título. */
+	function wireTray() {
+		const hd = q('.tray .hd'), tray = q('.tray');
+		hd.addEventListener('pointerdown', event => {
+			if (!S.edit || event.button > 0) return;
+			event.preventDefault();
+			const r = tray.getBoundingClientRect(), dx = event.clientX - r.left, dy = event.clientY - r.top;
+			let at = null;
+			try { hd.setPointerCapture(event.pointerId); } catch { /* ponteiro sintético */ }
+			tray.classList.add('puxa');
+			const move = ev => {
+				at = { x: Math.round(clamp(ev.clientX - dx, 0, W() - r.width)), y: Math.round(clamp(ev.clientY - dy, 0, H() - r.height)) };
+				tray.style.setProperty('--x', `${at.x}px`);
+				tray.style.setProperty('--y', `${at.y}px`);
+			};
+			const fim = () => {
+				for (const [t, fn] of [['pointermove', move], ['pointerup', fim], ['pointercancel', fim]]) hd.removeEventListener(t, fn);
+				tray.classList.remove('puxa');
+				if (at) api.trayAt(at);
+			};
+			for (const [t, fn] of [['pointermove', move], ['pointerup', fim], ['pointercancel', fim]]) hd.addEventListener(t, fn);
+		});
 	}
 
 	// ---------- cópias dos atalhos (só na edição) ----------
@@ -322,39 +461,33 @@ export function createLayer(api) {
 		if (e) {
 			const placed = new Map();
 			e.draft.forEach((id, i) => { if (id && has(id)) placed.set(id, i); });
-			const out = items.filter(d => !placed.has(d.id));
 			for (const d of items) {
+				if (!placed.has(d.id)) {   // fora do radial: a cópia some e o botão volta para a lista
+					const el = tiles.get(d.id);
+					if (el) { el.classList.remove('show', 'sel', 'inslot'); tiles.delete(d.id); setTimeout(() => el.remove(), 260); }
+					continue;
+				}
 				const el = tileEl(d);
 				el.style.setProperty('--fx', `${o.x - HALF}px`);
 				el.style.setProperty('--fy', `${o.y - HALF}px`);
-				let p = null, delay = 0;
-				if (placed.has(d.id)) {
-					const i = placed.get(d.id), s = slotXY(kind, i, o, e.L), g = GEO[kind][i];
-					if (!isOff(kind, s)) { p = s; delay = g.ring * 55 + g.j * (kind === 'full' ? 10 : 14); }
-					el.classList.add('inslot');
-					el.dataset.slot = i;
-				} else {
-					el.classList.remove('inslot');
-					delete el.dataset.slot;
-					const k = out.indexOf(d);
-					p = { x: tr.x + 16 + (k % TRAY_COLS) * 72 + 36, y: tr.y + 76 + Math.floor(k / TRAY_COLS) * 84 + 32 };
-				}
-				if (p) {
+				const i = placed.get(d.id), p = slotXY(kind, i, o, e.L), g = GEO[kind][i], ve = !isOff(kind, p);
+				el.classList.add('inslot');
+				el.dataset.slot = i;
+				if (ve) {
 					el.style.setProperty('--tx', `${p.x - HALF}px`);
 					el.style.setProperty('--ty', `${p.y - HALF}px`);
-					el.style.setProperty('--d', `${delay}ms`);
+					el.style.setProperty('--d', `${g.ring * 55 + g.j * (kind === 'full' ? 10 : 14)}ms`);
 				}
-				el.classList.toggle('show', !!p);
+				el.classList.toggle('show', ve);
 				el.classList.toggle('fresh', fresh.includes(d.id));
 				el.classList.toggle('sel', e.sel?.id === d.id);
 			}
+			lista();
 			const tray = q('.tray');
 			tray.style.setProperty('--x', `${tr.x}px`);
 			tray.style.setProperty('--y', `${tr.y}px`);
 			tray.style.setProperty('--slide', tr.side === 'right' ? '40px' : '-40px');
 			tray.style.height = `${tr.h}px`;
-			q('.tcount').textContent = out.length;
-			q('.empty').classList.toggle('show', out.length === 0);
 			const n = NSLOTS[kind];
 			q('.cnt').innerHTML = `<b>${placed.size}</b> de ${n} vagas`;
 			q('.b-save').disabled = !dirty();
@@ -406,12 +539,14 @@ export function createLayer(api) {
 		const saved = api.slots(kind);
 		const req = kind === 'full' ? (S.use?.kind === 'full' ? S.use.center : center || { x: W() / 2, y: H() / 2 }) : null;
 		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox() };
+		S.termo = ''; S.cat = '';
 		if (selId) {
 			const i = saved.indexOf(selId);
 			S.edit.sel = { id: selId, from: i >= 0 ? { slot: i } : { tray: true } };
 		}
 		api.onEdit(true);
 		mount();
+		q('.busca').value = '';
 		$root.classList.add('entering');
 		// primeiro tudo no centro sem animação, depois espalha
 		render();

@@ -16,10 +16,10 @@
 #AutoStoreWindow .st-dropzone {
 	display: none; position: absolute; inset: 36px 0 0 0; z-index: 110; pointer-events: none;
 	align-items: center; justify-content: center; padding: 14px;
-	background: var(--ui-panel); border: 2px dashed var(--ui-line-2); border-radius: 0 0 8px 8px;
+	background: var(--ui-panel); border: 2px dashed var(--ui-line-2); border-radius: 0 0 min(8px, var(--ui-r-max, 99px)) min(8px, var(--ui-r-max, 99px));
 }
 #AutoStoreWindow .st-dropzone div {
-	display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 28px; border-radius: 10px;
+	display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 28px; border-radius: min(10px, var(--ui-r-max, 99px));
 	background: var(--ui-tile); border: 1px solid var(--ui-line-2); box-shadow: 0 6px 18px #000a;
 }
 #AutoStoreWindow .st-dropzone b { font: bold calc(var(--ui-fs) + 5px) var(--ui-font); color: var(--ui-gold); }
@@ -30,7 +30,7 @@
 
 /* ---- Depósito sugerido no editor (#359) ---- */
 #AutoStoreWindow .st-ed-sugg {
-	display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 5px;
+	display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: min(5px, var(--ui-r-max, 99px));
 	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1.5px);
 }
 #AutoStoreWindow .st-ed-sugg[hidden], #AutoStoreWindow .st-ed-pinbox[hidden] { display: none; }
@@ -42,7 +42,7 @@
 /* ---- Abas de categoria e escolha do armazém (#378) ---- */
 #AutoStoreWindow .st-cats { flex: none; display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 0 2px; }
 #AutoStoreWindow .st-cat {
-	height: 24px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 5px 5px 0 0; background: var(--ui-btn-bg);
+	height: 24px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: min(5px, var(--ui-r-max, 99px)) min(5px, var(--ui-r-max, 99px)) 0 0; background: var(--ui-btn-bg);
 	color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
 #AutoStoreWindow .st-cat em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 5px; }
