@@ -24,7 +24,7 @@
 //               tempo                      -> ok|{"cid":[segundos,por dia em segundos],...} de todos da conta
 //               cfg <missao_max|missao_hora|missao_niveis|missao_horas> <n>
 //               comp salva <id|0> <nome em hex> <dados> | comp apaga <id> | comp usa <id> | comp ordem <id,...>
-// Especificação: <tipo>;<alvo>;<bot 1|2>;<reserva 0|1>;<segundos>;<quedas|-1>;<item>;<n>  (alvo: mapa; ids; mapas por abates)
+// Especificação: <tipo>;<alvo>;<bot 1|2>;<reserva 0|1>;<segundos>;<quedas|-1>;<item>;<n>  [;<monstro,...>]  (alvo: mapa; ids; mapas por abates; monstros: só no tipo 0, caça só estes, #1780)
 // No estado (`ms`), `eq` = quem está nela agora: [cid,modo,% de EXP de base,% de classe], em centésimos (-1 = nível máximo); os níveis vêm na linha dele (`g`/`mm`).
 // Dados da composição: <cid:lugar:modo:segue:k,...>|<especificação 0>|<especificação 1>...  (k = qual especificação, no lugar 2)
 

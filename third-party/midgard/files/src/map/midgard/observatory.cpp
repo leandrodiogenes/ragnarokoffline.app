@@ -43,6 +43,7 @@
 #include "midgard.hpp"
 #include "missao.hpp"
 #include "prosa.hpp"
+#include "tecelao.hpp"
 
 namespace midgard {
 
@@ -281,7 +282,7 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 		alquimia_usou(const_cast<map_session_data&>(sd), it->nameid, -static_cast<int64>(amount));
 	}
 	if (it != nullptr && (log_type == LOG_TYPE_PICKDROP_PLAYER || log_type == LOG_TYPE_PICKDROP_MONSTER || log_type == LOG_TYPE_MVP))
-		missao_item(sd, it->nameid, amount), prosa_item(sd, it->nameid, amount);
+		missao_item(sd, it->nameid, amount), prosa_item(sd, it->nameid, amount), tecelao_caiu(sd, static_cast<uint32>(it->nameid), amount);
 	if (it == nullptr || amount == 0 || !counts(sd))
 		return;
 	switch (log_type) {

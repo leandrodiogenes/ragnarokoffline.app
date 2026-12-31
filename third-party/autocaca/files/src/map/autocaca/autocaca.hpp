@@ -56,6 +56,8 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir);
 void autocaca_papel(map_session_data* sd, const char* papel);
 /// #823: quem você assume caçando como membro continua caçando, agora como o seu bot (sem desligar). true = estava caçando.
 bool autocaca_grupo_assumir(map_session_data* sd, bool seguir);
+/// #1780: o bot do membro caca so estes monstros, enquanto estiver ligado (a lista salva do mapa nao muda).
+void autocaca_grupo_foco(map_session_data* sd, const std::vector<int32>& mobs);
 /// #1553/#1561: fica onde esta e so se defende. false em cidade ou mapa sem grade.
 bool autocaca_grupo_guardar(map_session_data* sd);
 /// #1561: o alvo do bot passa a ser este monstro (ordem "todos no meu alvo").

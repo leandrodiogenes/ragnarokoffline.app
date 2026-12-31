@@ -60,6 +60,7 @@ struct s_spec {
 	uint32 item = 0;
 	int32 item_n = 0;
 };
+	std::string mobs;                  // tipo 0: só estes monstros (#1780); vazio = os que cada um marcou no mapa
 struct s_caido { int32 mob = 0, tipo = 0, seg = 0; };
 struct s_missao {
 	int32 id = 0;
@@ -139,7 +140,7 @@ std::string mob_nome(int32 id) {
 
 std::string spec_txt(const s_spec& s) {
 	return std::to_string(s.tipo) + ";" + s.alvo + ";" + std::to_string(s.bot) + ";" + (s.reserva ? "1" : "0") + ";" + std::to_string(s.segundos) + ";"
-		+ std::to_string(s.quedas) + ";" + std::to_string(s.item) + ";" + std::to_string(s.item_n);
+		+ std::to_string(s.quedas) + ";" + std::to_string(s.item) + ";" + std::to_string(s.item_n) + (s.mobs.empty() ? "" : ";" + s.mobs);
 }
 /// Lê e confere. "" = boa, senão o motivo.
 std::string spec_le(const std::string& t, s_spec& s) {
@@ -159,6 +160,9 @@ std::string spec_le(const std::string& t, s_spec& s) {
 	if (s.tipo < 0 || s.tipo > 3 || s.alvo.empty() || s.alvo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-@,") != std::string::npos)
 		return "Escolha o que a equipe vai caçar.";
 	if (s.tipo == 0) {
+	s.mobs = s.tipo == 0 && f.size() > 8 ? f[8] : "";
+	if (s.mobs.size() > 120 || s.mobs.find_first_not_of("0123456789,") != std::string::npos)
+		return "Lista de monstros inválida.";
 		const int16 m = map_mapname2mapid(s.alvo.c_str());
 		if (!mapa_aberto(m))
 			return "Este mapa não existe agora.";
@@ -694,6 +698,15 @@ void uma(map_session_data& dono, s_missao& m) {
 	}
 }
 
+	if (m.spec.mobs.empty())
+		return;
+	std::vector<int32> so;   // #1780: a lista vale só enquanto o bot da missão estiver ligado; a do mapa, salva, não muda
+	for (const std::string& t : parte(m.spec.mobs, ','))
+		if (const int32 id = static_cast<int32>(num(t)); id > 0)
+			so.push_back(id);
+	for (const s_membro& x : m.equipe)
+		if (map_session_data* s = no_jogo(x); s != nullptr && s->fd == 0)
+			autocaca_grupo_foco(s, so);
 /// Nome do monstro para o client que não tem todos na tabela dele (o Chaos Baphomet aparecia como "Monstro #20520").
 std::string nome_mob(int32 id) {
 	const std::shared_ptr<s_mob_db> db = id > 0 ? mob_db.find(id) : nullptr;

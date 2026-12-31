@@ -135,21 +135,23 @@ function desenharV() {
 // ================================================================ Missões
 let sel = 0, det = null, detEm = 0, detLendo = 0, F = null, busca = '', mostra = 60;
 const paraJa = () => ({ seg: { on: prefs.segOn, n: Math.round(prefs.seg / 60) }, qd: { on: prefs.qdOn, n: prefs.qd }, item: { on: false, id: 0, n: 100 } });
-const forma = () => ({ quem: [], modos: {}, tipo: 0, mapa: '', listas: null, bot: 2, reserva: 0, ...paraJa() });
+const forma = () => ({ quem: [], modos: {}, tipo: 0, mapa: '', mobs: [], listas: null, bot: 2, reserva: 0, ...paraJa() });
 const lista = () => F.listas?.[F.tipo] || new Set();
-const lerSpec = sp => { const f = sp.split(';'); return { tipo: +f[0], alvo: f[1], bot: +f[2], reserva: +f[3], seg: +f[4], qd: +f[5], item: +f[6], n: +f[7] }; };
+const lerSpec = sp => { const f = sp.split(';'); return { tipo: +f[0], alvo: f[1], bot: +f[2], reserva: +f[3], seg: +f[4], qd: +f[5], item: +f[6], n: +f[7], mobs: (f[8] || '').split(',').map(Number).filter(Boolean) }; };
 const quando = s => { const v = [s.seg && `depois de ${dura(s.seg)}`, s.item && `ao juntar ${n(s.n)} ${itemName(s.item) || `Item #${s.item}`}`, s.qd >= 0 && `se passar de ${s.qd} queda${s.qd === 1 ? '' : 's'}`].filter(Boolean); return v.length ? `Para ${v.join(', ')} ou quando você chamar.` : 'Só para quando você chamar.'; };
-const specDaForma = () => ({ tipo: F.tipo, alvo: F.tipo ? [...lista()].join(',') : F.mapa, bot: F.bot, reserva: F.reserva, seg: F.seg.on ? F.seg.n * 60 : 0, qd: F.qd.on ? F.qd.n : -1, item: F.item.on ? F.item.id : 0, n: F.item.on ? F.item.n : 0 });
-const specTx = s => [s.tipo, s.alvo, s.bot, s.reserva, s.seg, s.qd, s.item, s.n].join(';');
+const specDaForma = () => ({ tipo: F.tipo, alvo: F.tipo ? [...lista()].join(',') : F.mapa, bot: F.bot, reserva: F.reserva, seg: F.seg.on ? F.seg.n * 60 : 0, qd: F.qd.on ? F.qd.n : -1, item: F.item.on ? F.item.id : 0, n: F.item.on ? F.item.n : 0, mobs: F.tipo ? [] : F.mobs });
+const specTx = s => [s.tipo, s.alvo, s.bot, s.reserva, s.seg, s.qd, s.item, s.n, ...(s.mobs?.length ? [s.mobs.join(',')] : [])].join(';');
 
-/** Começa um pedido novo, já com alguém ou com um mapa (menu do cartão, Atlas, Caçadas). */
-export function novaMissao({ quem = [], mapa: qual = '', tipo = 0, alvos = null } = {}) {
+/** Começa um pedido novo, já com alguém ou com um mapa (menu do cartão, Atlas, Caçadas). `mobs` = caça só estes no mapa; `item` = { id, n }: para ao juntar (Tecelão, #1780). */
+export function novaMissao({ quem = [], mapa: qual = '', tipo = 0, alvos = null, mobs = [], item: junta = null } = {}) {
 	const antes = F;
 	F = forma();
 	F.quem = quem.length ? quem.map(Number) : antes?.quem || [];
 	F.modos = antes?.modos || {};
 	F.mapa = qual || antes?.mapa || '';
 	F.tipo = tipo;
+	F.mobs = qual ? mobs : [];
+	if (junta) F.item = { on: true, id: junta.id, n: junta.n };
 	if (alvos) (F.listas ||= {})[tipo] = new Set(alvos);
 	sel = 0;
 	busca = '';
@@ -266,7 +268,7 @@ function formulario() {
 function peForma() {
 	const s = specDaForma(), q = F.quem.map(c => P(c)?.[1]), ok = q.length && s.alvo && (!F.item.on || F.item.id);
 	const tx = !q.length ? 'Escolha quem vai.' : !s.alvo ? (F.tipo ? 'Marque pelo menos um alvo.' : 'Escolha o mapa.') : F.item.on && !F.item.id ? 'Escolha o item que encerra a missão.'
-		: `${nomes(q)} ${q.length > 1 ? 'vão' : 'vai'} ${F.tipo === 0 ? `para ${nomeMapa(F.mapa)}` : `atrás de ${lista().size} ${F.tipo === 3 ? 'mapa(s) por abates' : 'alvo(s)'}`}. ${quando(s)}`;
+		: `${nomes(q)} ${q.length > 1 ? 'vão' : 'vai'} ${F.tipo === 0 ? `para ${nomeMapa(F.mapa)}${F.mobs.length ? `, só atrás de ${nomes(F.mobs.map(nomeMob))}` : ''}` : `atrás de ${lista().size} ${F.tipo === 3 ? 'mapa(s) por abates' : 'alvo(s)'}`}. ${quando(s)}`;
 	poe($('.mi-pe'), `<span class="t">${esc(tx)}</span><button class="ui-btn pri" data-g="mandar" ${ok ? '' : 'disabled'}>Mandar caçar</button>`, 'mp');
 }
 
@@ -291,7 +293,7 @@ function mapas() {
 	return `<div class="mapas"><div class="mapa-l"><input type="text" data-ui-search data-g-busca placeholder="Mapa ou o seu título" value="${esc(busca)}">
 		<div class="grupos" title="Grupos dos seus favoritos no Atlas que aparecem no início da lista. Grupo sem mapa de caça não entra.">${gs.filter(x => fav.has(x.id)).map(x => `<button class="ui-chip ${on.includes(x.id) ? 'on' : ''}" data-g-grp="${x.id}"><i class="gd" style="background:${x.c}"></i>${esc(x.n)}<span class="n">${fav.get(x.id).length}</span></button>`).join('')}</div>
 		<div class="ui-panel"><div class="ui-list">${html || '<div class="ui-empty">Nenhum mapa com esse nome.</div>'}</div></div></div>
-		<div class="mapa-r"><div class="mapa-d"></div><div class="mapa-pe"><span class="t">${F.quem.length ? `Caça com o Auto Caça de membro de ${esc(lider()[1] || '')}.` : 'Escolha quem vai para conferir o nível.'}</span><button class="ui-btn sm" data-g="bot" ${F.quem.length ? '' : 'disabled'}>Auto Caça…</button><button class="ui-btn sm" data-g="atlas" ${F.mapa ? '' : 'disabled'}>Ver no Atlas</button></div></div></div>`;
+		<div class="mapa-r"><div class="mapa-d"></div><div class="mapa-pe"><span class="t" title="${F.mobs.length ? esc(`Caça só ${nomes(F.mobs.map(nomeMob))}`) : ''}">${F.quem.length ? `Caça ${F.mobs.length ? `só ${esc(nomes(F.mobs.map(nomeMob)))}, ` : ''}com o Auto Caça de membro de ${esc(lider()[1] || '')}.` : F.mobs.length ? `Caça só ${esc(nomes(F.mobs.map(nomeMob)))}. Escolha quem vai.` : 'Escolha quem vai para conferir o nível.'}</span>${F.mobs.length ? '<button class="ui-btn sm" data-g="todosmobs" title="Volta a caçar os monstros marcados no Auto Caça de cada um">Caçar todos</button>' : ''}<button class="ui-btn sm" data-g="bot" ${F.quem.length ? '' : 'disabled'}>Auto Caça…</button><button class="ui-btn sm" data-g="atlas" ${F.mapa ? '' : 'disabled'}>Ver no Atlas</button></div></div></div>`;
 }
 function fichaDoMapa() {
 	const i = $('[data-g-busca]'), foco = i && R.activeElement === i ? [i.selectionStart, i.selectionEnd] : null;
@@ -422,6 +424,7 @@ async function clique(e) {
 		if (d === 'nova') { novaMissao(); return desenharM(); }
 		if (d === 'mais') { mostra += 60; return desenharM(); }
 		if (d === 'item') return menuItem(e);
+		if (d === 'todosmobs') { F.mobs = []; return desenharM(); }
 		if (d === 'atlas') return WorldData.actions?.open?.(F.mapa);
 		if (d === 'bot') { const m = lider(); return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]); }
 		if (d === 'todos') {
@@ -449,7 +452,7 @@ async function clique(e) {
 		if (d === 'ms-visita' && x) return diz(await acao(`ir ${x.eq[0]?.[0]}`));
 		if (d === 'ms-denovo' && x) {
 			const s = lerSpec(x.sp);
-			novaMissao({ quem: x.q.split(',').map(y => +y.split(':')[0]), mapa: s.tipo ? '' : s.alvo, tipo: s.tipo, alvos: s.tipo ? s.alvo.split(',') : null });
+			novaMissao({ quem: x.q.split(',').map(y => +y.split(':')[0]), mapa: s.tipo ? '' : s.alvo, mobs: s.mobs, tipo: s.tipo, alvos: s.tipo ? s.alvo.split(',') : null });
 			Object.assign(F, { bot: s.bot, reserva: s.reserva, modos: Object.fromEntries(x.q.split(',').map(y => y.split(':').map(Number))), seg: { on: s.seg > 0, n: s.seg ? s.seg / 60 : F.seg.n }, qd: { on: s.qd >= 0, n: s.qd >= 0 ? s.qd : F.qd.n }, item: { on: s.item > 0, id: s.item, n: s.n || 100 } });
 			return desenharM();
 		}
@@ -470,7 +473,7 @@ async function clique(e) {
 	if ((q = a('quem'))) { const c = +q.gQuem; F.quem = F.quem.includes(c) ? F.quem.filter(y => y !== c) : [...F.quem, c]; return desenharM(); }
 	if ((q = a('tipo'))) { F.tipo = +q.gTipo; F.listas ||= {}; if (F.tipo) { F.listas[F.tipo] ||= alvos ? new Set(alvos.marcados[F.tipo]) : null; } return desenharM(); }
 	if ((q = a('grp'))) { const v = gruposOn(WorldData.acct()), k = +q.gGrp; prefs.grupos = v.includes(k) ? v.filter(y => y !== k) : [...v, k]; prefs.save?.(); return desenharM(); }
-	if ((q = a('mapa'))) { F.mapa = q.gMapa; return desenharM(); }
+	if ((q = a('mapa'))) { if (F.mapa !== q.gMapa) F.mobs = []; F.mapa = q.gMapa; return desenharM(); }
 	if ((q = a('alvo'))) { e.preventDefault(); const l = lista(); if (!F.listas[F.tipo]) F.listas[F.tipo] = l; if (!l.delete(q.gAlvo)) l.add(q.gAlvo); return desenharM(); }
 	if ((q = a('num'))) { const k = q.gNum; F[k].n = Math.max(1, F[k].n + (k === 'seg' ? 10 : k === 'item' ? 10 : 1) * +q.d); return desenharM(); }
 	if ((q = a('comp'))) { compSel = +q.gComp; return desenharC(); }

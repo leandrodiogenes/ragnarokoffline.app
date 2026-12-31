@@ -52,7 +52,7 @@ export const Session = { AID: 1, Entity: { job: 4255, sex: 0, head: 1 } };
 export const Hotkeys = { register: () => ({ key: () => null, set: () => {} }) };
 export const mountHotkeyControl = ({ record }) => { record.textContent = 'sem tecla'; return {}; };
 export const mapLabel = m => ({ gl_cas01_: 'Glast Heim Castle', ein_dun03: 'Einbech Mine', oz_dun01: 'Oz Labyrinth', oz_dun02: 'Oz Labyrinth', nif_dun01: 'Niflheim', sp_rudus4: 'Rudus' }[m] || m);
-export const WorldData = { actions: { open: m => window.LOG.push(`atlas ${m}`) } };
+export const WorldData = { actions: { open: m => window.LOG.push(`atlas ${m}`), hunt: async (m, l) => { window.LOG.push(`cacar ${m} ${l}`); return 'Boa caçada!'; } } };
 
 // ------------------------------------------------------------------ servidor de mentira, com as regras do ferreiro.cpp
 const FAM = { verde: 59992, maquina: 59993, brasa: 59994, gelo: 59995, caos: 59996, lobo: 59997, prisma: 59998, tempestade: 59980, estrela: 59981 };
@@ -103,9 +103,9 @@ export async function servidor(cmd, line) {
 import TEC from './tecelao.json';
 export const WHY = { npc: ['Só um NPC que pede itens', ''], quest: ['Só em quest', ''], event: ['Só em evento ligado', ''], inst: ['Só em instância ou invocado', ''], none: ['Nada no servidor entrega', ''] };
 export const mobName = id => ({ 1371: 'False Angel', 1752: 'Skogul', 1753: 'Frus', 1867: 'Banshee', 2481: 'Nightmare Wraith Dead', 1508: 'Quve', 1509: 'Lude', 1505: 'Loli Ruri', 1506: 'Disguise' }[id] || `#${id}`);
-const tcfg = { npc: [1, 1, 0, 1], exp: [100, 100, 10, 2000], chance: [300, 300, 1, 100000], fio: [2, 2, 1, 20], tdust: [50, 50, 0, 100000], extra: [50, 50, 0, 1000], extra_nv: [2, 2, 0, 100], comum: [2, 2, 1, 30], cdust: [100, 100, 0, 1e6], czeny: [5e5, 5e5, 0, 999999999], raro: [3, 3, 1, 30], rdust: [200, 200, 0, 1e6], rzeny: [1e6, 1e6, 0, 999999999], lend: [3, 3, 1, 30], ldust: [400, 400, 0, 1e6], lzeny: [3e6, 3e6, 0, 999999999], bfio: [2, 2, 1, 20], bdust: [200, 200, 0, 1e5], linha: [50, 50, 0, 100], troca: [3, 3, 0, 50], retalho: [20, 20, 0, 100], fregues: [25, 25, 0, 90], olho: [25, 25, 0, 500], desfia: [2, 2, 0, 20] };
+const tcfg = { npc: [1, 1, 0, 1], exp: [100, 100, 10, 2000], chance: [300, 300, 1, 100000], fio: [2, 2, 1, 20], tdust: [50, 50, 0, 100000], extra: [50, 50, 0, 1000], extra_nv: [2, 2, 0, 100], comum: [2, 2, 1, 30], cdust: [100, 100, 0, 1e6], czeny: [5e5, 5e5, 0, 999999999], raro: [3, 3, 1, 30], rdust: [200, 200, 0, 1e6], rzeny: [1e6, 1e6, 0, 999999999], lend: [3, 3, 1, 30], ldust: [400, 400, 0, 1e6], lzeny: [3e6, 3e6, 0, 999999999], bfio: [2, 2, 1, 20], bdust: [200, 200, 0, 1e5], linha: [50, 50, 0, 100], troca: [3, 3, 0, 50], retalho: [20, 20, 0, 100], fregues: [25, 25, 0, 90], olho: [25, 25, 0, 500], desfia: [2, 2, 0, 20], coltec: [1, 1, 0, 50], coldust: [300, 300, 0, 1e6], colbroc: [1, 1, 0, 20] };
 const TTEC = { linha: 10, troca: 30, retalho: 40, fregues: 50, olho: 60, desfia: 80 };
-export const TV = window.TV = { lv: 25, v: 1, npc: { on: 1, ok: 1, l: [['Mestre Tecelão', 'arpg_hub', 157, 123]] }, zeny: 657e6, dust: 3724, bag: { 59928: 9, 59929: 6, 59930: 11, 59931: 4 }, kafra: { 59932: [[1, 14]], 59933: [[1, 7]], 59934: [[1, 2]] }, fail: '', desfia: Object.fromEntries(TEC.i.slice(0, 3).map(([id], k) => [id, k ? 1 : 2])), itens: new Map([...TEC.i, ...TEC.fx].map(([id, r]) => [id, [id, r, 1]])) };
+export const TV = window.TV = { lv: 25, v: 1, col: [], npc: { on: 1, ok: 1, l: [['Mestre Tecelão', 'arpg_hub', 157, 123]] }, zeny: 657e6, dust: 3724, bag: { 59928: 9, 59929: 6, 59930: 11, 59931: 4 }, kafra: { 59932: [[1, 14]], 59933: [[1, 7]], 59934: [[1, 2]] }, fail: '', desfia: Object.fromEntries(TEC.i.slice(0, 3).map(([id], k) => [id, k ? 1 : 2])), itens: new Map([...TEC.i, ...TEC.fx, ...TEC.le].map(([id, r]) => [id, [id, r, 1]])) };
 export async function servidorTec(cmd, line) {
 	window.LOG.push(`${cmd} ${line}`);
 	await new Promise(r => setTimeout(r, 60));
@@ -113,8 +113,10 @@ export async function servidorTec(cmd, line) {
 	const [verb, ...a] = line.split(' '), ok = x => `ok|${JSON.stringify(x)}`, c = k => tcfg[k][0], ids = s => s.split(',').map(Number);
 	const tira = (m, n) => { const b = Math.min(n, TV.bag[m] || 0); TV.bag[m] = (TV.bag[m] || 0) - b; if (n > b) TV.kafra[m] = [[1, (TV.kafra[m]?.[0][1] || 0) - n + b]]; };
 	switch (verb) {
-		case 'estado': return ok({ exp: TOT(TV.lv) + 40, lv: TV.lv, next: [40, TV.lv < 100 ? TOT(TV.lv + 1) - TOT(TV.lv) : 0], max: 100, admin: 1, zeny: TV.zeny, dust: TV.dust, weight: [1, 2], free: 50, npc: TV.npc, extra: 50 + 2 * TV.lv, desfia: TV.lv >= 80 ? TV.desfia : {}, cat: TV.v, feitos: [1, 2], bag: pares(TV.bag), kafra: TV.kafra });
-		case 'catalogo': return ok({ v: TV.v, tec: Object.entries(TTEC).map(([k, n]) => [n, k, c(k)]), cfg: tcfg, f: TEC.f, t: TEC.t, b: [59885, [[59874, 2], [TEC.t[0], 1], [TEC.t[2], 1]]], i: [...TV.itens.values()] });
+		case 'estado': return ok({ exp: TOT(TV.lv) + 40, lv: TV.lv, next: [40, TV.lv < 100 ? TOT(TV.lv + 1) - TOT(TV.lv) : 0], max: 100, admin: 1, zeny: TV.zeny, dust: TV.dust, weight: [1, 2], free: 50, npc: TV.npc, extra: 50 + 2 * TV.lv, desfia: TV.lv >= 80 ? TV.desfia : {}, cat: TV.v, feitos: [1, 2], col: TV.col, bag: pares(TV.bag), kafra: TV.kafra });
+		case 'catalogo': return ok({ v: TV.v, tec: Object.entries(TTEC).map(([k, n]) => [n, k, c(k)]), cfg: tcfg, f: TEC.f, t: TEC.t, b: [59885, [[59874, 2], [TEC.t[0], 1], [TEC.t[2], 1]]], i: [...TV.itens.values()], ...(TV.velho ? {} : { c: TEC.c }) });
+		case 'direto': { const id = +a[0], d = window.H.T.direto(id); for (const [m, n] of d.gasta) if (typeof m === 'number') tira(m, n); Armario.data.have.add(looks.get(`${V.get(id)[1]}.${id}`).key); return ok({ item: id, xp: 1, lv: [TV.lv, TV.lv], reg: 1, volta: 0, teceu: d.teceu, extra: { 59934: 1 } }); }
+		case 'receber': TV.col.push(+a[0]); return ok({ mats: { 59934: 1, 59935: 1, 59936: 1 }, dust: 300 });
 		case 'trocar': { const n = +a[2]; tira(+a[0], n * 3); TV.bag[a[1]] = (TV.bag[a[1]] || 0) + n; return ok({ item: +a[1], n, gastou: n * 3 }); }
 		case 'desfiar': { const l = ids(a[1]); for (const id of l) if (!--TV.desfia[id]) delete TV.desfia[id]; TV.bag[TEC.t[+a[0]]] = (TV.bag[TEC.t[+a[0]]] || 0) + l.length / 2; return ok({ item: TEC.t[+a[0]], n: l.length / 2 }); }
 		case 'tecer': { const k = +a[0], n = +a[1]; for (const [id, t] of TEC.f) if (t === k) tira(id, n * c('fio')); TV.dust -= n * c('tdust'); TV.bag[TEC.t[k]] = (TV.bag[TEC.t[k]] || 0) + n; return ok({ item: TEC.t[k], n, extra: 0, xp: 1500 * n, lv: [TV.lv, TV.lv] }); }

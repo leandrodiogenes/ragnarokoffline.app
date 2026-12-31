@@ -9698,6 +9698,12 @@ bool autocaca_gfila_largar(map_session_data* sd) {
 	const bool fazia = autocaca::g_gstop.count(cid) > 0 && autocaca::gfila_rodando(cid);   // #867: parada velha (pausada) não vai junto
 	autocaca::g_gstop.erase(cid);
 	auto pend = autocaca::g_pending.find(cid);
+void autocaca_grupo_foco(map_session_data* sd, const std::vector<int32>& mobs) {
+	const auto it = sd != nullptr ? autocaca::g_bots.find(sd->status.char_id) : autocaca::g_bots.end();
+	if (it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt && it->second.grupo && it->second.want != mobs)
+		it->second.want = mobs;
+}
+
 	if (pend != autocaca::g_pending.end() && pend->second.slot == autocaca::GRUPO_SLOT)
 		autocaca::g_pending.erase(pend);
 	auto prep = autocaca::g_prep.find(cid);

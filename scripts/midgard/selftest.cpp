@@ -2287,7 +2287,7 @@ void midgard_selftest() {
 				pc_setaccountreg(sd, reg("#MG_DUST"), 75);
 				sd->status.zeny = 375000;
 				te("635 fazer " + who + " 0 w6");
-				const bool retalho = has("\"volta\":59934}") && bag(alvo) == 1 && bag(59934) == 1 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg(feito)) == 3;
+				const bool retalho = has("\"volta\":59934,") && bag(alvo) == 1 && bag(59934) == 1 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg(feito)) == 3;
 				fill({ { alvo, 1 }, { alvo, 1 }, { alvo, 1 } });
 				sd->inventory.u.items_inventory[0].refine = 5;
 				te("636 estado 0");
@@ -2309,6 +2309,84 @@ void midgard_selftest() {
 				fill({});
 			}
 			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + who).c_str());   // o Armário tem os testes dele, com a mesma conta
+			{   // Fazer direto dos fios (#1778) e coleções (#1782)
+				const int64 exp_was = pc_readaccountreg(sd, reg("#TEC_EXP"));
+				pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
+				tc("retalho", 0);
+				fill({ { 59934, 1 }, { 59928, 2 }, { 59929, 2 } });
+				pc_setaccountreg(sd, reg("#MG_DUST"), 149);
+				sd->status.zeny = 500000;
+				te("641 direto " + who + " 0 y1");
+				const bool pobre = has("err|Falta Essence Dust") && bag(59934) == 1 && bag(59928) == 2 && sd->status.zeny == 500000;
+				pc_setaccountreg(sd, reg("#MG_DUST"), 150);
+				fill({ { 59934, 1 }, { 59928, 2 }, { 59929, 1 } });
+				te("642 direto " + who + " 0 y2");
+				const bool sem = has("err|Falta ") && bag(59934) == 1 && bag(59928) == 2 && bag(59929) == 1 && pc_readaccountreg(sd, reg("#MG_DUST")) == 150;
+				fill({ { 59934, 1 }, { 59928, 2 }, { 59929, 2 } });
+				te("643 direto " + who + " 0 y3");
+				const bool teceu = has("\"teceu\":[1,0,0,0],\"extra\":{}") && has("\"xp\":2500,") && bag(alvo) == 1 && bag(59934) == 0 && bag(59928) == 0 && bag(59929) == 0 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0;
+				te("644 direto " + who + " 0 y3");
+				const bool umavez = has("ok|{") && bag(alvo) == 1;
+				tc("extra", 1000);
+				fill({ { 59928, 4 }, { 59929, 4 } });
+				pc_setaccountreg(sd, reg("#MG_DUST"), 200);
+				sd->status.zeny = 500000;
+				pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
+				te("645 direto " + who + " 0 y4");
+				const bool amais = has("\"teceu\":[2,0,0,0],\"extra\":{\"59934\":2}") && bag(59934) == 2 && bag(alvo) == 1;
+				tc("extra", 0);
+				fill({ { 59874, 6 }, { 59928, 6 }, { 59929, 6 }, { 59932, 6 }, { 59933, 6 } });
+				pc_setaccountreg(sd, reg("#MG_DUST"), 1300);
+				sd->status.zeny = 3000000;
+				pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
+				te("646 direto 480408 0 y5");
+				const bool lendario = has("\"teceu\":[3,0,3,3]") && has("\"xp\":27000,") && bag(480408) == 1 && bag(59874) == 0 && bag(59928) == 0 && bag(59933) == 0 && bag(59885) == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0;
+				ShowInfo("MGT tecelao direto: pobre %d sem fio %d teceu %d uma vez %d a mais %d lendario %d | %s\n", pobre, sem, teceu, umavez, amais, lendario, midgard::ui_last_reply.c_str());
+				check("tecelao: fazer direto dos fios gasta tudo de uma vez, ou nada", pobre && sem && teceu && umavez && amais && lendario);
+
+				te("647 catalogo");
+				const bool lista = has("\"c\":[[\"Gatos\",0,[5057,") && has("[\"Perucas da sorte\",0,[5273,5274,5275,5276]]") && midgard::COLECOES.size() < 63;
+				tc("npc", 1);   // o prêmio não pede o tecelão por perto; fazer pede
+				fill({});
+				pc_setaccountreg(sd, reg("#MG_DUST"), 0);
+				for (const uint32 id : { 5273, 5274, 5275 })
+					midgard::armario_registra(*sd, id);
+				te("648 receber 10 y6");
+				const bool falta = has("err|Faltam 1 ") && bag(59934) == 0;
+				midgard::armario_registra(*sd, 5276);
+				te("649 receber 10 y7");
+				const bool pagou = has("ok|{\"mats\":{\"59934\":1,\"59935\":1,\"59936\":1},\"dust\":300}") && bag(59934) == 1 && bag(59936) == 1 && pc_readaccountreg(sd, reg("#MG_DUST")) == 300;
+				te("650 receber 10 y8");
+				const bool denovo = has("err|Voc") && bag(59934) == 1;
+				te("651 receber 99 y9");
+				const bool fora = has("err|Essa");
+				te("652 estado 0");
+				const bool marcada = has("\"col\":[10]");
+				te("653 direto " + who + " 0 y10");
+				const bool perto = has("err|") && has("Nada foi gasto");
+				tc("npc", 0);
+				ShowInfo("MGT tecelao colecao: lista %d falta %d pagou %d de novo %d fora %d marcada %d perto %d | %s\n", lista, falta, pagou, denovo, fora, marcada, perto, midgard::ui_last_reply.c_str());
+				check("tecelao: a colecao paga uma vez, so completa, e sem o tecelao por perto", lista && falta && pagou && denovo && fora && marcada && perto);
+				tc("retalho", 20);
+				pc_setaccountreg(sd, reg("#TEC_COL"), 0);
+				pc_setaccountreg(sd, reg(("#TEC_R" + who).c_str()), 0);
+				pc_setaccountreg(sd, reg("#TEC_R480408"), 0);
+				pc_setaccountreg(sd, reg("#TEC_EXP"), exp_was);
+				fill({});
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_armario_visual` WHERE `item_id` IN (480408,5273,5274,5275,5276)");
+			}
+			{   // Missão de mapa com lista de monstros (#1780): a especificação e o alvo do bot do membro
+				midgard::grupo_ui(0, sd, "660 missao nova 0 0;gefenia01;2;0;0;-1;59928;4;13x1");
+				const bool torta = has("err|Lista de monstros");
+				midgard::grupo_ui(0, sd, "661 missao nova 0 0;gefenia01;2;0;0;-1;59928;4;1371");
+				const bool boa = has("err|") && !has("Lista de monstros") && !has("incompleto");
+				const bool caca = autocaca_grupo_cacar(sd, false);
+				autocaca_grupo_foco(sd, { 1371 });
+				const std::string alvos = autocaca_test_lista(sd);
+				autocaca_missao_parar(sd);
+				ShowInfo("MGT missao foco: torta %d boa %d caca %d %s | %s\n", torta, boa, caca, alvos.c_str(), midgard::ui_last_reply.c_str());
+				check("missao: a lista de monstros e conferida, e o bot do membro caca so eles", torta && boa && (!caca || alvos.find("|1371|") != std::string::npos));
+			}
 			midgard::armario_final();
 			midgard::armario_init();
 			// Admin
@@ -9284,7 +9362,8 @@ void midgard_selftest() {
 				if (bate != nullptr) bate->target_id = p->id;
 				turnos(3);
 				const bool ignora = bate != nullptr && alvo() != bate->id;
-				ShowInfo("MGT bot 1626: sem alvo vivo defende %d, com alvo vivo respeita o desligado %d\n", defendeu, ignora);
+				ShowInfo("MGT bot 1626: sem alvo vivo defende %d, com alvo vivo respeita o desligado %d (quem bate %d, quem eu quero %d com %d de vida a %d, placar %s)\n", defendeu, ignora,
+					bate != nullptr ? bate->id : 0, quero != nullptr ? quero->id : 0, quero != nullptr ? static_cast<int32>(quero->status.hp) : 0, quero != nullptr ? distance_xy(p->x, p->y, quero->x, quero->y) : 0, autocaca_test_placar(p).c_str());
 				check("bot 1626: sem alvo vivo, defende-se de quem ataca", defendeu && ignora);
 				for (mob_data* md : { bate, quero })
 					if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
@@ -9312,6 +9391,7 @@ void midgard_selftest() {
 			check("bot 1608: sem AP pula o que so o Procella fere, e com AP ataca", pula && sem && anjo != nullptr && alvo() == anjo->id && e == "usando habilidade");
 			volta();
 			autocaca_test_end(p);
+			for (const t_tick t = gettick(); gettick_nocache() <= t; ) {}   // a lista de monstros do bot vale pelo milissegundo: sem virar o relogio, ele nao ve este
 			// #1610: a sugestão, com o dano medido da TiffaCura e Blue Gemstone na mochila (sem o item, a habilidade nem é candidata)
 			p->inventory.u.items_inventory[0].nameid = 717;
 			p->inventory.u.items_inventory[0].amount = 50;

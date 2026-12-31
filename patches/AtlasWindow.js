@@ -756,12 +756,16 @@ async function teleport(id) {
 		setMessage(`Indo para ${titleOf(id) || display(id)}…`, 'good');
 	} catch (error) { setMessage(error.message, 'error'); }
 }
+/** Teleporta e liga o Auto Caça: `so` = só estes monstros. Devolve a frase, ou lança o motivo. */
+async function hunt(id, so, ids) {
+	const r = String(await ask('botui', `cacada ${so ? 2 : 1} ${id} -1 ${ids.slice(0, 25).join(',') || 0}`, 6000));
+	if (!r.startsWith('ok')) throw Error(`Auto Caça: ${r.split('|')[1] || 'pedido recusado'}`);
+	await request(`go ${id}`);
+	return `Boa caçada em ${titleOf(id) || display(id)}!`;
+}
 async function autoHunt(id, targets, ids) {
 	try {
-		const r = String(await ask('botui', `cacada ${targets.length ? 2 : 1} ${id} -1 ${ids.slice(0, 25).join(',') || 0}`, 6000));
-		if (!r.startsWith('ok')) throw Error(`Auto Caça: ${r.split('|')[1] || 'pedido recusado'}`);
-		await request(`go ${id}`);
-		setMessage(`Boa caçada em ${titleOf(id) || display(id)}!`, 'good');
+		setMessage(await hunt(id, targets.length > 0, ids), 'good');
 	} catch (error) { setMessage(error.message, 'error'); }
 }
 function route(id) {
@@ -1033,6 +1037,7 @@ WorldData.setAtlas({
 		open: id => win.open(id),
 		route,
 		async go(id) { await request(`go ${id}`); return `Indo para ${titleOf(id) || display(id)}…`; },
+		hunt: (id, mobs) => hunt(id, true, mobs),   // só estes monstros (Tecelão, #1780)
 		async toggleFav(id) {
 			if (!acct) await loadAcct();
 			const had = acct.favs.has(id);

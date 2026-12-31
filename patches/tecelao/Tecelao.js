@@ -6,6 +6,8 @@
  *   T.visuais Map id -> { id, raro: 0 comum | 1 raro | 2 lendário, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }] (sem mobs = vem de dungeon)   T.tecidos [id, id, id, brocado]   T.v(chave) = configuração de agora
  *   T.tec(chave) = valor da técnica no nível de agora, 0 = não aprendeu; T.nvTec(chave) = o nível dela   T.st.desfia = { visual: quantos dá para desfiar }
  *   T.RARO = nomes das raridades; T.pedeTxt(id, raro?) = os tecidos em texto; T.menuRaro(id, agora, fn) = as três opções para o PopupMenu
+ *   T.direto(id) = { gasta: [[material, qtd]], teceu: [3 tecidos e brocado], falta } = o que o Fazer gasta tecendo antes o que falta (#1778)
+ *   T.contaMeta(ids) = { total: Map, nt: tecidos que faltam, fios: [{ f, q: precisa, h: tem }] }   T.colecoes() = [{ n, nome, lend, ids, tem: [ids], recebeu }] (#1782)
  *   T.pede(id, raro?) e T.pedeTec(k, n) -> [[material, qtd]], com DUST e ZENY no lugar do id   T.falta(lista)   T.tem(id) = já está no Armário
  */
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
@@ -84,11 +86,37 @@ export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?
 export const falta = l => l.filter(([m, n]) => have(m) < n);
 export const dapara = k => Math.max(0, Math.min(...pedeTec(k).map(([m, n]) => Math.floor(have(m) / n))));
 export const tem = id => { const l = Armario.look(id); return !!l && !!Armario.data?.have.has(l.key); };
-/** 2 já tem, 1 dá para fazer agora, 0 falta tecido. */
-export const marca = id => (tem(id) ? 2 : falta(pede(id)).length ? 0 : 1);
+/** O que o Fazer gasta: os tecidos que faltam viram os fios e o Dust que os fazem (a mesma conta do tece_o_que_falta). Servidor antigo não tece junto. */
+export function direto(id) {
+	const teceu = [0, 0, 0, 0], g = new Map(pede(id));
+	for (const k of cat?.c ? [3, 0, 1, 2] : []) {   // o brocado primeiro: ele também pede tecido
+		const t = tecidos[k], n = g.get(t) || 0, lack = Math.max(0, n - have(t));
+		if (!lack) continue;
+		if (n > lack) g.set(t, n - lack); else g.delete(t);
+		for (const [m, q] of pedeTec(k, lack)) g.set(m, (g.get(m) || 0) + q);
+		teceu[k] = lack;
+	}
+	const gasta = [...g].sort((a, b) => (typeof b[0] === 'number') - (typeof a[0] === 'number'));   // Dust e zeny no fim
+	return { gasta, teceu, falta: falta(gasta) };
+}
+/** Tudo o que a meta pede e os fios que ainda faltam para ela. */
+export function contaMeta(ids) {
+	const total = new Map();
+	for (const id of ids) for (const [m, n] of pede(id)) total.set(m, (total.get(m) || 0) + n);
+	const broc = tecidos[3] ? Math.max(0, (total.get(tecidos[3]) || 0) - have(tecidos[3])) : 0;
+	if (broc) for (const [m, n] of pedeTec(3, broc)) if (tecidos.includes(m)) total.set(m, (total.get(m) || 0) + n);   // o brocado também pede tecido
+	const lack = tecidos.map(t => Math.max(0, (total.get(t) || 0) - have(t)));
+	return { total, nt: lack.reduce((a, b) => a + b, 0), fios: fios.map(f => ({ f, q: lack[f.tec] * v(f.tec === 3 ? 'bfio' : 'fio'), h: have(f.id) })).filter(x => x.q) };
+}
+/** As coleções com algum visual que o Tecelão ainda faz. `n` = o número dela no servidor. */
+export const colecoes = () => (cat?.c || []).map(([nome, lend, ids], n) => ({ n, nome, lend: !!lend, ids, tem: ids.filter(tem), recebeu: !!st?.col?.includes(n) })).filter(c => c.ids.length);
+/** 2 já tem, 1 dá para fazer agora (tecendo o que falta), 0 falta material. */
+export const marca = id => (tem(id) ? 2 : direto(id).falta.length ? 0 : 1);
 /** Mortes do monstro certo, do zero. */
 export const abatesTec = () => fios.filter(f => f.tec === 0).length * v('fio') * chanceFio();
 export const abates = id => pede(id).reduce((n, [m, q]) => n + (m === tecidos[3] ? q * 2 : tecidos.includes(m) ? q : 0), 0) * abatesTec();
+export const mapa = m => mapLabel(m);
+export const mob = m => mobName(m);
 export const longe = () => !!st?.npc.on && !st.npc.ok;
 
 /** O fio, para mostrar: quem dá e onde. */
@@ -102,6 +130,6 @@ export function origem(m) {
 
 const T = {
 	get cat() { return cat; }, get st() { return st; }, get visuais() { return visuais; }, get fios() { return fios; }, get tecidos() { return tecidos; }, get error() { return error; },
-	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, tec, nvTec, chanceFio, nome, tecDe, RARO, pedeTxt, menuRaro, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
+	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, tec, nvTec, chanceFio, nome, tecDe, RARO, pedeTxt, menuRaro, pede, pedeTec, have, falta, dapara, tem, marca, direto, contaMeta, colecoes, abatesTec, abates, longe, mapa, mob, mobs, onde, origem,
 };
 export default T;

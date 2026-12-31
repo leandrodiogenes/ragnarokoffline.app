@@ -1,10 +1,14 @@
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import UIManager from 'UI/UIManager.js';
+import T from 'PATCHES/tecelao/Tecelao.js';
 import win, { tecelaoIcon } from 'PATCHES/tecelao/TecelaoWindow.js';
 import admin from 'PATCHES/tecelao/TecelaoAdmin.js';
 import { cssSlot, servidorTec } from './stubs/jogo.js';
 for (const w of [win, admin]) w._css = cssSlot + w._css;
+UIManager.components.GrupoWidget = { estado: () => ({ g: [1, 2], mr: [] }) };
+UIManager.components.GrupoWindow = { mandarCacar: o => window.LOG.push(`grupo ${JSON.stringify(o)}`) };
 win.setTransport(servidorTec);
 tecelaoIcon.prepare();
 document.body.append(tecelaoIcon._host);
-window.H = { win, admin, UiTheme, icon: tecelaoIcon };
+window.H = { win, admin, UiTheme, T, icon: tecelaoIcon };
 win.open();

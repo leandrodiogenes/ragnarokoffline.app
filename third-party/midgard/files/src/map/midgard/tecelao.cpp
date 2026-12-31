@@ -24,6 +24,7 @@
 #include "atlas.hpp"
 #include "banco.hpp"
 #include "craft.hpp"
+#include "grupo.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
 #include "npcedit.hpp"
@@ -53,6 +54,7 @@ constexpr struct { const char* key; int32 fallback, low, high; } KEYS[] = {
 	{ "raro", 3, 1, 30 }, { "rdust", 200, 0, 1000000 }, { "rzeny", 1000000, 0, 999999999 },    // visual raro
 	{ "bfio", 2, 1, 20 }, { "bdust", 200, 0, 100000 },    // brocado: Eclipse Thread (mais um Angel Silk e um Phantom Velvet) e Dust
 	{ "lend", 3, 1, 30 }, { "ldust", 400, 0, 1000000 }, { "lzeny", 3000000, 0, 999999999 },    // visual lendário
+	{ "coltec", 1, 0, 50 }, { "coldust", 300, 0, 1000000 }, { "colbroc", 1, 0, 20 },    // prêmio da coleção (#1782): tecidos de cada tipo, Dust e, na lendária, brocados
 	// técnicas (#1711), cada uma no nível de TEC; 0 = desligada
 	{ "linha", 50, 0, 100 },         // % a menos de Dust nos três tecidos comuns
 	{ "troca", 3, 0, 50 },           // fios iguais por um de outro tipo
@@ -389,7 +391,24 @@ std::string desfiar(map_session_data* sd, std::istringstream& in) {
 	return "ok|{\"item\":" + std::to_string(sai) + ",\"n\":" + std::to_string(n) + "}";
 }
 
-std::string fazer(map_session_data* sd, std::istringstream& in) {
+/// Troca, na conta, os tecidos que faltam pelos fios e pelo Dust que os fazem. `teceu` = quantos de cada, o brocado no fim.
+void tece_o_que_falta(map_session_data* sd, s_custo& c, int32 src, int32 lv, int64 (&teceu)[4]) {
+	for (const int32 k : { 3, 0, 1, 2 }) {   // o brocado primeiro: ele também pede tecido
+		const auto it = c.mats.find(item_tecido(k));
+		const int64 falta = it != c.mats.end() ? it->second - std::min(it->second, have_material(sd, item_tecido(k), src)) : 0;
+		if (falta <= 0)
+			continue;
+		if ((it->second -= falta) == 0)
+			c.mats.erase(it);
+		const s_custo t = custo_tecido(k, falta, lv);
+		for (const auto& [m, n] : t.mats)
+			c.mats[m] += n;
+		c.dust += t.dust;
+		teceu[k] = falta;
+	}
+}
+
+std::string fazer(map_session_data* sd, std::istringstream& in, bool direto) {
 	uint32 id = 0;
 	int32 src = SRC_BAG;
 	in >> id >> src;
@@ -401,23 +420,94 @@ std::string fazer(map_session_data* sd, std::istringstream& in) {
 	t_amounts cabe{ { id, 1 } };
 	if (sorte > 0)
 		cabe[pano] = 1;
+	s_custo c = custo_visual(id, v->raro, was);
+	int64 teceu[4] = {};
+	if (direto)
+		tece_o_que_falta(sd, c, src, was, teceu);
+	for (int32 k = 0; k < 4; ++k)
+		if (teceu[k] > 0)
+			cabe[item_tecido(k)] += teceu[k];   // com folga para os que saírem a mais
 	if (!fits(sd, cabe, 0))
 		return "err|Sem espaço ou peso livre na mochila. Nada foi gasto.";
-	const s_custo c = custo_visual(id, v->raro, was);
 	if (const std::string why = paga(sd, c, src); !why.empty())
 		return "err|" + why;
 	const bool volta = static_cast<int32>(rnd() % 100) < sorte;
 	std::vector<item> sai{ novo(id, 1) };
 	if (volta)
 		sai.push_back(novo(pano, 1));
+	t_amounts mais;
+	int64 feitos = 0, xp_pano = 0;
+	for (int32 k = 0; k < 4; ++k) {
+		if (teceu[k] <= 0)
+			continue;
+		int64 extra = 0;
+		for (int64 i = 0; i < teceu[k]; ++i)
+			extra += static_cast<int32>(rnd() % 1000) < chance_extra(was) ? 1 : 0;
+		if (extra > 0) {
+			mais[item_tecido(k)] = extra;
+			sai.push_back(novo(item_tecido(k), extra));
+		}
+		feitos += teceu[k];
+		xp_pano += (k == 3 ? EXP_BROCADO : EXP_TECIDO) * teceu[k];
+		obs_workshop(*sd, "workshop", MODULE, std::to_string(item_tecido(k)), static_cast<int32>(teceu[k]), static_cast<int32>(teceu[k] + extra));
+	}
 	deliver(sd, sai, MODULE);
+	if (feitos > 0)
+		put(sd, "#TEC_PAN", get(sd, "#TEC_PAN") + feitos);
 	put(sd, feito_reg(id).c_str(), get(sd, feito_reg(id).c_str()) + 1);
 	const bool reg = armario_registra(*sd, id);
-	const int64 xp = give_exp(sd, EXP_VISUAL[v->raro]);
+	const int64 xp = give_exp(sd, EXP_VISUAL[v->raro] + xp_pano);
 	put(sd, "#TEC_VIS", get(sd, "#TEC_VIS") + 1);
 	obs_workshop(*sd, "workshop", MODULE, std::to_string(id), 1, 1);
-	journal(sd, "tecelao.fazer", "{\"item\":" + std::to_string(id) + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + ",\"zeny\":" + std::to_string(c.zeny) + "}");
-	return "ok|{\"item\":" + std::to_string(id) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "],\"reg\":" + (reg ? "1" : "0") + ",\"volta\":" + std::to_string(volta ? pano : 0) + "}";
+	const std::string panos = "[" + std::to_string(teceu[0]) + "," + std::to_string(teceu[1]) + "," + std::to_string(teceu[2]) + "," + std::to_string(teceu[3]) + "]";
+	journal(sd, "tecelao.fazer", "{\"item\":" + std::to_string(id) + ",\"teceu\":" + panos + ",\"use\":" + pairs(c.mats) + ",\"dust\":" + std::to_string(c.dust) + ",\"zeny\":" + std::to_string(c.zeny) + "}");
+	return "ok|{\"item\":" + std::to_string(id) + ",\"xp\":" + std::to_string(xp) + ",\"lv\":[" + std::to_string(was) + "," + std::to_string(level_of(sd)) + "],\"reg\":" + (reg ? "1" : "0") + ",\"volta\":" + std::to_string(volta ? pano : 0) + ",\"teceu\":" + panos + ",\"extra\":" + pairs(mais) + "}";
+}
+
+// ------------------------------------------------------------------ coleções (#1782)
+
+/// Os visuais da coleção que o Tecelão ainda faz: o que o admin tirou ou desligou não é cobrado de ninguém.
+std::vector<uint32> da_colecao(const s_colecao& c) {
+	std::vector<uint32> out;
+	for (const uint32 id : c.itens)
+		if (visual_of(id) != nullptr)
+			out.push_back(id);
+	return out;
+}
+std::string receber(map_session_data* sd, std::istringstream& in) {
+	int32 n = -1;
+	in >> n;
+	if (in.fail() || n < 0 || n >= static_cast<int32>(COLECOES.size()))
+		return "err|Essa coleção não existe.";
+	const s_colecao& c = COLECOES[n];
+	const int64 ja = get(sd, "#TEC_COL"), bit = static_cast<int64>(1) << n;
+	if ((ja & bit) != 0)
+		return "err|Você já recebeu o prêmio desta coleção.";
+	const std::vector<uint32> pede = da_colecao(c);
+	const auto tem = std::count_if(pede.begin(), pede.end(), [&](uint32 id) { return armario_tem(*sd, id); });
+	if (pede.empty() || tem < static_cast<int64>(pede.size()))
+		return "err|Faltam " + std::to_string(pede.size() - tem) + " visuais desta coleção no seu Armário.";
+	t_amounts mats;
+	if (cfg("coltec") > 0)
+		for (const uint32 id : TECIDOS)
+			mats[id] = cfg("coltec");
+	if (c.lendaria && cfg("colbroc") > 0)
+		mats[BROCADO] = cfg("colbroc");
+	if (!fits(sd, mats, 0))
+		return "err|Sem espaço ou peso livre na mochila. O prêmio continua guardado.";
+	put(sd, "#TEC_COL", ja | bit);
+	std::vector<item> sai;
+	for (const auto& [id, q] : mats)
+		sai.push_back(novo(static_cast<uint32>(id), q));
+	if (!sai.empty())
+		deliver(sd, sai, MODULE);
+	const int64 dust = cfg("coldust");
+	if (dust > 0) {
+		pc_setaccountreg(sd, reg_of("#MG_DUST"), pc_readaccountreg(sd, reg_of("#MG_DUST")) + dust);
+		obs_workshop(*sd, "dust", MODULE, "", 1, dust);
+	}
+	journal(sd, "tecelao.colecao", "{\"colecao\":" + std::to_string(n) + ",\"mats\":" + pairs(mats) + ",\"dust\":" + std::to_string(dust) + "}");
+	return "ok|{\"mats\":" + pairs(mats) + ",\"dust\":" + std::to_string(dust) + "}";
 }
 
 // ------------------------------------------------------------------ respostas
@@ -437,13 +527,17 @@ std::string estado(map_session_data* sd, int32 src) {
 			bag[id] = s.bag;
 	for (auto it = stock.begin(); it != stock.end();)
 		it = it->second.kafra() > 0 ? std::next(it) : stock.erase(it);
-	const int64 exp = get(sd, "#TEC_EXP");
+	const int64 exp = get(sd, "#TEC_EXP"), recebeu = get(sd, "#TEC_COL");
 	const int32 lv = oficio_level(exp);
+	std::string col;
+	for (size_t i = 0; i < COLECOES.size(); ++i)
+		if ((recebeu >> i & 1) != 0)
+			col += (col.empty() ? "" : ",") + std::to_string(i);
 	return "ok|{\"exp\":" + std::to_string(exp) + ",\"lv\":" + std::to_string(lv) + ",\"next\":[" + std::to_string(exp - oficio_total(lv)) + "," + std::to_string(lv < OFICIO_MAX ? oficio_need(lv) : 0) + "],\"max\":"
 		+ std::to_string(OFICIO_MAX) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":" + std::to_string(pc_readaccountreg(sd, reg_of("#MG_DUST")))
 		+ ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0)
 		+ ",\"desfia\":" + pairs(tec("desfia", lv) > 0 ? desfiaveis(sd) : t_amounts{})
-		+ ",\"extra\":" + std::to_string(chance_extra(lv)) + ",\"cat\":" + std::to_string(g_cat) + ",\"feitos\":[" + std::to_string(get(sd, "#TEC_PAN")) + "," + std::to_string(get(sd, "#TEC_VIS")) + "],\"bag\":" + pairs(bag)
+		+ ",\"extra\":" + std::to_string(chance_extra(lv)) + ",\"cat\":" + std::to_string(g_cat) + ",\"feitos\":[" + std::to_string(get(sd, "#TEC_PAN")) + "," + std::to_string(get(sd, "#TEC_VIS")) + "],\"col\":[" + col + "],\"bag\":" + pairs(bag)
 		+ ",\"kafra\":" + stock_json(stock) + "}";
 }
 std::string catalogo() {
@@ -467,7 +561,14 @@ std::string catalogo() {
 	std::string te;
 	for (const auto& x : TEC)
 		te += (te.empty() ? "[" : ",[") + std::to_string(x.nv) + ",\"" + x.key + "\"," + std::to_string(cfg(x.key)) + "]";
-	return "ok|{\"v\":" + std::to_string(g_cat) + ",\"tec\":[" + te + "],\"cfg\":{" + conf + "},\"f\":[" + f + "],\"t\":[" + t + "],\"b\":[" + std::to_string(BROCADO) + ",[" + b + "]],\"i\":[" + i + "]}";
+	std::string col;
+	for (const s_colecao& x : COLECOES) {
+		std::string l;
+		for (const uint32 id : da_colecao(x))
+			l += (l.empty() ? "" : ",") + std::to_string(id);
+		col += (col.empty() ? "[\"" : ",[\"") + std::string(x.nome) + "\"," + (x.lendaria ? "1" : "0") + ",[" + l + "]]";
+	}
+	return "ok|{\"v\":" + std::to_string(g_cat) + ",\"c\":[" + col + "],\"tec\":[" + te + "],\"cfg\":{" + conf + "},\"f\":[" + f + "],\"t\":[" + t + "],\"b\":[" + std::to_string(BROCADO) + ",[" + b + "]],\"i\":[" + i + "]}";
 }
 
 // ------------------------------------------------------------------ administração
@@ -571,6 +672,14 @@ uint32 tecelao_fio(const map_session_data* sd, uint32 nameid, uint32 rate) {
 	return rate * (100 + tec("olho", level_of(sd))) / 100;
 }
 
+void tecelao_caiu(const map_session_data& sd, uint32 item, int32 n) {
+	if (n < 1 || (fio_of(item) == nullptr && item != FIO_ECLIPSE) || !active() || population_engine_is_population_pc(sd.id))
+		return;
+	const map_session_data* quem = sd.fd > 0 ? &sd : grupo_conexao_de(sd);   // membro ou morador em missão: quem lê é você
+	if (quem != nullptr && quem->fd > 0)
+		clif_displaymessage(quem->fd, ("@@event tecelao fio " + std::to_string(item) + " " + std::to_string(n) + (quem == &sd ? " 1 " : " 0 ") + sd.status.name).c_str());
+}
+
 std::vector<s_prato> tecelao_pratos() {
 	std::vector<s_prato> out;
 	if (!active())
@@ -608,7 +717,7 @@ int32 tecelao_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = catalogo();
 	else if (ADM.count(verb) != 0)
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : admin(verb, sd, in);
-	else if (verb != "tecer" && verb != "fazer" && verb != "trocar" && verb != "desfiar")
+	else if (verb != "tecer" && verb != "fazer" && verb != "trocar" && verb != "desfiar" && verb != "direto" && verb != "receber")
 		out = "err|Pedido desconhecido.";
 	else {
 		const std::string text = message;   // a senha é a última palavra
@@ -619,10 +728,10 @@ int32 tecelao_ui(const int32 fd, map_session_data* sd, const char* message) {
 			out = last.second;
 		else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 			out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
-		else if (const std::string far = oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
+		else if (const std::string far = verb == "receber" ? std::string() : oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
 			out = "err|" + far + " Nada foi gasto.";
 		else {
-			out = verb == "tecer" ? tecer(sd, in) : verb == "trocar" ? trocar(sd, in) : verb == "desfiar" ? desfiar(sd, in) : fazer(sd, in);
+			out = verb == "tecer" ? tecer(sd, in) : verb == "trocar" ? trocar(sd, in) : verb == "desfiar" ? desfiar(sd, in) : verb == "receber" ? receber(sd, in) : fazer(sd, in, verb == "direto");
 			if (out.rfind("ok", 0) == 0)
 				last = { key, out };
 		}

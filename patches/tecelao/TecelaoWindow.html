@@ -6,11 +6,12 @@
 			<label class="ui-switch" title="Conta e usa o que está nas páginas da Kafra, sem retirar antes"><input type="checkbox" class="te-kafra"><i></i>Usar a Kafra</label>
 			<button class="ui-btn te-goadm" title="Só administradores">Administrar…</button>
 		</div>
-		<div class="ui-tabs te-tabs"><button data-t="vis">Visuais</button><button data-t="tear">Tear</button><button data-t="nivel">Nível</button><button data-t="meta">Meta <span class="c num te-mc">0</span></button></div>
+		<div class="ui-tabs te-tabs"><button data-t="vis">Visuais</button><button data-t="tear">Tear</button><button data-t="nivel">Nível</button><button data-t="col">Coleções <span class="c num te-cc" title="Prêmios para receber">0</span></button><button data-t="meta">Meta <span class="c num te-mc">0</span></button></div>
 		<div class="fe-pane p-list" data-p="vis" hidden>
 			<div class="fe-col">
-				<div class="fe-bar"><input data-ui-search type="search" data-f="q" placeholder="Nome ou ID do visual"><label class="ui-switch" title="Esconde os visuais que já estão no seu Armário"><input type="checkbox" data-f="falta"><i></i>Só os que não tenho</label><span class="ui-select"><select data-f="lug"></select></span><span class="ui-select"><select data-f="tec"></select></span><span class="ui-select"><select data-f="group" title="Como a lista é separada"><option value="raro">Agrupar: raridade</option><option value="tec">Agrupar: tecido</option><option value="lug">Agrupar: lugar</option><option value="">Sem grupos</option></select></span></div>
-				<div class="ui-panel fe-scroll te-vlist"></div><small class="num fe-count te-vn"></small>
+				<div class="fe-bar"><input data-ui-search type="search" data-f="q" placeholder="Nome ou ID do visual"><span class="ui-seg te-ver"><button data-mostra="todos">Todos</button><button data-mostra="falta" title="Só os que ainda não estão no seu Armário">Não tenho</button><button data-mostra="agora" title="Os que você não tem e já dá para fazer, contando o que dá para tecer com os seus fios">Dá agora</button></span><span class="ui-select"><select data-f="lug"></select></span><span class="ui-select"><select data-f="tec"></select></span><span class="ui-select"><select data-f="group" title="Como a lista é separada"><option value="raro">Agrupar: raridade</option><option value="tec">Agrupar: tecido</option><option value="lug">Agrupar: lugar</option><option value="">Sem grupos</option></select></span></div>
+				<div class="ui-panel fe-scroll te-vlist"></div>
+				<div class="te-sel"><b class="num te-sn"></b><button class="ui-btn sm" data-lote="meta">Pôr na meta</button><button class="ui-btn sm" data-lote="tira">Tirar da meta</button><button class="ui-btn sm" data-lote="limpa">Desmarcar</button><span class="grow"></span><label class="ui-switch" title="Cada clique marca ou desmarca. Com o teclado: Ctrl + clique, ou Shift + clique para um trecho"><input type="checkbox" class="te-modo"><i></i>Marcar vários</label></div><small class="num fe-count te-vn"></small>
 			</div>
 			<div class="fe-rec te-vrec"></div>
 		</div>
@@ -22,8 +23,12 @@
 			<div class="fe-nst"></div>
 			<div class="fe-duo"><div class="ui-panel fe-scroll fe-linha"></div><div class="fe-col"><div class="ui-panel fe-scroll fe-tecs"></div><div class="ui-panel te-exp"></div></div></div>
 		</div>
+		<div class="fe-pane p-col" data-p="col" hidden>
+			<div class="fe-scroll te-cols"></div>
+		</div>
 		<div class="fe-pane p-meta" data-p="meta" hidden>
 			<div class="te-stats"></div>
+			<div class="fe-bar"><label class="ui-switch" title="No topo da tela, quando você ou alguém do grupo pega um fio que a meta pede, e quando já dá para fazer um visual dela"><input type="checkbox" class="te-avisa"><i></i>Avisar quando cair um fio da meta</label></div>
 			<div class="te-goals"><div class="ui-panel te-goal"></div><div class="ui-panel te-need"></div></div>
 		</div>
 	</div>

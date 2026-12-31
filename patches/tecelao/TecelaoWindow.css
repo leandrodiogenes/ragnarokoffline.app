@@ -3,9 +3,11 @@
 .te-top { flex: none; height: 48px; display: flex; align-items: center; gap: 12px; }
 .te-near { width: 230px; }
 .fe-pane.p-list { grid-template-columns: minmax(0, 1fr) 352px; }
-.fe-pane.p-meta { grid-template-rows: auto minmax(0, 1fr); }
-.fe-bar .ui-select { width: 138px; }
-.te-bola { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.fe-pane.p-meta { grid-template-rows: auto auto minmax(0, 1fr); }
+.fe-pane.p-col { grid-template-rows: minmax(0, 1fr); }
+.fe-bar .ui-select { width: 120px; }
+.fe-bar .ui-select:last-child { width: 150px; }
+.te-ver { flex: none; }
 .c0 { --c: var(--ui-gold); }
 .c1 { --c: var(--ui-trait); }
 .c2 { --c: var(--ui-info); }
@@ -50,4 +52,22 @@
 .te-copias { overflow-x: auto; overflow-y: hidden; }
 .te-copias .ar { flex: none; display: inline-flex; border-radius: min(8px, var(--ui-r-max, 99px)); cursor: pointer; }
 .te-copias .ar.on { box-shadow: 0 0 0 2px var(--ui-ac); }
-.te-panos .te-bola { display: inline-block; }
+/* cada tecido é o próprio ícone; o escolhido ganha a borda */
+.te-panos button { width: 34px; padding: 0; display: grid; place-items: center; }
+.te-panos .islot { width: 24px; height: 24px; pointer-events: none; }
+/* marcar vários: a faixa fica sempre no lugar */
+.te-sel { flex: none; height: 32px; display: flex; align-items: center; gap: 8px; }
+.te-sn { width: 116px; }
+.te-vlist .ck { visibility: hidden; }
+.te-vlist .sel > .ck { visibility: visible; }
+.te-vlist .sel { box-shadow: 0 0 0 1px var(--ui-ac); }
+.te-dir { padding: 7px 10px; color: var(--ui-tx-2); border-bottom: 1px solid var(--ui-line); }
+/* coleções */
+.te-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; align-content: start; padding-right: 6px; }
+.te-col { padding: 12px; display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 20px 8px 1fr 16px 32px; }
+.te-col .te-oh { justify-content: space-between; }
+.te-cis { display: flex; flex-wrap: wrap; gap: 5px; align-content: start; min-height: 73px; }
+.te-ci { position: relative; cursor: pointer; }
+.te-ci.no .islot { opacity: .4; }
+.te-ci .mk { position: absolute; right: -3px; top: -3px; width: 14px; height: 14px; font-size: 9px; pointer-events: none; }
+.te-col .fe-acts { align-self: end; }
