@@ -6705,6 +6705,43 @@ void midgard_selftest() {
 			check("grupo: desligar o servidor nao apaga a lista", junto && com == "150999,150998" && !midgard::grupo_mesmo(*sd, *m2) && lista() == com);
 			gu("91 carregar 150998");
 			m2->state.active = true;
+			{   // limite de nível da EXP dividida (#1737)
+				auto tem = [](const char* t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
+				const int64 antes = midgard::config_int("grupo", "exp_dif", 15);
+				gu("92 expnivel 40");
+				const bool grava = tem("ok|") && tem("40 níveis") && midgard::config_int("grupo", "exp_dif", 15) == 40;
+				gu("93 estado");
+				const bool estado = tem("\"expnivel\":40");
+				gu("94 expnivel 0");
+				const bool livre = tem("Sem limite") && midgard::config_int("grupo", "exp_dif", 15) == 0;
+				gu("95 expnivel 99999");
+				const bool teto = midgard::config_int("grupo", "exp_dif", 15) == 1000;
+				check("grupo: limite de nivel da EXP dividida grava, vai no estado e tem teto", grava && estado && livre && teto);
+				midgard::set_config_int("grupo", "exp_dif", antes, "MGT");
+			}
+			{   // party com a conta antiga do personagem (#1741): a troca de líder muda a conta de login dele
+				const int32 pid = sd->status.party_id;
+				struct party velha = {};
+				velha.party_id = 987654;
+				safestrncpy(velha.name, "MGT conta", sizeof(velha.name));
+				velha.member[0].account_id = sd->status.account_id + 77;
+				velha.member[0].char_id = sd->status.char_id;
+				velha.member[0].leader = 1;
+				party_recv_info(&velha, 0);
+				sd->status.party_id = velha.party_id;
+				party_member_joined(*sd);
+				const party_data* pd = party_search(velha.party_id);
+				check("grupo: quem trocou de conta continua na party", sd->status.party_id == velha.party_id && pd != nullptr && pd->data[0].sd == sd && pd->party.member[0].account_id == sd->status.account_id);
+				velha.party_id = 987655;
+				velha.member[0].char_id = sd->status.char_id + 77;
+				party_recv_info(&velha, 0);
+				sd->status.party_id = velha.party_id;
+				party_member_joined(*sd);
+				check("grupo: quem nao e da party continua fora dela", sd->status.party_id == 0);
+				if (party_data* q = party_search(987654); q != nullptr)
+					q->data[0].sd = nullptr;
+				sd->status.party_id = pid;
+			}
 			{   // loot de MVP
 				const int16 m_sd = sd->m;
 				sd->m = campo;
