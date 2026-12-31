@@ -5,7 +5,10 @@
  *     onde   a janela (GUIComponent), o shadow root dela ou qualquer elemento dentro (como no winToast)
  *     title  a pergunta; text: uma frase ou uma lista (um parágrafo por linha); sempre texto, nunca HTML
  *     ok     o rótulo do botão que confirma (diga a ação: 'Descartar'); cancel: padrão 'Cancelar'; danger: botão vermelho
+ *     alt    um terceiro botão, no meio (#1809): outra resposta que também segue em frente; devolve 'alt'
  *   Devolve true só no clique do botão de confirmar. Esc, clique fora, Cancelar e janela fechada devolvem false.
+ *
+ * Pergunta sem janela aberta (tecla, widget pequeno): `UiTheme.gameConfirm({ ... })` (#1809), as mesmas opções, por cima do jogo todo.
  *
  * Por cima do conteúdo, sem empurrar nada. Uma por vez: abrir outra cancela a anterior. O Esc fecha só a confirmação
  * (`globalThis.__escapeLayers`, lido pelo EscapeRouter), sem a janela precisar tratar.
@@ -18,17 +21,19 @@ let aberta = null;   // { over, fim }
 	close: () => aberta?.fim(false),
 });
 
-export function winConfirm(onde, { title = 'Tem certeza?', text = '', ok = 'Confirmar', cancel = 'Cancelar', danger = false } = {}) {
+export function winConfirm(onde, { title = 'Tem certeza?', text = '', ok = 'Confirmar', cancel = 'Cancelar', alt = '', danger = false } = {}) {
 	aberta?.fim(false);
 	const raiz = janela(onde);
 	if (!raiz) return Promise.resolve(false);
 	return new Promise(resolve => {
 		const el = (tag, cls, t) => { const n = document.createElement(tag); if (cls) n.className = cls; if (t) n.textContent = t; return n; };
-		const over = el('div', 'ui-dialog'), box = el('div', 'box'), acts = el('div', 'acts');
+		const over = el('div', 'ui-dialog'), box = el('div', alt ? 'box larga' : 'box'), acts = el('div', 'acts');
 		const nao = el('button', 'ui-btn ghost', cancel), sim = el('button', `ui-btn ${danger ? 'danger' : 'pri'}`, ok);
 		nao.type = sim.type = 'button';
 		box.setAttribute('role', 'alertdialog');
-		acts.append(nao, sim);
+		const outro = alt ? el('button', 'ui-btn', alt) : null;
+		if (outro) outro.type = 'button';
+		acts.append(...[nao, outro, sim].filter(Boolean));
 		box.append(el('h3', '', title), ...[].concat(text).filter(Boolean).map(t => el('p', '', t)), acts);
 		over.append(box);
 		const fim = valor => {
@@ -40,6 +45,7 @@ export function winConfirm(onde, { title = 'Tem certeza?', text = '', ok = 'Conf
 		aberta = { over, fim };
 		nao.addEventListener('click', () => fim(false));
 		sim.addEventListener('click', () => fim(true));
+		outro?.addEventListener('click', () => fim('alt'));
 		// a janela embaixo não arrasta, não seleciona e não recebe tecla (o Esc é do EscapeRouter)
 		for (const t of ['mousedown', 'mouseup', 'dblclick', 'contextmenu', 'keydown', 'keyup']) {
 			over.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); if (t === 'contextmenu') e.preventDefault(); });
@@ -49,4 +55,26 @@ export function winConfirm(onde, { title = 'Tem certeza?', text = '', ok = 'Conf
 		raiz.append(over);
 		nao.focus({ preventScroll: true });   // Enter sem querer cancela
 	});
+}
+
+/** A mesma pergunta por cima do jogo, sem janela: camada própria no <body>. `folha(sombra, host)` põe o kit nela (quem passa é o UiTheme). */
+export async function gameConfirm(opcoes, folha) {
+	const host = document.createElement('div');
+	host.id = 'GameConfirmHost';
+	host.setAttribute('data-ui-touch', '');
+	host.style.cssText = 'position:fixed;inset:0;z-index:2147482850';
+	const sombra = host.attachShadow({ mode: 'open' }), palco = document.createElement('div');
+	palco.style.cssText = 'position:absolute;inset:0';
+	folha?.(sombra, host);
+	sombra.append(palco);
+	// o jogo escuta o mouse na window: o clique aqui não pode andar nem atacar
+	for (const t of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'pointerdown', 'pointerup', 'wheel']) host.addEventListener(t, e => e.stopPropagation());
+	document.body.append(host);
+	if (!document.getElementById('hovercard-cursor-css')) {   // a seta do jogo por cima da camada (mesma regra do HoverCard)
+		const st = document.createElement('style');
+		st.id = 'hovercard-cursor-css';
+		st.textContent = 'body > .cursor { z-index: 2147483646 !important; }';
+		document.head.append(st);
+	}
+	try { return await winConfirm(palco, opcoes); } finally { host.remove(); }
 }

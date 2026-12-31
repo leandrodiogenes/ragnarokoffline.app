@@ -8,3 +8,4 @@ hub.register({ id: 'outro', label: 'Outro atalho', default: { code: 'KeyZ', ctrl
 window.addEventListener('keydown', e => hub.dispatch(e), true);
 export default { register: hub.register, label: v => hotkeyLabel(v) };
 export { hotkeyLabel, normalizeHotkey };
+export const mountHotkeyControl = () => () => {};

@@ -605,6 +605,57 @@ void midgard_selftest() {
 	check("regra guarda o nivel de afixo", said("[1201,7,2,1,3,2,"));
 	cmd("43 auto set 1201 7 2 1 2 1");
 	check("regra da conta com afixo ate raro", said("[1201,7,2,1,2,1,"));
+	{   // #1789: a mesma regra para vários itens num pedido só, com uma lista que passa dos 255 caracteres
+		std::string ids = "501";
+		int32 quantos = 0;
+		std::vector<int32> pecas;
+		for (int32 id = 1202; id < 1500 && quantos < 80; ++id)
+			if (const auto d = item_db.find(static_cast<t_itemid>(id)); d != nullptr && d->type == IT_WEAPON) {
+				ids += "," + std::to_string(id);
+				pecas.push_back(id);
+				++quantos;
+			}
+		cmd("43 auto setm 4 3 1 1 2 " + ids);
+		const bool resposta = said(("ok|" + std::to_string(quantos) + "|1|Só equipamentos").c_str()) && said("|501");
+		cmd("43 auto get");
+		const bool todas = quantos == 80 && std::all_of(pecas.begin(), pecas.end(), [&](int32 id) { return said(("[" + std::to_string(id) + ",4,3,1,1,2,").c_str()); });
+		cmd("43 auto setm 4 3 1 1 9 " + std::to_string(pecas[0]));
+		const bool escopo = said("ok|0|1|Use quantidades");
+		cmd("43 auto setm 4 3");
+		const bool curto = said("err|");
+		for (const int32 id : pecas)
+			cmd("43 auto del " + std::to_string(id));
+		ShowInfo("MGT setm recicla: resposta %d todas %d escopo %d curto %d (%d)\n", resposta, todas, escopo, curto, quantos);
+		check("setm: a reciclagem grava a regra de todos e recusa o que nao serve", resposta && todas && escopo && curto && !said(("[" + std::to_string(pecas[0]) + ",").c_str()));
+
+		const auto valor = [&](const char* mod, const std::string& chave) {
+			mod_store::s_target alvo;
+			mod_store::s_value v;
+			std::string erro;
+			bool tem = false;
+			return mod_store::target(mod, mod_store::SCOPE_CHAR, sd, alvo, erro) && mod_store::get(alvo, chave, v, tem, erro) && tem ? v.text : std::string();
+		};
+		const auto tira = [&](const char* mod, const std::string& chave) {
+			mod_store::s_target alvo;
+			std::string erro;
+			int32 n = 0;
+			mod_store::target(mod, mod_store::SCOPE_CHAR, sd, alvo, erro) && mod_store::remove(alvo, chave, n, erro);
+		};
+		autosell_atcommand(0, sd, "1 setm 5 2 1 2 502,503,99999999,504");
+		autostore_atcommand(0, sd, "1 setm 9 4 1 2 0 0 502:3,503:7,504:99");
+		const bool vende = valor("auto-sell", "autosell.rule.502") == "5:2:1" && valor("auto-sell", "autosell.rule.504") == "5:2:1" && valor("auto-sell", "autosell.rule.99999999").empty();
+		const bool guarda = valor("auto-store", "autostore.rule.502") == "9:4:1:0:0:3" && valor("auto-store", "autostore.rule.503") == "9:4:1:0:0:7" && valor("auto-store", "autostore.rule.504").empty();
+		autosell_atcommand(0, sd, "1 set 503 1 0 0 2");
+		autostore_atcommand(0, sd, "1 set 503 8 0 1 2 2 3 2");
+		const bool um = valor("auto-sell", "autosell.rule.503") == "1:0:0" && valor("auto-store", "autostore.rule.503") == "8:0:1:2:3:2";
+		for (const char* id : { "502", "503", "504" }) {
+			tira("auto-sell", std::string("autosell.rule.") + id);
+			tira("auto-store", std::string("autostore.rule.") + id);
+		}
+		ShowInfo("MGT setm regras: vende %d guarda %d um %d\n", vende, guarda, um);
+		check("setm: Auto Sell e Auto Store gravam todos num pedido, e o de um item continua igual", vende && guarda && um);
+		cmd("43 auto get");
+	}
 	cmd("43 auto list");
 	check("mercado e companion reciclam, troca nao", said("[5,1201,1,0,1]") && said("[6,1201,1,0,1]") && !said("[7,1201"));
 	// #284, #285: proteções (item_guard). O 6 sai da Kafra; o 5 tem afixo 1 com valor 20.
@@ -7872,7 +7923,7 @@ void midgard_selftest() {
 					const auto gid0 = sd->group_id;
 					sd->group_id = 99;
 					sd->state.pc_loaded = true;
-					auto troca = [&](map_session_data* de, map_session_data* para) {
+					auto troca = [&](map_session_data* de, map_session_data* para, bool missao = false) {
 						for (map_session_data* q : { de, para }) {
 							q->state.warping = q->state.changemap = 0;
 							q->battle_status.hp = std::max<uint32>(q->battle_status.hp, 1);
@@ -7880,7 +7931,7 @@ void midgard_selftest() {
 								map_addblock(q);
 						}
 						g_s.wdata_size = 0;
-						grupo_test_troca(*de, *para);
+						grupo_test_troca(*de, *para, missao);
 						const bool foi = para->fd == g_fd && de->fd == 0 && g_s.session_data == para;
 						para->state.warping = para->state.changemap = 0;   // o "mapa carregado" do client não existe aqui
 						if (para->prev == nullptr)
@@ -8052,6 +8103,57 @@ void midgard_selftest() {
 						const bool vvolta = t5 && autocaca_is_hunting(150999) && !grupo_frente(*sd) && !grupo_frente(*m3) && !grupo_visita(*sd);
 						ShowInfo("MGT frente: visita %d volta %d\n", vis, vvolta);
 						check("frente: vale tambem ao jogar com um morador do lounge", vis && vvolta);
+
+						{   // #1809: o morador que você deixa caçando pode ficar em missão ali mesmo
+							const std::string onde = map_getmapdata(campo)->name;
+							sd->group_id = 99;
+							morador_tique(true);   // depois da troca, quem leva o morador de volta ao lounge é o tique
+							const bool cidade = m2->m == lounge_mapa(*sd) && missao_mapa(*m2) == 1;
+							gu("340 missao aqui 150998");
+							const bool recusa = cidade && has("err|O lounge") && missao_id(*m2) == 0;
+							prepara();
+							troca(sd, m2);
+							poe_em(m2, 152, 150);
+							autocaca_grupo_parar(m2);
+							gv("341 missao sair");
+							const bool parado2 = has("ok|0");
+							liga(m2);
+							gv("342 missao sair");
+							const bool pode = has("ok|1|" + std::to_string(tempo_saldo(*m2)) + "|" + onde);
+							gv("343 missao aqui 150995");
+							const int32 outra = missao_id(*m3);
+							const bool dele = has("ok|") && outra > 0 && m3->m == campo && grupo_lugar(*m3) == LUGAR_MISSAO;
+							gv("344 cfg missao_max 1");
+							gv("345 missao sair");
+							const bool limite = has("ok|2|O limite");
+							gv("346 trocar 150999 missao");
+							const bool nega = has("err|O limite") && !troca(m2, sd, true) && m2->fd == g_fd && grupo_visita(*m2) && missao_id(*m2) == 0;
+							gv("347 cfg missao_max 4");
+							gv(("348 missao encerrar " + std::to_string(outra)).c_str());
+							ShowInfo("MGT deixar: cidade %d parado %d pode %d dele %d limite %d nega %d\n", recusa, parado2, pode, dele, limite, nega);
+							check("deixar em missao: so pergunta com o Auto Caca ligado, e diz por que nao da", recusa && parado2 && pode && limite && nega);
+							check("deixar em missao: pelo menu, comeca no mapa em que ele esta", dele);
+
+							const bool foi = troca(m2, sd, true);
+							const int32 id = missao_id(*m2);
+							const int64 saldo = tempo_saldo(*m2);
+							const bool ficou = foi && id > 0 && m2->m == campo && m2->fd == 0 && morador_e(150998) && grupo_lugar(*m2) == LUGAR_MISSAO;
+							morador_tique(true);
+							missao_tique(*sd);
+							const bool caca = autocaca_is_hunting(150998) && m2->m == campo && tempo_saldo(*m2) < saldo;
+							ShowInfo("MGT deixar: foi %d missao %d ficou %d caca %d em %s\n", foi, id, ficou, caca, map_getmapdata(m2->m)->name);
+							check("deixar em missao: o morador continua cacando ali, gastando o tempo dele", ficou && caca);
+							sd->group_id = 99;
+							gu(("349 missao encerrar " + std::to_string(id)).c_str());
+							morador_tique(true);
+
+							poe_em(m3, 151, 150);
+							gu("350 missao aqui 150995,150998");   // com quem o segue: o primeiro é o capitão
+							const int32 eq = missao_id(*m3);
+							const bool junto = has("ok|") && eq > 0 && missao_id(*m2) == eq && missao_capitao(*m2) == m3 && missao_guia(*m2, 0) == 150995;
+							gu(("351 missao encerrar " + std::to_string(eq)).c_str());
+							check("deixar em missao: com quem o segue, ele e o capitao", junto && missao_id(*m2) == 0 && missao_id(*m3) == 0);
+						}
 
 						for (map_session_data* s : { sd, m3 })
 							autocaca_grupo_parar(s);
@@ -9367,6 +9469,7 @@ void midgard_selftest() {
 			pc_setregistry(sd, add_str("ill_turtle"), 1);
 			check("abates: com a opcao ligada, a quest volta a ser exigida", fora && dentro && sem && abates_bot(*sd, "tur_d04_i", e) && e.acesso.empty() && abates_api("acesso", "tur_d04_i", sd) == 1 && abates_api("acesso", "ant_d02_i", sd) == 0);
 
+			autocaca_papel(sd, "membro");   // sem conexão, a caça usa este perfil: as listas têm de nascer nele, seja qual for o que os testes de cima deixaram
 			autocaca_ui_atcommand(0, sd, "1 mvph-set 1 1039,3220,1096 1");
 			const std::string l1 = autocaca_test_caca(sd, gettick());
 			ShowInfo("MGT caca: %s\n", l1.c_str());

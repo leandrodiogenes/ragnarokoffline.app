@@ -11,7 +11,7 @@ export default async function () {
 	const close = () => globalThis.__popupMenu.close();
 	const toast = w => [...w.getRoot().querySelectorAll('.ui-wtoast-tx')].pop()?.textContent || '';
 	const asked = from => window.PEDIDOS.slice(from);
-	const SO_UM = ['Ver detalhe', 'Mudar uso…', 'Mercado', 'Armário', 'Onde conseguir…', 'Abrir o lugar', 'Forja', 'Equipar', 'Usar', 'Descartar…', 'Reciclar…', 'Regra de Auto Store…', 'Regra de Auto Sell…', 'Filtro de Loot', 'Favoritar'];
+	const SO_UM = ['Ver detalhe', 'Mudar uso…', 'Mercado', 'Armário', 'Onde conseguir…', 'Abrir o lugar', 'Forja', 'Equipar', 'Usar', 'Filtro de Loot', 'Favoritar'];
 	const none = name => ok(`${name}: nada de um item só`, !labels(0).some(l => SO_UM.includes(l)), labels(0));
 
 	// ------------------------------------------------ Tudo que eu tenho
@@ -63,7 +63,7 @@ export default async function () {
 	for (const i of g.slice(0, 3)) fire(cell(ui, i), 'click');
 	await W(60);
 	fire(cell(ui, g[1]), 'contextmenu');
-	ok('Mochila: título e opções da seleção', title() === '3 marcados' && ['Guardar na Kafra', 'Guardar em', 'Travar todos', 'Marcar todos como lixo', 'Sempre guardar em', 'Deixar na mochila', 'Copiar'].every(l => labels(0).includes(l)) && labels(0).length === 7, labels(0));
+	ok('Mochila: título e opções da seleção', title() === '3 marcados' && ['Guardar na Kafra', 'Guardar em', 'Travar todos', 'Marcar todos como lixo', 'Sempre guardar em', 'Deixar na mochila', 'Regra de Auto Store…', 'Regra de Auto Sell…', 'Regra de Reciclagem…', 'Reciclar…', 'Copiar', 'Descartar…'].every(l => labels(0).includes(l)) && labels(0).length === 12, labels(0));
 	none('Mochila');
 	ok('Mochila: com a Kafra fechada, guardar fica esmaecido', item('Guardar na Kafra').classList.contains('off'));
 	at = window.PEDIDOS.length;
@@ -108,7 +108,7 @@ export default async function () {
 	ok('Kafra: há o que marcar', s.length >= 3, s.length);
 	for (const i of s.slice(0, 3)) fire(cell(st, i), 'click');
 	fire(cell(st, s[0]), 'contextmenu');
-	ok('Kafra: título e opções da seleção', title() === '3 marcados' && JSON.stringify(labels(0)) === JSON.stringify(['Retirar para a Mochila', 'Mover para a página', 'Sempre guardar em', 'Deixar na mochila', 'Copiar']), [title(), labels(0)]);
+	ok('Kafra: título e opções da seleção', title() === '3 marcados' && JSON.stringify(labels(0)) === JSON.stringify(['Retirar para a Mochila', 'Mover para a página', 'Sempre guardar em', 'Deixar na mochila', 'Regra de Auto Store…', 'Regra de Auto Sell…', 'Copiar']), [title(), labels(0)]);
 	none('Kafra');
 	at = window.PEDIDOS.length;
 	fire(item('Retirar para a Mochila'), 'click'); await W(100);

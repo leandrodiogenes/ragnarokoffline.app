@@ -131,6 +131,19 @@
 #AutoSellWindow .aw-mode.on[data-mode="sig"] { background: var(--ui-sel); color: var(--ui-trait); }
 #AutoSellWindow .aw-mode:disabled { opacity: .35; cursor: default; }
 #AutoSellWindow .aw-ed-hint { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1.4; }
+/* solte aqui (#1789), igual ao do Auto Store */
+#AutoSellWindow .aw-dropzone { display: none; position: absolute; inset: 36px 0 0 0; z-index: 110; pointer-events: none; align-items: center; justify-content: center; padding: 14px;
+	background: var(--ui-scrim); border: 2px dashed var(--ui-line-2); }
+#AutoSellWindow .aw-dropzone div { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 28px; border-radius: min(10px, var(--ui-r-max, 99px)); background: var(--ui-tile); border: 1px solid var(--ui-line); }
+#AutoSellWindow .aw-dropzone b { font: bold calc(var(--ui-fs) + 5px) var(--ui-font); color: var(--ui-gold); }
+#AutoSellWindow .aw-dropzone span { color: var(--ui-tx); }
+#AutoSellWindow.aw-dragging .aw-dropzone { display: flex; }
+#AutoSellWindow.aw-over .aw-dropzone { border-style: solid; }
+#AutoSellWindow .aw-ed-warn[hidden] { display: block !important; visibility: hidden; }   /* o preço chega depois: o lugar do aviso já está lá */
+#AutoSellWindow .aw-editor.lote .aw-modes { visibility: hidden; }
+#AutoSellWindow .aw-editor:not(.lote) .aw-ed-grade { display: none; }
+#AutoSellWindow .aw-ed-acts { flex: none; display: flex; gap: 8px; margin-left: auto; }   /* os dois botões quebram de linha juntos */
+#AutoSellWindow .aw-editor.lote .aw-ed-hint { min-height: 2.8em; white-space: pre-line; }   /* os conflitos com os outros automáticos chegam depois */
 #AutoSellWindow .aw-ed-warn { color: var(--ui-bad); font-weight: bold; font-size: calc(var(--ui-fs) - 1.5px); padding: 6px 9px; border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-field); border: 1px solid var(--ui-bad); }
 #AutoSellWindow .aw-ed-fields { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 #AutoSellWindow .aw-ed-fields label:not(.aw-check) { display: flex; flex-direction: column; gap: 3px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }

@@ -8,8 +8,11 @@
  *    item escurecido ficam de fora). "Mover" sem nada marcado vale para os visíveis e pede
  *    confirmação;
  *  - destino + "Tudo" ou "Só o que já existe lá" (pelo id do item);
- *  - arrastar um item marcado para um depósito da barra lateral, ou da Mochila para a grade da
- *    Kafra, leva todos os marcados;
+ *  - puxar um retângulo com o mouse marca o que ficar dentro (#1629, AreaSelect): a partir do vazio, e aí o modo Selecionar liga
+ *    sozinho, ou, com ele ligado, a partir de um item não marcado; Shift soma, Ctrl tira;
+ *  - arrastar um item marcado leva todos (DragLote, com "×12" no cursor) para a janela que aceitar: depósito da barra lateral, grade
+ *    da Kafra, Mochila e o que se registrar com `DragLote.destino`;
+ *  - a barra flutua fora da janela (embaixo; em cima, se não couber): aparecer não empurra a grade;
  *  - "Sempre guardar em" fixa todos os marcados num depósito (KafraOrganizar; vale com a Kafra fechada);
  *  - clique direito num marcado (com dois ou mais) abre o menu da seleção (#1693, ItemMenu.openMany): mover, sempre guardar em,
  *    deixar na mochila, travar, copiar. Fora da seleção, o menu normal do item clicado, e as marcas ficam como estão;
@@ -31,6 +34,9 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
+import AreaSelect from 'UI/Components/UiTheme/AreaSelect.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 
 const MARK = 0xFFFE, LAST = 1, EXISTING = 2, UNDO = 4, PLAN = 8, CHUNK = 100, MAX_ITEMS = 5000;
 const pref = Preferences.get('KafraLote', { dest: {}, mode: 'all' }, 1.0);
@@ -49,8 +55,9 @@ const pageName = (st, id) => st.stPageName?.(id) || `Storage ${id}`;
 
 const CSS = `
 .kl-toggle.on { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
-.kl-bar { display: none; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 6px; box-sizing: border-box; background: var(--ui-bg); border: 1px solid var(--ui-ac); border-radius: min(6px, var(--ui-r-max, 99px)); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
+.kl-bar { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 2; box-shadow: var(--ui-shadow); flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 6px; box-sizing: border-box; background: var(--ui-bg); border: 1px solid var(--ui-ac); border-radius: min(6px, var(--ui-r-max, 99px)); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 .kl-bar.on { display: flex; }
+.kl-bar.cima { top: auto; bottom: calc(100% + 4px); }
 .kl-bar b { min-width: 78px; }
 .kl-bar button, .kl-bar select { height: 22px; padding: 0 7px; border: 1px solid var(--ui-ac); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 .kl-bar select { max-width: 150px; padding: 0 3px; }
@@ -128,7 +135,14 @@ function setMode(c, on) {
 	disarm(c);
 	c.toggle.classList.toggle('on', c.on);
 	c.bar.classList.toggle('on', c.on);
+	lado(c);
 	paint(c);
+}
+/** A barra fica embaixo da janela; sem espaço na tela, em cima. */
+function lado(c) {
+	if (!c.on) return;
+	const r = c.bar.parentElement.getBoundingClientRect(), h = c.bar.getBoundingClientRect().height + 8;
+	c.bar.classList.toggle('cima', r.bottom + h > innerHeight && r.top - h >= 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +451,9 @@ function attach(key, comp) {
 	c.pin = btn('', '📌 Sempre guardar em…', 'Os itens marcados passam a morar no depósito escolhido (o Organizar leva eles para lá)', e => pinMenu(c, e));
 	c.msg = el('span', 'kl-msg');
 	c.bar.append(c.count, mark, c.none, el('span', '', '→'), c.dest, c.mode, c.go, c.undo, c.pin, c.msg);
-	tools.append(c.toggle, c.bar);
+	tools.append(c.toggle);
+	root.querySelector(key === 'inv' ? '#InventoryV3' : '#Storage').append(c.bar);
+	window.addEventListener('mouseup', () => { if (c.on) requestAnimationFrame(() => lado(c)); });   // a janela pode ter mudado de lugar ou de tamanho
 	for (const t of ['keydown', 'keyup', 'keypress']) c.bar.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); });
 
 	// clique esquerdo marca; Alt/Ctrl+clique continuam com a função da janela
@@ -462,8 +478,51 @@ function attach(key, comp) {
 		e.preventDefault();
 		e.stopImmediatePropagation();
 	}, true);
+	let base = new Map();
+	AreaSelect.attach(content, {
+		item: '.item[data-index]',
+		pode: (_e, cell) => !cell || (c.on && !c.marks.has(Number(cell.dataset.index))),
+		comeca: () => { if (!c.on) setMode(c, true); base = new Map(c.marks); message(c, ''); disarm(c); },
+		muda: (cells, modo) => {
+			c.marks = new Map(modo === 'troca' ? [] : base);
+			for (const cell of cells) if (cell.style.display !== 'none' && !cell.classList.contains('igrid-dim')) setMark(c, Number(cell.dataset.index), modo !== 'tira');
+			paint(c);
+		},
+		acaba: () => { c.last = null; },
+	});
+	// arrastar um dos marcados leva o lote; antes do arrasto do próprio item, que leva um só
+	const junto = index => {   // os marcados, se este é um deles e não está sozinho
+		const picks = c.on && c.marks.has(index) ? marked(c) : [];
+		return picks.length > 1 ? { itens: picks.map(i => itemAt(c, i)), dona: comp } : null;
+	};
+	content.addEventListener('dragstart', e => {
+		const cell = e.target.closest?.('.item[data-index]'), l = cell && junto(Number(cell.dataset.index));
+		if (!l) return;
+		e.stopImmediatePropagation();
+		DragLote.start(e, { from: ORIGEM[key], img: cell.querySelector('.icon'), ...l });
+	}, true);
+	DragLote.origem(ORIGEM[key], item => junto(item.index));
+	content.addEventListener('dragend', () => paintSoon(c));
+	if (key === 'st') DragLote.destino(comp, { de: ['Inventory', 'Storage'], soltar: paraKafra, marca: naBarra,
+		aceita: (l, e) => (l.from === 'Storage' && !paginaDe(e) ? 'Solte num depósito da barra lateral.' : '') });
+	else DragLote.destino(comp, { de: ['Storage', 'CartItems'], soltar: l => { if (l.from === 'CartItems') { globalThis.__loteDoCarrinho?.(l, comp); return; } const v = DragLote.vivos(l, i => itemAt(ctxs.st, i)); if (v.length) take(ctxs.st, v.map(i => i.index)); } });
 	new MutationObserver(() => { if (c.on) paintSoon(c); }).observe(content, { childList: true });
 	paint(c);
+}
+
+const ORIGEM = { inv: 'Inventory', st: 'Storage' };
+const paginaDe = e => (e?.composedPath?.() || []).find(n => n.classList?.contains('sp-pg')) || null;
+/** Realce do depósito embaixo do lote. */
+function naBarra(e) {
+	const row = paginaDe(e);
+	ctxs.st?.comp.getRoot?.()?.querySelectorAll('.sp-pg.drop').forEach(n => { if (n !== row) n.classList.remove('drop'); });
+	row?.classList.add('drop');
+}
+/** Lote solto na Kafra: no depósito da barra lateral, ou no aberto. */
+function paraKafra(l, e) {
+	naBarra(null);
+	const c = ctxs[l.from === 'Storage' ? 'st' : 'inv'], row = paginaDe(e), v = c ? DragLote.vivos(l, i => itemAt(c, i)) : [];
+	if (v.length) move(c, row ? Number(row.dataset.id) : kafra()?.stCurrentPage?.() || 1, v.map(i => i.index));
 }
 
 /**
@@ -490,6 +549,8 @@ function closed() {
 	if (ctxs.st) clear(ctxs.st);
 	if (ctxs.inv) sync(ctxs.inv);
 }
+
+DragLote.avisar(texto => NotifyCenter.aviso({ icon: '☑', title: 'Vários itens marcados', text: texto }));
 
 const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, pedir: plain, undoLast, ouvir, canUndo: () => canUndo && !waiting,
 	busy: () => !!waiting, last: () => lastResult };

@@ -488,6 +488,8 @@ std::string recusa_visita(const map_session_data& sd) {
 	return std::string("Você está com ") + sd.status.name + ", que não é do grupo. Volte para alguém do grupo, ou entre no grupo, para fazer isso.";
 }
 
+/// #1809: no `data` da troca, acima do char_id: quem você deixa fica em missão.
+constexpr int64 TROCA_MISSAO = 1LL << 40;
 /// A troca de verdade. Roda num timer: o clif_parse que leu o @grupo continua no laço com o sd antigo.
 TIMER_FUNC(grupo_troca_timer) {
 	map_session_data* cur = map_charid2sd(id);
@@ -495,6 +497,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	if (cur == nullptr || nxt == nullptr || cur->fd <= 0)
 		return 0;
 	const int32 fd = cur->fd;
+	const bool fica_missao = (static_cast<int64>(data) & TROCA_MISSAO) != 0;
 	std::string why = nxt->fd != 0 ? std::string(nxt->status.name) + " já está com uma conexão." : "";
 	// #1604: ida para um morador do lounge, e volta dele para alguém do grupo.
 	const bool ida = morador_e(nxt->status.char_id) && conta_de(*cur) == conta_de(*nxt);
@@ -509,6 +512,8 @@ TIMER_FUNC(grupo_troca_timer) {
 		clif_parse_LoadEndAck(0, nxt);   // teleportado sem client e ainda "chegando": termina a chegada agora (#789)
 	if (why.empty())
 		why = impedimento(*nxt);
+	if (why.empty() && fica_missao)
+		why = missao_deixa_nao(*cur);   // #1809: sem a missão, você continua com ele
 	if (!why.empty()) {
 		avisar_widget(cur, "erro Não troquei: " + why);
 		return 0;
@@ -656,6 +661,11 @@ TIMER_FUNC(grupo_troca_timer) {
 				lounge_descansar(*nxt, *s);
 	if ((ida || volta) && chave_de(*cur) == 0)
 		morador_chegou(*cur);   // volta para o lounge; se não é da lista dos moradores, sai do jogo
+	if (fica_missao)
+		if (const std::string por = missao_deixa(*nxt, *cur); !por.empty()) {
+			ShowWarning("Midgard grupo: %s nao ficou em missao: %s\n", cur->status.name, por.c_str());
+			grupo_notifica(nxt, "missao", cur->status.char_id, std::string(cur->status.name) + " não ficou em missão. " + por);
+		}
 	if (volta)
 		if (const auto g = g_grupos.find(chave_de(*nxt)); g != g_grupos.end() && g->second.size() <= 1) {   // você não tinha grupo
 			const uint32 chave = g->first;
@@ -812,7 +822,8 @@ std::string lista(map_session_data& sd) {
 // ---------------------------------------------------------------- ações (comando @grupo e widget @grupoui)
 
 /// Troca para `alvo` (nome ou char_id do grupo). "" = pedida; senão o motivo.
-std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
+/// `missao` (#1809): o morador que você deixa fica em missão no mapa em que está.
+std::string acao_trocar(map_session_data& sd, const std::string& alvo, bool missao = false) {
 	map_session_data* nxt = achar_membro(sd, alvo);
 	if (nxt == nullptr)
 		nxt = morador_achar(sd, std::strtoul(alvo.c_str(), nullptr, 10));   // #1604
@@ -822,7 +833,13 @@ std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
 		prosa_solta(nxt->status.char_id);   // com placa na cabeça (sala de conversa) a troca seria recusada (#1612)
 	if (nxt == nullptr)
 		return "não achei " + alvo + " no seu grupo.";
-	add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(nxt->status.char_id));
+	if (missao) {
+		if (!visita(sd))
+			return "só quem mora no lounge fica em missão na troca.";
+		if (const std::string por = missao_deixa_nao(sd); !por.empty())
+			return por;
+	}
+	add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(nxt->status.char_id | (missao ? TROCA_MISSAO : 0)));
 	return "";
 }
 
@@ -1182,7 +1199,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
 			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(missao_modo(*s, modo_de(*s))) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
 			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
-			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"," + std::to_string(st.ap) + "," + std::to_string(st.max_ap) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso; #1752: AP (0 de 0 = a classe não tem)
+			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"," + std::to_string(st.ap) + "," + std::to_string(st.max_ap) + "," + std::to_string(missao_mapa(*s)) + "]";   // #1809: 0 = o mapa serve para missão; #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso; #1752: AP (0 de 0 = a classe não tem)
 	};
 	std::string cm;   // #1749: os seis espaços de comida de cada um ("espaço:item:faltam:ao todo,..."), só de quem tem algo
 	const auto come = [&cm](const map_session_data& s) {
@@ -1942,8 +1959,8 @@ std::string acao_entrar(map_session_data& sd) {
 	salvar_grupo(sd);
 	return "";
 }
-void grupo_test_troca(map_session_data& cur, map_session_data& nxt) {
-	grupo_troca_timer(INVALID_TIMER, gettick(), static_cast<int32>(cur.status.char_id), static_cast<intptr_t>(nxt.status.char_id));
+void grupo_test_troca(map_session_data& cur, map_session_data& nxt, bool missao) {
+	grupo_troca_timer(INVALID_TIMER, gettick(), static_cast<int32>(cur.status.char_id), static_cast<intptr_t>(nxt.status.char_id | (missao ? TROCA_MISSAO : 0)));
 }
 
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
@@ -2165,7 +2182,8 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	} else if (verbo == "estado") {
 		out = "ok|" + estado_json(*sd, alvo != "g");
 	} else if (verbo == "trocar" && !alvo.empty()) {
-		const std::string why = acao_trocar(*sd, alvo);
+		const size_t fim = alvo.find(" missao");   // "trocar <cid> missao" (#1809)
+		const std::string why = acao_trocar(*sd, alvo.substr(0, fim), fim != std::string::npos);
 		out = why.empty() ? "ok|Trocando..." : "err|" + why;
 	} else if (verbo == "carregar" && !alvo.empty()) {
 		const std::string r = carregar(*sd, alvo);

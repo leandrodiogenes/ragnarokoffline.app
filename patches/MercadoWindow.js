@@ -34,6 +34,7 @@ import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import ItemCategory from 'UI/Components/ItemCategory/ItemCategory.js';   // #750: abas iguais às da Mochila/Kafra
 import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
 import SteadyList from 'UI/Components/UiTheme/SteadyList.js';   // #1628: lista que não se mexe embaixo do mouse
 import { compareNames } from 'UI/Components/UiTheme/NameSort.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos   // máscara de milhar nos campos de preço
@@ -909,6 +910,25 @@ async function deposit(index, n) {
 		message(p.slice(1).join('|'), p[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
+	refreshWh(true);
+}
+
+/** Vários itens da Mochila para o Armazém (#1629): um pedido por item, uma mensagem no fim. Pilha vai inteira. */
+async function depositMany(l) {
+	const itens = DragLote.vivos(l, i => invList().find(it => it?.index === i)).filter(i => !i.WearState);
+	if (busy || !itens.length) return;
+	busy = true;
+	let foi = 0, por = '';
+	for (const it of itens) {
+		message(`Guardando ${foi + 1} de ${itens.length}…`);
+		try {
+			const p = (await request(`depositar ${it.index} ${it.count || 1}`)).split('|');
+			if (p[0] === 'ok') foi++; else por ||= p.slice(1).join('|');
+		} catch (e) { por ||= e.message; break; }
+	}
+	busy = false;
+	const fora = itens.length - foi;
+	message(`${foi} ${foi === 1 ? 'item guardado' : 'itens guardados'} no Armazém.${fora ? ` ${fora} ${fora === 1 ? 'ficou' : 'ficaram'} de fora: ${por}` : ''}`, fora ? 'error' : 'ok');
 	refreshWh(true);
 }
 
@@ -2754,6 +2774,8 @@ MercadoWindow.init = function () {
 	grid.addEventListener('dragover', e => { e.preventDefault(); grid.classList.add('dropping'); });
 	grid.addEventListener('dragleave', () => grid.classList.remove('dropping'));
 	grid.addEventListener('drop', onGridDrop);
+	DragLote.destino(grid, { de: ['Inventory'], marca: e => grid.classList.toggle('dropping', !!e), soltar: depositMany });
+	DragLote.destino(MercadoWindow, { de: ['Inventory'], soltar: () => {}, aceita: () => 'Solte na grade do Armazém. Anunciar é um item por vez, porque cada um tem o seu preço.' });
 };
 
 MercadoWindow.onAppend = function () {

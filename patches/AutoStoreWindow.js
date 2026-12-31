@@ -13,8 +13,10 @@ import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e
 import Session from 'Engine/SessionStorage.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { mountStorePane, showStorePane, storeTick, dropItem, ruleFor as storeRuleFor } from './AutoStorePane.js';
+import { mountStorePane, showStorePane, storeTick, dropItem, dropLote, ruleFor as storeRuleFor } from './AutoStorePane.js';
 import { makeHudIcon } from './HudIcon.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
+import { tipos } from './RegraLote.js';
 import html from './AutoStoreWindow.html?raw';
 import css from './AutoStoreWindow.css?raw';
 
@@ -72,6 +74,8 @@ AutoStoreWindow.open = function () {
 AutoStoreWindow.toggle = function () { if (this.__active) this.remove(); else this.open(); };
 /** Menu do item: abre a janela no editor da regra do item (`from` 'Storage' = regra de repor). */
 AutoStoreWindow.editFor = function (id, from) { this.open(); dropItem(id, from); };
+/** Vários itens (#1789): `itens` do jogo, `from` 'Inventory' ou 'Storage'. */
+AutoStoreWindow.editMany = function (itens, from) { this.open(); dropLote(tipos(itens), from, itens); };
 /** Filtro de Loot (épico 48, #885): texto da regra do item ('' = sem regra), sem abrir a janela. */
 AutoStoreWindow.ruleFor = id => storeRuleFor(id);
 
@@ -105,7 +109,7 @@ function initDrop() {
 	// dragstart sobe do shadow DOM do inventário/armazém (evento composto); o _OBJ_DRAG_ é preenchido
 	// pelo handler do próprio item, então olha logo depois
 	document.addEventListener('dragstart', () => setTimeout(() => {
-		if (AutoStoreWindow.__active && draggedItem()) setDrag(true);
+		if (AutoStoreWindow.__active && (draggedItem() || DragLote.arrastando())) setDrag(true);
 	}, 0), true);
 	const stop = () => { setDrag(false); box.classList.remove('st-over'); };
 	document.addEventListener('dragend', stop, true);
@@ -118,6 +122,8 @@ function initDrop() {
 		box.classList.add('st-dragging', 'st-over');
 	});
 	box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('st-over'); });
+	DragLote.destino(AutoStoreWindow, { de: ['Inventory', 'Storage', 'CartItems'], marca: e => box.classList.toggle('st-over', !!e),
+		soltar: l => { stop(); dropLote(tipos(l.itens), l.from, l.reais); } });
 	box.addEventListener('drop', e => {
 		const data = draggedItem(e);
 		stop();

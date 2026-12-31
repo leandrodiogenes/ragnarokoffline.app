@@ -27,7 +27,7 @@ def apply(root, rb):
     dst = rb / "src/UI/Components/AutoSellWindow"
     dst.mkdir(parents=True, exist_ok=True)
     for name in ("AutoSellWindow.js", "AutoSellWindow.html", "AutoSellWindow.css", "AutoStorePane.js",
-                 "AutoStoreWindow.js", "AutoStoreWindow.html", "HudIcon.js"):
+                 "AutoStoreWindow.js", "AutoStoreWindow.html", "HudIcon.js", "RegraLote.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     sell_css = (root / "patches/AutoSellWindow.css").read_text(encoding="utf-8")
     store_css = (root / "patches/AutoStoreWindow.css").read_text(encoding="utf-8")

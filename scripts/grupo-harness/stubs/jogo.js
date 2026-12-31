@@ -6,7 +6,7 @@ export const srv = { me: 150001, g: [150001, 150010, 150006, 150008], f: [], sal
 window.LOG = [];
 let evento = () => {};
 export const liga = fn => { evento = fn; };
-const m = cid => [cid, T[cid][0], T[cid][1], T[cid][2], 60, 150000, 189000, 9000, 14000, 'moc_fild20', cid === srv.me ? 1 : 0, 0, cid === srv.me ? 0 : 1, cid === srv.me ? '' : 'caçando', LOOK, 1, 0, 13900000, 112, 600, 1800, 10000, srv.lugar[cid]?.[0] || 0, srv.lugar[cid]?.[1] || 0, srv.saldo[cid] ?? 12600, srv.lugar[cid]?.[0] === 1 ? 2 : 0, cid + 7000000];
+const m = cid => [cid, T[cid][0], T[cid][1], T[cid][2], 60, 150000, 189000, 9000, 14000, 'moc_fild20', cid === srv.me ? 1 : 0, 0, cid === srv.me || srv.segue?.[cid] ? 0 : 1, cid === srv.me ? '' : 'caçando', LOOK, 1, srv.segue?.[cid] || 0, 13900000, 112, 600, 1800, 10000, srv.lugar[cid]?.[0] || 0, srv.lugar[cid]?.[1] || 0, srv.saldo[cid] ?? 12600, srv.lugar[cid]?.[0] === 1 ? 2 : 0, cid + 7000000, '', 0, 0, srv.cidade ? 1 : 0];
 const noLounge = x => (srv.la || []).includes(x) && !srv.g.includes(x) && x !== srv.me;   // moradores (#1598)
 const chegar = () => { const x = srv.mora.find(y => !srv.la.includes(y) && !srv.g.includes(y) && y !== 150014); if (x) { srv.la.push(x); evento('mudou'); setTimeout(chegar, 300); } };
 const visita = () => !srv.g.includes(srv.me);   // #1605
@@ -89,6 +89,9 @@ export async function servidor(cmd, line) {
 	}
 	if (v === 'missao') {
 		const x = srv.ms.find(y => y.id === +resto[1]);
+		// #1809: window.H.S.srv.sair = 'ok|1|12000|moc_fild20' (pode ficar) | 'ok|2|motivo' | '' (não pergunta)
+		if (a === 'sair') return srv.sair || 'ok|0';
+		if (a === 'aqui') return servidor(cmd, `missao nova ${resto[1]} 0;moc_fild20;2;0;0;-1;0;0`);
 		if (a === 'nova') {
 			const eq = resto[1].split(',').map(y => y.split(':').map(Number)), id = srv.proxima++, t = +resto[2].split(';')[0];
 			srv.ms.unshift({ id, eq, nm: eq.map(e => T[e[0]][0]).join(', '), q: resto[1], sp: resto[2], in: 0, fim: 0, mo: '', s: 4100, qd: 1, z: 1240000, b: 48e9, j: 21e9, ab: 812, ni: 134, nc: t ? 3 : 0, mob: t ? 20381 : 0, mp: t ? 'sp_rudus3' : '' });

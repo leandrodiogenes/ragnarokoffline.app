@@ -23,7 +23,7 @@ import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
 import { winToast, winResult, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
-import { winConfirm } from './WinConfirm.js';   // confirmação na janela (#1282)
+import { winConfirm, gameConfirm } from './WinConfirm.js';   // confirmação na janela (#1282) ou por cima do jogo (#1809)
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
 /** Os quatro temas: [escuro ou claro, família, nome]. */
@@ -271,6 +271,8 @@ const UiTheme = {
 	winResult,
 	/** Confirmação dentro da janela: if (await UiTheme.winConfirm(MinhaJanela, { title, text, ok, danger })) { ... } */
 	winConfirm,
+	/** A mesma pergunta sem janela, por cima do jogo (#1809): await UiTheme.gameConfirm({ title, text, ok, alt }) -> true | 'alt' | false. */
+	gameConfirm: opcoes => gameConfirm(opcoes, sombra => sombra.append(UiTheme.kitStyle())),
 	/** Tira os avisos que ainda estão na janela. */
 	clearWinToasts,
 	OPTIONS,

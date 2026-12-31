@@ -11,7 +11,11 @@
   <div class="rc-dropzone"><div><b>Solte o item aqui</b><span>para reciclar ou criar a regra dele</span></div></div>
   <div class="rc-over rc-drop" hidden><div class="rc-box" role="dialog" aria-label="Reciclar o item ou criar regra"><h3>O que fazer com este item?</h3><div class="rc-drop-item"></div>
     <p class="rc-drop-text"></p><div class="rc-actions"><button class="rc-drop-cancel">Cancelar</button><button class="rc-drop-rule">Criar regra</button><button class="rc-drop-go">Reciclar agora</button></div></div></div>
-  <div class="rc-over rc-editor" hidden><div class="rc-box" role="dialog" aria-label="Regra de reciclagem"><h3 class="rc-ed-name"></h3>
+  <div class="rc-over rc-lote" hidden><div class="rc-box rc-box-wide" role="dialog" aria-label="Reciclar vários itens ou criar regra"><h3 class="rc-lt-title"></h3>
+    <p class="rc-lt-pronto"></p><label class="rc-tick rc-lt-warn"><input type="checkbox" class="rc-lt-inc"> <span></span></label><div class="rc-lt-list"></div>
+    <p class="rc-lt-fora"></p><p class="rc-lt-fim">Reciclar destrói os itens. Não dá para desfazer.</p>
+    <div class="rc-actions"><button class="rc-lt-cancel">Cancelar</button><button class="rc-lt-rule">Criar regra</button><button class="rc-lt-go">Reciclar agora</button></div></div></div>
+  <div class="rc-over rc-editor" hidden><div class="rc-box" role="dialog" aria-label="Regra de reciclagem"><h3 class="rc-ed-name"></h3><div class="rc-ed-grade" hidden></div>
     <div class="rc-fields"><label>Reciclar quando tiver mais que<input class="rc-ed-trigger" type="number" min="0" max="100000"></label><label>Manter na mochila<input class="rc-ed-keep" type="number" min="0" max="100000"></label><label>Aplicar em<select class="rc-ed-scope"><option value="2">Este personagem</option><option value="1">Toda a conta</option></select></label></div>
     <label class="rc-tick rc-ed-affix-box">Cópias com afixo <select class="rc-ed-affix"><option value="0">Não reciclar</option><option value="1">Comum e incomum</option><option value="2">Até raro</option><option value="3">Todos, inclusive épico</option></select></label>
     <label class="rc-tick"><input class="rc-ed-active" type="checkbox"> Regra ativa</label>

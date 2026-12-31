@@ -241,6 +241,50 @@ int32 rules_in(map_session_data* sd, int32 sc) {
 	return static_cast<int32>(ms_keys(sd, sc, "autosell.rule").size() + ms_keys(sd, sc, "autosell.srule").size());
 }
 
+/// Grava uma regra por ID do Auto Sell. "" = gravou; senao o motivo.
+std::string sell_set(map_session_data* sd, const std::string& ids, const std::string& trigs, const std::string& keeps, const std::string& flag, const std::string& scin) {
+	int64 id = 0, trig = 0, keep = 0;
+	if (!is_number(ids, id) || item_of(id) == nullptr || !is_number(trigs, trig) || trig < 0 || trig > 100000
+		|| !is_number(keeps, keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
+		|| (scin != "0" && scin != "1" && scin != "2"))
+		return "ID ou quantidades invalidas.";
+	if (protected_type(item_of(id).get()))
+		return "O Auto Sell protege ovos de pet e itens de cash.";
+	const int32 sc = scope_of_code(scin);
+	const std::string key = "autosell.rule." + std::to_string(id);
+	if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= MAX_RULES)
+		return "Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.";
+	for (int32 o = 0; o < 3; ++o)
+		if (o != sc)
+			ms_del(sd, o, key);
+	if (!ms_set_str(sd, sc, key, std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag))
+		return "Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).";
+	return "";
+}
+
+/// #1789: a mesma regra para varios itens. `ids` separados por virgula; `grava` devolve "" ou o motivo.
+/// Resposta: ok|<gravadas>|<recusadas>|<motivo da primeira recusa>|<ids recusados>
+template <typename F> std::string varios(const std::string& ids, F grava) {
+	int32 ok = 0, nao = 0;
+	std::string por, quais;
+	for (size_t at = 0; at <= ids.size() && !ids.empty();) {
+		const size_t v = std::min(ids.find(',', at), ids.size());
+		const std::string um = ids.substr(at, v - at);
+		at = v + 1;
+		if (um.empty())
+			continue;
+		if (const std::string r = grava(um); r.empty())
+			++ok;
+		else {
+			++nao;
+			quais += (quais.empty() ? "" : ",") + um.substr(0, um.find(':'));
+			if (por.empty())
+				por = r;
+		}
+	}
+	return ok + nao == 0 ? "err|Nenhum item no pedido." : "ok|" + std::to_string(ok) + "|" + std::to_string(nao) + "|" + por + "|" + quais;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- vender (tick)
@@ -436,33 +480,11 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		ms_set_int(sd, 0, "autosell.enabled", atoi(arg(2).c_str()));
 		reply(sd, req, "ok|" + std::to_string(ms_int(sd, 0, "autosell.enabled")));
 	} else if (op == "set") {
-		int64 id = 0, trig = 0, keep = 0;
-		const std::string flag = arg(5), scin = arg(6);
-		if (!is_number(arg(2), id) || item_of(id) == nullptr || !is_number(arg(3), trig) || trig < 0 || trig > 100000
-			|| !is_number(arg(4), keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
-			|| (scin != "0" && scin != "1" && scin != "2")) {
-			reply(sd, req, "err|ID ou quantidades invalidas.");
-			return 0;
-		}
-		if (protected_type(item_of(id).get())) {
-			reply(sd, req, "err|O Auto Sell protege ovos de pet e itens de cash.");
-			return 0;
-		}
-		const int32 sc = scope_of_code(scin);
-		const std::string key = "autosell.rule." + std::to_string(id);
-		if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= MAX_RULES) {
-			reply(sd, req, "err|Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.");
-			return 0;
-		}
-		for (int32 o = 0; o < 3; ++o)
-			if (o != sc)
-				ms_del(sd, o, key);
-		const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag;
-		if (!ms_set_str(sd, sc, key, val)) {
-			reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
-			return 0;
-		}
-		reply(sd, req, "ok|" + std::to_string(id) + ":" + val + ":" + scin);
+		const std::string why = sell_set(sd, arg(2), arg(3), arg(4), arg(5), arg(6));
+		reply(sd, req, why.empty() ? "ok|" + arg(2) + ":" + arg(3) + ":" + arg(4) + ":" + arg(5) + ":" + arg(6) : "err|" + why);
+	} else if (op == "setm") {
+		// setm <gatilho> <manter> <ativa> <escopo> <id,id,...>   (#1789: a mesma regra para varios itens, num pedido so)
+		reply(sd, req, varios(arg(6), [&](const std::string& id) { return sell_set(sd, id, arg(2), arg(3), arg(4), arg(5)); }));
 	} else if (op == "remove") {
 		int64 id = 0;
 		if (!is_number(arg(2), id) || id < 1 || id > 2000000000) {
@@ -1014,6 +1036,29 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 	return true;
 }
 
+/// Grava uma regra do Auto Store: { id, gatilho, manter, ativa, escopo, modo, repor, pagina }. "" = gravou (`val` = o valor); senao o motivo.
+static std::string store_set(map_session_data* sd, const std::vector<std::string>& a, std::string& val) {
+	int64 id = 0, trig = 0, keep = 0, rmin = 0, page = 1;
+	const std::string flag = a[3], scin = a[4], md = a[5].empty() ? "0" : a[5];
+	if (!is_number(a[0], id) || item_of(id) == nullptr || !is_number(a[1], trig) || trig < 0 || trig > 100000
+		|| !is_number(a[2], keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
+		|| (scin != "0" && scin != "1" && scin != "2") || (md != "0" && md != "1" && md != "2"))
+		return "ID ou quantidades invalidas.";
+	if (!a[7].empty() && (!is_number(a[7], page) || page < 1 || page > 20))
+		return "Pagina do armazem invalida (1 a 20).";
+	if (md == "2" && (!is_number(a[6], rmin) || rmin < 1 || rmin > trig))
+		return "Guardar e repor: \"repor ate\" precisa ser de 1 ate o \"guardar quando tiver mais que\" (senao guarda e repoe sem parar).";
+	const int32 sc = scope_of_code(scin);
+	const std::string key = "autostore.rule." + std::to_string(id);
+	if (!ms_exists(sd, sc, key) && ms_keys(sd, sc, "autostore.rule").size() >= static_cast<size_t>(MAX_RULES))
+		return "Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.";
+	for (int32 o = 0; o < 3; ++o)
+		if (o != sc)
+			ms_del(sd, o, key);
+	val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag + ":" + md + ":" + std::to_string(md == "2" ? rmin : 0) + ":" + std::to_string(page);
+	return ms_set_str(sd, sc, key, val) ? "" : "Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).";
+}
+
 int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	nullpo_retr(-1, sd);
 	(void)fd;
@@ -1148,33 +1193,16 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		}
 	} else if (op == "set") {
 		// set <id> <gatilho> <manter> <ativa> <escopo> <modo> [<repor> [<pagina>]]   (repor: so vale no modo 2)
-		int64 id = 0, trig = 0, keep = 0, rmin = 0, page = 1;
-		const std::string flag = arg(5), scin = arg(6), md = arg(7).empty() ? "0" : arg(7);
-		if (!is_number(arg(2), id) || item_of(id) == nullptr || !is_number(arg(3), trig) || trig < 0 || trig > 100000
-			|| !is_number(arg(4), keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
-			|| (scin != "0" && scin != "1" && scin != "2") || (md != "0" && md != "1" && md != "2")) {
-			reply(sd, req, "err|ID ou quantidades invalidas.");
-		} else if (!arg(9).empty() && (!is_number(arg(9), page) || page < 1 || page > 20)) {
-			reply(sd, req, "err|Pagina do armazem invalida (1 a 20).");
-		} else if (md == "2" && (!is_number(arg(8), rmin) || rmin < 1 || rmin > trig)) {
-			reply(sd, req, "err|Guardar e repor: \"repor ate\" precisa ser de 1 ate o \"guardar quando tiver mais que\" (senao guarda e repoe sem parar).");
-		} else {
-			const int32 sc = scope_of_code(scin);
-			const std::string key = "autostore.rule." + std::to_string(id);
-			if (!ms_exists(sd, sc, key) && ms_keys(sd, sc, "autostore.rule").size() >= static_cast<size_t>(MAX_RULES)) {
-				reply(sd, req, "err|Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.");
-			} else {
-				for (int32 o = 0; o < 3; ++o)
-					if (o != sc)
-						ms_del(sd, o, key);
-				const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag + ":" + md
-					+ ":" + std::to_string(md == "2" ? rmin : 0) + ":" + std::to_string(page);
-				if (!ms_set_str(sd, sc, key, val))
-					reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
-				else
-					reply(sd, req, "ok|" + std::to_string(id) + ":" + val + ":" + scin);
-			}
-		}
+		std::string val;
+		const std::string why = store_set(sd, { arg(2), arg(3), arg(4), arg(5), arg(6), arg(7), arg(8), arg(9) }, val);
+		reply(sd, req, why.empty() ? "ok|" + arg(2) + ":" + val + ":" + arg(6) : "err|" + why);
+	} else if (op == "setm") {
+		// setm <gatilho> <manter> <ativa> <escopo> <modo> <repor> <id:pagina,id:pagina,...>   (#1789)
+		reply(sd, req, varios(arg(8), [&](const std::string& um) {
+			std::string val;
+			const size_t p = um.find(':');
+			return store_set(sd, { um.substr(0, p), arg(2), arg(3), arg(4), arg(5), arg(6), arg(7), p == std::string::npos ? "" : um.substr(p + 1) }, val);
+		}));
 	} else if (op == "remove") {
 		int64 id = 0;
 		if (!is_number(arg(2), id) || id < 1 || id > 2000000000) {

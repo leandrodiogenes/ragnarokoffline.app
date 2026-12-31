@@ -30,6 +30,8 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
 import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
+import AreaSelect from 'UI/Components/UiTheme/AreaSelect.js';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import Tudo, { VESTIDO, FAVORITO } from './Tudo.js';
 import Uso, { TABS, SECAO, OFICIOS, MANY } from './TudoUso.js';
@@ -649,7 +651,9 @@ function dragFrom(event, kind) {
 	if (!box) return;
 	ItemTooltip.hide();
 	const img = box.querySelector('img');
-	if (img) event.dataTransfer.setDragImage(img, 12, 12);
+	const varios = kind === 'grid' && marks.has(box.dataset.key) ? marks.size : 1;
+	if (varios > 1) { const f = DragLote.fantasma(img, varios); document.body.append(f); event.dataTransfer.setDragImage(f, 12, 12); setTimeout(() => f.remove()); }
+	else if (img) event.dataTransfer.setDragImage(img, 12, 12);
 	event.dataTransfer.setData(DRAG, kind);
 	event.dataTransfer.effectAllowed = 'move';
 	if (kind === 'bag') {   // da mochila: as outras janelas do jogo também aceitam, como se viesse do Inventário
@@ -666,6 +670,22 @@ function dropAt(event) {
 	if (fromBag && t.closest?.('.td-grid')) return { el: $('.td-grid'), dest: /^k\d/.test(prefs.src) ? prefs.src : 'a' };
 	if (drag?.kind === 'grid' && t.closest?.('.td-bag')) return { el: $('.td-bag-grid'), dest: 'm' };
 	return null;
+}
+/** Onde um lote da Mochila ou da Kafra (#1629) cai: { el, dest } ou null. */
+function loteAt(event, l) {
+	const t = event.composedPath()[0], pl = t.closest?.('.td-pl'), st = l.from === 'Storage';
+	if (pl) return /^k\d/.test(pl.dataset.src) ? { el: pl, dest: pl.dataset.src } : null;
+	if (st && t.closest?.('.td-bag')) return { el: $('.td-bag-grid'), dest: 'm' };
+	return t.closest?.('.td-grid') ? { el: $('.td-grid'), dest: /^k\d/.test(prefs.src) ? prefs.src : 'a' } : null;
+}
+function soltarLote(l, event) {
+	const at = loteAt(event, l), st = UIManager.getComponent('Storage'), pag = `k${st?.stCurrentPage?.() || 1}`;
+	undrop();
+	const rows = l.from === 'Storage' ? DragLote.vivos(l, i => st?.getItemByIndex?.(i)).map(i => ({ place: pag, key: `s${i.index - 1}`, id: i.ITID, n: i.count || 1 }))
+		: DragLote.vivos(l, i => Inventory.getItemByIndex(i)).map(i => Tudo.rowOf(i)).filter(r => r && !(r.marks & FAVORITO)).map(r => bagRow(r));
+	if (!rows.length) toast('Esses itens já não estão lá.', 'warn');
+	else if (at.dest === pag && l.from === 'Storage') toast('Os itens já estão nesse depósito.', 'warn');
+	else run(at.dest, rows);
 }
 const undrop = () => $$('.drop').forEach(n => n.classList.remove('drop'));
 function onDrop(event) {
@@ -785,6 +805,16 @@ win.init = function () {
 	hover(g, el => el.__e?.item, el => ({ rows: () => tipRows(el.__e) }));
 	hover(b, el => ownItem(el.__r) || el.__r?.make(), el => ({ note: `Quantidade: ${fmt(el.__r?.n)}` }));
 
+	let base = new Set();
+	AreaSelect.attach(g, { item: '.td-it, .ui-vgroup', dentro: (...a) => grid.area(...a), comeca: () => { base = new Set(marks); lastMark = null; },
+		muda: (list, modo) => {
+			marks.clear();
+			if (modo !== 'troca') base.forEach(k => marks.add(k));
+			for (const e of list) if (modo === 'tira') marks.delete(e.key); else marks.add(e.key);
+			syncMarks();
+		} });
+	DragLote.destino(this, { de: ['Inventory', 'Storage'], soltar: soltarLote, aceita: (l, event) => (loteAt(event, l) ? '' : 'Solte num depósito da lista ou na grade.'),
+		marca: event => { undrop(); if (event) loteAt(event, window._OBJ_DRAG_)?.el.classList.add('drop'); } });
 	g.addEventListener('dragstart', event => dragFrom(event, 'grid'));
 	b.addEventListener('dragstart', event => dragFrom(event, 'bag'));
 	r.addEventListener('dragend', () => { drag = null; delete window._OBJ_DRAG_; undrop(); if (later) fresh('all'); });

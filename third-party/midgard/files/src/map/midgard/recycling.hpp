@@ -12,6 +12,8 @@
 // missão), o servidor, no mesmo ritmo (recycling_auto_tick), com as travas do espaço `marks` do @cdata. Nunca os dois.
 // Pedidos da janela:
 //   @recui <req> auto get | on <0|1> | set <item> <gatilho> <manter> <ativa> <afixos> <escopo> | del <item>
+//   @recui <req> auto setm <gatilho> <manter> <ativa> <afixos> <escopo> <item,item,...>   a mesma regra para vários (#1789)
+//                            -> ok|<gravadas>|<recusadas>|<motivo da primeira>|<itens recusados>
 //                            (afixos: 0 nenhum, 1 até incomum, 2 até raro, 3 todos; o client filtra pela raridade)
 //                            log: [hora, dust, card, itens, quantidades, "nome" de quem reciclou ("" = este personagem)], do grupo inteiro
 //                            -> ok|{"on","rules":[[item,gatilho,manter,ativa,afixos,escopo,tem regra no Auto Sell/Store]],"log"}

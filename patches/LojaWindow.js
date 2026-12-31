@@ -33,6 +33,7 @@ import PACKETVER from 'Network/PacketVerManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
 import { compareNames } from 'UI/Components/UiTheme/NameSort.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
@@ -863,11 +864,33 @@ function takeFromInventory(index, from = 'Inventory') {
 		draw();
 	}
 	setQty(r, r.max);
-	r.el?.scrollIntoView?.({ block: 'nearest' });
+	mostraLinha(r);
 	r.el?.classList.remove('flash');
 	void r.el?.offsetWidth;
 	r.el?.classList.add('flash');
 	return true;
+}
+
+/** Rola só a lista até a linha; `scrollIntoView` rolaria a página do jogo junto. */
+function mostraLinha(r) {
+	const list = $('.lw-list'), a = r.el?.getBoundingClientRect(), b = list?.getBoundingClientRect();
+	if (a && b) list.scrollTop += a.top < b.top ? a.top - b.top : a.bottom > b.bottom ? a.bottom - b.bottom : 0;
+}
+
+/** Vários itens arrastados (#1629): marca todos na venda. Nada é vendido sem o botão Vender. */
+function takeLote(l) {
+	let foi = 0, fora = 0, primeiro = null;
+	if (l.itens.some(i => !visible().includes(rows.find(x => x.index === i.index)))) { cat = 'all'; $('.lw-search').value = ''; draw(); }
+	for (const { index, ITID } of l.itens) {
+		const r = rows.find(x => x.index === index && Number(x.item?.ITID ?? ITID) === ITID);
+		if (!r || r.mark === 'lock') { fora++; continue; }
+		setQty(r, r.max);
+		primeiro ||= r;
+		foi++;
+	}
+	const n = (q, a, b) => `${q.toLocaleString('pt-BR')} ${q === 1 ? a : b}`;
+	UiTheme.winToast(LojaWindow, `${foi ? `${n(foi, 'item marcado', 'itens marcados')} para vender.` : 'Nada marcado.'}${fora ? ` ${n(fora, 'ficou', 'ficaram')} de fora: travado, favorito ou a loja não compra.` : ''}`, fora ? 'warn' : 'ok');
+	if (primeiro) mostraLinha(primeiro);
 }
 
 LojaWindow.inventoryTransferPriority = InventoryItemTransferPriority.NPC_STORE;
@@ -969,6 +992,8 @@ LojaWindow.init = function () {
 	const box = $('#LojaWindow');
 	box.addEventListener('dragover', e => { e.preventDefault(); e.stopImmediatePropagation(); });
 	box.addEventListener('drop', onDrop);
+	DragLote.destino(LojaWindow, { de: ['Inventory', 'Storage'], marca: e => $('.lw-list')?.classList.toggle('dropping', !!e), soltar: takeLote,
+		aceita: l => (mode !== 'sell' ? 'A loja está na aba de comprar.' : (via === 'kafra') === (l.from === 'Storage') ? '' : via === 'kafra' ? 'Esta venda é dos itens da Kafra aberta.' : 'Esta venda é dos itens da mochila.') });
 	// Ctrl+F foca a busca (só com o foco dentro da janela)
 	box.addEventListener('keydown', e => {
 		if (e.ctrlKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); e.stopPropagation(); search.focus(); }

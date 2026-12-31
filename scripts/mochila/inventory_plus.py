@@ -170,10 +170,22 @@ def _module(root, rb):
     lote = rb / "src/UI/Components/KafraLote"
     lote.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches/KafraLote.js", lote / "KafraLote.js")
+    shutil.copyfile(root / "patches/LoteDestinos.js", lote / "LoteDestinos.js")
+    # #1629: arrastar por toque um dos marcados leva todos (patches/theme/DragLote.js)
+    toque = rb / "src/UI/TouchDrag.js"
+    s = toque.read_text(encoding="utf-8")
+    if "__dragLote" not in s:
+        s = _sub(s, "\t\twindow._OBJ_DRAG_ = state.payload;\n",
+                 "\t\tstate.payload = globalThis.__dragLote?.toque?.(state) ?? state.payload; // #1629\n\t\twindow._OBJ_DRAG_ = state.payload;\n", toque.name)
+        toque.write_text(s, encoding="utf-8", newline="\n")
     _insert(rb / "src/Engine/MapEngine.js",
             "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
             "\nimport 'UI/Components/InventarioPlus/InventarioPlus.js'; // inventory-plus",
             "UI/Components/InventarioPlus/InventarioPlus.js")
+    _insert(rb / "src/Engine/MapEngine.js",
+            "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
+            "\nimport 'UI/Components/KafraLote/LoteDestinos.js'; // #1629: Carrinho",
+            "UI/Components/KafraLote/LoteDestinos.js")
     _insert(rb / "src/UI/Components/Inventory/InventoryCommon.js",
             "\t\tthis.draggable('.titlebar');",
             "\t\tif (name === 'InventoryV3') globalThis.__inventarioPlus?.attachInventory?.(Component); // inventory-plus\n",

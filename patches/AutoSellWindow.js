@@ -36,6 +36,8 @@ import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { makeHudIcon } from './HudIcon.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
+import * as RegraLote from './RegraLote.js';
 import html from './AutoSellWindow.html?raw';
 import css from './AutoSellWindow.css?raw';
 
@@ -682,14 +684,16 @@ function updateBatch() {
 	root().querySelectorAll('[data-batch]').forEach(b => { b.disabled = busy || !selected.size; });
 }
 
+/** A mesma regra por ID para vários itens, num pedido só (#1789). */
+const salvaVarios = (ids, trigger, keep, active, scope) => RegraLote.gravar(CMD, ids, lista => request(`setm ${trigger} ${keep} ${active} ${scope} ${lista}`),
+	id => request(`set ${id} ${trigger} ${keep} ${active} ${scope}`));
+
 async function batchAdd(scope) {
 	const ids = [...selected].filter(id => !idRules.has(id));
 	if (!ids.length || busy) return;
 	busy = true;
 	let ok = 0, fail = 0, last = '';
-	for (const id of ids) {
-		try { await request(`set ${id} 0 0 1 ${scope}`); ok++; } catch (e) { fail++; last = e.message; }
-	}
+	try { ({ ok, nao: fail, por: last } = await salvaVarios(ids, 0, 0, 1, scope)); } catch (e) { fail = ids.length; last = e.message; }
 	selected.clear();
 	try { await sync(true); } catch (e) { /* mostra o resultado mesmo assim */ }
 	busy = false;
@@ -704,18 +708,71 @@ function openEditor(id, core, item, mode) {
 	editor = { id, core, item, mode };
 	const ed = $('.aw-editor');
 	ed.hidden = false;
+	ed.classList.remove('lote');
 	const img = $('.aw-ed-icon img');
 	img.removeAttribute('src');
 	iconInto(img, item);
 	root().querySelector('.aw-mode[data-mode="sig"]').disabled = !core;
 	setMode(mode === 'sig' && core ? 'sig' : 'id');
 	loadMeta([id]).then(() => { if (editor?.id === id) $('.aw-ed-warn').hidden = !(meta.get(id)?.price <= 0); }).catch(() => {});
+	$('.aw-ed-warn').textContent = 'Sem valor de venda no NPC — esta regra vai DESCARTAR (apagar) o excedente, sem receber zeny.';
 	$('.aw-ed-warn').hidden = !(meta.get(id)?.price <= 0);
-	$('.aw-trigger').focus();
+	$('.aw-trigger').focus({ preventScroll: true });
+}
+
+/** Regra para vários itens (#1789): sempre por ID; gatilho, manter e onde aplicar valem para todos. */
+function openLote(itens) {
+	const ids = RegraLote.tipos(itens);
+	if (!ids.length) return;
+	const ed = $('.aw-editor'), mine = editor = { lote: true, ids, itens, conflito: '' };
+	ed.hidden = false;
+	ed.classList.add('lote');
+	drawLote();
+	$('.aw-trigger').value = '0';
+	$('.aw-keep').value = '0';
+	$('.aw-scope').value = '2';
+	$('.aw-active').checked = true;
+	loadMeta(ids).then(() => { if (editor === mine) drawLote(); }).catch(() => {});
+	RegraLote.conflitos(ids, 'sell').then(c => {
+		if (editor !== mine || !(c.store + c.recicla)) return;
+		mine.conflito = `${[c.recicla && `${fmt(c.recicla)} com regra de Reciclagem, que para enquanto esta existir`, c.store && `${fmt(c.store)} com regra de Auto Store: as duas vão valer`].filter(Boolean).join('; ')}.`;
+		drawLote();
+	});
+	$('.aw-trigger').focus({ preventScroll: true });
+}
+/** A lista do editor em lote: grade, contas e avisos. Os números digitados não são tocados. */
+function drawLote() {
+	const { ids, itens, conflito } = editor, ja = ids.filter(id => idRules.has(id)).length, warn = $('.aw-ed-warn'), img = $('.aw-ed-icon img');
+	const semValor = id => meta.get(id)?.price <= 0, zero = ids.filter(semValor).length;
+	img.removeAttribute('src');
+	iconInto(img, itens[0]);
+	$('.aw-ed-name').textContent = `Regra para ${RegraLote.conta(itens.length, ids.length)}`;
+	$('.aw-ed-sub').textContent = ja ? `${fmt(ja)} já ${ja === 1 ? 'tem regra: ela será substituída' : 'têm regra: elas serão substituídas'}` : 'Nenhum deles tem regra ainda.';
+	$('.aw-ed-hint').textContent = `Vale para as cópias sem refino, carta, encantamento, vínculo, aluguel ou favorito. Travadas nunca são vendidas.\n${conflito}`;
+	warn.textContent = `${zero === ids.length ? 'Nenhum deles tem' : `${fmt(zero)} sem`} valor de venda no NPC (borda vermelha): a regra vai DESCARTAR (apagar) o excedente, sem zeny.`;
+	warn.hidden = !zero;
+	RegraLote.grade($('.aw-ed-grade'), itens, {
+		aviso: id => (semValor(id) ? 'Sem valor de venda: o excedente é apagado' : ''),
+		nota: id => (idRules.has(id) ? `Já tem regra: ${ruleText(idRules.get(id))}` : ''),
+		tira: id => { editor.ids = ids.filter(x => x !== id); editor.itens = itens.filter(i => Number(i.ITID) !== id); drawLote(); },
+	});
+}
+async function saveLote({ ids }, trigger, keep, active, scope) {
+	if (busy) return;
+	busy = true;
+	let r = null, err = '';
+	status('Salvando…');
+	try { r = await salvaVarios(ids, trigger, keep, active, scope); await sync(true); } catch (e) { err = e.message; }
+	busy = false;
+	if (r) closeEditor();
+	const what = r && `${RegraLote.plural(r.ok, 'regra salva', 'regras salvas')}`;
+	status(!r ? err : r.nao ? `${what}; ${fmt(r.nao)} ${r.nao === 1 ? 'recusada' : 'recusadas'} (${baseName(r.ids[0])}: ${r.por})` : `${what}.`, !r || r.nao ? 'error' : 'ok');
+	draw();
+	if (r?.ok) tick();
 }
 
 function setMode(mode) {
-	if (!editor) return;
+	if (!editor || editor.lote) return;
 	editor.mode = mode;
 	root().querySelectorAll('.aw-mode').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
 	const id = editor.id;
@@ -748,6 +805,7 @@ async function saveEditor() {
 	}
 	const active = $('.aw-active').checked ? 1 : 0;
 	const scope = $('.aw-scope').value;
+	if (editor.lote) { saveLote(editor, trigger, keep, active, scope); return; }
 	const { id, core, mode, item } = editor;
 	const line = mode === 'sig'
 		? `sset ${id} ${trigger} ${keep} ${active} ${scope} ${core.join(' ')}`
@@ -796,6 +854,39 @@ AutoSellWindow.editFor = async function (item) {
 	openEditor(item.ITID, core, item, mode);
 };
 
+/** Vários itens (#1789), da Mochila ou da Kafra. */
+AutoSellWindow.editMany = async function (itens) {
+	if (!itens?.length) return;
+	await this.open();
+	openLote(itens);
+};
+
+/** Soltar um ou vários itens em qualquer ponto da janela cria a regra (#1789). */
+function initDrop() {
+	const box = $('#AutoSellWindow'), DE = ['Inventory', 'Storage', 'CartItems'];
+	const um = () => { const d = window._OBJ_DRAG_; return d?.type === 'item' && DE.includes(d.from) && d.data?.ITID > 0 ? d.data : null; };
+	const stop = () => box.classList.remove('aw-dragging', 'aw-over');
+	document.addEventListener('dragstart', () => setTimeout(() => { if (AutoSellWindow.__active && (um() || DragLote.arrastando())) box.classList.add('aw-dragging'); }), true);
+	document.addEventListener('dragend', stop, true);
+	document.addEventListener('drop', () => setTimeout(stop), true);
+	box.addEventListener('dragover', e => {
+		if (!um()) return;
+		e.preventDefault(); e.stopImmediatePropagation();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+		box.classList.add('aw-dragging', 'aw-over');
+	});
+	box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('aw-over'); });
+	box.addEventListener('drop', e => {
+		const item = um();
+		stop();
+		if (!item) return;
+		e.preventDefault(); e.stopImmediatePropagation();
+		delete window._OBJ_DRAG_;
+		AutoSellWindow.editFor(item);
+	});
+	DragLote.destino(AutoSellWindow, { de: DE, marca: e => box.classList.toggle('aw-over', !!e), soltar: l => { stop(); AutoSellWindow.editMany(l.reais); } });
+}
+
 AutoSellWindow.init = function () {
 	this._host.style.left = `${prefs.x}px`;
 	this._host.style.top = `${prefs.y}px`;
@@ -836,6 +927,7 @@ AutoSellWindow.init = function () {
 		if (e.key === 'Escape') { if (editor) closeEditor(); else AutoSellWindow.remove(); }
 	}));
 	ItemMarks.onChange(() => { if (this.__active && src === 'inv') draw(); });
+	initDrop();
 	ItemTooltip.attach($('.aw-ed-icon'), () => editor?.item);
 	initResize();
 };

@@ -599,6 +599,48 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 	ui_reply(fd, req, "ok|{\"on\":" + std::string(pc_readregistry(sd, reg("MG_RAUTO")) != 0 ? "1" : "0") + ",\"rules\":[" + rules + "],\"log\":[" + log + "]}");
 }
 
+/// Grava a regra de um item. "" = gravou; senão o motivo.
+std::string rule_set(map_session_data* sd, int32 id, s_rule r) {
+	const std::shared_ptr<item_data> data = id > 0 ? item_db.find(static_cast<t_itemid>(id)) : nullptr;
+	if (data == nullptr || (!is_gear(*data) && data->type != IT_CARD))
+		return "Só equipamentos e cartas podem ter regra de reciclagem.";
+	if (r.trigger < 0 || r.trigger > MAX_QTY || r.keep < 0 || r.keep > MAX_QTY || (r.scope != 1 && r.scope != 2))
+		return "Use quantidades de 0 a 100000.";
+	r.affix = std::clamp(r.affix, 0, 3);
+	pc_setregistry(sd, reg(rule_var(r.scope), id), pack(r));
+	pc_setregistry(sd, reg(rule_var(3 - r.scope), id), 0);
+	return "";
+}
+
+/// #1789: a mesma regra para vários itens. `lista`: "<gatilho> <manter> <ativa> <afixos> <escopo> <item,item,...>".
+void rules_many(const int32 fd, map_session_data* sd, const char* req, const char* lista) {
+	int32 active = 0, usado = 0;
+	s_rule r;
+	if (std::sscanf(lista, "%d %d %d %d %d %n", &r.trigger, &r.keep, &active, &r.affix, &r.scope, &usado) < 5 || usado == 0) {
+		ui_reply(fd, req, "err|Ajuste inválido.");
+		return;
+	}
+	r.active = active != 0;
+	int32 ok = 0, nao = 0;
+	std::string por, quais;
+	for (const char* p = lista + usado; *p != '\0';) {
+		char* fim = nullptr;
+		const int32 id = static_cast<int32>(std::strtol(p, &fim, 10));
+		if (fim == p)
+			break;
+		if (const std::string why = rule_set(sd, id, r); why.empty())
+			++ok;
+		else {
+			++nao;
+			quais += (quais.empty() ? "" : ",") + std::to_string(id);
+			if (por.empty())
+				por = why;
+		}
+		p = *fim == ',' ? fim + 1 : fim;
+	}
+	ui_reply(fd, req, ok + nao == 0 ? "err|Nenhum item no pedido." : "ok|" + std::to_string(ok) + "|" + std::to_string(nao) + "|" + por + "|" + quais);
+}
+
 void automatic(const int32 fd, map_session_data* sd, const char* req, const char* op, const char* rest) {
 	int32 id = 0, active = 0;
 	s_rule r;
@@ -609,19 +651,11 @@ void automatic(const int32 fd, map_session_data* sd, const char* req, const char
 	if (!std::strcmp(op, "on") && std::sscanf(rest, "%d", &active) == 1) {
 		pc_setregistry(sd, reg("MG_RAUTO"), active ? 1 : 0);
 	} else if (!std::strcmp(op, "set") && std::sscanf(rest, "%d %d %d %d %d %d", &id, &r.trigger, &r.keep, &active, &r.affix, &r.scope) == 6) {
-		const std::shared_ptr<item_data> data = id > 0 ? item_db.find(static_cast<t_itemid>(id)) : nullptr;
-		if (data == nullptr || (!is_gear(*data) && data->type != IT_CARD)) {
-			ui_reply(fd, req, "err|Só equipamentos e cartas podem ter regra de reciclagem.");
-			return;
-		}
-		if (r.trigger < 0 || r.trigger > MAX_QTY || r.keep < 0 || r.keep > MAX_QTY || (r.scope != 1 && r.scope != 2)) {
-			ui_reply(fd, req, "err|Use quantidades de 0 a 100000.");
-			return;
-		}
 		r.active = active != 0;
-		r.affix = std::clamp(r.affix, 0, 3);
-		pc_setregistry(sd, reg(rule_var(r.scope), id), pack(r));
-		pc_setregistry(sd, reg(rule_var(3 - r.scope), id), 0);
+		if (const std::string why = rule_set(sd, id, r); !why.empty()) {
+			ui_reply(fd, req, "err|" + why);
+			return;
+		}
 	} else if (!std::strcmp(op, "del") && std::sscanf(rest, "%d", &id) == 1 && id > 0) {
 		pc_setregistry(sd, reg(rule_var(1), id), 0);
 		pc_setregistry(sd, reg(rule_var(2), id), 0);
@@ -650,6 +684,8 @@ int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message) {
 	long long dust = 0, card = 0;
 	if (!std::strcmp(verb, "list"))
 		list(fd, sd, req);
+	else if (!std::strcmp(verb, "auto") && !std::strcmp(token, "setm"))
+		rules_many(fd, sd, req, std::strstr(message, " setm ") != nullptr ? std::strstr(message, " setm ") + 6 : "");   // a lista passa dos 255 do `rest`
 	else if (!std::strcmp(verb, "auto"))
 		automatic(fd, sd, req, token, rest);
 	else if (!std::strcmp(verb, "sel") && rest[0] != '\0')

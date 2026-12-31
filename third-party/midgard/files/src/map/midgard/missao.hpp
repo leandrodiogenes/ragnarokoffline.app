@@ -21,6 +21,9 @@
 // Config (`grupo.*`, só GM): missao_max 4, missao_hora 240 (minutos do dia), missao_niveis 80, missao_horas 12.
 //
 // @grupoui <req> missao nova <cid[:modo],...> <especificação>   | missao ver <id> | missao encerrar <id> | missao apagar <id>
+//               missao aqui <cid,...>      -> ok|<id>: começa já, no mapa em que o primeiro está; os outros vão no Seguir (#1809)
+//               missao sair                -> ok|0 nada a perguntar | ok|1|<segundos que ele tem>|<mapa> pode ficar em missão | ok|2|<motivo>
+//               trocar <cid> missao        -> troca, e o morador que você deixa fica em missão no mapa em que está
 //               tempo                      -> ok|{"cid":[segundos,por dia em segundos],...} de todos da conta
 //               cfg <missao_max|missao_hora|missao_niveis|missao_horas> <n>
 //               comp salva <id|0> <nome em hex> <dados> | comp apaga <id> | comp usa <id> | comp ordem <id,...>
@@ -54,6 +57,11 @@ uint32 missao_guia(const map_session_data& s, uint32 dele);
 int64 tempo_saldo(const map_session_data& s);
 /// Está, ou deve ficar, na party própria de uma missão (#1738)? Então a party do grupo não mexe nele.
 bool missao_party(const map_session_data& s);
+/// #1809: o mapa em que ele está serve para missão? 0 serve, 1 cidade, 2 dungeon.
+int32 missao_mapa(const map_session_data& s);
+/// Por que `s` não pode ficar em missão onde está, sem olhar se você o controla ("" = pode); e deixá-lo lá ("" = começou).
+std::string missao_deixa_nao(const map_session_data& s);
+std::string missao_deixa(map_session_data& dono, map_session_data& s);
 /// Sai da missão, sem parar os outros. Não mexe no lugar dele.
 void missao_tira(map_session_data& s, const std::string& porque);
 

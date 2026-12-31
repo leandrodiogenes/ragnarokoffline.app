@@ -21,6 +21,7 @@ import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { CASA_NOMES } from 'UI/Components/KafraOrganizar/KafraOrganizar.js';
 import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
+import * as RegraLote from './RegraLote.js';
 
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 const CMD = 'autostore';
@@ -462,7 +463,7 @@ function drawBatch() {
 	} else {
 		info.append('Clique nos itens para marcar e criar a mesma regra para todos.');
 	}
-	const go = button(picked.size ? `Regra para os marcados (${fmt(picked.size)})` : 'Regra para os marcados', 'gold', openBatch,
+	const go = button(picked.size ? `Regra para os marcados (${fmt(picked.size)})` : 'Regra para os marcados', 'gold', () => openBatch(),
 		'Abre o editor uma vez e salva a mesma regra para cada item marcado');
 	go.disabled = !picked.size;
 	bar.replaceChildren(
@@ -472,13 +473,13 @@ function drawBatch() {
 }
 
 /** Editor para todos os marcados: mesma regra; a página pode ser a casa de cada item. */
-function openBatch() {
+function openBatch(from = src === 'stor' ? 'Storage' : '', itens = null) {
 	if (!picked.size) return;
 	const ids = [...picked];
 	const first = rules.get(ids.find(id => rules.has(id)));
 	const r = src === 'rules' ? first : null;
-	const mode = r ? r.mode : (src === 'stor' ? 1 : 0);
-	editor = { batch: true, ids, fresh: true, touched: false, hint: null, want: r ? String(r.page || 1) : 'auto' };
+	const mode = r ? r.mode : (from === 'Storage' ? 1 : 0);
+	editor = { batch: true, ids, itens, fresh: true, touched: false, hint: null, want: r ? String(r.page || 1) : 'auto' };
 	$('.st-mode').value = String(mode);
 	$('.st-trigger').value = String(r ? r.trigger : (mode === 1 ? 50 : 0));
 	$('.st-keep').value = String(r ? r.keep : 0);
@@ -488,7 +489,7 @@ function openBatch() {
 	fillPages();
 	$('.st-active').checked = r ? r.active : true;
 	drawEditor();
-	$('.st-trigger').focus();
+	$('.st-trigger').focus({ preventScroll: true });
 }
 
 /** Página da "casa de cada item" (#359): Guardar = casa (ou onde tem mais); Repor = onde tem mais. */
@@ -564,9 +565,16 @@ function drawEditor() {
 	ed.hidden = !editor;
 	if (!editor) return;
 	const id = editor.batch ? editor.ids[0] : editor.id;
+	ed.classList.toggle('lote', !!editor.batch);
 	if (editor.batch) {
+		const repor = Number($('.st-mode').value) === 1, tem = x => ((repor ? stor : bag).find(i => i.id === x)?.n || 0);
+		const so = x => ({ ITID: x, IsIdentified: 1, count: tem(x) }), itens = editor.itens || (repor ? editor.ids.map(so) : RegraLote.copias(editor.ids, so));
+		RegraLote.grade($('.st-ed-grade'), itens, {
+			nota: x => (rules.has(x) ? 'Já tem regra: será substituída' : ''),
+			tira: x => { editor.ids = editor.ids.filter(i => i !== x); editor.itens &&= editor.itens.filter(i => Number(i.ITID) !== x); picked.delete(x); drawEditor(); },
+		});
 		const over = editor.ids.filter(x => rules.has(x)).length;
-		$('.st-ed-name').textContent = `Regra para ${fmt(editor.ids.length)} ${editor.ids.length === 1 ? 'item' : 'itens'}`;
+		$('.st-ed-name').textContent = `Regra para ${editor.itens ? RegraLote.conta(editor.itens.length, editor.ids.length) : RegraLote.plural(editor.ids.length, 'item', 'itens')}`;
 		$('.st-ed-sub').textContent = over ? `${fmt(over)} já ${over === 1 ? 'tem regra: ela será substituída' : 'têm regra: elas serão substituídas'}` : 'Nenhum deles tem regra ainda.';
 	} else {
 		$('.st-ed-name').textContent = nameOf(id);
@@ -595,7 +603,7 @@ function openEditor(id, mode = 0) {
 	$('.st-pin').checked = true;
 	$('.st-active').checked = r ? r.active : true;
 	drawEditor();
-	$('.st-trigger').focus();
+	$('.st-trigger').focus({ preventScroll: true });
 	loadHint(id);
 }
 
@@ -647,27 +655,29 @@ function saveEditor() {
 	}, `Regra salva. ${nameOf(r.id)} fixado em ${storagePages().name(page)}.`);
 }
 
-/** Salva a mesma regra para cada marcado (um pedido por item: nada de lista no chat). */
+/** Salva a mesma regra para todos os marcados, num pedido só (#1789). */
 async function saveBatch(base) {
 	if (busy || !editor?.batch) return;
 	const ids = editor.ids.slice();
 	const auto = $('.st-page').value === 'auto';
 	const fixed = Number($('.st-page').value) || 1;
 	editor = null;
-	let done = 0, error = null;
+	let r = null;
 	await act(async () => {
+		const onde = new Map();
 		for (const id of ids) {
-			status(`Salvando ${fmt(done + 1)} de ${fmt(ids.length)}…`);
-			try {
-				const page = auto ? await autoPage(id, base.mode) : fixed;
-				await request(ruleLine({ ...base, id, page }));
-			} catch (e) { error = e; break; }
-			done++;
-			picked.delete(id);
+			if (auto) status(`Vendo o depósito de cada item: ${fmt(onde.size + 1)} de ${fmt(ids.length)}…`);
+			onde.set(id, auto ? await autoPage(id, base.mode) : fixed);
 		}
+		status('Salvando…');
+		const b = base, corpo = `${b.trigger} ${b.keep} ${b.active ? 1 : 0} ${b.scope} ${b.mode} ${b.mode === 2 ? b.rmin : 0}`;
+		r = await RegraLote.gravar('autostore', ids.map(id => `${id}:${onde.get(id)}`), lista => request(`setm ${corpo} ${lista}`),
+			um => { const [id, page] = um.split(':').map(Number); return request(ruleLine({ ...base, id, page })); });
+		for (const id of ids) if (!r.ids.includes(id)) picked.delete(id);
 	});
-	const what = `${fmt(done)} ${done === 1 ? 'regra salva' : 'regras salvas'}`;
-	if (error) status(`${what}; parou em ${nameOf(ids[done])}: ${error.message}`, 'error');
+	if (!r) return;   // o act já mostrou a falha
+	const what = `${fmt(r.ok)} ${r.ok === 1 ? 'regra salva' : 'regras salvas'}`;
+	if (r.nao) status(`${what}; ${fmt(r.nao)} ${r.nao === 1 ? 'recusada' : 'recusadas'} (${nameOf(r.ids[0])}: ${r.por})`, 'error');
 	else status(`${what}.`, 'ok');
 }
 
@@ -727,6 +737,7 @@ const HTML = `
 			<span class="aw-ed-icon st-ed-icon"></span>
 			<div class="aw-ed-title"><b class="aw-ed-name st-ed-name"></b><small class="aw-ed-sub st-ed-sub"></small></div>
 		</div>
+		<div class="aw-ed-grade st-ed-grade"></div>
 		<div class="aw-ed-fields">
 			<label>Ação<select class="st-mode">
 				<option value="0">Guardar o excedente</option>
@@ -744,8 +755,7 @@ const HTML = `
 			</select></label>
 			<label class="aw-check aw-ed-active"><input type="checkbox" class="st-active" checked> Regra ativa</label>
 			<span class="aw-grow"></span>
-			<button class="aw-btn st-ed-cancel">Cancelar</button>
-			<button class="aw-btn gold st-ed-save">Salvar regra</button>
+			<span class="aw-ed-acts"><button class="aw-btn st-ed-cancel">Cancelar</button><button class="aw-btn gold st-ed-save">Salvar regra</button></span>
 		</div>
 		<div class="st-ed-sugg" hidden>
 			<span class="st-ed-star">★ Sugestão</span><span class="st-ed-why"></span>
@@ -824,6 +834,19 @@ export async function dropItem(id, from) {
 	openEditor(id, from === 'Storage' ? 1 : 0);
 	const r = rules.get(id);
 	status(r ? `Editando a regra de ${nameOf(id)}.` : `Nova regra para ${nameOf(id)}.`, 'ok', false);
+}
+
+/** Vários itens arrastados ou marcados na Mochila ou na Kafra (#1789): o editor em lote já com eles. */
+export async function dropLote(ids, from, itens = null) {
+	if (!box || !ids.length) return;
+	// Pelo menu, a janela acabou de abrir e ainda lê as regras: espera, em vez de desistir.
+	for (let i = 0; busy && i < 150; i++) await new Promise(r => setTimeout(r, 100));
+	if (!loaded) await refresh(true);
+	if (busy || !box.isConnected) return;
+	picked.clear();
+	for (const id of ids) picked.add(id);
+	draw();
+	openBatch(from, itens);
 }
 
 /** A aba ficou visível: carrega na primeira vez e atualiza nas outras. */

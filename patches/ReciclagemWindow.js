@@ -22,6 +22,8 @@ import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
+import * as RegraLote from 'UI/Components/AutoSellWindow/RegraLote.js';
 import html from './ReciclagemWindow.html?raw';
 import css from './ReciclagemWindow.css?raw';
 
@@ -161,7 +163,7 @@ function refresh(message = '', tone = '', quiet = false) {
 // ---------------------------------------------------------------- a mochila mudou
 const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
 /** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
-const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop'].some(s => !$(s).hidden) || ItemGuard.panelOpen();
+const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop', '.rc-lote'].some(s => !$(s).hidden) || ItemGuard.panelOpen();
 const occupied = () => busy || asking() || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
@@ -207,9 +209,9 @@ async function autoRequest(line) {
 	if (gid !== Session.GID) return;
 	if (autoGid !== gid) autoDirty = true;
 	auto = raw; autoGid = gid;
+	luz();
 	rules = new Map(raw.rules.map(([id, trigger, keep, active, affix, scope, blocked]) => [id, { id, trigger, keep, active, affix, scope, blocked }]));
 	if (win.__active) draw();
-	luz();
 }
 /** Só para o personagem que você controla: os outros do grupo, sem client, o servidor recicla (#1762, recycling.hpp).
  *  Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
@@ -270,9 +272,42 @@ const AFFIX = [['', 0], [' · afixos até incomum', 2], [' · afixos até raro',
 const affixOk = (rule, item) => affixesOf(item).map(tierOf).every(t => rule.affix === 3 || (t > 0 && t <= AFFIX[rule.affix][1]));
 const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${AFFIX[r.affix][0]}${r.active ? '' : ' · desligada'}`;
 const plainItem = id => ({ ITID: id, IsIdentified: 1 });
+/** Editor para vários itens (#1789): gatilho, manter, afixos e onde vale são os mesmos para todos. */
+function openEditorLote(ids, itens) {
+	const cartas = ids.every(id => Number(globalThis.__itemMeta?.type?.(id)) === 6), mine = editing = { ids, itens, conflito: '' };
+	drawEditorLote();
+	$('.rc-ed-trigger').value = $('.rc-ed-keep').value = 0;
+	$('.rc-ed-scope').value = '2';
+	$('.rc-ed-affix').value = '0';
+	$('.rc-ed-affix-box').hidden = cartas;
+	$('.rc-ed-active').checked = true;
+	RegraLote.conflitos(ids, 'recicla').then(c => {
+		const n = c.store + c.sell;
+		if (editing !== mine || !n) return;
+		mine.conflito = `${plural(n, 'regra', 'regras')} de Auto Sell ou Auto Store para estes itens: enquanto existirem, a reciclagem não mexe neles.`;
+		drawEditorLote();
+	});
+	$('.rc-editor').hidden = false;
+	$('.rc-ed-trigger').focus({ preventScroll: true });
+}
+/** Grade, conta e nota do editor em lote. A nota tem altura fixa: o conflito chega depois. */
+function drawEditorLote() {
+	const { ids, itens, conflito } = editing, ja = ids.filter(id => rules.has(id)).length;
+	$('.rc-ed-name').textContent = `Regra para ${plural(ids.length, 'tipo de item', 'tipos de item')}`;
+	$('.rc-editor').classList.add('lote');
+	$('.rc-ed-grade').hidden = false;
+	RegraLote.grade($('.rc-ed-grade'), itens, {
+		nota: id => (rules.has(id) ? `Já tem regra: ${ruleText(rules.get(id))}` : ''),
+		tira: id => { editing.ids = ids.filter(x => x !== id); editing.itens = itens.filter(i => Number(i.ITID) !== id); drawEditorLote(); },
+	});
+	$('.rc-ed-note').textContent = [ja ? `${fmt(ja)} já ${ja === 1 ? 'tem regra: ela será substituída' : 'têm regra: elas serão substituídas'}.` : 'Nenhum deles tem regra ainda.',
+		'Conta só as cópias sem refino, carta, trava ou favorito.', auto?.on ? 'Começa a valer em até 8 segundos, inclusive para o que já está na mochila.' : 'A reciclagem automática está desligada.', conflito].filter(Boolean).join(' ');
+}
 function openEditor(id, isCard = false) {
 	const rule = rules.get(id) || { trigger: 0, keep: 0, scope: 2, affix: 0, active: 1 };
 	editing = { id };
+	$('.rc-editor').classList.remove('lote');
+	$('.rc-ed-grade').hidden = true;
 	$('.rc-ed-name').textContent = itemName(plainItem(id));
 	$('.rc-ed-trigger').value = rule.trigger;
 	$('.rc-ed-keep').value = rule.keep;
@@ -283,13 +318,30 @@ function openEditor(id, isCard = false) {
 	$('.rc-ed-note').textContent = rule.blocked ? 'Este item já tem regra no Auto Sell ou Auto Store. Enquanto ela existir, a reciclagem não mexe nele.'
 		: `${isCard ? 'Cópias que faltam no álbum são guardadas e não entram na conta.' : 'Conta só as cópias sem refino, carta, trava ou favorito.'}${auto?.on ? ' Começa a valer em até 8 segundos, inclusive para o que já está na mochila.' : ' A reciclagem automática está desligada; ligue na aba Automático.'}`;
 	$('.rc-editor').hidden = false;
-	$('.rc-ed-trigger').focus();
+	$('.rc-ed-trigger').focus({ preventScroll: true });
 }
 async function saveEditor() {
 	const trigger = Number($('.rc-ed-trigger').value || 0), keep = Number($('.rc-ed-keep').value || 0), { id } = editing;
 	$('.rc-editor').hidden = true;
 	if (![trigger, keep].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) { setMessage('Use quantidades inteiras de 0 a 100000.', 'error'); return; }
+	if (editing.ids) {
+		const { ids } = editing;
+		try {
+			const r = await rulesMany(ids, trigger, keep, $('.rc-ed-active').checked ? 1 : 0, $('.rc-ed-affix').value, $('.rc-ed-scope').value);
+			const parada = ids.filter(x => rules.get(x)?.blocked).length;
+			setMessage(`${plural(r.ok, 'regra salva', 'regras salvas')}${r.nao ? `; ${fmt(r.nao)} recusada(s): ${r.por}` : '.'}${parada ? ` ${fmt(parada)} parada(s): já têm regra no Auto Sell ou Auto Store.` : ''}`, r.nao ? 'error' : 'good');
+		} catch (error) { setMessage(error.message, 'error'); }
+		return;
+	}
 	await autoSave(`set ${id} ${trigger} ${keep} ${$('.rc-ed-active').checked ? 1 : 0} ${$('.rc-ed-affix').value} ${$('.rc-ed-scope').value}`, `Regra salva: ${itemName(plainItem(id))}.`);
+}
+/** A mesma regra para vários itens, num pedido só (#1789); depois relê as regras. */
+async function rulesMany(ids, trigger, keep, active, affix, scope) {
+	const corpo = `${trigger} ${keep} ${active} ${affix} ${scope}`;
+	const r = await RegraLote.gravar(CMD, ids, lista => request(`auto setm ${corpo} ${lista}`), id => request(`auto set ${id} ${corpo}`));
+	await autoRequest('get');
+	autoDirty = true;
+	return r;
 }
 /** Regra 0/0 (reciclar todas as cópias, sem afixo) para cada item marcado que ainda não tem. */
 async function batchRules() {
@@ -297,7 +349,7 @@ async function batchRules() {
 	if (!ids.length) { setMessage('Os itens marcados já têm regra.', 'error'); return; }
 	busy = true;
 	let done = 0, failed = '';
-	for (const id of ids) try { await autoRequest(`set ${id} 0 0 1 0 2`); done++; } catch (error) { failed = error.message; }
+	try { const r = await rulesMany(ids, 0, 0, 1, 0, 2); done = r.ok; failed = r.por; } catch (error) { failed = error.message; }
 	busy = false;
 	autoDirty = true;
 	if (!failed) picks.clear();
@@ -630,7 +682,7 @@ async function confirm() {
 	note.textContent = `Inclui ${plural(hidden, 'item marcado que a busca ou o filtro está escondendo', 'itens marcados que a busca ou o filtro está escondendo')}.`;
 	$('.rc-warn').replaceChildren(...s.warn.map(r => el('div', '', `${itemName(r.item)}: ${r.warn.join(', ')}`)));
 	$('.rc-confirm').hidden = false;
-	$('.rc-cancel').focus();
+	$('.rc-cancel').focus({ preventScroll: true });
 }
 /** `chosen`: índice -> unidades. O item arrastado vai sozinho, sem mexer no que está marcado. */
 async function recycle(chosen = picks) {
@@ -664,7 +716,7 @@ function draggedItem(event) {
 function initDrop() {
 	const box = $('#ReciclagemWindow'), stop = () => box.classList.remove('rc-dragging', 'rc-dragover');
 	// O _OBJ_DRAG_ é preenchido pelo próprio item, depois deste listener.
-	document.addEventListener('dragstart', () => setTimeout(() => { if (win.__active && draggedItem()) box.classList.add('rc-dragging'); }), true);
+	document.addEventListener('dragstart', () => setTimeout(() => { if (win.__active && (draggedItem() || DragLote.arrastando()?.from === 'Inventory')) box.classList.add('rc-dragging'); }), true);
 	document.addEventListener('dragend', stop, true);
 	document.addEventListener('drop', () => setTimeout(stop), true);
 	box.addEventListener('dragover', event => {
@@ -674,6 +726,7 @@ function initDrop() {
 		box.classList.add('rc-dragging', 'rc-dragover');
 	});
 	box.addEventListener('dragleave', event => { if (!box.contains(event.relatedTarget)) box.classList.remove('rc-dragover'); });
+	DragLote.destino(win, { de: ['Inventory'], marca: event => box.classList.toggle('rc-dragover', !!event), soltar: l => { stop(); dropLote(l.itens); } });
 	box.addEventListener('drop', event => {
 		const item = draggedItem(event);
 		stop();
@@ -683,6 +736,65 @@ function initDrop() {
 		dropItem(item.index, item.ITID);
 	});
 }
+// ---------------------------------------------------------------- vários itens (#1789)
+let lote = null;   // { prontos: [[linha, unidades]], avisos: idem, ids, vai }
+/** `itens`: [{ index, ITID }]. `regra`: vai direto para o editor da regra. */
+async function dropLote(itens, regra = false) {
+	if (busy || asking()) return;
+	if (!data || dirty) refresh('', '', !!data);
+	while (loading) await loading;
+	if (!win.__active || !data || busy || asking()) return;
+	const fora = new Map(), sai = why => fora.set(why, (fora.get(why) || 0) + 1), ids = new Set();
+	lote = { prontos: [], avisos: [], fora, itens: [] };
+	for (const { index, ITID } of itens) {
+		const item = bag(index);
+		if (!item || item.ITID !== ITID) { sai('já não está na mochila'); continue; }
+		if (!recyclable(item)) { sai('não é equipamento nem carta'); continue; }
+		ids.add(ITID);
+		lote.itens.push(item);
+		const sig = signature(item), row = data.rows.find(r => r.index === index && r.sig === sig), why = isLocked(item) ? 'lock' : data.locked.find(l => l.index === index)?.why;
+		if (!row || why === 'lock') { sai((WHY[why] || 'a mochila mudou').toLowerCase()); continue; }
+		const ok = safeQty(row);   // carta: as cópias que faltam no Álbum são as com aviso
+		if (ok) lote.prontos.push([row, ok]);
+		if (row.count > ok) lote.avisos.push([row, row.count - ok]);
+	}
+	lote.ids = [...ids];
+	if (!lote.ids.length) { setMessage('Só equipamentos e cartas podem ser reciclados: nenhum dos marcados serve.', 'error'); return; }
+	if (regra) { openEditorLote(lote.ids, lote.itens); return; }
+	$('.rc-lt-title').textContent = `O que fazer com ${RegraLote.conta(itens.length, RegraLote.tipos(itens).length)}?`;
+	$('.rc-lt-inc').checked = false;
+	$('.rc-lt-inc').disabled = !lote.avisos.length;
+	$('.rc-lt-warn').toggleAttribute('data-off', !lote.avisos.length);
+	$('.rc-lt-warn span').textContent = lote.avisos.length ? `Incluir ${plural(lote.avisos.reduce((n, [, q]) => n + q, 0), 'item com aviso', 'itens com aviso')} (${gains(sum(escolha(lote.avisos)))})` : 'Nenhum item com aviso';
+	$('.rc-lt-list').replaceChildren(...lote.avisos.map(([r, n]) => { const d = el('div', '', `${itemName(r.item)}${n > 1 ? ` ×${fmt(n)}` : ''}: ${r.warn.join(', ') || 'falta no Álbum'}`); d.title = d.textContent; return d; }));
+	$('.rc-lt-fora').textContent = fora.size ? `Ficam de fora: ${[...fora].map(([why, n]) => `${fmt(n)} ${n === 1 ? 'item' : 'itens'} (${why})`).join('; ')}.` : 'Nenhum fica de fora.';
+	$('.rc-lt-rule').textContent = `Criar regra (${plural(lote.ids.length, 'tipo', 'tipos')})`;
+	drawLote();
+	$('.rc-lote').hidden = false;
+	$('.rc-lt-cancel').focus({ preventScroll: true });
+}
+/** Unidades de cada linha, até o limite por vez do servidor. */
+function escolha(linhas, max = Infinity) {
+	const out = new Map();
+	for (const [r, q] of linhas) { const n = Math.min(q, max); if (n <= 0) break; out.set(r.index, (out.get(r.index) || 0) + n); max -= n; }
+	return out;
+}
+function drawLote() {
+	const linhas = [...lote.prontos, ...($('.rc-lt-inc').checked ? lote.avisos : [])], tudo = linhas.reduce((n, [, q]) => n + q, 0);
+	lote.vai = escolha(linhas, data.max);
+	const s = sum(lote.vai);
+	$('.rc-lt-pronto').textContent = !s.units ? 'Nenhum item pronto para reciclar agora.' : `${plural(s.units, 'item vira', 'itens viram')} ${gains(s)}.${tudo > s.units ? ` Limite de ${fmt(data.max)} por vez: ${plural(tudo - s.units, 'fica', 'ficam')} para depois.` : ''}`;
+	$('.rc-lt-go').disabled = !s.units;
+	$('.rc-lt-go').textContent = s.units ? `Reciclar ${fmt(s.units)} agora` : 'Reciclar agora';
+}
+/** Menu dos marcados (ItemMenu): a pergunta, ou direto a regra. */
+win.openMany = async function (itens, regra = false) {
+	if (!this.__active) this.open();
+	await loading;
+	try { if (!auto || autoGid !== Session.GID) await autoRequest('get'); } catch (_e) { /* a pergunta abre mesmo assim */ }
+	dropLote(itens, regra);
+};
+
 async function dropItem(index, id) {
 	if (busy || asking()) return;
 	const item = bag(index);
@@ -716,7 +828,7 @@ async function dropItem(index, id) {
 	$('.rc-drop-go').disabled = !dropped.row;
 	$('.rc-drop-rule').textContent = rules.has(id) ? 'Editar regra' : 'Criar regra';
 	$('.rc-drop').hidden = false;
-	$('.rc-drop-cancel').focus();
+	$('.rc-drop-cancel').focus({ preventScroll: true });
 }
 
 win.setTransport = fn => { ask = fn; ItemGuard.setTransport(fn); };
@@ -795,6 +907,10 @@ win.init = function () {
 	$('.rc-drop-cancel').addEventListener('click', () => { $('.rc-drop').hidden = true; resume(); });
 	$('.rc-drop-rule').addEventListener('click', () => { $('.rc-drop').hidden = true; openEditor(dropped.id, dropped.card); });
 	$('.rc-drop-go').addEventListener('click', () => { $('.rc-drop').hidden = true; if (dropped.row) recycle(new Map([[dropped.row.index, dropped.qty]])); });
+	$('.rc-lt-cancel').addEventListener('click', () => { $('.rc-lote').hidden = true; resume(); });
+	$('.rc-lt-inc').addEventListener('change', drawLote);
+	$('.rc-lt-rule').addEventListener('click', () => { $('.rc-lote').hidden = true; openEditorLote(lote.ids, lote.itens); });
+	$('.rc-lt-go').addEventListener('click', () => { $('.rc-lote').hidden = true; if (lote.vai.size) recycle(lote.vai); });
 	initDrop();
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); if (tab === 'auto') autoRequest('get').catch(error => setMessage(error.message, 'error')); }));
 	keyControl = mountHotkeyControl({

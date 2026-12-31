@@ -1,4 +1,5 @@
 import Client from 'Core/Client.js';
+import Renderer from 'Renderer/Renderer.js';
 import Configs from 'Core/Configs.js';
 import PACKETVER from 'Network/PacketVerManager.js';
 import Storage from 'UI/Components/Storage/Storage.js';
@@ -14,8 +15,20 @@ import 'UI/Components/InventarioPlus/InventarioPlus.js';
 import win, { tudoIcon } from 'UI/Components/TudoWindow/TudoWindow.js';
 import Tudo from 'UI/Components/TudoWindow/Tudo.js';
 import Network from 'Network/NetworkManager.js';
+import AutoSell from 'UI/Components/AutoSellWindow/AutoSellWindow.js';
+import AutoStore from 'UI/Components/AutoSellWindow/AutoStoreWindow.js';
+import Recicla from 'UI/Components/ReciclagemWindow/ReciclagemWindow.js';
+import Caixa from 'UI/Components/CaixaWindow/CaixaWindow.js';
+import 'UI/Components/RecycleBin/RecycleBin.js';
+import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemMenu from 'UI/Components/ItemMenu/ItemMenu.js';
+import Loja from 'UI/Components/LojaWindow/LojaWindow.js';
+import Mercado from 'UI/Components/MercadoWindow/MercadoWindow.js';
+import CartItems from 'UI/Components/CartItems/CartItems.js';
+import 'UI/Components/KafraLote/LoteDestinos.js';
 import previa from './previa-slot.js';
 
+Renderer.width = innerWidth; Renderer.height = innerHeight;   // sem isto as janelas encolhem para caber numa tela de 0 px
 const D = window.DADOS, copy = x => JSON.parse(JSON.stringify(x));
 Configs.set?.('packetver', 20221005);
 PACKETVER.value = 20221005;
@@ -116,12 +129,55 @@ async function server(name, line) {
 	}
 	return 'err|Pedido desconhecido.';
 }
+// ---------------------------------------------------------------- regras em lote (#1789), Caixa e Descartes (teste-regras.js)
+const R = window.REGRAS = { sell: new Map(), store: new Map(), rec: new Map(), velho: 0, caixa: [], fora: [], reciclou: [] };
+const varios = (lista, grava) => { let ok = 0; const nao = []; for (const x of lista.split(',')) if (grava(x)) ok++; else nao.push(parseInt(x, 10)); return `ok|${ok}|${nao.length}|${nao.length ? 'Item protegido.' : ''}|${nao.join(',')}`; };
+const recList = () => ({ token: 't', max: 200, dust: 0, card: 0, locked: [], items: ui.list.filter(i => [4, 5, 6, 12].includes(i.type)).map(i => (i.type === 6 ? [i.index - 2, 5, 1, 1, 0, ''] : [i.index - 2, 10, 0, i.index % 4 ? 100 : 50, 0, ''])) });
+async function regras(name, line) {
+	const [op, ...a] = line.split(' ');
+	window.PEDIDOS.push(`${name} ${line}`.slice(0, 200));
+	await wait(15);
+	if (op === 'setm' && R.velho) return 'err|Operacao desconhecida.';
+	if (name === 'autosell') {
+		if (op === 'list') return `ok|1|${[...R.sell].map(([id, v]) => `${id}:${v}`).join(',')}`;
+		if (op === 'info') return `ok|${a.map(id => `${id}:3:${+id % 3 ? 10 : 0}`).join(',')}`;
+		if (op === 'set') { R.sell.set(+a[0], `${a[1]}:${a[2]}:${a[3]}:${a[4]}`); return 'ok|x'; }
+		if (op === 'setm') return varios(a[4], id => { if (+id % 11 === 0) return false; R.sell.set(+id, a.slice(0, 4).join(':')); return true; });
+		return 'ok|';
+	}
+	if (name === 'autostore') {
+		if (op === 'list') return `ok|1|${[...R.store].map(([id, v]) => `${id}:${v}`).join(',')}`;
+		if (op === 'set') { R.store.set(+a[0], a.slice(1).join(':')); return 'ok|x'; }
+		if (op === 'setm') return varios(a[6], x => { const [id, pg] = x.split(':'); R.store.set(+id, `${a.slice(0, 6).join(':')}:${pg}`); return true; });
+		return 'ok|';
+	}
+	if (name === 'recui') {
+		if (op === 'list') return `ok|${JSON.stringify(recList())}`;
+		if (op === 'auto' && a[0] === 'setm') return varios(a[6], id => { R.rec.set(+id, [+id, +a[1], +a[2], +a[3], +a[4], +a[5], R.sell.has(+id) ? 1 : 0]); return true; });
+		if (op === 'auto') return `ok|${JSON.stringify({ on: 0, rules: [...R.rec.values()], log: [] })}`;
+		if (op === 'sel') { R.reciclou.push(...a[1].split(',')); return 'ok|1'; }
+		if (op === 'go') return `ok|${JSON.stringify({ n: R.reciclou.length, dust: +a[2], card: +a[3] })}`;
+	}
+	if (name === 'caixa') {
+		if (op === 'cfg') return 'ok|{"item":59910,"cap":6,"preco":1,"gm":0}';
+		if (op === 'lista') return 'ok|[]';
+		if (op === 'guardar') for (const x of a[1].split(',')) if (R.caixa.length < 6) { const i = ui.getItemByIndex(+x.split(':')[0]); R.caixa.push([R.caixa.length, i.ITID, i.count || 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'u', []]); gone(i.index, i.count || 1); }
+		return `ok|${JSON.stringify({ idx: 2, uid: '77', nome: '', cap: 6, usados: R.caixa.length, it: R.caixa, text: '' })}`;
+	}
+	if (name === 'vendaui') return op === 'lista' ? `ok|${JSON.stringify({ sid: 1, it: ui.list.filter(i => i.index % 5).map(i => [i.index, 10, i.ITID, i.count || 1]) })}` : 'ok|{}';
+	if (name === 'mercado') { if (op === 'depositar') { const i = +a[0]; if (i % 7 === 0) return 'ok|err|Este item não vai para o Armazém.'; gone(i, +a[1]); return 'ok|ok|Guardado.'; } return 'ok|ok|'; }
+	if (name === 'reciclar') { if (op === 'descartar') { R.fora.push(+a[0]); gone(+a[0], +a[1]); return 'ok|1'; } return 'ok|'; }
+	if (name === 'kafraui') return op === 'onde' ? `ok|${JSON.stringify({ s: +a[0] % 5 + 1, r: 1, c: 0, n: '', h: [], t: [] })}` : 'err|x';
+	return 'ok|';
+}
+for (const [w, nome] of [[AutoSell, 'autosell'], [AutoStore, 'autostore'], [Recicla, 'recui'], [Caixa, 'caixa'], [Loja, 'vendaui'], [Mercado, 'mercado']]) { w.setTransport?.((n, l) => regras(n || nome, l)); w.prepare?.(); }
+globalThis.__recycleBin?.setTransport((n, l) => regras('reciclar', l));
 win.setTransport(server);
 UIManager.getComponent('KafraOrganizar')?.setTransport?.(server);
 UiTheme.apply?.();
 tudoIcon.prepare(); win.prepare(); tudoIcon.append();
 Storage.selectUIVersion?.();
-window.H = { K, toClient, TYPE, Network, UIManager, Storage, win, Tudo, UiTheme, KafraLote, Inventory, bag: () => ui.list, P, ui, gone, bump, icon: tudoIcon };
+window.H = { ItemMenu, Loja, Mercado, CartItems, AutoSell, AutoStore, Recicla, Caixa, ItemMarks, K, toClient, TYPE, Network, UIManager, Storage, win, Tudo, UiTheme, KafraLote, Inventory, bag: () => ui.list, P, ui, gone, bump, icon: tudoIcon };
 const t0 = performance.now();
 win.open();
 Tudo.onChange(w => { if (w === 'all' && !window.TEMPO) { window.TEMPO = Math.round(performance.now() - t0); } });

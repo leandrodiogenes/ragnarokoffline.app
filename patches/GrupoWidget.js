@@ -419,16 +419,64 @@ export async function desfazer() {
 	return x;
 }
 
+// ---------------------------------------------------------------- #1809: deixar em missão no mapa em que está
+/** Quem está no Seguir de `cid` (e quem segue esses), no mesmo lugar que ele: iria junto. */
+export function seguidores(cid) {
+	const g = outros(), lug = lugarDe(g.find(m => m[0] === cid) || []), v = [];
+	for (let i = -1; i < v.length; i++) {
+		const guia = i < 0 ? cid : v[i][0];
+		v.push(...g.filter(m => m[0] !== cid && !m[12] && m[16] === guia && lugarDe(m) === lug && !v.includes(m)));
+	}
+	return v;
+}
+/** Por que a equipe `v` (linhas do estado; a primeira é o capitão) não pode ficar em missão onde ele está. '' = pode. */
+function naoFica(v) {
+	const caido = v.find(m => m[11]), sem = v.find(m => m[24] <= 0), max = state?.o?.max || 4;
+	const ja = (state?.ms || []).reduce((n, x) => n + (x.fim ? 0 : x.eq?.length || 0), 0);
+	return caido ? `${caido[1]} está no chão` : v[0][30] === 1 ? 'Cidade não serve para missão' : v[0][30] === 2 ? 'Dungeon não serve para missão'
+		: sem ? `${sem[1]} está sem tempo de missão hoje` : ja + v.length > max ? (ja >= max ? `Já são ${ja} em missão, o limite` : `Só cabe${max - ja > 1 ? 'm' : ''} mais ${max - ja} em missão`) : '';
+}
+/** As entradas do menu do cartão: ele, e ele com quem o segue. */
+function menuFica(m) {
+	const v = seguidores(m[0]);
+	const entrada = (label, quem) => {
+		const por = naoFica(quem);
+		return { label, icon: '⚑', disabled: !!por, detail: por || (quem.length > 1 ? `Vão junto: ${quem.slice(1).map(x => x[1]).join(', ')}` : `Tem ${dura(m[24])} de missão`),
+			action: () => acao(`missao aqui ${quem.map(x => x[0]).join(',')}`, `${quem.map(x => x[1]).join(', ')} em missão em ${nomeMapa(m[9])}.`) };
+	};
+	return [entrada('Deixar em missão aqui', [m]), v.length && entrada(`Em missão com quem o segue (+${v.length})`, [m, ...v])];
+}
+/**
+ * Saindo de um morador do lounge que está caçando: ele fica em missão, volta para o lounge ou você desiste da troca? O servidor diz se cabe
+ * perguntar. Devolve { ir, missao, motivo } (motivo = queria, mas não dá).
+ */
+async function perguntarDeixar() {
+	const eu = visita();
+	if (!eu) return { ir: true };
+	let r = '';
+	try { r = await ask('grupoui', 'missao sair', 3000); } catch { return { ir: true }; }
+	const [ok, como, a, mapa] = r.split('|');
+	if (ok !== 'ok' || como === '0') return { ir: true };
+	if (como === '2') return { ir: true, motivo: a };
+	const x = await UiTheme.gameConfirm({ title: `Deixar ${eu[1]} em missão aqui?`,
+		text: [`Continua caçando em ${nomeMapa(mapa)} enquanto você joga com outro personagem. Gasta o tempo de missão: tem ${dura(+a)}.`],
+		ok: 'Deixar em missão', alt: 'Voltar para o lounge' });
+	return { ir: !!x, missao: x === true };
+}
+
 /** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido). */
 export async function trocar(cid, nome) {
 	if (!ask || busy || globalThis.__grupoVoo?.ativo?.()) return;
 	// #806: ele caçava como membro? Depois da troca o bot dele parou: pergunta (ou faz o que ficou escolhido) se continua.
 	const cacava = !!(state?.g?.find(m => m[0] === cid) || moradoresNoMundo().find(m => m[0] === cid && m[23]))?.[13];
 	busy = true;
+	const de = visita()?.[1], deixa = await perguntarDeixar().catch(() => ({ ir: true }));   // #1809
+	if (!deixa.ir) { busy = false; return; }
 	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
 	busy = false;
 	cancelarAssumir();   // #806: uma troca nova cancela a pergunta da anterior (o bot seria ligado no personagem errado)
-	const r = await acao(`trocar ${cid}`, `Trocando para ${nome}...`);
+	const r = await acao(`trocar ${cid}${deixa.missao ? ' missao' : ''}`, `Trocando para ${nome}...${deixa.missao ? ` ${de} fica em missão.` : ''}`);
+	if (r.ok && deixa.motivo) try { NotifyCenter.aviso({ icon: '☾', title: `${de} parou de caçar`, text: `Voltou para o lounge. ${deixa.motivo}` }); } catch { /* só o aviso */ }
 	if (!r.ok || !cacava) return;
 	const como = assumirDe(cid);
 	if (como === 'membro') return;   // #823: ele já segue caçando como membro
@@ -565,7 +613,8 @@ function menu(e, cid) {
 		!mine && '-',
 		!mine && { label: 'Vir com você', icon: '⤓', disabled: !!fora, hint: fora ? 'Você está fora do grupo' : lug ? '' : 'Traz para o seu lado', action: () => acao(`chamar ${cid}`) },
 		!mine && { label: 'Deixar descansando', icon: '☾', disabled: lug === 1, hint: lug === 1 ? 'Já está descansando' : '', action: () => acao(`descansar ${cid}`) },
-		!mine && (naMissao ? { label: 'Ver a missão', icon: '⚔', action: () => janela()?.verMissao?.(m[23]) } : { label: 'Mandar caçar…', icon: '⚔', action: () => janela()?.mandarCacar?.({ quem: [cid] }) }),
+		!mine && (naMissao ? { label: 'Ver a missão', icon: '⚔', action: () => janela()?.verMissao?.(m[23]) } : { label: 'Mandar caçar…', icon: '⚔', hint: 'Escolher mapa, alvos e quando parar', action: () => janela()?.mandarCacar?.({ quem: [cid, ...seguidores(cid).map(x => x[0])] }) }),
+		...(mine || naMissao ? [] : menuFica(m)),
 		!mine && '-',
 		!mine && naMissao && { label: 'O modo dele se escolhe na missão', disabled: true },
 		!mine && !naMissao && { label: 'Seguir quem você controla', hint: 'Troca junto com você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },

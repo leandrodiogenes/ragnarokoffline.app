@@ -492,13 +492,21 @@ map_session_data* quem_vai(const map_session_data& sd, uint32 cid) {
 	return s != nullptr ? s : morador_achar(sd, cid);
 }
 
+std::string cheio(uint32 principal, size_t mais) {
+	return em_missao(principal) + mais > static_cast<size_t>(cfg("missao_max"))
+		? "O limite é de " + std::to_string(cfg("missao_max")) + " personagens em missão ao mesmo tempo." : "";
+}
+std::string sem_tempo(const map_session_data& s) {
+	return tempo_de(s.status.char_id, s.status.base_level).saldo <= 0 ? std::string(s.status.name) + " está sem tempo de missão hoje." : "";
+}
+
 /// Começa uma missão. "" = começou.
 std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const s_spec& spec) {
 	const uint32 p = conta_de(sd);
 	if (quem.empty())
 		return "Escolha quem vai.";
-	if (em_missao(p) + quem.size() > static_cast<size_t>(cfg("missao_max")))
-		return "O limite é de " + std::to_string(cfg("missao_max")) + " personagens em missão ao mesmo tempo.";
+	if (const std::string por = cheio(p, quem.size()); !por.empty())
+		return por;
 	s_missao m;
 	for (const s_membro& x : quem) {
 		map_session_data* s = quem_vai(sd, x.cid);
@@ -508,8 +516,8 @@ std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const 
 			return std::string(s->status.name) + " ainda está entrando no jogo.";
 		if (missao_de(x.cid) != nullptr)
 			return std::string(s->status.name) + " já está em missão.";
-		if (tempo_de(x.cid, s->status.base_level).saldo <= 0)
-			return std::string(s->status.name) + " está sem tempo de missão hoje.";
+		if (const std::string por = sem_tempo(*s); !por.empty())
+			return por;
 		m.equipe.push_back({ x.cid, std::clamp(x.modo, 0, 2), s->status.name });
 		m.nomes += (m.nomes.empty() ? "" : ", ") + std::string(s->status.name);
 		m.cids += (m.cids.empty() ? "" : ",") + std::to_string(x.cid) + ":" + std::to_string(x.modo);
@@ -537,6 +545,18 @@ std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const 
 	salva(g);
 	ShowInfo("Midgard missão %d: %s (%s).\n", g.id, g.nomes.c_str(), spec_txt(spec).c_str());
 	return "";
+}
+
+/// #1809: a missão "aqui": o mapa em que ele está, até você encerrar ou o tempo acabar. "" = serve.
+std::string spec_aqui(const map_session_data& s, s_spec& spec) {
+	const map_data* md = map_getmapdata(s.m);
+	if (md == nullptr || !mapa_aberto(s.m))
+		return "Dungeon não serve para missão.";
+	if (s.m == lounge_mapa(s))
+		return "O lounge não serve para missão.";
+	spec = s_spec();
+	spec.alvo = md->name;
+	return spec_le(spec_txt(spec), spec);
 }
 
 /// O capitão sem client vai ao lugar e caça.
@@ -944,6 +964,28 @@ bool missao_party(const map_session_data& s) {
 	return m != nullptr && party_propria(*m);
 }
 
+int32 missao_mapa(const map_session_data& s) {
+	const map_data* md = map_getmapdata(s.m);
+	return md == nullptr || !mapa_aberto(s.m) ? 2 : md->getMapFlag(MF_TOWN) || s.m == lounge_mapa(s) ? 1 : 0;
+}
+
+std::string missao_deixa_nao(const map_session_data& s) {
+	if (missao_de(s.status.char_id) != nullptr)
+		return std::string(s.status.name) + " já está em missão.";
+	s_spec spec;
+	if (const std::string por = spec_aqui(s, spec); !por.empty())
+		return por;
+	if (const std::string por = cheio(conta_de(s), 1); !por.empty())
+		return por;
+	return sem_tempo(s);
+}
+
+std::string missao_deixa(map_session_data& dono, map_session_data& s) {
+	s_spec spec;
+	const std::string por = spec_aqui(s, spec);
+	return !por.empty() ? por : nova(dono, { { s.status.char_id, MODO_SEGUIR, "" } }, spec);
+}
+
 void missao_tira(map_session_data& s, const std::string& porque) {
 	s_missao* m = missao_de(s.status.char_id);
 	if (m == nullptr)
@@ -1076,6 +1118,27 @@ bool missao_verbo(map_session_data& sd, const std::string& verbo, const std::str
 		const int32 id = static_cast<int32>(num(quem));
 		const auto it = g_missoes.find(id);
 		const bool minha = it != g_missoes.end() && it->second.principal == p;
+		if (acao == "sair") {   // #1809: você vai trocar de um morador que está caçando: ele pode ficar em missão?
+			if (!grupo_visita(sd) || !autocaca_em_ciclo(static_cast<int32>(sd.status.char_id)) || missao_id(sd) != 0 || missao_mapa(sd) != 0 || pc_isdead(&sd)) {
+				out = "ok|0";
+				return true;
+			}
+			const std::string por = missao_deixa_nao(sd);
+			out = por.empty() ? "ok|1|" + std::to_string(tempo_saldo(sd)) + "|" + map_getmapdata(sd.m)->name : "ok|2|" + por;
+			return true;
+		}
+		if (acao == "aqui") {   // #1809: começa já, no mapa do primeiro; os outros vão no Seguir
+			std::vector<s_membro> v;
+			for (const uint32 cid : grupo_cids(quem))
+				v.push_back({ cid, MODO_SEGUIR, "" });
+			const map_session_data* cap = v.empty() ? nullptr : quem_vai(sd, v.front().cid);
+			s_spec s;
+			std::string r = cap == nullptr ? "Só vai quem está no grupo ou mora no lounge, e já entrou no jogo." : spec_aqui(*cap, s);
+			if (r.empty())
+				r = nova(sd, v, s);
+			out = r.empty() ? "ok|" + std::to_string(g_missoes.rbegin()->first) : "err|" + r;
+			return true;
+		}
 		if (acao == "nova") {
 			std::vector<s_membro> v;
 			for (const std::string& x : parte(quem, ','))

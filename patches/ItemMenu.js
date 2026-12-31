@@ -473,6 +473,22 @@ function markMany(sel, where) {
 	];
 }
 registrar(null, { lugar: 'meio', ordem: 10, varios: markMany });
+/** Regras e reciclagem para todos os marcados (#1789). Nada acontece no clique: cada uma abre a janela dela, com a pergunta ou o editor. */
+function rulesMany(sel, where) {
+	if (where !== 'inventory' && where !== 'storage') return [];
+	const bag = where === 'inventory', from = bag ? 'Inventory' : 'Storage', gear = sel.items.filter(i => [4, 5, 6, 12].includes(Number(i.type))).length;
+	const com = fn => () => { const v = sel.vivos(); if (v.length) fn(v); else UiTheme.winToast(sel.host, 'Esses itens já não estão aqui.', 'warn'); };
+	const no = gear ? '' : 'Nenhum dos marcados é equipamento ou carta';
+	return [
+		{ label: 'Regra de Auto Store…', icon: '📦', disabled: !autoStore()?.editMany, hint: 'A mesma regra para todos', action: com(v => autoStore().editMany(v, from)) },
+		{ label: 'Regra de Auto Sell…', icon: '💰', disabled: !autoSell()?.editMany, hint: 'A mesma regra para todos', action: com(v => autoSell().editMany(v)) },
+		bag && { label: 'Regra de Reciclagem…', icon: '♻', disabled: !!no || !reciclagem()?.openMany, hint: no || 'A mesma regra para todos os equipamentos e cartas', action: com(v => reciclagem().openMany(v, true)) },
+		bag && { label: 'Reciclar…', icon: '♻', disabled: !!no || !reciclagem()?.openMany, hint: no || 'Mostra o total e os avisos antes de reciclar', action: com(v => reciclagem().openMany(v)) },
+	].filter(Boolean);
+}
+registrar(null, { lugar: 'meio', ordem: 60, varios: rulesMany });
+registrar(null, { lugar: 'fim', ordem: 95, varios: (sel, where) => (where !== 'inventory' || !recycleBin()?.discardMany ? [] : ['-', { label: 'Descartar…', icon: '⤓', danger: true,
+	hint: 'Pede confirmação e guarda nos Descartes recuperáveis', action: () => recycleBin().discardMany(sel.vivos()) }]) });
 // Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
 const editorEntries = item => globalThis.__itemEditor?.menuEntries?.(item) || [];
 registrar(editorEntries, { lugar: 'fim', ordem: 90 });

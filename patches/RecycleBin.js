@@ -5,6 +5,7 @@ import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
 
 const LIMIT = 100;
 let ask = null;
@@ -113,6 +114,33 @@ async function discard(item, amount = item?.count || 1, confirmado = false) {
 	finally { busy = false; }
 }
 
+/** Vários itens (#1629), com uma confirmação só. `itens` do jogo; pilha vai inteira. */
+async function discardMany(itens) {
+	if (busy || !component) return;
+	const fora = i => globalThis.__itemMarks?.isLocked?.(i) || globalThis.__itemGuard?.cardLock?.(i) || i.PlaceETCTab || i.WearState;
+	const vai = itens.filter(i => !fora(i)), sobra = itens.length - vai.length;
+	if (!vai.length) { fail('Nenhum desses itens pode ser descartado: travado, favorito, equipado ou com carta.'); return; }
+	const n = (q, a, b) => `${q.toLocaleString('pt-BR')} ${q === 1 ? a : b}`, nomes = vai.slice(0, 6).map(i => `${itemName(i)}${(i.count || 1) > 1 ? ` ×${i.count.toLocaleString('pt-BR')}` : ''}`).join(', ');
+	const sai = Math.max(0, entries.length + vai.length - LIMIT);
+	if (!await UiTheme.winConfirm(component, { title: `Descartar ${n(vai.length, 'item', 'itens')}?`, ok: 'Descartar', danger: true, text: [
+		`${nomes}${vai.length > 6 ? ` e mais ${vai.length - 6}` : ''}.`,
+		`Vão para os Descartes recuperáveis, que guardam os últimos ${LIMIT}${vai.length > LIMIT || (open && sai) ? '. Passa do limite: os mais antigos são apagados de vez' : ''}.`,
+		sobra ? `${n(sobra, 'fica', 'ficam')} de fora: travado, favorito, equipado ou com carta.` : '',
+	] })) return;
+	busy = true;
+	let foi = 0, por = '';
+	for (const i of vai) {
+		status(`Descartando ${foi + 1} de ${vai.length}...`);
+		try {
+			const reply = await request(`descartar ${i.index} ${i.count || 1}`);
+			if (reply.startsWith('ok|')) foi++; else por ||= reply.split('|')[1] || 'recusado';
+		} catch (error) { por ||= error.message; break; }
+	}
+	busy = false;
+	try { if (open) await refresh(); } catch (_e) { /* a lista fica para a próxima abertura */ }
+	status(`${n(foi, 'item guardado', 'itens guardados')} em Descartes recuperáveis.${foi < vai.length ? ` ${n(vai.length - foi, 'ficou', 'ficaram')}: ${por}` : ''}`, foi < vai.length ? 'error' : 'ok');
+}
+
 function show(value) {
 	open = value;
 	const root = component?.getRoot();
@@ -137,6 +165,7 @@ function attach(inventory) {
 	button.setAttribute('aria-label', 'Abrir descartes recuperáveis');
 	button.addEventListener('click', () => show(!open));
 	title.insertBefore(button, title.querySelector('.mini'));
+	DragLote.destino(button, { de: ['Inventory'], marca: e => button.classList.toggle('solta', !!e), soltar: l => discardMany(DragLote.vivos(l, i => inventory.getItemByIndex(i))) });
 	const area = document.createElement('section');
 	area.className = 'rb-area';
 	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-tools"><input data-ui-search class="rb-search" type="text" placeholder="Filtrar os descartes..." spellcheck="false"></div><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
@@ -157,7 +186,7 @@ function attach(inventory) {
 	const style = document.createElement('style');
 	style.textContent = `
 #InventoryV3 .rb-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-panel); color: var(--ui-warn); font: calc(var(--ui-fs) + 3px) var(--ui-font); }
-#InventoryV3 .rb-toggle:hover, #InventoryV3 .rb-toggle[aria-pressed="true"] { background: var(--ui-bg); }
+#InventoryV3 .rb-toggle:hover, #InventoryV3 .rb-toggle.solta, #InventoryV3 .rb-toggle[aria-pressed="true"] { background: var(--ui-bg); }
 #InventoryV3 .rb-area { display: none; flex: 1; min-height: 0; background: var(--ui-bg); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 #InventoryV3.rb-open .rb-area { display: flex; flex-direction: column; }
 #InventoryV3.rb-open .panel, #InventoryV3.rb-open .footer { display: none !important; }
@@ -174,4 +203,4 @@ function attach(inventory) {
 	root.querySelector('#InventoryV3')?.classList.toggle('rb-open', open);
 }
 
-globalThis.__recycleBin = { attach, discard, setTransport: fn => { ask = fn; } };
+globalThis.__recycleBin = { attach, discard, discardMany, setTransport: fn => { ask = fn; } };

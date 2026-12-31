@@ -15,6 +15,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import DragLote from 'UI/Components/UiTheme/DragLote.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
@@ -162,6 +163,22 @@ function store(invItem, amount) {
 	return act(async () => {
 		show(await request(`guardar ${box.uid} ${invItem.index}:${amount}`));
 		boxesAt = 0;
+	});
+}
+/** Vários itens (#1629), até os espaços livres. Vai em pedaços que cabem num pedido; o servidor grava cada um inteiro. */
+function storeLote(l) {
+	if (!box) return;
+	const vivos = DragLote.vivos(l, i => Inventory.getItemByIndex(i)), serve = vivos.filter(i => !i.WearState && !i.PlaceETCTab && Number(i.ITID) !== BOX_ID);
+	return act(async () => {
+		const vai = serve.slice(0, Math.max(0, box.cap - box.usados)), antes = box.usados;
+		for (let i = 0; i < vai.length;) {
+			let lista = `${vai[i].index}:${vai[i++].count || 1}`;
+			while (i < vai.length && lista.length < 150) { lista += `,${vai[i].index}:${vai[i].count || 1}`; i++; }
+			show(await request(`guardar ${box.uid} ${lista}`));
+		}
+		boxesAt = 0;
+		const foi = box.usados - antes, fora = l.itens.length - vai.length;
+		setMessage(`${foi} ${foi === 1 ? 'espaço ocupado' : 'espaços ocupados'} na caixa.${fora > 0 ? ` ${fora} ${fora === 1 ? 'item ficou' : 'itens ficaram'} de fora${serve.length > vai.length ? ': a caixa encheu' : ''}.` : ''}`, fora > 0 ? 'error' : 'good');
 	});
 }
 function withdraw(item, amount) {
@@ -371,6 +388,7 @@ win.init = function () {
 	});
 	grid.addEventListener('dragleave', event => event.target.closest?.('.cx-cell')?.classList.remove('drop'));
 	grid.addEventListener('drop', onGridDrop);
+	DragLote.destino(win, { de: ['Inventory'], soltar: storeLote, aceita: () => (!box ? 'Abra uma caixa antes.' : box.usados >= box.cap ? 'A caixa está cheia.' : '') });
 	grid.addEventListener('dragstart', onGridDragStart);
 	// Ctrl+clique (e Alt+botão direito, como nas janelas do jogo) retira o espaço inteiro para a Mochila.
 	const quickTake = event => {

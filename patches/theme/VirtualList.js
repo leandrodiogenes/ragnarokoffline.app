@@ -19,6 +19,7 @@
  *   list.redo();                // refaz as linhas à vista (mudou o conteúdo)
  *   list.paint();               // a caixa mudou de tamanho (WinResize, WinMax)
  *   list.items                  // os registros de agora
+ *   list.area(l, t, r, b)       // registros dentro de um retângulo do conteúdo, à vista ou não (AreaSelect, #1629)
  *
  * Nada aqui muda a altura da caixa: a lista não empurra a janela.
  */
@@ -120,6 +121,14 @@ export function attach(box, { h, w = 0, key = x => x, make, sync = null, settle 
 		},
 		sync() { if (sync) for (const it of items) { const el = live.get(key(it)); if (el) sync(el, it); } },
 		redo() { clear(); paint(); },
+		area(l, t, r, b) {
+			const n = cols(), dentro = [], altura = places().at, vistos = groups ? groups.filter(g => !folded.has(g.key)) : [{ items }];
+			for (const g of vistos) g.items.forEach((it, i) => {
+				const y = altura.get(key(it)), x = w ? 6 + (i % n) * w : 0;
+				if (y < b && y + h > t && x < r && x + (w || box.clientWidth) > l) dentro.push(it);
+			});
+			return dentro;
+		},
 		paint,
 	};
 }
