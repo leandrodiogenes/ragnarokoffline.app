@@ -7087,6 +7087,110 @@ void midgard_selftest() {
 				sd->battle_status.hp = meu_hp;
 				m2->status.inventory_slots = vagas;
 			}
+			{   // Arrumar as mochilas roda também o Guardar da Mochila, em você e no membro sem client (#1791)
+				const auto prev = m2->prev;
+				const bool carregado = m2->state.pc_loaded, ativo = m2->state.active != 0, vars = m2->vars_ok, meu_ativo = sd->state.active != 0, meu_vars = sd->vars_ok;
+				const auto hp = m2->battle_status.hp, meu_hp = sd->battle_status.hp;
+				const auto levo = m2->weight, meu_levo = sd->weight;
+				const bool troca = sd->permissions.test(PC_PERM_TRADE);
+				const auto bolsa = std::make_unique<s_storage>(sd->inventory), dele = std::make_unique<s_storage>(m2->inventory), cofre = std::make_unique<s_storage>(sd->storage);
+				m2->prev = sd->prev != nullptr ? sd->prev : static_cast<block_list*>(sd);
+				m2->state.pc_loaded = true;
+				m2->state.active = sd->state.active = 1;
+				m2->vars_ok = sd->vars_ok = true;
+				m2->battle_status.hp = std::max<uint32>(1, hp);
+				sd->battle_status.hp = std::max<uint32>(1, meu_hp);
+				sd->permissions.set(PC_PERM_TRADE);
+				auto limpa = [&]() {
+					for (map_session_data* s : { sd, m2 }) {
+						memset(&s->inventory.u, 0, sizeof(s->inventory.u));
+						for (int32 i = 0; i < MAX_INVENTORY; ++i)
+							s->inventory_data[i] = nullptr;
+					}
+					memset(&sd->storage.u, 0, sizeof(sd->storage.u));
+					sd->storage.amount = 0;
+					sd->storage.stor_id = 0;
+					sd->storage.max_amount = 100;
+				};
+				auto poe = [](map_session_data* s, int32 i, t_itemid id, int32 n) -> item& {
+					item& it = s->inventory.u.items_inventory[i];
+					it = {};
+					it.nameid = id;
+					it.amount = static_cast<int16>(n);
+					it.identify = 1;
+					s->inventory_data[i] = itemdb_search(id);
+					return it;
+				};
+				auto soma = [](const item* l, int32 max, t_itemid id) { int32 n = 0; for (int32 i = 0; i < max; ++i) if (l[i].nameid == id) n += l[i].amount; return n; };
+				auto mochila = [&](map_session_data* s, t_itemid id) { return soma(s->inventory.u.items_inventory, MAX_INVENTORY, id); };
+				auto kafra = [&](t_itemid id) { return soma(sd->storage.u.items_storage, MAX_STORAGE, id); };
+				auto marca = [](const char* k) {
+					Sql_QueryStr(mmysql_handle, ("REPLACE INTO `midgard_client_data` (`scope`,`owner`,`space`,`k`,`v`,`updated_at`) VALUES (2,150998,'marks','" + std::string(k) + "','-1',NOW())").c_str());
+				};
+				const uint32 aid = sd->status.account_id;
+				auto termina = [&]() {
+					for (int32 i = 0; i < 20; ++i) {
+						midgard::extra_tique(*sd);
+						inventario::lote_gravado(aid, 0, true);
+					}
+				};
+				limpa();
+				marca("l:912");
+				marca("t:913");
+				inventario::casas_ui(0, sd, "1 casa 1 4096 6c617661");   // Etc com preço mora no principal
+				inventario::casas_ui(0, sd, "2 fixar 1 909");
+				inventario::casas_ui(0, sd, "3 fica 10 911");
+				poe(m2, 0, 909, 30);              // fixado: vai
+				poe(m2, 1, 911, 12);              // ficam 10: vão 2
+				poe(m2, 2, 912, 5);               // travado
+				poe(m2, 3, 913, 4);               // lixo
+				poe(m2, 4, 914, 6).favorite = 1;  // favorito
+				poe(m2, 5, 501, 20);              // Consumíveis em Revisar: fica
+				poe(sd, 0, 909, 7);               // o seu vai também
+				gu("960 arrumar");
+				const std::string r1 = midgard::ui_last_reply;
+				termina();
+				ShowInfo("MGT arrumar guardar: [%s] kafra 909 %d 911 %d, dele 909 %d 911 %d 912 %d 913 %d 914 %d 501 %d, meu 909 %d, ocupado %d\n", r1.c_str(), kafra(909), kafra(911), mochila(m2, 909), mochila(m2, 911),
+					mochila(m2, 912), mochila(m2, 913), mochila(m2, 914), mochila(m2, 501), mochila(sd, 909), inventario::lote_ocupado(aid));
+				check("arrumar: o Guardar roda em voce e no membro sem client", r1.rfind("ok|Arrumando", 0) == 0 && kafra(909) == 37 && mochila(m2, 909) == 0 && mochila(sd, 909) == 0 && !inventario::lote_ocupado(aid));
+				check("arrumar: Fica na mochila, travado, lixo, favorito e Revisar ficam com o membro", kafra(911) == 2 && mochila(m2, 911) == 10 && mochila(m2, 912) == 5 && mochila(m2, 913) == 4 && mochila(m2, 914) == 6 && mochila(m2, 501) == 20);
+				gu("961 arrumar");
+				const bool acabou = midgard::ui_last_reply.rfind("ok|Arrumando", 0) == 0;
+				termina();
+				check("arrumar: termina, e repetir nao tira mais nada", acabou && kafra(909) == 37 && kafra(911) == 2 && mochila(m2, 911) == 10);
+				limpa();   // depósito cheio: nada se perde
+				sd->storage.max_amount = 1;
+				sd->storage.amount = 1;
+				sd->storage.u.items_storage[0].nameid = 1201;
+				sd->storage.u.items_storage[0].amount = 1;
+				sd->storage.u.items_storage[0].identify = 1;
+				poe(m2, 0, 909, 30);
+				gu("962 arrumar");
+				termina();
+				check("arrumar: deposito cheio, o item continua com o membro", mochila(m2, 909) == 30 && kafra(909) == 0 && !inventario::lote_ocupado(aid));
+				inventario::casas_ui(0, sd, "4 fica - 911");
+				Sql_QueryStr(mmysql_handle, "DELETE FROM `midgard_client_data` WHERE `owner` = 150998 AND `space` = 'marks'");
+				if (!troca)
+					sd->permissions.reset(PC_PERM_TRADE);
+				sd->inventory = *bolsa;
+				m2->inventory = *dele;
+				sd->storage = *cofre;
+				for (int32 i = 0; i < MAX_INVENTORY; ++i)
+					for (map_session_data* s : { sd, m2 }) {
+						const t_itemid id = s->inventory.u.items_inventory[i].nameid;
+						s->inventory_data[i] = id != 0 ? itemdb_search(id) : nullptr;
+					}
+				m2->prev = prev;
+				m2->state.pc_loaded = carregado;
+				m2->state.active = ativo;
+				m2->vars_ok = vars;
+				sd->state.active = meu_ativo;
+				sd->vars_ok = meu_vars;
+				m2->battle_status.hp = hp;
+				sd->battle_status.hp = meu_hp;
+				m2->weight = levo;
+				sd->weight = meu_levo;
+			}
 			{   // limite de nível da EXP dividida (#1737)
 				auto tem = [](const char* t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
 				const int64 antes = midgard::config_int("grupo", "exp_dif", 15);

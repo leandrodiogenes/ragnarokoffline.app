@@ -63,6 +63,9 @@ const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 a
 using LoteAviso = std::function<void(map_session_data* sd, const LoteResultado& r, const char* error)>;
 const char* lote_guardar_em(map_session_data* sd, int32 sid, std::vector<LotePedido> picks, LoteAviso aviso);
 bool lote_pode_guardar(map_session_data* sd, int32 idx);
+/// Mochila de `quem` (você ou um membro do grupo sem client) -> depósitos da conta, pela conexão de `dono` (#1791). Sem Desfazer e sem
+/// aviso nas janelas da Kafra. nullptr = começou, e `aviso` recebe o resultado ou o erro; senão o motivo.
+const char* lote_guardar_de(map_session_data* dono, const map_session_data& quem, std::vector<Lote> lots, LoteAviso aviso);
 /// Página de depósito mandada gravar por um lote e ainda sem confirmação do char-server (até 5 s)? Lida do banco agora, viria velha (#1613).
 bool lote_gravando(uint32 account_id);
 /// Depósito na tela: 0, N ou negativo (nenhum).

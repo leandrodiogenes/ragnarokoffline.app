@@ -173,9 +173,9 @@ bool guarded(map_session_data* sd, const item& it, int32 module) {
 	return !guard_why(sd, it, module).empty();
 }
 
-bool locked_copies(const map_session_data& sd, std::set<int32>& out) {
+bool locked_copies(const map_session_data& sd, std::set<int32>& out, bool lixo) {
 	if (!ready() || !run("SELECT `k`, `v` FROM `midgard_client_data` WHERE `scope` = 2 AND `owner` = " + std::to_string(sd.status.char_id)
-			+ " AND `space` = 'marks' AND `k` LIKE 'l:%'"))
+			+ " AND `space` = 'marks' AND (`k` LIKE 'l:%'" + (lixo ? " OR `k` LIKE 't:%'" : "") + ")"))
 		return false;
 	std::unordered_set<uint32> piles;
 	std::map<std::string, int32> gears;   // versão sem os extras -> cópias travadas; -1 = todas

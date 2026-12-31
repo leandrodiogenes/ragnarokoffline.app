@@ -579,7 +579,7 @@ function menu(e, cid) {
 		mine && { label: 'Segurem a posição', icon: '⚓', disabled: !!fora, checked: !!state.o?.segura, action: () => acao('segurar') },
 		mine && { label: 'Configurar a barra…', icon: '⚙', action: () => UIManager.getComponent('GrupoBarraConfig')?.open?.() },
 		...(mine ? WidgetSize.entries('GrupoWidget').slice(0, 2) : []),   // tema e tamanho
-		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell, reciclagem e Auto Store de cada um, agora', action: () => acao('arrumar') },
+		mine && { label: 'Arrumar as mochilas de todos', icon: '▣', hint: 'Auto Sell, reciclagem, Auto Store e o Guardar da Mochila de cada um, agora', action: () => acao('arrumar') },
 		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; quem está com você vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },

@@ -92,7 +92,7 @@ function poe(el, html, area) {
 export const HTML = {
 	v: `<div class="gwn-tela vg" data-tela-de="v" hidden><div class="vg-n"></div>
 		<div class="ui-panel"><table class="ui-table"><thead><tr><th>Personagem</th><th>Lugar</th><th>HP</th><th>Peso</th><th class="r">Poções</th><th class="r">Gum</th><th class="r">Comidas</th><th class="r">Tempo de missão</th><th class="r">EXP/h</th><th class="r">Zeny</th></tr></thead><tbody></tbody></table></div>
-		<div class="vg-pe"><span class="t"></span><button class="ui-btn" data-g="arrumar" title="Roda agora o Auto Sell e o Auto Store de cada um, pelas regras dele">Arrumar as mochilas de todos</button></div></div>`,
+		<div class="vg-pe"><span class="t"></span><button class="ui-btn" data-g="arrumar" title="Roda agora o Auto Sell, a reciclagem, o Auto Store e o Guardar da Mochila de cada um">Arrumar as mochilas de todos</button></div></div>`,
 	m: `<div class="gwn-tela mi" data-tela-de="m" hidden>
 		<div class="mi-l"><div class="mi-cab"><button class="ui-btn" data-g="nova">＋ Nova missão</button><span class="ui-grow"></span><span class="ui-muted tn mi-n"></span></div><div class="mi-lista"></div></div>
 		<div class="mi-r"><div class="mi-rol"></div><div class="mi-pe"></div></div></div>`,

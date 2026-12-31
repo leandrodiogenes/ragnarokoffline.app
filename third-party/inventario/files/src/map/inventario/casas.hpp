@@ -25,6 +25,11 @@ extern std::string casas_ultima;
 /// Auto Store pela receita (#1030): chamado no fim de cada ciclo do Auto Store; guarda a parte Automática da receita
 /// (no máximo a cada 30 s e só quando a mochila mudou desde a última vez que não havia o que guardar).
 void casas_auto_receita(map_session_data* sd);
+/// O clique do Guardar (#1027) na mochila de `quem`, pela conexão de `dono` (Arrumar as mochilas do grupo, #1791): a parte Automática da
+/// receita da conta. Travado e lixo ficam, como na janela. nullptr = começou; senão o motivo. `fim` é chamado uma vez, às vezes antes de
+/// a função voltar: unidades guardadas, itens que não couberam e o erro (nullptr = deu certo, mesmo sem nada para guardar).
+using GuardarFim = std::function<void(int32 unidades, int32 cheio, const char* error)>;
+const char* casas_guardar_de(map_session_data* dono, map_session_data* quem, GuardarFim fim);
 /// Lotes da prévia `token`: `edits` = linha -> 0 (desmarcada, fica) ou outra página de destino (#1026). nullptr = ok; senão o motivo.
 const char* casas_lotes(map_session_data* sd, int32 token, const std::map<int32, int32>& edits, std::vector<Lote>& out);
 

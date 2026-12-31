@@ -49,6 +49,7 @@
 #include "../pet.hpp"
 #include "../storage.hpp"
 #include "../midgard/grupo.hpp"  // Kafra da conta principal (contas ligadas, #796)
+#include "../midgard/item_guard.hpp"  // #1791: travas e lixo de quem está sem client
 #include "../autocaca/autoitens.hpp"  // #1024: o Repor do Auto Store como mínimo
 #include <common/timer.hpp>
 
@@ -663,9 +664,27 @@ std::string guardar_json(map_session_data* sd, Plano plan, const std::vector<Fic
 }
 
 /// Monta o plano do Guardar com as páginas em mãos.
-Plano guardar_plano(map_session_data* sd, const Casas& casas, const Depositos& stores, const Receita& r, std::vector<Fica>& stay) {
-	const std::map<int32, item> bag = bag_of(sd, &stay);
+/// `presos` = posições que não entram (travado e lixo, quando não há janela para tirá-las da prévia).
+Plano guardar_plano(map_session_data* sd, const Casas& casas, const Depositos& stores, const Receita& r, std::vector<Fica>& stay, const std::set<int32>& presos = {}) {
+	std::map<int32, item> bag = bag_of(sd, &stay);
+	for (const int32 idx : presos)
+		bag.erase(idx);
 	return plano_guardar(casas, stores, bag, r, keep_of(sd, r), stay);
+}
+
+/// A faixa 0 do plano (o que vai no clique do Guardar), um lote por depósito de destino.
+std::vector<Lote> guardar_lotes(const Plano& plan) {
+	std::vector<Lote> lots;
+	std::map<int32, size_t> at;
+	for (const PlanoLinha& l : plan.rows) {
+		if (l.faixa != 0)
+			continue;
+		auto [hit, fresh] = at.try_emplace(l.dst, lots.size());
+		if (fresh)
+			lots.push_back({ -1, l.dst - 1, false, {}, {} });
+		lots[hit->second].keys.push_back({ l.it, l.idx, -1 });
+	}
+	return lots;
 }
 
 // ---- #1030: Auto Store pela receita
@@ -850,20 +869,45 @@ void casas_auto_receita(map_session_data* sd) {
 		const Depositos stores = all_pages(page);
 		std::vector<Fica> stay;
 		const Plano plan = guardar_plano(who, casas, stores, r, stay);
-		std::vector<Lote> lots;
-		std::map<int32, size_t> at;
-		for (const PlanoLinha& l : plan.rows) {
-			if (l.faixa != 0)
-				continue;
-			auto [hit, fresh] = at.try_emplace(l.dst, lots.size());
-			if (fresh)
-				lots.push_back({ -1, l.dst - 1, false, {}, {} });
-			lots[hit->second].keys.push_back({ l.it, l.idx, -1 });
-		}
+		std::vector<Lote> lots = guardar_lotes(plan);
 		if (lots.empty() || lote_iniciar_auto(who, std::move(lots)) != nullptr)
 			auto_estado[cid].nada = sig;
 		else
 			auto_estado[cid].nada = 0;
+	});
+}
+
+const char* casas_guardar_de(map_session_data* dono, map_session_data* quem, GuardarFim fim) {
+	if (dono == nullptr || quem == nullptr || !dono->state.active || !dono->vars_ok || !quem->state.active || !quem->vars_ok)
+		return "Personagem ainda carregando.";
+	const uint32 aid = midgard::conta_de(*dono);
+	Casas casas;
+	if (!load(aid, casas))
+		return "Não consegui ler as casas no banco.";
+	const Receita r = receita_de(aid);
+	if (auto_assinatura(quem, casas, r) == 0) {   // nada na parte Automática: nem lê os depósitos
+		fim(0, 0, nullptr);
+		return nullptr;
+	}
+	const uint32 cid = quem->status.char_id;
+	return lote_ler(dono, [=](map_session_data* who, const LotePaginas& page, const char* error) {
+		if (error)
+			return fim(0, 0, error);
+		map_session_data* q = who->status.char_id == cid ? who : map_charid2sd(static_cast<int32>(cid));
+		if (q == nullptr || !q->state.active || (q != who && !midgard::grupo_cuida(*who, *q)))
+			return fim(0, 0, "O personagem saiu do grupo.");
+		std::set<int32> presos;
+		if (!midgard::locked_copies(*q, presos, true))
+			return fim(0, 0, "Não consegui ler os itens travados; nada foi guardado.");
+		const Depositos stores = all_pages(page);
+		std::vector<Fica> stay;
+		const Plano plan = guardar_plano(q, casas, stores, r, stay, presos);
+		const int32 cheio = plan.full;
+		std::vector<Lote> lots = guardar_lotes(plan);
+		if (lots.empty())
+			return fim(0, cheio, nullptr);
+		if (const char* why = lote_guardar_de(who, *q, std::move(lots), [fim, cheio](map_session_data*, const LoteResultado& res, const char* erro) { fim(res.units, cheio + res.full, erro); }))
+			fim(0, cheio, why);
 	});
 }
 

@@ -69,6 +69,7 @@ struct Job {
 	bool sem_tela = false;    // pedido de outra janela (Mercado, #751): vale com a Kafra fechada
 	bool livre = false;       // prévia, Guardar e desfazer (#1025): vale com a Kafra fechada e entra no Desfazer
 	LoteAviso aviso;          // Alquimia (#896): o resultado é só de quem pediu
+	uint32 mochila = 0;       // #1791: a mochila é deste membro do grupo, não de quem tem a conexão (0 = a dele mesmo)
 	bool auto_store = false;  // Auto Store pela receita (#1030): sem Desfazer; o aviso vai no chat, não na janela
 	LoteResultado cur, total;
 	std::vector<Lote> done;   // já feitos, prontos para o desfazer
@@ -154,6 +155,14 @@ void tally(LoteResultado& r, int32 wanted, int32 placed) {
 	}
 	if (placed < wanted)
 		r.full++;
+}
+
+/// De quem é a mochila do lote. nullptr = o membro saiu do jogo ou do grupo, ou você trocou de personagem.
+map_session_data* bag_owner(map_session_data* sd, const Job& j) {
+	if (j.mochila == 0)
+		return sd;
+	map_session_data* quem = map_charid2sd(static_cast<int32>(j.mochila));
+	return quem != nullptr && quem->state.active && midgard::grupo_kafra_livre(*sd) && midgard::grupo_cuida(*sd, *quem) ? quem : nullptr;
 }
 
 std::set<t_itemid> ids_of(const s_storage& stor) {
@@ -361,6 +370,9 @@ void run(map_session_data* sd, uint32 aid) {
 		s_storage* dst = why || l.dst == BAG ? nullptr : page_of(sd, j, l.dst);
 		if (why == nullptr && ((l.src != BAG && src == nullptr) || (l.dst != BAG && dst == nullptr)))
 			why = "Um dos depósitos não abriu; nada foi movido.";
+		map_session_data* bag = bag_owner(sd, j);
+		if (why == nullptr && bag == nullptr)
+			why = "O personagem saiu do grupo ou você trocou de personagem.";
 		if (why) {
 			if (j.done.empty())
 				return fail(sd, aid, why);
@@ -368,8 +380,8 @@ void run(map_session_data* sd, uint32 aid) {
 		}
 		if (src == nullptr) {
 			int32 missing = 0;
-			const std::vector<LotePedido> picks = l.keys.empty() ? l.picks : bag_picks(sd, l.keys, missing);
-			j.cur = bag_to_storage(sd, *dst, picks, l.only_existing);
+			const std::vector<LotePedido> picks = l.keys.empty() ? l.picks : bag_picks(bag, l.keys, missing);
+			j.cur = bag_to_storage(bag, *dst, picks, l.only_existing);
 			j.cur.refused += missing;
 		} else if (!l.keys.empty())
 			j.cur = key_move(sd, *src, dst, l.keys);
@@ -647,9 +659,11 @@ void lote_gravado(uint32 account_id, uint8 stor_id, bool ok) {
 	if (ok) {
 		Job& j = hit->second;
 		const Lote& l = j.lots[j.at];
-		if (l.src == BAG)
-			chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
-		else if (s_storage* src = page_of(sd, j, l.src))
+		if (l.src == BAG) {
+			// #1791: a mochila pode ser de um membro; se ele saiu do jogo no meio, a saída já a gravou
+			if (map_session_data* bag = j.mochila == 0 ? sd : map_charid2sd(static_cast<int32>(j.mochila)))
+				chrif_save(bag, CSAVE_INVENTORY | CSAVE_CART);
+		} else if (s_storage* src = page_of(sd, j, l.src))
 			save_page(sd, src);
 		j.phase = Job::QUEUE;
 		j.since = gettick();
@@ -699,6 +713,17 @@ const char* lote_guardar_em(map_session_data* sd, int32 sid, std::vector<LotePed
 	j.aviso = std::move(aviso);
 	j.lots.push_back({ BAG, sid, false, std::move(picks), {} });
 	return start(sd, std::move(j));
+}
+
+const char* lote_guardar_de(map_session_data* dono, const map_session_data& quem, std::vector<Lote> lots, LoteAviso aviso) {
+	if (lots.empty())
+		return "Nada para guardar.";
+	Job j;
+	j.sem_tela = true;
+	j.mochila = &quem == dono ? 0 : quem.status.char_id;
+	j.aviso = std::move(aviso);
+	j.lots = std::move(lots);
+	return start(dono, std::move(j));
 }
 
 const char* lote_ler(map_session_data* sd, LoteLeitor reader) {

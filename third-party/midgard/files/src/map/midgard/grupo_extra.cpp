@@ -18,6 +18,7 @@
 #include "../autocaca/autoitens.hpp"
 #include "../chrif.hpp"
 #include "../clif.hpp"
+#include "../inventario/casas.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
@@ -207,6 +208,8 @@ struct s_arruma {
 	uint32 agora = 0;          // esperando as páginas deste
 	int64 antes = 0;           // itens na mochila dele antes de guardar
 	int64 vendidos = 0, zeny = 0, guardados = 0, reciclados = 0;
+	int64 cheio = 0;           // itens que o Guardar não levou: depósito cheio
+	std::string falha;         // o primeiro que o Guardar não conseguiu, e por quê
 };
 std::unordered_map<uint32, s_arruma> g_arruma;   // char_id de quem pediu
 
@@ -217,15 +220,40 @@ int64 quantos(const map_session_data& s) {
 			n += s.inventory.u.items_inventory[i].amount;
 	return n;
 }
+bool arruma_espera(const map_session_data& sd) { return autoitens_waiting(sd.status.account_id) || inventario::lote_ocupado(sd.status.account_id); }
+/// #1791: o Auto Store dele acabou. Soma e aciona o Guardar da Mochila (a parte Automática da receita do Organizar).
+void arruma_guardar(map_session_data& sd, s_arruma& a) {
+	map_session_data* s = grupo_achar(sd, a.agora);
+	a.agora = 0;
+	if (s == nullptr)
+		return;
+	a.guardados += std::max<int64>(0, a.antes - quantos(*s));
+	const std::string nome = s->status.name;
+	auto falhou = [nome](s_arruma& x, const char* why) {
+		if (x.falha.empty())
+			x.falha = nome + ": " + why;
+	};
+	const char* why = inventario::casas_guardar_de(&sd, s, [cid = sd.status.char_id, falhou](int32 unidades, int32 cheio, const char* error) {
+		const auto at = g_arruma.find(cid);
+		if (at == g_arruma.end())
+			return;
+		at->second.guardados += unidades;
+		at->second.cheio += cheio;
+		if (error != nullptr)
+			falhou(at->second, error);
+	});
+	if (why != nullptr)
+		falhou(a, why);
+}
 void arruma_passo(map_session_data& sd) {
 	const auto it = g_arruma.find(sd.status.char_id);
-	if (it == g_arruma.end() || autoitens_waiting(sd.status.account_id))
+	if (it == g_arruma.end() || arruma_espera(sd))
 		return;
 	s_arruma& a = it->second;
 	if (a.agora != 0) {
-		if (const map_session_data* s = grupo_achar(sd, a.agora); s != nullptr)
-			a.guardados += std::max<int64>(0, a.antes - quantos(*s));
-		a.agora = 0;
+		arruma_guardar(sd, a);
+		if (arruma_espera(sd))
+			return;
 	}
 	while (!a.fila.empty()) {
 		map_session_data* s = grupo_achar(sd, a.fila.front());
@@ -242,15 +270,18 @@ void arruma_passo(map_session_data& sd) {
 		a.antes = quantos(*s);
 		autostore_run(s, g, r, &why);
 		a.agora = s->status.char_id;
-		if (autoitens_waiting(sd.status.account_id))
+		if (arruma_espera(sd))
 			return;   // o resto quando as páginas dele chegarem
-		a.guardados += std::max<int64>(0, a.antes - quantos(*s));
-		a.agora = 0;
+		arruma_guardar(sd, a);
+		if (arruma_espera(sd))
+			return;   // o Guardar dele está gravando
 	}
 	std::string zt = std::to_string(a.zeny);
 	for (int32 i = static_cast<int32>(zt.size()) - 3; i > 0; i -= 3)
 		zt.insert(static_cast<size_t>(i), ".");
-	grupo_aviso(&sd, "ok Mochilas arrumadas: " + std::to_string(a.vendidos) + " vendidos por " + zt + " z, " + std::to_string(a.reciclados) + " reciclados e " + std::to_string(a.guardados) + " guardados.");
+	grupo_aviso(&sd, "ok Mochilas arrumadas: " + std::to_string(a.vendidos) + " vendidos por " + zt + " z, " + std::to_string(a.reciclados) + " reciclados e " + std::to_string(a.guardados) + " guardados."
+		+ (a.cheio > 0 ? " " + std::to_string(a.cheio) + (a.cheio == 1 ? " item não coube" : " itens não couberam") + " no depósito." : "")
+		+ (a.falha.empty() ? "" : " Guardar não rodou em " + a.falha));
 	g_arruma.erase(it);
 }
 std::string arrumar(map_session_data& sd) {
