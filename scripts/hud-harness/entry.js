@@ -32,7 +32,9 @@ const MODULOS = ['Auto Caça', 'Selos', 'Mercado Central', 'Oficina de afixos', 
 	'Legado de classes', 'Arsenal', 'Compêndio', 'Guia de Quests', 'Álbum de Cartas', 'Bossnia', 'Atlas de mapas', 'Campo de Treino', 'Medidor de DPS', 'Alquimia', 'Cozinha', 'Armário de visuais', 'Banco de itens', 'Ferreiro', 'Tecelão', 'Dungeons', 'Tudo que eu tenho', 'Viagem', 'Halloween Town'];
 T.mod = MODULOS.map((label, i) => {
 	const n = `Mod${i}Icon`, c = new GUIComponent(n, `:host{${i % 2 ? 'z-index:60;' : ''}width:48px;height:48px}`);
-	c.render = () => `<div id="${n}"><button class="ui-hudbtn" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg></button></div>`;
+	// no jogo há dois tipos: uns embrulham o botão num #NomeIcon, os outros são o botão direto (#1783: só o primeiro mudava de tamanho)
+	const botao = `<button class="ui-hudbtn" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg></button>`;
+	c.render = () => i % 2 ? botao : `<div id="${n}">${botao}</div>`;
 	c.init = function () { this.getRoot().querySelector('button').addEventListener('click', () => T.abriu.push(label)); };
 	c.needFocus = false;
 	UIManager.addComponent(c);
@@ -118,6 +120,8 @@ T.testa = async () => {
 		const r = ret(icone), a = HudButtonDock.area(), dentro = icone.shadowRoot.querySelector('button').getBoundingClientRect();
 		ck(`${n}%: botão`, Math.abs(r.width - r100.width * n / 100) < 1 && Math.abs(dentro.width - r.width) < 1.5, [r.width, dentro.width]);
 		ck(`${n}%: área`, Math.abs((a.right - a.left) - (a100.right - a100.left) * n / 100) < 2 && Math.abs(a.right - a100.right) < 1 && Math.abs(a.bottom - a100.bottom) < 1, [a, a100]);
+		const fora = visiveis().filter(h => { const x = ret(h), y = ret(h.shadowRoot.querySelector('button')); return ['left', 'top', 'right', 'bottom'].some(k => Math.abs(x[k] - y[k]) > 1); });
+		ck(`${n}%: todo botão do tamanho do seu lugar`, !fora.length, fora.map(h => h.id));
 		const l = visiveis().map(ret); ck(`${n}%: ninguém por cima de ninguém`, l.every((x, i) => l.every((y, j) => i === j || x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1)), l.length);
 		ck(`${n}%: tudo dentro da área`, l.every(x => x.left >= a.left - 1 && x.right <= a.right + 1 && x.top >= a.top - 1 && x.bottom <= a.bottom + 1), a);
 	}

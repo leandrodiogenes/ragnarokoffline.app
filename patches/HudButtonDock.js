@@ -29,8 +29,10 @@ const SHORT = {
 };
 // Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).
 // --hud-k: tamanho escolhido na Sempre aberta (#1783). O zoom é no conteúdo, e o host tem a medida final: letra nítida e sem brigar com o UIScale.
+// Fica na raiz do componente, a única parte que todo ícone tem: só alguns embrulham o botão num #NomeIcon, os outros são o botão direto.
 const TILE_CSS = `:host{width:calc(${TILE_W}px*var(--hud-k,1))!important;height:calc(${TILE_H}px*var(--hud-k,1))!important}
-[id$="Icon"]{zoom:var(--hud-k,1);position:relative!important;width:${TILE_W}px!important;height:${TILE_H}px!important}
+.ui-component-root{zoom:var(--hud-k,1)}
+[id$="Icon"]{position:relative!important;width:${TILE_W}px!important;height:${TILE_H}px!important}
 button.ui-hudbtn{width:${TILE_W}px!important;height:${TILE_H}px!important;padding:17px 3px 5px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:4px!important;border-radius:min(9px, var(--ui-r-max, 99px))!important}
 button.ui-hudbtn>svg,button.ui-hudbtn>img{width:26px!important;height:26px!important;flex:none;object-fit:contain}
 .ui-hudglyph{height:26px;font-size:22px;line-height:26px;color:var(--ui-gold);flex:none}
