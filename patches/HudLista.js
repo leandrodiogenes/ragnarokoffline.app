@@ -131,6 +131,7 @@ ${F('')} .ui-hudkey{left:0!important;top:0!important;font-size:var(--hud-tc,11px
 ${F('justo')} button.ui-hudbtn{padding:0 2px 4px!important;justify-content:flex-end!important;gap:2px!important}
 ${F('justo')} .ui-hudname{font-size:10px}${F('justo')} .ui-hudname.long{font-size:9px}
 ${F('icone')} button.ui-hudbtn{padding:0!important;justify-content:center!important}${F('icone')} .ui-hudname{display:none}
+${F('icone')} [id$="Icon"]>i{top:auto!important;bottom:5px!important;right:5px!important}
 ${L} .lq{display:block}
 ${L} button.ui-hudbtn{padding:0!important;justify-content:center!important;border:0!important;background:none!important;box-shadow:none!important;filter:none!important;border-radius:0!important;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 ${L} .ui-hudname{display:none}

@@ -390,8 +390,7 @@ function renderBody() {
 	if (prefs.tab === 'all' || !CAT[prefs.tab]) {
 		const rec = (prefs.used || []).map(id => BY[id]).filter(Boolean);
 		if (prefs.recent && rec.length) {
-			h += `<div class="sec">Usados há pouco</div><div class="recent">${rec.map(it =>
-				`<button class="chip c-${it.c}" data-open="${esc(it.id)}">${icon(it)}${esc(it.l)}</button>`).join('')}</div>`;
+			h += `<div class="group"><div class="sec">Usados há pouco</div><div class="grid recent">${rec.map(tileHtml).join('')}</div></div>`;
 		}
 		for (const c of CATS.slice(1)) {
 			const items = ITEMS.filter(x => x.c === c.id);
@@ -732,7 +731,7 @@ function onKey(event) {
 	}
 	if (event.key === 'Enter') {
 		const a = root.activeElement;
-		if (a && a.matches('.tile, .pin[data-id], .chip, .res, button')) { event.preventDefault(); a.click(); }
+		if (a && a.matches('.tile, .pin[data-id], .res, button')) { event.preventDefault(); a.click(); }
 		return;
 	}
 	if (event.key.length === 1 && !inSearch && !inCfg()) q.focus();
@@ -814,7 +813,7 @@ function bind() {
 	});
 	mx.addEventListener('contextmenu', event => {
 		event.preventDefault();
-		const el = event.target.closest('.tile,.pin[data-id],.res[data-open],.chip[data-open]');
+		const el = event.target.closest('.tile,.pin[data-id],.res[data-open]');
 		if (el) openCtx(event, el.dataset.id || el.dataset.open);
 	});
 	$('.dim').addEventListener('click', hide);
@@ -873,6 +872,7 @@ function onShow() {
 	$('.q').value = '';
 	sel = 0;
 	renderAll();
+	$('.body').scrollTop = 0;   // sempre do começo, com os usados há pouco à vista
 	setTimeout(() => { if (visible && prefs.search) $('.q').focus(); }, 30);
 	listeners.forEach(fn => { try { fn(true); } catch { /* */ } });
 }
@@ -1003,7 +1003,7 @@ const CSS = `
 .pin.has-note svg{margin-top:-4px}
 .art{display:grid;place-items:center;font-size:calc(var(--ui-fs) + 3px)}
 .art svg,.art img{width:22px!important;height:22px!important;color:var(--ui-tx)}
-.art .ui-hudglyph{color:var(--ui-gold);font-size:18px;line-height:1}.chip .art .ui-hudglyph{font-size:11px}
+.art .ui-hudglyph{color:var(--ui-gold);font-size:18px;line-height:1}
 .tabs{grid-area:tabs;display:flex}
 .tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;white-space:nowrap}
 .tab svg{width:16px;height:16px;opacity:.8;flex:none}
@@ -1039,12 +1039,6 @@ const CSS = `
 .c-hunt .ic{background:color-mix(in srgb,var(--ui-ok) 10%,transparent)}
 .c-social .ic{background:color-mix(in srgb,var(--ui-trait) 10%,transparent)}
 .c-cfg .ic{background:var(--ui-tile-h)}
-.recent{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
-.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border:1px solid var(--line);cursor:pointer;font-size:calc(var(--ui-fs) - 1px)}
-.chip:hover{color:var(--tx)}
-.chip>svg{width:14px;height:14px}
-.chip .art{width:18px;height:18px;border-radius:min(4px, var(--ui-r-max, 99px))}
-.chip .art svg,.chip .art img{width:13px!important;height:13px!important}
 .res{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border:1px solid transparent;background:none;cursor:pointer;text-align:left}
 .res:hover,.res.sel{background:var(--tile-h);border-color:var(--line)}
 .res.sel:hover { filter: var(--ui-hov-f); }
@@ -1185,7 +1179,7 @@ const CSS = `
 .mx .tile kbd{left:calc(50% - 22px);right:auto;top:7px;z-index:2;padding:0;border:0;background:none;font:700 9.5px/1 var(--serif);color:var(--tinta);text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg)}
 .mx .tile kbd{white-space:nowrap;max-width:calc(100% - 4px);overflow:hidden;text-overflow:ellipsis}
 .mx .tile .star{left:auto;right:calc(50% - 27px);top:0;z-index:3;width:18px;height:18px}.mx .tile .star svg{width:12px;height:12px}
-.mx .tile.has-note .star{right:calc(50% - 25px);top:4px}
+.mx .tile.has-note .star{right:calc(50% - var(--s)/2 + 4px);top:5px}
 .mx .tile:has(kbd) .ic>:is(svg,.art){margin-top:9px}.mx:not(.los) .pin .pi>:is(svg,.art){margin-top:5px}
 /* o próprio menu não é um atalho dele */
 .mx .tile[data-id="hud:MenuEscIcon"]{display:none}
@@ -1194,7 +1188,8 @@ const CSS = `
 .mx :is(.c-char,.c-item,.c-hunt,.c-social,.c-event,.c-cfg) .ic{background:var(--cela)}
 .mx .c-char .ic{color:color-mix(in srgb,var(--ui-info) 62%,var(--alto))}.mx .c-item .ic{color:color-mix(in srgb,var(--g) 72%,var(--alto))}.mx .c-hunt .ic{color:color-mix(in srgb,var(--ui-ok) 58%,var(--alto))}
 .mx .c-event .ic{color:color-mix(in srgb,var(--ui-warn) 72%,var(--alto))}.mx .c-social .ic{color:color-mix(in srgb,var(--ui-trait) 66%,var(--alto))}.mx .c-cfg .ic{color:var(--tx2)}
-.mx .chip{border-radius:0;border-color:var(--fio2);background:var(--cela);color:var(--tx)}.mx .chip:hover{border-color:var(--g);background:var(--cela)}.mx .chip svg,.mx .chip .art svg{width:15px!important;height:15px!important}
+/* usados há pouco: uma fileira só, também na gaveta */
+.mx .menu.lateral .recent{grid-template-columns:repeat(6,minmax(0,1fr))}
 /* busca, configurações, rodapé */
 .mx .res{border-radius:0}.mx .res:hover,.mx .res.sel{border-color:var(--fio);background:linear-gradient(90deg,color-mix(in srgb,var(--g) 14%,transparent),transparent)}
 .mx .res .ic{width:36px;height:36px;border:1px solid var(--fio);border-radius:0}.mx .res .art svg{width:20px!important;height:20px!important}.mx .res .t mark{color:var(--g)}
@@ -1207,7 +1202,8 @@ const CSS = `
 .mx.los{--s:56px}.mx.los .pin .pi,.mx.los .tile .ic{border:0;background:none;box-shadow:none!important;isolation:isolate}
 .mx.los :is(.pin .pi,.tile .ic)::before{content:"";position:absolute;inset:8.5px;z-index:-1;transform:rotate(45deg);border:1px solid color-mix(in srgb,var(--g) 60%,transparent);background:var(--ui-bg);box-shadow:inset 0 0 0 2px var(--ui-bg),inset 0 0 0 3px var(--fio2);transition:border-color .12s,box-shadow .12s}
 .mx.los :is(.pin,.tile):hover :is(.pi,.ic)::before{border-color:var(--g);box-shadow:inset 0 0 0 2px var(--ui-bg),inset 0 0 0 3px var(--fio),0 0 11px color-mix(in srgb,var(--g) 50%,transparent)}
-.mx.los .has-note :is(.pi,.ic)::before{border-color:var(--ui-ok);box-shadow:inset 0 0 8px color-mix(in srgb,var(--ui-ok) 45%,transparent)}.mx.los .has-note :is(.pi,.ic)::after{right:24px;top:-3px}
+.mx.los .has-note :is(.pi,.ic)::before{border-color:var(--ui-ok);box-shadow:inset 0 0 8px color-mix(in srgb,var(--ui-ok) 45%,transparent)}/* a marca de ligado fica na ponta da direita: a de cima é do número e da tecla */
+.mx.los .has-note :is(.pi,.ic)::after{right:-3px;top:calc(50% - 3.5px)}
 .mx.los :is(.pin svg,.tile .ic>svg,.art svg){width:22px!important;height:22px!important}.mx.los .tile{height:95px}.mx.los .pin{height:88px}.mx.los .pin .k{left:50%;top:0;transform:translateX(-50%)}
 .mx.los .tile:has(kbd) .ic>:is(svg,.art){margin-top:4px}.mx.los .tile kbd{left:50%;top:0;transform:translateX(-50%);z-index:3;text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg),0 0 4px var(--ui-bg)}.mx.los .tile .star{right:calc(50% - 32px);top:2px}.mx.los .pin.empty::before{inset:auto;width:39px;height:39px;margin:8.5px;transform:rotate(45deg)}
 .mx.los.compact{--s:48px}.mx.los.compact :is(.pin .pi,.tile .ic)::before{inset:7.2px}.mx.los.compact .tile{height:86px}

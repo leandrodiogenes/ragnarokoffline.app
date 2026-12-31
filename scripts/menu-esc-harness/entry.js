@@ -122,6 +122,9 @@ T.testa = async () => {
 	for (let k = 0; k < 40 && !luz().hud; k++) await espera(250);
 	ck('a resposta do servidor acende sozinha', luz().hud && !document.getElementById('ReciclagemWindow')?.isConnected);
 	for (const [on, texto] of [[true, 'ligado'], [false, 'desligado'], [null, 'Central de Reciclagem']]) { reciclagemIcon.update(on); T.poe({}); await espera(120); const l = luz(); ck(`Reciclagem ${texto}: menu e HUD`, l.menu === !!on && l.hud === !!on && l.dica.includes(texto)); }
+	// usados há pouco: os mesmos espaços da grade, numa fileira só
+	MenuEsc.prefs.used = ['gfx', 'hud:ReciclagemIcon', 'nat:Inventory:TOGGLE', 'look', 'nat:Rodex:TOGGLE', 'snd'].filter(id => tile(id)); const nu = MenuEsc.prefs.used.length;
+	for (const layout of ['central', 'lateral']) for (const dens of ['normal', 'compact']) { T.poe({ layout, dens, forma: 'los' }); await espera(120); const r = [...mx.querySelectorAll('.recent .tile')].map(e => e.getBoundingClientRect()); ck(`${layout}/${dens}: usados numa fileira`, nu > 4 && r.length === nu && r.every(q => q.top === r[0].top)); ck(`${layout}/${dens}: igual aos da grade`, mx.querySelector('.recent .ic').offsetWidth === mx.querySelector('.group:not(:first-child) .tile .ic').offsetWidth); }
 	// caber: nada vaza dos lados e nenhum nome por cima do de baixo
 	for (const forma of ['quadro', 'los']) for (const layout of ['central', 'lateral']) for (const dens of ['normal', 'compact']) {
 		T.poe({ forma, layout, dens }); await espera(120);
@@ -129,6 +132,8 @@ T.testa = async () => {
 		ck(`${nome}: cabe`, [...mx.querySelectorAll('.pin, .tab, .foot .btn, .hbtn, .avatar')].every(e => { const r = e.getBoundingClientRect(); return r.left >= m.left - 1 && r.right <= m.right + 1; }) && $('.body').scrollWidth <= $('.body').clientWidth + 1);
 		ck(`${nome}: nome dentro do cartão`, [...mx.querySelectorAll('.tile')].every(e => e.querySelector('.l').getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1));
 		ck(`${nome}: tecla comprida não estoura`, [...mx.querySelectorAll('.tile kbd')].every(e => { const r = e.getBoundingClientRect(), c = e.parentElement.getBoundingClientRect(); return r.right <= c.right && r.height < 18; }));
+		// a marca de ligado (a pontinha acesa) longe do número, da tecla, da estrela e da contagem
+		for (const el of mx.querySelectorAll('.has-note')) { const s = el.querySelector('.pi, .ic'), b = s.getBoundingClientRect(), c = getComputedStyle(s, '::after'), d = { right: b.right - parseFloat(c.right), top: b.top + parseFloat(c.top) }; d.left = d.right - 7; d.bottom = d.top + 7; for (const x of el.querySelectorAll('.k, kbd, .star, .badge')) { const q = x.getBoundingClientRect(); if (q.width) ck(`${nome}: marca longe de ${x.className || 'kbd'} em ${el.title}`, !(d.left < q.right && q.left < d.right && d.top < q.bottom && q.top < d.bottom)); } }
 		if (layout === 'central') { const g = $('.gema svg .cx').getBoundingClientRect(); ck(`${nome}: losango sem encostar nos fixados`, [...mx.querySelectorAll('.pin')].every(e => { const r = (e.querySelector('.pi') || e).getBoundingClientRect(); return r.right <= g.left || r.left >= g.right; })); ck(`${nome}: losango clicável`, raiz.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2)?.closest('.gema')); }
 	}
 	// a mão do jogo em tudo o que se clica, e a seta de volta fora e ao fechar
