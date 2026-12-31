@@ -45,7 +45,7 @@ export const OPCOES = {
 	lugar: ['cima', 'solta', 'lado'], dir: ['h', 'v'], novas: ['up', 'down'], ini: ['meio', 'inicio', 'fim'], com: ['junto', 'linha', 'off'],
 };
 export const POR = [6, 24];
-export const PADRAO = { cols: 12, rows: 2, cresce: 'up', linha: 'num', meio: 'auto', brilho: true, tecla: 'canto', enf: 'asas', cor: 'ouro', lado: true, trava: true, clique: false,
+export const PADRAO = { cols: 12, rows: 2, cresce: 'up', linha: 'num', meio: 'auto', brilho: true, tecla: 'canto', enf: 'asas', cor: 'ouro', lado: true, trava: true, clique: false, fps: true,
 	b: { lugar: 'cima', dir: 'h', por: 20, novas: 'up', ini: 'meio', com: 'junto', tempo: true, a: { h: 'C', dx: 0, v: 'M', dy: 0 }, t: { cima: 0, solta: 0, lado: 0 } } };
 export const MODELOS = {
 	seu: ['Seu ajuste', { cols: 12, rows: 1, meio: 'auto', tecla: 'canto', enf: 'asas', lado: true }],
@@ -63,7 +63,7 @@ export function limpa(c = {}, p = PADRAO) {
 	const b = c.b || {}, q = p.b, a = b.a, t = b.t || {}, boa = a && 'LCR'.includes(a.h) && 'TMB'.includes(a.v) && Number.isFinite(a.dx) && Number.isFinite(a.dy);
 	return {
 		cols: inteiro(c.cols, COLUNAS, p.cols), rows: inteiro(c.rows, [0, LINHAS], p.rows), cresce: um(c.cresce, 'cresce', p.cresce), linha: um(c.linha, 'linha', p.linha), meio: um(c.meio, 'meio', p.meio),
-		brilho: sim(c.brilho, p.brilho), tecla: um(c.tecla, 'tecla', p.tecla), enf: um(c.enf, 'enf', p.enf), cor: um(c.cor, 'cor', p.cor), lado: sim(c.lado, p.lado), trava: sim(c.trava, p.trava), clique: sim(c.clique, p.clique),
+		brilho: sim(c.brilho, p.brilho), tecla: um(c.tecla, 'tecla', p.tecla), enf: um(c.enf, 'enf', p.enf), cor: um(c.cor, 'cor', p.cor), lado: sim(c.lado, p.lado), trava: sim(c.trava, p.trava), clique: sim(c.clique, p.clique), fps: sim(c.fps, p.fps),
 		b: { lugar: um(b.lugar, 'lugar', q.lugar), dir: um(b.dir, 'dir', q.dir), por: inteiro(b.por, POR, q.por), novas: um(b.novas, 'novas', q.novas), ini: um(b.ini, 'ini', q.ini), com: um(b.com, 'com', q.com), tempo: sim(b.tempo, q.tempo),
 			a: boa ? { h: a.h, dx: Math.round(a.dx), v: a.v, dy: Math.round(a.dy) } : { ...q.a }, t: { cima: inteiro(t.cima, [0, 200], 0), solta: inteiro(t.solta, [0, 200], 0), lado: inteiro(t.lado, [0, 200], 0) } },
 	};
@@ -71,11 +71,11 @@ export function limpa(c = {}, p = PADRAO) {
 
 // ---------------------------------------------------------------- barra de atalhos
 
-const TRAVA = 24, LADO = 44;
+const TRAVA = 24, LADO = 44, FPS = 52, VAO_FPS = 6;
 /**
  * Onde fica cada peça, em px da barra a 100%, a partir do canto de cima à esquerda dela.
  * A barra é simétrica em volta do meio: centralizada na tela, o losango fica no centro. As linhas novas vão para cima ou para baixo da principal.
- * { w, h, slots: [{ i, x, y }], meio: { x, y, d } | null, trava, auto, pot: { x, y } | null, fundos: [{ x, y, w, h }], fio, centro, esq, dir }
+ * { w, h, slots: [{ i, x, y }], meio: { x, y, d } | null, trava, fps (52 × 20, à esquerda do cadeado) | null, auto, pot: { x, y } | null, fundos: [{ x, y, w, h }], fio, centro, esq, dir }
  */
 export function lugares(c) {
 	const { cols, cresce, meio, tecla: tk, lado } = c, rows = Math.max(1, c.rows), P = S + (tk === 'baixo' ? TECLA : G), sinal = cresce === 'up' ? -1 : 1, dois = Math.min(rows, 2);
@@ -92,13 +92,32 @@ export function lugares(c) {
 	const ys = slots.map(s => s.y), ladoY = cy - LADO / 2, topoSlots = Math.min(...ys), peSlots = Math.max(...ys) + S + pes, fio = Math.max(...ys) + S + (tk === 'baixo' ? 11 : 6);
 	const alto = Math.min(topoSlots, tem ? cy - d / 2 : 0, nLado ? ladoY - 8 : 0), baixo = Math.max(peSlots, tem ? cy + d / 2 + 1 : 0, nLado ? ladoY + LADO + 2 : 0, c.enf === 'nada' ? 0 : fio + 3);
 	// a coluna do meio pode não estar no centro da conta (número ímpar de colunas): a barra cresce para o lado menor
-	const meia = Math.ceil(Math.max(larg / 2 + mx + TRAVA, larg / 2 - mx + nLado * (LADO + 2) + 4)), w = meia * 2, h = Math.ceil(baixo - alto), X = x => Math.round(x - mx + meia), Y = y => Math.round(y - alto);
+	const meia = Math.ceil(Math.max(larg / 2 + mx + TRAVA + (c.fps ? FPS + VAO_FPS : 0), larg / 2 - mx + nLado * (LADO + 2) + 4)), w = meia * 2, h = Math.ceil(baixo - alto), X = x => Math.round(x - mx + meia), Y = y => Math.round(y - alto);
 	const caixa = f => ({ x: X(f.x), y: Y(f.y), w: Math.round(f.w), h: Math.round(f.h) });
 	return {
 		w, h, slots: slots.map(s => ({ i: s.i, x: X(s.x), y: Y(s.y) })), fundos: fundos.map(caixa),
-		meio: tem ? { x: X(mx - d / 2), y: Y(cy - d / 2), d: Math.round(d) } : null, trava: { x: X(-larg / 2 - TRAVA), y: Y(-11) },
+		meio: tem ? { x: X(mx - d / 2), y: Y(cy - d / 2), d: Math.round(d) } : null, trava: { x: X(-larg / 2 - TRAVA), y: Y(-11) }, fps: c.fps ? { x: X(-larg / 2 - TRAVA - VAO_FPS - FPS), y: Y(-11) } : null,
 		auto: autoLado ? { x: X(larg / 2 + 6), y: Y(ladoY) } : null, pot: lado ? { x: X(larg / 2 + 6 + (autoLado ? LADO + 2 : 0)), y: Y(ladoY) } : null,
 		fio: { x1: X(-larg / 2 - 8), x2: X(larg / 2 + 8), y: Y(fio) }, centro: meia, esq: X(-larg / 2), dir: X(larg / 2),
+	};
+}
+
+/**
+ * Conta os quadros (#1798): chame a função a cada um, com o tempo em ms. Uma vez por segundo ela devolve { agora, menor } (o menor não conta os 5 primeiros
+ * segundos); nas outras, null. Janela parada por mais de um segundo (minimizada, carregando) não entra na conta.
+ */
+export function medidor() {
+	let ini = 0, desde = 0, antes = 0, n = 0, menor = Infinity;
+	return t => {
+		if (!ini || t < antes || t - antes > 1000) { ini = antes = t; desde ||= t; n = 0; return null; }
+		antes = t;
+		n++;
+		if (t - ini < 1000) return null;
+		const agora = Math.round(n * 1000 / (t - ini));
+		ini = t;
+		n = 0;
+		if (t - desde > 5000) menor = Math.min(menor, agora);
+		return { agora, menor: menor === Infinity ? null : menor };
 	};
 }
 

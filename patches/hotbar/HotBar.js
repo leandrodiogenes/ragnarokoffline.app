@@ -9,6 +9,8 @@
  *   WindowPlace, como a da barra do Grupo. "Igual em todas" copia cada mudança para as outras telas lembradas. O tamanho em % é do WidgetSize.
  *   A janela é o HotBarConfig.js. O que há em cada espaço é do personagem e não muda com a tela.
  * - Espaços além dos 36 do jogo: segunda aba de atalhos do servidor (hotbar.py liga a leitura e a gravação em Engine/MapEngine/Skill.js).
+ * - Arrastar um atalho para outro espaço move (#1800): sai de onde estava, em qualquer barra; o que havia no destino vai para o lugar dele.
+ * - FPS (#1798): número à esquerda do cadeado, no lugar do widget do jogo; muda de cor quando cai.
  * - Item que acabou continua no espaço, esmaecido e com 0 (#1792): o jogo só deixava de desenhar o ícone; o atalho nunca saiu da lista, nem do servidor.
  * - Botão direito num espaço: tecla dele, opções do item ou da skill e Remover (#1795); as da barra ficam no mesmo menu.
  * - Travada (padrão), nem a barra nem os ícones saem do lugar; soltar uma skill ou um item nela continua valendo.
@@ -25,6 +27,7 @@ import Session from 'Engine/SessionStorage.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Renderer from 'Renderer/Renderer.js';
+import FramePacer from 'Renderer/FramePacer.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
@@ -37,7 +40,7 @@ import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { autoCaca } from 'UI/Components/ResumoCaca/ResumoCaca.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ShortCut from './ShortCut.js';
-import { COLUNAS, EXTRA, LINHAS, MEIO, PADRAO, TOTAL, limpa, lugares, mesmaBarra, tecla } from './HotBarMath.js';
+import { COLUNAS, EXTRA, LINHAS, MEIO, PADRAO, TOTAL, limpa, lugares, medidor, mesmaBarra, tecla } from './HotBarMath.js';
 import { cadeado, enfeite, losangoAp, losangoAuto, losangoPequeno } from './HotBarArte.js';
 import css from './HotBar.css?raw';
 
@@ -47,7 +50,7 @@ ShortCut.render = () => `<div id="ShortCut"><div class="arte"></div>${'<div clas
 	${ESPACOS.map(i => `<div class="container" data-index="${i}" hidden></div>`).join('')}
 	<div class="ap-moldura" hidden></div><button class="ac meio" data-ac hidden></button>
 	<button class="d ac" data-ac hidden></button><button class="d pot" title="Cura e poções do Auto Caça" hidden>${losangoPequeno('pot')}</button>
-	<button class="trava"></button><div class="shortcut-tooltip"></div></div>`;
+	<button class="trava"></button><div class="fps" hidden><b></b>FPS</div><div class="shortcut-tooltip"></div></div>`;
 
 // ---------------------------------------------------------------- configuração
 const prefs = Preferences.get('HotBar', { c: null, igual: false }, 1.0);
@@ -125,6 +128,8 @@ function aplica() {
 	mostra($('.d.ac'), L.auto);
 	mostra($('.d.pot'), L.pot);
 	poe($('.trava'), L.trava.x, L.trava.y);
+	mostra($('.fps'), L.fps);
+	ligaFps();
 	const como = JSON.stringify([c.enf, L.fio, m]);
 	if (como !== desenhado) { desenhado = como; $('.arte').innerHTML = c.enf === 'nada' ? '' : enfeite(L, c.enf === 'asas'); }
 	const t = $('.trava');
@@ -179,6 +184,30 @@ function teclas() {
 		d.dataset.k = k;
 		estado();
 	}
+}
+
+// ---------------------------------------------------------------- FPS (#1798)
+let conta = null, fpsNaTela = '';
+/** Um quadro desenhado: só mexe na página uma vez por segundo, e quando o número mudou. */
+function quadro(t) {
+	const r = conta?.(t), n = r && $('.fps');
+	if (!n) return;
+	const teto = Math.round(FramePacer.targetRate(Renderer.frameLimit)) || r.agora, como = `${r.agora},${r.menor},${teto}`;
+	if (como === fpsNaTela) return;
+	fpsNaTela = como;
+	n.firstChild.textContent = String(r.agora);
+	n.dataset.e = r.agora >= teto * .7 ? '' : r.agora >= teto * .4 ? 'baixo' : 'ruim';
+	n.title = `${r.agora} quadros por segundo, de ${teto}${r.menor === null ? '' : `\nMenor neste mapa: ${r.menor}`}`;
+}
+/** Conta só com a barra na página e o número à vista. `zera`: mapa novo, menor novo. */
+function ligaFps(zera = false) {
+	const on = c.fps && c.rows > 0 && !!ShortCut._host?.isConnected;
+	if (!on) { Renderer.stop(quadro); conta = null; return; }
+	if (conta && !zera) return;
+	conta = medidor();
+	fpsNaTela = '';
+	$('.fps').firstChild.textContent = '–';
+	Renderer.render(quadro);
 }
 
 // ---------------------------------------------------------------- Auto Caça (#1760)
@@ -271,6 +300,7 @@ function semItem(index, ID) {
 		if (!vale()) return;   // o item chegou, ou o espaço mudou, enquanto a figura carregava
 		const ui = espaco.get(index);
 		ui.innerHTML = '<div draggable="true" class="icon"><div class="img"></div><div class="amount"></div></div>';
+		ui.querySelector('.img').style.backgroundImage = `url(${url})`;   // o arrasto do jogo tira a figura daqui (#1799)
 		ShortCut.onIcon(ui, url, false, ID);
 	});
 }
@@ -311,6 +341,22 @@ ShortCut.removeElement = function (isSkill, ID, row, amount, index) {
 	const list = this.getList();
 	if (ID) for (const i of mesmaBarra(index)) if (list[i] && list[i].isSkill == isSkill && list[i].ID === ID && (!isSkill || list[i].count == amount)) this.removeAt(i);
 };
+/** Move um atalho (#1800). As outras cópias dele na barra de chegada saem, como sempre; o que estava no destino troca de lugar com ele. */
+function move(de, para) {
+	const list = ShortCut.getList(), a = { ...list[de] }, b = { ...list[para] };
+	if (de === para || !a.ID) return;
+	const outro = b.ID && !(b.ID === a.ID && !!b.isSkill === !!a.isSkill);
+	ShortCut.removeElement(a.isSkill, a.ID, Math.floor(para / 9), a.isSkill ? a.count : null, para);
+	if (list[de]?.ID) ShortCut.removeAt(de);
+	for (const [i, x] of [[para, a], outro && [de, b]].filter(Boolean)) {
+		espaco.get(i)?.removeAttribute('data-tip-skill');
+		if (list[i]) list[i].Delay = 0;   // a recarga é do atalho, não do espaço
+		ShortCut.addElement(i, x.isSkill, x.ID, x.count);
+		ShortCut.onChange(i, x.isSkill, x.ID, x.count);
+	}
+	// o ícone entra na página depois desta chamada: a recarga em andamento volta em cima dele
+	setTimeout(() => { for (const x of [a, b]) if (x.isSkill && x.Delay > Renderer.tick) ShortCut.setSkillDelay(x.ID, x.Delay - Renderer.tick); }, 60);
+}
 /** Espaço vazio não mostra a dica da skill que saiu. */
 const vazio = ShortCut.removeAt, limpaTudo = ShortCut.clean;
 ShortCut.removeAt = function (index) { espaco.get(index)?.removeAttribute('data-tip-skill'); vazio.call(this, index); };
@@ -334,6 +380,7 @@ const fundo = () => [
 	{ label: 'Configurar a barra e os buffs…', icon: '⚙', action: abre },
 	{ label: 'Centralizar embaixo', icon: '⊥', submenu: [{ label: 'Nesta tela', action: () => centraliza() }, { label: 'Em todas as telas', action: () => centraliza(true) }] },
 	{ label: 'Travada', stay: true, checked: c.trava, action: () => configura({ trava: !c.trava }) },
+	{ label: 'Mostrar o FPS', stay: true, checked: c.fps, action: () => configura({ fps: !c.fps }) },
 ];
 /** Põe a barra no centro da base, travada ou não: nesta tela ou em todas as lembradas. Devolve quantas outras telas mudaram. */
 export function centraliza(todas = false) {
@@ -402,8 +449,22 @@ ShortCut.init = function () {
 		e.stopImmediatePropagation();
 		$('.trava').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' });
 	}, true);
+	let origem = null;   // o espaço de onde saiu o arrasto de agora
+	box.addEventListener('drop', e => {
+		const n = e.target.closest('.container'), de = origem, s = this.getList()[de];
+		origem = null;
+		if (!n || de === null || !s?.ID) return;
+		let d = null;
+		try { d = JSON.parse(e.dataTransfer.getData('Text')); } catch { /* outra coisa: o jogo decide */ }
+		if (d?.from !== 'ShortCut' || d.data?.ID !== s.ID || !!d.data.isSkill !== !!s.isSkill) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		move(de, Number(n.dataset.index));
+	}, true);
 	box.addEventListener('dblclick', e => { if (c.clique) e.stopImmediatePropagation(); }, true);
 	init.call(this);
+	box.addEventListener('dragstart', e => { const n = e.target.closest('.icon')?.parentNode; origem = n ? Number(n.dataset.index) : null; });
+	box.addEventListener('dragend', () => { origem = null; });
 	ItemTooltip.delegate(box);
 	box.addEventListener('click', e => {
 		const b = e.target.closest('button');
@@ -433,12 +494,15 @@ const append = ShortCut.onAppend, remove = ShortCut.onRemove, atalho = ShortCut.
 ShortCut.onAppend = function () {
 	append.call(this);
 	aplica();
+	ligaFps(true);
 	estado();
 	setTimeout(() => autoCaca.pergunta(), 2500);   // com o mapa já assentado
 	if (nova) { nova = false; mudaBuffs(); }
 };
 ShortCut.onRemove = function () {
 	clearInterval(relogio);
+	Renderer.stop(quadro);
+	conta = null;
 	this._host.style.height = `${c.rows * 34}px`;   // o jogo calcula as linhas por esta altura ao guardar
 	remove.call(this);
 };

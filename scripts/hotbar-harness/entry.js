@@ -24,6 +24,7 @@ import ShortCut from 'UI/Components/ShortCut/ShortCut.js';
 import HotBar from 'UI/Components/ShortCut/HotBar.js';
 import * as M from 'UI/Components/ShortCut/HotBarMath.js';
 import Config from 'UI/Components/ShortCut/HotBarConfig.js';
+import Fps from 'UI/Components/FPS/FPS.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import BuffBar from 'UI/Components/StatusIcons/BuffBar.js';
 import Mesa, { SLOT } from 'UI/Components/CozinhaWindow/CozinhaMesa.js';
@@ -334,6 +335,11 @@ T.testaFalta = async () => {
 	let it = await tira(ids[0]); ck('acabou: continua no lugar', !!ic(i) && falta(i) && qt(i) === '0' && op(i) < .5 && ShortCut.getList()[i].ID === ids[0], [qt(i), falta(i)]); ck('nada foi avisado ao servidor', !T.pacotes.length, T.pacotes);
 	const icone = ic(i); icone.click(); ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('usar o que acabou não faz nada', !T.usados.length, T.usados); ck('a dica do item continua', icone.getAttribute('data-tip-item') === String(ids[0]));
 	icone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 600, clientY: 400 })); await espera(20); const mh = () => document.getElementById('PopupMenuHost')?.shadowRoot; ck('botão direito: menu do espaço', /Remover da barra/.test(mh()?.textContent || ''), mh()?.textContent.slice(0, 80)); PopupMenu.close();
+	{   // arrastar o que acabou para um espaço vazio e de volta (#1799)
+		HotBar.configura({ trava: false }); const vago = L.findIndex((s, k) => k < 36 && !s?.ID), leva = async (de, para) => { const dt = new DataTransfer(), ev = (no, tipo) => no.dispatchEvent(new DragEvent(tipo, { bubbles: true, composed: true, cancelable: true, dataTransfer: dt })); const o = ic(de); ev(o, 'dragstart'); const dado = dt.getData('Text'); ev(slot(para), 'dragover'); ev(slot(para), 'drop'); ev(o.isConnected ? o : document.body, 'dragend'); await espera(100); return dado; };
+		const erros0 = T.erros.length, dado = await leva(i, vago); ck('arrastar o que acabou leva o atalho', dado.includes(String(ids[0])) && T.erros.length === erros0, [dado, T.erros.slice(erros0)]); ck('fica esmaecido no lugar novo', falta(vago) && qt(vago) === '0' && L[vago].ID === ids[0], [L[vago], falta(vago)]);
+		if (vago !== i && ic(i)) ShortCut.removeAt(i); await leva(vago, i); ck('e volta', falta(i) && L[i].ID === ids[0], L[i]); if (ic(vago)) ShortCut.removeAt(vago); HotBar.configura({ trava: true });
+	}
 	T.teleporte(); await espera(120); ck('depois do teleporte continua', falta(i) && qt(i) === '0', [falta(i), qt(i)]);
 	it.count = 12; await poe(it); ck('chegou mais: volta ao normal', !falta(i) && qt(i) === '12' && op(i) === 1 && slot(i).querySelectorAll('.icon').length === 1, [falta(i), qt(i)]); T.usados.length = 0; ShortCut.onShortCut({ cmd: `EXECUTE${i}` }); ck('e volta a usar', T.usados.length === 1, T.usados);
 	// some e volta no mesmo instante (a mochila é refeita a cada mapa)
@@ -405,5 +411,33 @@ T.testaColunas = async () => {
 	const no = vis().find(n => n.dataset.index === '74'), q = no.getBoundingClientRect(); no.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: q.left + 4, clientY: q.top + 4, button: 2 })); await espera(20); const sh = document.getElementById('PopupMenuHost').shadowRoot, barra = [...sh.querySelectorAll('.mi')].find(m => /Barra de atalhos/.test(m.textContent)); if (barra) { barra.dispatchEvent(new MouseEvent('mouseenter')); await espera(20); }
 	const linha = re => [...sh.querySelectorAll('.mi.st')].find(m => re.test(m.textContent)), col = linha(/Colunas/), lin = linha(/Linhas/); ck('menu: Colunas e Linhas', col?.querySelector('output').textContent === '18' && col.querySelector('.up').disabled && lin?.querySelector('output').textContent === '4', sh.textContent.slice(-300)); col?.querySelector('.dn').click(); lin?.querySelector('.dn').click(); await espera(30); ck('muda na hora e o menu fica', HotBar.config().cols === 17 && HotBar.config().rows === 3 && PopupMenu.isOpen() && vis().length === 51, [HotBar.config().cols, vis().length]); PopupMenu.close();
 	T.recebe(); HotBar.padrao(); await espera(60); return [...falhas, ...T.erros];
+};
+/** FPS na barra (#1798). Devolve as falhas. */
+T.testaFps = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); }, r = Renderer, n = () => ShortCut.getRoot().querySelector('.fps'), f = () => r.renderCallbacks.find(x => x.name === 'quadro' || x.name.startsWith('quadro')), rc = x => x.getBoundingClientRect();
+	T.casos = 0; T.erros.length = 0; HotBar.padrao(); const teto = r.frameLimit; r.frameLimit = 120; T.teleporte(); await espera(80); ck('ligado, contando uma vez só', !n().hidden && !!f() && r.renderCallbacks.filter(x => x === f()).length === 1, r.renderCallbacks.length);
+	const passo = f(); r.stop(passo); let t = Math.max(r.tick, performance.now(), Date.now()) + 5000; const roda = (fps, s) => { for (let k = 0; k < fps * s; k++) { passo(t); t += 1000 / fps; } }, x0 = JSON.stringify(rc(n())); roda(120, 8); const alvo = Number(/de (\d+)/.exec(n().title)?.[1]) || 120; roda(alvo, 2); ck('no teto, sem cor', Math.abs(n().querySelector('b').textContent - alvo) <= 1 && !n().dataset.e && /Menor neste mapa/.test(n().title), [n().textContent, n().dataset.e, n().title]);
+	roda(alvo / 2, 3); ck('metade: aviso', n().dataset.e === 'baixo', [n().textContent, n().dataset.e]); roda(alvo / 5, 3); ck('muito baixo', n().dataset.e === 'ruim', n().textContent); ck('nada sai do lugar', JSON.stringify(rc(n())) === x0, [x0, rc(n())]);
+	r.render(passo); for (const [rows, cols] of [[1, 12], [2, 18], [4, 9]]) { HotBar.configura({ rows, cols }); await espera(30); const q = rc(n()), tr = rc(ShortCut.getRoot().querySelector('.trava')), sl = hbs('.container:not([hidden])').map(rc); ck(`${rows} × ${cols}: ao lado do cadeado, sem encostar`, q.right <= tr.left - 5 && Math.abs((q.top + q.bottom) - (tr.top + tr.bottom)) < 3 && q.left >= 0 && tr.right <= Math.min(...sl.map(s => s.left)) + 1 && n().scrollWidth <= n().clientWidth, [q, tr, n().scrollWidth]); }
+	HotBar.configura({ fps: false }); ck('desligado: some e para de contar', n().hidden && !f()); HotBar.configura({ fps: true }); ck('ligado de novo', !n().hidden && !!f()); HotBar.configura({ rows: 0 }); ck('barra escondida não conta', !f()); HotBar.configura({ rows: 2, cols: 12 });
+	Fps.toggle(false); ck('Gráficos desliga', !HotBar.config().fps && Fps._host.style.display === 'none'); Fps.toggle(true); ck('Gráficos liga', HotBar.config().fps && Fps._host.style.display === ''); ck('o widget do jogo não existe mais', !document.getElementById('FPS') && !UIManager.components.FPS);
+	r.frameLimit = teto; HotBar.padrao(); return [...falhas, ...T.erros];
+};
+/** Arrastar move, em vez de copiar (#1800). Devolve as falhas. */
+T.testaMove = async () => {
+	const falhas = [], ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); };
+	T.casos = 0; T.erros.length = 0; HotBar.configura({ rows: 4, cols: 18, trava: false }); T.recebe(); await espera(120);
+	const L = ShortCut.getList(), ic = k => slot(k).querySelector('.icon'), foto = () => L.map(s => (s?.ID ? `${s.isSkill ? 's' : 'i'}${s.ID}` : '')), quantos = q => foto().filter(x => x === q).length;
+	const leva = async (de, para) => { const dt = new DataTransfer(), ev = (no, tipo) => no.dispatchEvent(new DragEvent(tipo, { bubbles: true, composed: true, cancelable: true, dataTransfer: dt })), o = ic(de); T.pacotes.length = 0; ev(o, 'dragstart'); ev(slot(para), 'dragover'); ev(slot(para), 'drop'); if (o.isConnected) ev(o, 'dragend'); await espera(120); };
+	const iItem = L.findIndex((s, k) => k < 9 && s?.ID && !s.isSkill && ic(k)), iSk = L.findIndex((s, k) => k < 36 && s?.isSkill && ic(k) && foto().filter(x => x === `s${s.ID}`).length === 1), vagos = [...Array(9).keys()].map(k => 27 + k).filter(k => !L[k]?.ID);
+	ck('tem o que arrastar', iItem >= 0 && iSk >= 0 && vagos.length > 2, [iItem, iSk, vagos, foto()]);
+	for (const [nome, de, para] of [['item para outra barra', iItem, vagos[0]], ['skill para outra barra', iSk, vagos[1]], ['item para a coluna 18', vagos[0], M.indice(3, 17)], ['skill para a coluna 13', vagos[1], M.indice(0, 12)]]) {
+		const q = foto()[de], n = quantos(q); await leva(de, para); ck(`${nome}: saiu e chegou`, foto()[para] === q && !foto()[de] && !ic(de) && !!ic(para) && quantos(q) === n, [q, de, para, foto()[de], foto()[para]]); ck(`${nome}: servidor avisado dos dois`, T.pacotes.length === 2, T.pacotes); ck(`${nome}: sem dica no vazio`, !slot(de).hasAttribute('data-tip-skill'));
+	}
+	const a = M.indice(3, 17), b = M.indice(0, 12), qa = foto()[a], qb = foto()[b]; await leva(a, b); ck('em cima de outro: trocam', foto()[a] === qb && foto()[b] === qa && !!ic(a) && !!ic(b), [foto()[a], foto()[b]]); ck('a dica da skill vai junto', slot(a).hasAttribute('data-tip-skill') && !slot(b).hasAttribute('data-tip-skill'));
+	const antes = foto().join(); await leva(a, a); ck('solto no mesmo lugar: nada muda', foto().join() === antes && !T.pacotes.length && !ic(a).classList.contains('hide'), T.pacotes);
+	Renderer.tick = Date.now(); ShortCut.setSkillDelay(L[a].ID, 9000); await leva(a, vagos[0]); ck('a recarga vai com a skill', !!slot(vagos[0]).querySelector('.cooldown-overlay') && !slot(a).querySelector('.cooldown-overlay')); ShortCut.setSkillDelay(L[vagos[0]].ID, 0);
+	const dt = new DataTransfer(); dt.setData('Text', JSON.stringify({ type: 'item', from: 'Inventory', data: { ITID: ids[3] } })); const n3 = quantos(`i${ids[3]}`); slot(vagos[2]).dispatchEvent(new DragEvent('drop', { bubbles: true, composed: true, cancelable: true, dataTransfer: dt })); await espera(80); ck('da mochila continua pondo', foto()[vagos[2]] === `i${ids[3]}` && quantos(`i${ids[3]}`) === n3 + 1, [foto()[vagos[2]], n3]);
+	HotBar.padrao(); T.recebe(); await espera(60); return [...falhas, ...T.erros];
 };
 document.title = 'pronto';

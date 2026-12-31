@@ -4,6 +4,7 @@
   aqui ele só ganha os pontos de contato: ícone pronto (onIcon), recarga (onCool), a tecla dos espaços a mais e o espaço de onde sai a cópia.
 - Preferences/ShortCutControls.js: teclas dos 37 espaços a mais (F5_1 a F5_37). De fábrica, 0, - e = na barra de 1 a 9; tecla já usada nasce vazia.
 - Engine/MapEngine/Skill.js: lê e grava a segunda aba de atalhos do servidor (o rAthena guarda duas de 38, MAX_HOTKEYS_DB).
+- UI/Components/FPS/FPS.js: o widget de FPS do jogo sai; o número é da barra (#1798), e a opção de Gráficos liga e desliga o dela.
 - Engine/MapEngine.js, UIScale.js e Escape: liga o módulo, a janela de configuração e o botão Esc → Barra de atalhos.
 Depois de posicoes.py, tooltips.py, resumo_caca.py e dano.py; antes de menu_esc.py e de buffs.py. Idempotente; falha alto se uma âncora mudar.
 """
@@ -31,6 +32,7 @@ def apply(root: Path, rb: Path) -> None:
     dst = src / 'UI/Components/ShortCut'
     for name in ARQUIVOS:
         shutil.copyfile(root / 'patches/hotbar' / name, dst / name)
+    shutil.copyfile(root / 'patches/hotbar/FPS.js', src / 'UI/Components/FPS/FPS.js')
 
     icone = "\t\tui.setAttribute('data-tooltip', tooltipText);\n\t});\n"
     gira = '\t\toverlay.style.background = `conic-gradient(transparent 0deg, transparent ${degrees}deg, rgba(0,0,0,0.75) ${degrees}deg)`;\n'

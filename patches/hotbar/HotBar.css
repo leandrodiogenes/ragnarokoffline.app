@@ -43,6 +43,10 @@
 #ShortCut .trava { width: 20px; height: 20px; color: var(--g); filter: drop-shadow(0 0 2px black) drop-shadow(0 1px 1px black); }
 #ShortCut .trava svg { display: block; width: 15px; height: 15px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #ShortCut .trava:hover { color: color-mix(in srgb, var(--g) 60%, white); }
+/* FPS (#1798): à esquerda do cadeado, com folga; largura fixa, o número não empurra nada */
+#ShortCut .fps { box-sizing: border-box; width: 52px; height: 20px; padding-right: 3px; text-align: right; font: 600 9px/20px var(--ui-font); letter-spacing: .3px; color: var(--tinta); text-shadow: 0 0 2px black, 0 0 3px black, 0 1px 2px black; white-space: nowrap; cursor: default; }
+#ShortCut .fps b { margin-right: 3px; font: 700 15px/20px var(--ui-font); letter-spacing: 0; font-variant-numeric: tabular-nums; vertical-align: -1px; }
+#ShortCut .fps[data-e="baixo"] { color: var(--ui-warn); } #ShortCut .fps[data-e="ruim"] { color: var(--ui-bad); }
 #ShortCut .d { width: 44px; height: 44px; }
 #ShortCut .d svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .55)); }
 #ShortCut .d .fd { fill: color-mix(in srgb, var(--ui-panel) 90%, transparent); stroke: color-mix(in srgb, var(--g) 62%, black); stroke-width: 1.5; }
@@ -104,6 +108,8 @@
 /* sobre o ícone de skill, que é escuro, a tecla continua clara */
 :host([data-ui-theme="light"]) #ShortCut .container[data-k]:has(.icon:not(.item))::after { color: white; text-shadow: 0 0 2px black, 0 0 2px black, 0 0 3px black, 0 1px 2px black; }
 :host([data-ui-theme="light"]) #ShortCut .trava { filter: drop-shadow(0 0 2px white) drop-shadow(0 0 1px white); }
+:host([data-ui-theme="light"]) #ShortCut .fps { text-shadow: none; border-radius: 8px; background: color-mix(in srgb, var(--ui-bg) 76%, transparent); box-shadow: 0 0 3px 2px color-mix(in srgb, var(--ui-bg) 76%, transparent); }
+:host([data-ui-theme="light"]) #ShortCut .fps:not([data-e="baixo"], [data-e="ruim"]) { color: var(--ui-tx); }
 :host([data-ui-theme="light"]) #ShortCut .trava:hover { color: color-mix(in srgb, var(--g) 70%, black); }
 :host([data-ui-theme="light"]) #ShortCut .d .fd { stroke: var(--g); }
 :host([data-ui-theme="light"]) #ShortCut .meio { --ec: color-mix(in srgb, var(--ui-tx-2) 70%, white); }

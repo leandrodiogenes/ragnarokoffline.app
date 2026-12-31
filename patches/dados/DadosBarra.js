@@ -22,8 +22,8 @@ export function lugar(L, { embaixo = false, fechada = false } = {}) {
 	const y = alto - MARGEM - HP;
 	// o losango aparece por cima dos espaços? Então as barras param antes dele; com três linhas ou mais, elas quase se encontram
 	const abraca = d > 0 && cy - d < y + HP, dentro = abraca ? d - 14 : 8;
-	// com uma linha só, os botões da direita chegam à altura do texto: o texto sobe
-	const botoes = Math.min(L.pot ? L.pot.y : Infinity, L.auto ? L.auto.y - 8 : Infinity), ladoY = Math.min(y - 12, botoes - LADO);
+	// com uma linha só, os botões da direita e o cadeado com o FPS chegam à altura do texto: o texto sobe
+	const botoes = Math.min(L.fps ? L.fps.y : Infinity, L.pot ? L.pot.y : Infinity, L.auto ? L.auto.y - 8 : Infinity), ladoY = Math.min(y - 12, botoes - LADO);
 	return { y, dentro, esq: e, dir, ladoY, topo: Math.min(ladoY, y - 10), pe: L.h };
 }
 

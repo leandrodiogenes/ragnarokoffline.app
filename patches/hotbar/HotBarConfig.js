@@ -55,7 +55,8 @@ win.render = () => `<div id="HotBarConfig" class="ui-win">
 			<div class="hc-g">${liga('trava', 'Travada', 'Nem a barra nem os ícones saem do lugar. Soltar uma habilidade ou um item nela continua valendo')}
 			${liga('clique', 'Usar com um clique', 'Desligado, é com dois cliques, como sempre foi')}
 			${liga('lado', 'Botões ao lado', 'Cura e poções do Auto Caça e, sem o losango dele no meio, o próprio Auto Caça')}
-			${liga('brilho', 'Brilho animado', 'O anel e a seta giram com o Auto Caça ligado')}</div></div>
+			${liga('brilho', 'Brilho animado', 'O anel e a seta giram com o Auto Caça ligado')}
+			${liga('fps', 'FPS', 'Quadros por segundo, à esquerda do cadeado. O menor do mapa aparece com o mouse em cima')}</div></div>
 		</div><div>
 		<div class="ui-card"><h3 class="ui-sec">Barra de buffs</h3>
 			${linha('Lugar', seg('b.lugar', [['cima', 'Na barra'], ['solta', 'Solta'], ['lado', 'Lateral']]), 'Solta: destrave a barra e arraste por qualquer ícone')}
