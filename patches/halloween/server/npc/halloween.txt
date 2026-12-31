@@ -728,16 +728,27 @@ function	script	HW_GiveRewards	{
 	if (.@boxes && getitemname(22669) != "null") getitem 22669, .@boxes;
 	else .@boxes = 0;
 	Zeny += .@zeny[.@t];
+	// a tela mostra o que entrou de verdade (#1755): o getexp aplica o quest_exp_rate, os buffs de EXP e a taxa da guilda, e
+	// não dá nada a quem está morto. O map-server soma em @mg_xpb/@mg_xpj; sem o contador, vale a tabela vezes o quest_exp_rate.
+	.@b0 = @mg_xpb;
+	.@j0 = @mg_xpj;
 	getexp .@bexp[.@t], .@jexp[.@t];
+	if ($@mg_xp_on) {
+		.@gotb = @mg_xpb - .@b0;
+		.@gotj = @mg_xpj - .@j0;
+	} else {
+		.@gotb = .@bexp[.@t] * getbattleflag("quest_exp_rate") / 100;
+		.@gotj = .@jexp[.@t] * getbattleflag("quest_exp_rate") / 100;
+	}
 	// recorde pessoal
 	.@prev = HW_Best;
 	.@mine = 0;
 	if (!HW_Best || $@HW_Time < HW_Best) { HW_Best = $@HW_Time; .@mine = 1; }
 	// resultado <lua> <seg> <quedas> <crianças> <tigelas> <nota> <recorde do servidor> <recorde pessoal>
-	//           <recorde pessoal anterior> <moedas> <tickets> <caixas> <ovos> <zeny> <exp base> <exp classe>
+	//           <recorde pessoal anterior> <moedas> <tickets> <caixas> <ovos> <zeny> <exp base> <exp classe> (EXP que entrou, não a da tabela)
 	dispbottom "@@event halloween resultado " + .@t + " " + $@HW_Time + " " + $@HW_Deaths + " " + $@HW_Kids + " " + $@HW_Bowls + " "
 		+ $@HW_Grade$ + " " + $@HW_Record + " " + .@mine + " " + .@prev + " " + .@coins + " " + .@tk + " "
-		+ .@boxes + " " + .@eggs + " " + .@zeny[.@t] + " " + .@bexp[.@t] + " " + .@jexp[.@t];
+		+ .@boxes + " " + .@eggs + " " + .@zeny[.@t] + " " + .@gotb + " " + .@gotj;
 	return;
 }
 
