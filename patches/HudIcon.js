@@ -1,6 +1,6 @@
 /**
- * UI/Components/AutoSellWindow/HudIcon.js — botão fixo da HUD para as janelas do Auto Sell e do
- * Auto Store, no mesmo visual do ícone do Auto Caça (BotIcon), com uma bolinha de estado
+ * UI/Components/AutoSellWindow/HudIcon.js — botão fixo da HUD para as janelas com um automático que liga e
+ * desliga (Auto Sell, Auto Store e Central de Reciclagem), no mesmo visual do ícone do Auto Caça (BotIcon), com uma bolinha de estado
  * (verde = automático ligado).
  *
  * As coordenadas abaixo servem como fallback. HudButtonDock registra e posiciona
@@ -11,8 +11,9 @@ import GUIComponent from 'UI/GUIComponent.js';
 
 export const HUD_ROW2_TOP = 69;
 
-export function makeHudIcon({ name, right, top = HUD_ROW2_TOP, title, svg, onClick, onAppend }) {
-	const css = `:host{right:${right}px;top:${top}px;width:48px;height:48px;z-index:60}
+/** `host` = CSS a mais do host (a cor do módulo: '--ui-mod:…;'); `icon.update(true | false | null)` acende a bolinha, que o Menu Esc e a HUD leem. */
+export function makeHudIcon({ name, right, top = HUD_ROW2_TOP, title, svg, host = '', onClick, onAppend }) {
+	const css = `:host{${host}right:${right}px;top:${top}px;width:48px;height:48px;z-index:60}
 #${name}{position:relative;width:48px;height:48px}
 #${name} button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #${name} svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}

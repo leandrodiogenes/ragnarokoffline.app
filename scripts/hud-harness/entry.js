@@ -9,6 +9,8 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Escape from 'UI/Components/Escape/Escape.js';
 import MenuEsc from 'UI/Components/MenuEsc/MenuEsc.js';
+import HudUso from 'UI/Components/HudButtonDock/HudUso.js';
+import BattleMode from 'Controls/BattleMode.js';
 import HudButtonDock, { settings } from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
@@ -282,6 +284,63 @@ T.testaLista = async ({ formas = ['encaixe', 'losango', 'justo', 'icone', 'grand
 	zera(); await espera(40); return [...falhas, ...T.erros];
 };
 /** Radiais e botão Atalhos em losango (#1771) e o canto à vista com o radial aberto (#1807). Devolve as falhas. */
+/** Quantas vezes cada janela foi aberta (#1812): pelos quatro caminhos, sem contar em dobro nem ao fechar, e o número na escolha dos botões. */
+T.testaUso = async () => {
+	const falhas = [], D = HudButtonDock, ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); }; T.casos = 0; T.erros.length = 0;
+	const bt = h => h.shadowRoot.querySelector('button.ui-hudbtn');
+	const n = id => HudUso.vezes(id), passa = () => espera(620);
+	D.update({ mode: 'grid', corner: 'bottom-right' }); D.update({ mode: 'open' }); D.configura({ recolhe: false }); await espera(60);
+	const m = T.mod[3], id = m.name, a0 = n(id); bt(m._host).click(); await passa(); ck('clique na HUD', n(id) === a0 + 1, [id, n(id)]);
+	MenuEsc.show(); await espera(80); Escape.getRoot().querySelector(`.tile[data-id="hud:${id}"]`).click(); await passa(); ck('Menu Esc: conta uma vez só', n(id) === a0 + 2, n(id));
+	MenuEsc.show(); await espera(80); Escape.getRoot().querySelector('.tile[data-id="gfx"]').click(); await passa(); ck('ajuste pelo Menu Esc', n('gfx') === 1, n('gfx'));
+	const h = Hotkeys.list().find(x => x.id === 'esc.nat:Rodex:TOGGLE' || x.id === `esc.hud:${id}`), dono = h.id.replace(/^esc\.(hud:)?/, ''), b0 = n(dono); h.set({ code: 'KeyK', ctrl: true, alt: false, shift: true }); window.dispatchEvent(new CustomEvent('ro-hotkey-run', { detail: { id: h.id } })); await passa(); ck('tecla do hub', n(dono) === b0 + 1, [h.id, n(dono)]); h.set(null);
+	window.dispatchEvent(new CustomEvent('ro-hotkey-run', { detail: { id: 'bot.toggle' } })); await passa(); ck('tecla que não abre janela não conta', !n('bot.toggle'));
+	const c = UIManager.getComponent('Inventory'), era = c.onShortCut; c.onShortCut = () => {}; const match = BattleMode.match; BattleMode.match = () => ({ component: 'Inventory', cmd: 'TOGGLE' }); const gk = BattleMode.getKeyName; 
+	for (let i = 0; i < 3; i++) { BattleMode.process(69); await passa(); } ck('atalho do jogo', n('nat:Inventory:TOGGLE') === 3 || !gk, n('nat:Inventory:TOGGLE')); BattleMode.match = match; c.onShortCut = era;
+	// fechar com a mesma tecla não conta
+	const w = { __active: true, _host: document.createElement('div') }; UIManager.components.JanelaFalsa = w; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK' })); w.__active = false; const g0 = n('gfx'); HudUso.conta('gfx'); await passa(); ck('fechou: não conta', n('gfx') === g0, n('gfx')); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK' })); w.__active = true; HudUso.conta('gfx'); await passa(); ck('abriu: conta', n('gfx') === g0 + 1, n('gfx')); delete UIManager.components.JanelaFalsa;
+	// a escolha dos botões
+	for (const k of ['full', 'quarter']) { await T.edita(k); const tb = rqs('.tb'), num = x => Number(x.querySelector('.uso')?.textContent.replace('×', '') || 0), l = tb.filter(x => !x.querySelector('.new')).map(num); ck(`${k}: número na lista`, naLista('gfx') && num(naLista('gfx')) === n('gfx'), num(naLista('gfx'))); ck(`${k}: mais usados primeiro`, l.every((v, i) => !i || l[i - 1] >= v) && l[0] > 0, l.slice(0, 8)); ck(`${k}: a dica diz`, /Aberto \d+ ve/.test(naLista('gfx').title)); const p = rq('.tray .hd p'); ck(`${k}: o texto cabe`, p.scrollWidth <= p.clientWidth + 1 && rq('.tray .rol').clientHeight > 130, rq('.tray .rol').clientHeight); rq('.b-cancel').click(); await espera(60); }
+	settings.append(); for (const q of ['open', 'grid']) { settings.qual = q; settings.pick(0); const r = settings.getRoot(), secs = [...r.querySelectorAll('.order .sec')], ult = secs[secs.length - 1], fora = []; for (let e = ult.nextElementSibling; e; e = e.nextElementSibling) fora.push(Number(e.querySelector('.uso').textContent.replace('×', '') || 0)); ck(`${q}: número e ordem no que está fora`, fora.length > 5 && fora[0] > 0 && fora.every((v, i) => !i || fora[i - 1] >= v), fora.slice(0, 8)); ck(`${q}: cabe na largura`, r.querySelector('.order').scrollWidth <= r.querySelector('.order').clientWidth + 1); } settings.remove();
+	return [...falhas, ...T.erros.filter(e => !e.includes('QuickSlot'))];   // a janela Gráficos, aberta de verdade no teste, procura uma que a página não tem
+};
+/** O radial que cresce (#1811): arrastar para fora do último anel cria o próximo; em tela pequena ele encolhe. Devolve as falhas. */
+T.testaCresce = async () => {
+	const falhas = [], D = HudButtonDock, ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); }; T.casos = 0; T.erros.length = 0;
+	const fim = () => document.getAnimations().forEach(a => { try { a.finish(); } catch { /* infinita */ } }), c = n => { const q = n.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; };
+	const vagas = () => rqs('.slot.lz.show'), dentro = () => rqs('.it.lz.inslot.show'), pontos = () => dentro().map(n => c(n).map(Math.round).join()).sort().join(' '), rd = () => Object.values(UIManager.components).filter(x => x?._host?.isConnected && x._host.hasAttribute('data-hud-round') && x._host.style.display !== 'none').map(x => x._host);
+	const meioDo = k => (k === 'full' ? c(rq('.hubtxt').parentNode.querySelector('.fan')) : (() => { const q = rq('.fan').getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; })());
+	const INI = { full: [42, 3], quarter: [31, 5] }, raio = (k, a) => (k === 'full' ? 100 + 76 * a : 118 + 100 * a);
+	const leva = async (n, passos, solta = true) => { const [x, y] = c(n); manda(n, 'pointerdown', x, y); for (const [a, b] of passos) { manda(n, 'pointermove', a, b, { buttons: 1 }); } await espera(20); if (solta) { manda(n, 'pointerup', ...passos[passos.length - 1]); await espera(30); fim(); } };
+	D.update({ mode: 'full', corner: 'bottom-right', anchorX: 15, anchorY: 17 }); await espera(40);
+	for (const k of ['full', 'quarter']) {
+		await T.edita(k); fim(); const [n0, a0] = INI[k], base = vagas().length; ck(`${k}: começa como sempre`, base === n0, base);
+		rq('.b-reset').click(); await espera(30); fim(); const o = meioDo(k), antes = pontos(), el = dentro()[1], ang = k === 'full' ? Math.PI : Math.PI * 1.25, em = r => [o[0] + r * Math.cos(ang), o[1] + r * Math.sin(ang)];
+		await leva(el, [em(150), em(raio(k, a0 - 1))], false); ck(`${k}: dentro não cresce`, vagas().length === n0, vagas().length);
+		const outros = dentro().filter(x => x !== el).map(n => c(n).map(Math.round).join()).join(' ');
+		manda(el, 'pointermove', ...em(raio(k, a0 - 1) + 60), { buttons: 1 }); await espera(20); const cresceu = vagas().length; ck(`${k}: para fora nasce um anel`, cresceu > n0, cresceu); fim(); ck(`${k}: ninguém sai do lugar`, dentro().filter(x => x !== el).map(n => c(n).map(Math.round).join()).join(' ') === outros); ck(`${k}: o centro fica`, meioDo(k).every((v, i) => Math.abs(v - o[i]) < 1.5), [o, meioDo(k)]);
+		manda(el, 'pointermove', ...em(raio(k, a0 - 1) - 20), { buttons: 1 }); await espera(20); ck(`${k}: voltou para dentro, some`, vagas().length === n0, vagas().length);
+		manda(el, 'pointermove', ...em(raio(k, a0)), { buttons: 1 }); manda(el, 'pointerup', ...em(raio(k, a0))); await espera(30); fim(); ck(`${k}: solto fora, fica fora`, Math.abs(Math.hypot(c(el)[0] - o[0], c(el)[1] - o[1]) - raio(k, a0)) < 3, Math.hypot(c(el)[0] - o[0], c(el)[1] - o[1])); ck(`${k}: o anel continua`, vagas().length === cresceu, vagas().length);
+		ck(`${k}: todas as vagas na tela`, vagas().every(v => { const q = v.getBoundingClientRect(); return q.left >= 0 && q.top >= 0 && q.right <= innerWidth && q.bottom <= innerHeight; }));
+		await leva(dentro().find(x => x !== el), [em(raio(k, a0)), em(raio(k, a0) + 70)], false); ck(`${k}: cresce de novo a partir do novo`, vagas().length > cresceu, [vagas().length, cresceu]); manda(R(), 'x'); const seg = dentro().find(x => x.classList.contains('drag')) || rq('.it.drag'); manda(seg, 'pointercancel', 0, 0); await espera(30); fim(); ck(`${k}: desistiu, some`, vagas().length === cresceu, vagas().length);
+		const id = el.dataset.id; rq('.b-save').click(); await espera(80); const g = prefs().radial[k]; ck(`${k}: guardou no anel novo`, g.indexOf(id) >= n0 && g.length === cresceu, [g.indexOf(id), g.length]);
+		await T.edita(k); fim(); ck(`${k}: reabre com o anel`, vagas().length === cresceu && dentro().some(x => x.dataset.id === id), vagas().length);
+		rqs('.it.lz.inslot').find(x => x.dataset.id === id).querySelector('.rm').click(); await espera(30); fim(); ck(`${k}: tirou o último, o anel some`, vagas().length === n0, vagas().length); rq('.b-cancel').click(); await espera(30); rq('.b-cancel').click(); await espera(60);
+	}
+	// da lista para fora, e o toque (marcar e tocar na vaga)
+	await T.edita('full'); rq('.b-reset').click(); await espera(30); fim(); const o = meioDo('full'), tb = rqs('.tb')[0], [x, y] = c(tb), idT = tb.dataset.id; manda(tb, 'pointerdown', x, y); for (const [a, b] of [[x - 20, y], [o[0] + 60, o[1] - 335], [o[0], o[1] - 328]]) window.dispatchEvent(new PointerEvent('pointermove', { clientX: a, clientY: b, bubbles: true })); await espera(20); ck('da lista: cresce', vagas().length === 68, vagas().length); window.dispatchEvent(new PointerEvent('pointerup', { clientX: o[0], clientY: o[1] - 328, bubbles: true })); await espera(30); fim(); ck('da lista: fica no anel novo', dentro().some(e => e.dataset.id === idT), idT);
+	rq('.b-reset').click(); await espera(30); const t0 = dentro()[0]; manda(t0, 'pointerdown', ...c(t0)); manda(t0, 'pointerup', ...c(t0)); await espera(30); ck('marcado: mostra o anel a mais', vagas().length === 68, vagas().length); vagas()[60].click(); await espera(30); fim(); ck('tocar na vaga nova leva', t0.dataset.slot === '60' && vagas().length === 68, t0.dataset.slot);
+	rq('.b-save').click(); await espera(80);
+	// usar: abre inteiro, dentro da tela, e clica
+	const tecla = Hotkeys.get('hud.radial'), aperta = async () => { tecla.entry.run({ code: 'Backquote' }); dispatchEvent(new KeyboardEvent('keyup', { code: 'Backquote' })); await espera(260); fim(); };
+	for (const [w, h] of [[2560, 1369], [1920, 1080], [1280, 720], [1024, 700]]) {
+		const dw = Object.getOwnPropertyDescriptor(window, 'innerWidth'), dh = Object.getOwnPropertyDescriptor(window, 'innerHeight'); Object.defineProperty(window, 'innerWidth', { value: w, configurable: true }); Object.defineProperty(window, 'innerHeight', { value: h, configurable: true });
+		await aperta(); const v = rd(), qs = v.map(n => n.getBoundingClientRect()); ck(`${w}x${h}: inteiro com todos na tela`, v.length > 30 && qs.every(q => q.left >= 0 && q.top >= 0 && q.right <= w && q.bottom <= h), [v.length, Math.max(...qs.map(q => q.bottom))]); const cs = qs.map(q => [q.left + q.width / 2, q.top + q.height / 2, q.width]); ck(`${w}x${h}: sem um em cima do outro`, cs.every((a, i) => cs.every((b, j) => i >= j || Math.hypot(a[0] - b[0], a[1] - b[1]) > a[2] * .98)), cs[0]);
+		await aperta(); D.update({ mode: 'radial' }); await espera(40); document.getElementById('AtalhosIcon').shadowRoot.querySelector('button').click(); await espera(260); fim(); const q4 = rd().map(n => n.getBoundingClientRect()), total = prefs().radial.quarter.filter(Boolean).length; ck(`${w}x${h}: ¼ com todos na tela`, q4.length >= Math.min(total, 25) && q4.every(q => q.left >= -1 && q.top >= -1), [q4.length, total]); document.getElementById('AtalhosIcon').shadowRoot.querySelector('button').click(); await espera(260); D.update({ mode: 'full' }); await espera(40);
+		Object.defineProperty(window, 'innerWidth', dw); Object.defineProperty(window, 'innerHeight', dh);
+	}
+	D.update({ mode: 'open' }); await espera(60); return [...falhas, ...T.erros];
+};
 T.testaRadial = async () => {
 	const falhas = [], D = HudButtonDock, ck = (nome, ok, extra) => { T.casos++; if (!ok) falhas.push(`${nome}: ${JSON.stringify(extra)}`); }; T.casos = 0; T.abriu.length = 0; T.erros.length = 0;
 	const fim = () => document.getAnimations().forEach(a => { try { a.finish(); } catch { /* infinita */ } }), tecla = Hotkeys.get('hud.radial'), aperta = async () => { tecla.entry.run({ code: 'Backquote' }); dispatchEvent(new KeyboardEvent('keyup', { code: 'Backquote' })); await espera(260); fim(); };

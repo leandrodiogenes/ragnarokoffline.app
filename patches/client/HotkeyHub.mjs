@@ -179,6 +179,8 @@ const Hotkeys = {
 	unregister: hub.unregister,
 	get: hub.get,
 	list: hub.list,
+	/** Os ids com tecla gravada, mesmo os que ninguém registrou nesta sessão ainda. */
+	saved: () => Object.keys(hub.state.keys),
 	usedBy: hub.usedBy,
 	conflicts: hub.conflicts,
 	guard: hub.guard,

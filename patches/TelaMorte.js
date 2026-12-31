@@ -26,6 +26,7 @@ import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import BasicInfo from 'UI/Components/BasicInfo/BasicInfo.js';
 import UIManager from 'UI/UIManager.js';
 import MenuEsc, { svg } from './MenuEsc.js';
+import { setupShadowCursorEvents } from 'UI/GUI/MouseMode.js';
 
 export const TOKENS = [7621, 6293, 6316, 25310];
 const SC_LIGHT_OF_REGENE = 580;
@@ -116,6 +117,7 @@ function ensure() {
 		</div>
 		<div class="wpill"><span class="d"></span><span>Morto · esperando ressurreição</span><button class="btn" data-d="back">Opções</button></div>`;
 	sh.append(st, root);
+	setupShadowCursorEvents({ _container: root });   // a mão do jogo nos botões: a camada não é um componente
 	for (const type of ['mousedown', 'mouseup', 'click', 'contextmenu', 'touchstart', 'touchend']) {
 		root.addEventListener(type, event => event.stopPropagation());
 	}
@@ -240,7 +242,7 @@ function hideScreen() {
 	dead = false;
 	clearInterval(expTimer);
 	setScene(false);
-	if (root) { root.classList.remove('on', 'waiting', 'menu'); }
+	if (root) { root.classList.remove('on', 'waiting', 'menu'); root.dispatchEvent(new Event('x_remove')); }
 	waiting = false;
 }
 

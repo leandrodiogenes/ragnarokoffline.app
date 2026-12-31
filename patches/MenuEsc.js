@@ -11,6 +11,9 @@
  * Preferências no localStorage (`Preferences` 'MenuEsc'): layout, lado, densidade, escurecer, fixados, recentes.
  * O tema é global (épico 33): UiTheme, escolhido no cartão Aparência (Configurações), que este menu desenha (renderLook).
  *
+ * Visual da barra de atalhos (#1774): retrato e níveis dos dados básicos, emblema da classe no losango dos fixados (clicar volta ao jogo) e espaços
+ * em quadrado ou losango (`prefs.forma`). Botão direito numa janela: a tecla dela, na hora (`teclaDe`). Página de teste: scripts/menu-esc-harness/.
+ *
  * Instalado por scripts/mochila/menu_esc.py (último do apply.py). Prévia aprovada: ro-source/docs/menu-esc/prototipo.html.
  */
 import UIManager from 'UI/UIManager.js';
@@ -22,11 +25,17 @@ import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import BattleMode from 'Controls/BattleMode.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
+import Uso from 'UI/Components/HudButtonDock/HudUso.js';
 import TouchScroll from 'UI/TouchScroll.js';
+import { setupShadowCursorEvents } from 'UI/GUI/MouseMode.js';
 import Configs from 'Core/Configs.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { pinta } from 'UI/Components/CharRetrato/CharRetrato.js';
+import { mostraEmblema } from 'UI/Components/DadosBasicos/DadosClasse.js';
 import { hotkeyTyping, mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import ShortCutControls from 'Preferences/ShortCutControls.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 
 // ---------------------------------------------------------------- ícones (traço simples, 24x24)
 export const P = {
@@ -202,7 +211,7 @@ const DEF_PIN_LABELS = ['Auto Caça', 'Mercado Central', 'Warehouse Manager · K
 
 // ---------------------------------------------------------------- preferências
 const prefs = Preferences.get('MenuEsc', {
-	theme: 'dark', layout: 'central', side: 'dir', dens: 'normal', dim: 'dim', recent: true, search: true,
+	theme: 'dark', layout: 'central', side: 'dir', dens: 'normal', forma: 'quadro', dim: 'dim', recent: true, search: true,
 	tab: 'all', pins: null, used: [], hotkey: null
 }, 1.0);
 const save = () => prefs.save();
@@ -233,6 +242,31 @@ function keyLabel(component, cmd) {
 	} catch { return ''; }
 }
 
+// ---------------------------------------------------------------- a tecla de cada janela (#1774)
+// Cada item usa o registro que a janela já tem no hub: o do jogo, o do botão da HUD, ou um destes. Quem não tem nenhum (telas de ajuste, janelas do jogo sem
+// atalho) ganha um registro daqui, `esc.<id>`, sem tecla de fábrica; ele aparece também em Esc → Atalhos de teclado.
+const JA = { 'nat:TrocaPersonagem:TOGGLE': 'troca.open', 'hud:BotIcon': 'bot.open', grupo: 'grupo.toggle', loot: 'loot.toggle', lootfiltro: 'lootfiltro.window', itemedit: 'itemedit.open', mobedit: 'mobedit.open',
+	npceditor: 'npceditor.open', mapmobs: 'mapmobs.open', keys: 'atalhos.open', saves: 'config.open', escm: 'menu.alt' };
+const GRUPO_TECLA = { char: 'personagem', social: 'personagem', item: 'itens', hunt: 'caca', event: 'caca', cfg: 'interface' };
+function teclaDe(it) {
+	const [, name, cmd] = /^nat:([^:]+):(.+)$/.exec(it.id) || [];
+	const sc = name && Object.entries(ShortCutControls.ShortCuts || {}).find(([, s]) => s?.init && s.component === name && s.cmd === cmd)?.[0];
+	const h = (sc && Hotkeys.get(`nat.${sc}`)) || (JA[it.id] && Hotkeys.get(JA[it.id])) || (it.icone && Hotkeys.list().find(x => x.entry.icon === it.icone));
+	if (h) return h;
+	const meu = Hotkeys.get(`esc.${it.id}`);
+	return meu && !meu.entry.falta ? meu : registra(it);
+}
+const registra = it => Hotkeys.register({
+	id: `esc.${it.id}`, label: `Abrir ${it.l}`, module: it.l, group: GRUPO_TECLA[it.c] || 'interface', default: null, falta: !!it.falta, replace: true,
+	...(it.icone ? { icon: it.icone } : {}),   // o botão da HUD mostra a tecla também
+	when: () => Boolean(Esc?.__active),
+	run: () => { const x = itens().find(y => y.id === it.id); if (!x) return false; x.run(); },
+});
+/** As teclas gravadas valem desde a entrada no mapa, sem abrir o menu antes: o registro completo troca este quando a janela aparece na lista. */
+function registraGravadas() {
+	for (const id of Hotkeys.saved()) if (id.startsWith('esc.') && !Hotkeys.get(id)) registra({ id: id.slice(4), l: 'janela do Menu Esc', falta: true });
+}
+
 // A lista de tudo o que se abre no jogo, montada a cada abertura: módulo novo, contador do ícone e botão novo no Esc entram sem reiniciar.
 // É a fonte única também dos botões da HUD (#1767): o HudButtonDock a pede por `setCatalog`. `id` não muda de uma versão para outra (fixados e vagas o guardam).
 function itens() {
@@ -259,7 +293,7 @@ function itens() {
 		hudBtn?.querySelectorAll('.ui-hudname').forEach(x => x.remove());
 		const art = hudBtn?.innerHTML.trim() || '';
 		const k = Hotkeys.label(e.icon?.hotkey?.());   // tecla do módulo, do hub (#573)
-		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, k, run: () => JanelaHub.openEntry(e) });
+		list.push({ id: `hud:${e.id}`, icone: e.icon, c, l: e.label, i: art ? null : i, art, kw, badge, note, k, run: () => JanelaHub.openEntry(e) });
 	}
 	// Cartões de módulos sem botão na HUD (ex.: Contador de Loot, épico 51): cada um empurra uma função que devolve
 	// { id, c, l, i, kw, note, run } em globalThis.__escTiles; é lida a cada abertura (o "Ligado" fica atual).
@@ -278,16 +312,23 @@ function itens() {
 	});
 	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat classicas classico originais antigas editor codigo script', self: 'look', run: () => abreAqui('look') });
 	list.push({ id: 'escm', c: 'cfg', l: 'Menu Esc', i: 'gear', kw: 'layout fixados gaveta painel atalho', self: 'cfg', run: () => abreAqui('cfg') });
+	for (const it of list) {
+		if (it.id === 'hud:MenuEscIcon') continue;
+		const h = it.atalho = teclaDe(it);
+		if (!it.k) it.k = Hotkeys.label(h.key());
+		it.tecla ||= () => Hotkeys.label(h.key());
+	}
 	return list;
 }
 /** Aparência e Menu Esc abrem dentro do próprio menu: um botão da HUD precisa abrir o menu antes. */
+let telaAoAbrir = '';   // o onShow roda depois do show() e abre sempre na grade: a tela pedida espera aqui
 function abreAqui(tela) {
-	show();
+	if (!visible) { telaAoAbrir = tela; show(); return; }
 	view = tela;
 	renderBody();
 }
 function collect() {
-	const list = itens();
+	const list = itens().filter(x => x.id !== 'hud:MenuEscIcon');   // o botão do próprio menu não é um atalho dele
 	ITEMS = list;
 	BY = Object.fromEntries(list.map(x => [x.id, x]));
 	if (!Array.isArray(prefs.pins)) {
@@ -301,11 +342,13 @@ const pins = () => prefs.pins.filter(id => BY[id]).slice(0, 10);
 function icon(it) {
 	return it.i ? svg(it.i) : `<span class="art">${it.art || svg('layout')}</span>`;
 }
+/** Tecla comprida não cabe no espaço: abrevia como a barra de atalhos (C+S+J); a inteira fica na dica. */
+const teclaCurta = k => (k.length <= 8 ? k : k.replace('Ctrl+', 'C+').replace('Alt+', 'A+').replace('Shift+', 'S+').replace('Num ', 'N'));
 function tileHtml(it) {
 	const pinned = prefs.pins.includes(it.id);
-	return `<button class="tile c-${it.c}${pinned ? ' pinned' : ''}${it.note ? ' has-note' : ''}" data-id="${esc(it.id)}" draggable="true" title="${esc(it.l)}">
+	return `<button class="tile c-${it.c}${pinned ? ' pinned' : ''}${it.note ? ' has-note' : ''}" data-id="${esc(it.id)}" draggable="true" title="${esc(it.l)}${it.k ? ` · ${esc(it.k)}` : ''}${it.note ? ` · ${esc(it.note)}` : ''}">
 		<span class="star" data-star="${esc(it.id)}" title="${pinned ? 'Desafixar' : 'Fixar no topo'}">${svg('star', pinned ? 'fill="currentColor"' : '')}</span>
-		${it.k ? `<kbd>${esc(it.k)}</kbd>` : ''}
+		${it.k ? `<kbd>${esc(teclaCurta(it.k))}</kbd>` : ''}
 		<span class="ic">${icon(it)}</span><span class="l">${esc(it.l)}</span>
 		${it.badge ? `<span class="badge">${esc(it.badge)}</span>` : ''}
 		${it.note ? `<span class="note">● ${esc(it.note)}</span>` : ''}
@@ -318,9 +361,9 @@ function renderPins() {
 		const it = BY[list[n]];
 		const key = n === 9 ? '0' : String(n + 1);
 		if (it) {
-			h += `<div class="pin${it.note ? ' has-note' : ''}" data-pin="${n}" data-id="${esc(it.id)}" draggable="true" title="${esc(it.l)} (tecla ${key} com o menu aberto${it.k ? `; ${esc(it.k)} no jogo` : ''})">
+			h += `<div class="pin${it.note ? ' has-note' : ''}" data-pin="${n}" data-id="${esc(it.id)}" draggable="true" title="${esc(it.l)}${it.note ? ` · ${esc(it.note)}` : ''} (tecla ${key} com o menu aberto${it.k ? `; ${esc(it.k)} no jogo` : ''})">
 				<span class="k">${key}</span>${it.k ? `<kbd>${esc(it.k)}</kbd>` : ''}
-				<span class="pi">${icon(it)}${it.badge ? `<span class="badge">${esc(it.badge)}</span>` : ''}</span><span class="l">${esc(it.l)}</span>
+				<span class="pi">${icon(it)}${it.badge ? `<span class="badge">${esc(it.badge)}</span>` : ''}</span><span class="l">${esc(HudButtonDock.curto(it.id.replace(/^hud:/, ''), it.l))}</span>
 				${it.note ? `<span class="note">● ${esc(it.note)}</span>` : ''}</div>`;
 		} else {
 			h += `<div class="pin empty" data-pin="${n}"><span class="k">${key}</span><span class="l">vazio</span></div>`;
@@ -408,6 +451,7 @@ function renderCfg() {
 		<div class="row" style="${prefs.layout === 'lateral' ? '' : 'opacity:.4;pointer-events:none'}"><div class="lab"><b>Lado da gaveta</b><small>Só para a gaveta lateral.</small></div>${seg('side', [['esq', 'Esquerda'], ['dir', 'Direita']])}</div>
 	</div>
 	<div class="card"><h3>Aparência</h3>
+		<div class="row"><div class="lab"><b>Formato dos ícones</b><small>Quadrado, como os espaços da barra de atalhos, ou losango, como os botões da HUD.</small></div>${seg('forma', [['quadro', 'Quadrado'], ['los', 'Losango']])}</div>
 		<div class="row"><div class="lab"><b>Tamanho dos cartões</b></div>${seg('dens', [['normal', 'Normal'], ['compact', 'Compacto']])}</div>
 		<div class="row"><div class="lab"><b>Escurecer o jogo atrás do menu</b></div>${seg('dim', [['dim', 'Escurecer'], ['nodim', 'Transparente']])}</div>
 		<div class="row"><div class="lab"><b>Mostrar "Usados há pouco"</b><small>Na aba Tudo.</small></div>${sw('recent')}</div>
@@ -483,7 +527,23 @@ const menuKey = Hotkeys.register({
 // Com o menu aberto, as teclas sem Ctrl/Alt são dele (busca, 1-0, setas): nenhum atalho do hub age, só o do próprio menu.
 Hotkeys.guard('menuEsc', event => visible && !event.altKey && !event.ctrlKey, { allow: ['menu'] });
 // Outro atalho agiu com o menu aberto (Alt+tecla, Ctrl+tecla): o menu sai da frente, como faz com os atalhos do jogo.
-window.addEventListener('ro-hotkey-run', e => { if (visible && e.detail?.id !== 'menu.alt') hide(); });
+window.addEventListener('ro-hotkey-run', e => { if (visible && !['menu.alt', 'esc.look'].includes(e.detail?.id)) hide(); });
+// Gravou ou limpou uma tecla com o menu aberto: os cartões mostram na hora, sem perder a rolagem.
+let repintando = false;
+window.addEventListener('ro-hotkey-changed', () => {
+	if (!visible || repintando) return;
+	repintando = true;
+	setTimeout(() => {
+		repintando = false;
+		if (!visible) return;
+		collect();
+		renderPins();
+		if (inCfg() && !$('.q').value.trim()) return;
+		const body = $('.body'), y = body.scrollTop;
+		renderBody();
+		body.scrollTop = y;
+	}, 0);
+});
 
 function renderHead() {
 	const e = Session.Entity;
@@ -493,15 +553,26 @@ function renderHead() {
 	try { mapName = DB.getMapName(`${map}.rsw`, '') || map; } catch { /* nome cru */ }
 	const pos = e?.position ? ` ${Math.round(e.position[0])}, ${Math.round(e.position[1])}` : '';
 	const initials = job.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
-	$('.avatar').textContent = initials;
+	$('.avatar span').textContent = initials;
+	retrato();
+	mostraEmblema($('.gema img'), Number(e?._job || e?.job) || 0);
 	$('.nm').textContent = e?.display?.name || '';
-	$('.sub').innerHTML = `${esc(job)}${e ? ` · Nv ${e.clevel ?? '?'} / ${e.joblevel ?? '?'}` : ''}<span class="map"><i>·</i>${esc(mapName)}${esc(pos)}</span>`
+	const db = globalThis.__dadosBasicos, d = db?.dados(), nivel = (n, x) => { const m = x ? db.milExp(x) : null; return `<b>${n || '?'}${m === null ? '' : `<small>.${String(m).padStart(3, '0')}</small>`}</b>`; };
+	$('.nv').innerHTML = e ? `<span>BASE ${nivel(d?.base || e.clevel, d?.bexp)}</span><span>JOB ${nivel(d?.classe || e.joblevel, d?.jexp)}</span>` : '';
+	$('.sub').innerHTML = `${esc(job)}<span class="map"><i>·</i>${esc(mapName)}${esc(pos)}</span>`
 		+ (e && Number.isFinite(Number(e.money)) ? `<i>·</i>${Number(e.money).toLocaleString('pt-BR')} z` : '');
+}
+
+/** O retrato do topo: a aparência de agora. Sem ela (ou enquanto carrega), as iniciais da classe. */
+function retrato() {
+	const look = globalThis.__dadosBasicos?.aparencia();
+	if (look?.job && look.head) pinta($('.avatar canvas'), look, { w: 62, h: 62, zoom: 1.25, y: .5, nitidez: window.devicePixelRatio || 1 });
 }
 
 function applyLook() {
 	$('.menu').className = `menu ${prefs.layout === 'lateral' ? 'lateral' : 'central'} ${prefs.side === 'esq' ? 'esq' : 'dir'}`;
 	mx.classList.toggle('compact', prefs.dens === 'compact');
+	mx.classList.toggle('los', prefs.forma === 'los');
 	mx.classList.toggle('nodim', prefs.dim === 'nodim');
 	mx.classList.toggle('nosearch', !prefs.search);
 }
@@ -543,6 +614,7 @@ function openItem(id) {
 		renderBody();
 		return;
 	}
+	Uso.conta(id);
 	prefs.used = [id, ...(prefs.used || []).filter(x => x !== id)].slice(0, 6);
 	save();
 	hide();
@@ -583,27 +655,18 @@ function sysAction(btn) {
 }
 
 // ---------------------------------------------------------------- menu de contexto
-function hideCtx() { const c = $('.ctx'); if (c) c.style.display = 'none'; }
 function openCtx(event, id) {
 	const it = BY[id];
 	if (!it) return;
-	const pinned = prefs.pins.includes(id);
-	const c = $('.ctx');
-	c.innerHTML = `<button data-c="open">${svg('open')}Abrir</button>
-		<button data-c="pin">${svg('star')}${pinned ? 'Desafixar' : 'Fixar no topo'}</button>
-		${pinned ? `<button data-c="first">${svg('first')}Mover para o primeiro</button>` : ''}`;
-	c.style.display = 'block';
-	const box = mx.getBoundingClientRect();
-	c.style.left = `${Math.min(event.clientX - box.left, box.width - 210)}px`;
-	c.style.top = `${Math.min(event.clientY - box.top, box.height - c.offsetHeight - 8)}px`;
-	c.onclick = ev => {
-		const b = ev.target.closest('button');
-		if (!b) return;
-		hideCtx();
-		if (b.dataset.c === 'open') openItem(id);
-		if (b.dataset.c === 'pin') togglePin(id);
-		if (b.dataset.c === 'first') { prefs.pins = [id, ...prefs.pins.filter(x => x !== id)]; save(); renderPins(); }
-	};
+	const pinned = prefs.pins.includes(id), h = it.atalho;
+	PopupMenu.open(event.clientX, event.clientY, [
+		{ title: it.l },
+		{ label: 'Abrir', icon: '↗', action: () => openItem(id) },
+		h && { label: 'Tecla', hotkey: h, detail: h.entry.native ? 'Letra ou número sozinho: só no modo batalha' : 'Abre no jogo, com o menu fechado' },
+		'-',
+		{ label: pinned ? 'Desafixar' : 'Fixar no topo', icon: '★', action: () => togglePin(id) },
+		pinned && { label: 'Mover para o primeiro', icon: '⇤', action: () => { prefs.pins = [id, ...prefs.pins.filter(x => x !== id)]; save(); renderPins(); } },
+	]);
 }
 
 // ---------------------------------------------------------------- teclado (só com o menu aberto)
@@ -678,7 +741,7 @@ function onKey(event) {
 // ---------------------------------------------------------------- Esc dentro do menu: uma camada por tecla
 function onEscape() {
 	if (!visible) return false;
-	if ($('.ctx').style.display === 'block') { hideCtx(); return true; }
+	if (PopupMenu.isOpen()) { PopupMenu.close(); return true; }
 	const q = $('.q');
 	if (q.value) { q.value = ''; sel = 0; renderBody(); return true; }
 	if (inCfg()) { view = 'grid'; renderBody(); return true; }
@@ -686,12 +749,20 @@ function onEscape() {
 }
 
 // ---------------------------------------------------------------- montagem
+// os cantos da moldura e o losango dos fixados, com as asas da barra de atalhos
+const CANTOS = ['a', 'b', 'c', 'd'].map(x => `<svg class="q ${x}" viewBox="0 0 40 40" aria-hidden="true"><path d="M1.500 30V9L9 1.500h21M7 24V11.500L11.500 7H24"/><path class="p" d="M5 0 10 5 5 10 0 5z"/></svg>`).join('');
+const los = (r, o) => `<polygon points="0,${-r} ${r},0 0,${r} ${-r},0" ${o}/>`;
+const pena = (x0, y0, cx, cy, xf, yf, w) => `<path d="M${x0} ${y0}Q${cx} ${cy} ${xf} ${yf}Q${cx + w * .4} ${cy + w} ${x0 + w * .5} ${y0 + w}Z"/>`;
+const ASA = pena(12, -58, 44, -72, 118, -66, 7) + pena(24, -46, 52, -60, 100, -56, 6) + pena(36, -34, 58, -47, 84, -45, 5) + pena(14, 56, 44, 68, 108, 64, -6) + pena(26, 45, 52, 58, 92, 55, -5) + pena(38, 33, 58, 45, 80, 44, -4);
+const GEMA = `<svg viewBox="-130 -76 260 152" aria-hidden="true"><defs><linearGradient id="me-o" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="color-mix(in srgb,var(--g) 60%,white)"/><stop offset=".5" stop-color="var(--g)"/><stop offset="1" stop-color="var(--gd)"/></linearGradient></defs>
+	<g fill="url(#me-o)" class="asas">${ASA}<g transform="scale(-1 1)">${ASA}</g></g>${los(66, 'class="cx" stroke="url(#me-o)" stroke-width="2.6"')}${los(57, 'fill="none" class="fi"')}
+	<g fill="url(#me-o)" stroke="black" stroke-width=".8">${[[0, -66], [66, 0], [0, 66], [-66, 0]].map(([x, y]) => `<polygon points="${x},${y - 7} ${x + 5},${y} ${x},${y + 7} ${x - 5},${y}"/>`).join('')}</g></svg>`;
 const HTML = `
 <div class="mx">
 	<div class="dim"></div>
 	<div class="menu central dir" role="dialog" aria-label="Menu">
 		<div class="head">
-			<div class="char"><div class="avatar"></div><div><div class="nm"></div><div class="sub"></div></div></div>
+			<div class="char"><div class="avatar"><span></span><canvas></canvas></div><div><div class="nm"></div><div class="sub"></div><div class="nv"></div></div></div>
 			<input class="q" data-ui-search placeholder="Buscar janela ou ajuste…" autocomplete="off" spellcheck="false"><kbd class="q-kbd">digite</kbd>
 			<button class="hbtn b-cfg" title="Configurar este menu">${svg('gear')}</button>
 			<button class="hbtn b-close" title="Fechar (Esc)">${svg('x')}</button>
@@ -699,6 +770,7 @@ const HTML = `
 		<div class="pins">
 			<div class="sec">Fixados <span class="n pin-n"></span><span class="grow"></span><span class="lnk">Para tirar: botão direito → Desafixar, ou arraste para a grade</span></div>
 			<div class="pinrow"></div>
+			<button class="gema" title="Voltar ao jogo (Esc)">${GEMA}<img alt="" draggable="false"></button>
 		</div>
 		<nav class="tabs"></nav>
 		<div class="body"></div>
@@ -708,14 +780,13 @@ const HTML = `
 			<button class="btn red" data-sys="exit">${svg('power')}<span>Sair do jogo</span></button>
 			<button class="btn pri b-resume">Continuar</button>
 		</div>
+		<div class="mold">${CANTOS}</div>
 	</div>
-	<div class="ctx"></div>
 	<div class="toast"></div>
 </div>`;
 
 function bind() {
 	const body = $('.body');
-	mx.addEventListener('mousedown', event => { if (!event.target.closest('.ctx')) hideCtx(); });
 	mx.addEventListener('click', event => {
 		const el = event.target.closest('[data-look],[data-theme],[data-themeauto],[data-widgetthemes],[data-lookreset],[data-star],[data-open],[data-set],[data-sw],[data-back],[data-resetpins],[data-sysres],.tile,.pin[data-id],.tab,[data-sys]');
 		if (!el) return;
@@ -749,6 +820,7 @@ function bind() {
 	$('.dim').addEventListener('click', hide);
 	$('.b-close').addEventListener('click', hide);
 	$('.b-resume').addEventListener('click', hide);
+	$('.gema').addEventListener('click', hide);
 	$('.b-cfg').addEventListener('click', () => { view = view === 'cfg' ? 'grid' : 'cfg'; $('.q').value = ''; renderBody(); });
 	$('.q').addEventListener('input', () => { sel = 0; renderBody(); });
 
@@ -795,18 +867,19 @@ function bind() {
 function onShow() {
 	visible = true;
 	try { collect(); } catch (error) { console.error('[MenuEsc] lista', error); }
-	view = 'grid'; // abre sempre na grade; a configuração do menu é só uma passagem
+	view = telaAoAbrir || 'grid'; // abre sempre na grade; a configuração do menu é só uma passagem
+	telaAoAbrir = '';
 	prefs.tab = 'all'; // abre sempre na aba Tudo (pedido do usuário, 14/12/2026); trocar de aba vale só até fechar
 	$('.q').value = '';
 	sel = 0;
-	hideCtx();
 	renderAll();
 	setTimeout(() => { if (visible && prefs.search) $('.q').focus(); }, 30);
 	listeners.forEach(fn => { try { fn(true); } catch { /* */ } });
 }
 function onHide() {
 	visible = false;
-	hideCtx();
+	PopupMenu.close();
+	mx.dispatchEvent(new Event('x_remove'));   // fechou com o mouse num botão: a seta volta
 	hkControl?.cancel();
 	mx.querySelectorAll('.btn.confirm').forEach(b => { b.classList.remove('confirm'); b.querySelector('span').textContent = SYS[b.dataset.sys]; });
 	listeners.forEach(fn => { try { fn(false); } catch { /* */ } });
@@ -834,8 +907,11 @@ function attach(escape) {
 	escape.canStartDrag = () => false;
 	escape._host.setAttribute('data-ui-touch', '');
 	bind();
+	setupShadowCursorEvents({ _container: mx });   // o menu fica fora da caixa do componente, onde o jogo troca a seta pela mão
+	registraGravadas();
 	HudButtonDock.setFiguras(P);
 	HudButtonDock.setCatalog(itens);
+	Uso.setTeclas(() => new Map(itens().flatMap(it => [[it.atalho?.id, it.id], [it.id.replace(/^nat:/, 'jogo:'), it.id]])));
 	window.addEventListener('keydown', onKey, true);
 	let was = escape._host.style.display !== 'none';
 	new MutationObserver(() => {
@@ -870,8 +946,7 @@ const CSS = `
 .mx kbd{font:600 calc(var(--ui-fs) - 3px)/1 var(--ui-font);letter-spacing:.02em}
 .dim{position:absolute;inset:0;background:var(--ui-scrim);backdrop-filter:blur(2px)}
 .mx.nodim .dim{background:transparent;backdrop-filter:none}
-.menu{position:absolute;display:grid;color:var(--tx);background:linear-gradient(180deg,var(--bg2),var(--bg));border:1px solid var(--line2);
-	box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(14px);animation:mIn .16s ease-out}
+.menu{position:absolute;display:grid;color:var(--tx);backdrop-filter:blur(14px);animation:mIn .16s ease-out}
 @keyframes mIn{from{opacity:0}to{opacity:1}}
 .menu.central{left:50%;top:50%;width:min(1060px,94%);height:min(720px,86%);border-radius:min(16px, var(--ui-r-max, 99px));transform:translate(-50%,-50%);
 	grid-template-columns:1fr;grid-template-rows:auto auto auto 1fr auto;grid-template-areas:"head" "pins" "tabs" "body" "foot"}
@@ -882,115 +957,102 @@ const CSS = `
 /* faixa do topo (personagem, busca, fixados) em cartão: no claro fica branca sobre o cinza da grade (tiles também em --ui-card) */
 .head,.pins{background:var(--ui-card)}
 .menu.central .head{border-radius:min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px)) 0 0}.menu.lateral.dir .head{border-radius:min(16px, var(--ui-r-max, 99px)) 0 0 0}.menu.lateral.esq .head{border-radius:0 min(16px, var(--ui-r-max, 99px)) 0 0}
-.head{grid-area:head;display:flex;align-items:center;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
-.char{display:flex;align-items:center;gap:11px;min-width:0;margin-right:4px}
-.avatar{width:44px;height:44px;border-radius:min(12px, var(--ui-r-max, 99px));flex:none;display:grid;place-items:center;font-weight:700;font-size:calc(var(--ui-fs) + 2px);background:var(--ui-ac-soft);border:1px solid var(--line2);color:var(--ui-ac)}
-.char .nm{font-weight:600;font-size:calc(var(--ui-fs) + 2px);white-space:nowrap}
+.head{grid-area:head;display:flex;align-items:center}
+.char{display:flex;align-items:center;min-width:0;margin-right:4px}
+.avatar{flex:none;display:grid;place-items:center;font-weight:700;font-size:calc(var(--ui-fs) + 2px)}
+.char .nm{white-space:nowrap}
 .char .sub{color:var(--tx2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
-.char .sub i{font-style:normal;color:var(--tx3);margin:0 5px}
+.char .sub i{font-style:normal;margin:0 5px}
 .menu.lateral .char .sub .map{display:none}
-.search.ui-search{flex:1;gap:8px;min-width:120px;height:38px;padding:0 10px 0 12px;border-radius:10px}
+.search.ui-search{flex:1;gap:8px;min-width:120px;padding:0 10px 0 12px}
 .search svg{width:16px;height:16px}
 .search input{user-select:text}
 .search kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:min(4px, var(--ui-r-max, 99px));padding:3px 5px}
 .mx.nosearch .search{visibility:hidden}
-.hbtn{width:36px;height:36px;border-radius:min(9px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2);flex:none;padding:0}
-.hbtn:hover{background:var(--tile-h);color:var(--tx)}
-.hbtn.on{color:var(--ac);border-color:color-mix(in srgb,var(--ui-ac) 40%,transparent);background:var(--ac2)}
+.hbtn{cursor:pointer;display:grid;place-items:center;flex:none;padding:0}
 .hbtn.on:hover { filter: var(--ui-hov-f); }
 .hbtn svg{width:18px;height:18px}
-.btn{height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--line2);background:var(--tile);cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn{height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--line2);cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .btn:hover{background:var(--tile-h)}
 .btn svg{width:16px;height:16px}
-.btn.pri{background:var(--ac);border-color:var(--ac);color:var(--ui-on-ac);font-weight:600}
+.btn.pri{font-weight:600}
 .btn.pri:hover{filter:var(--ui-hov-f)}
-.btn.red{background:color-mix(in srgb,var(--ui-bad) 16%,transparent);border-color:color-mix(in srgb,var(--ui-bad) 50%,transparent);color:var(--ui-bad)}
-.btn.confirm{background:color-mix(in srgb,var(--ui-bad) 85%,transparent);border-color:var(--bad);color:#fff}
-.pins{grid-area:pins;padding:12px 18px 14px;border-bottom:1px solid var(--line)}
-.sec{display:flex;align-items:center;gap:8px;margin-bottom:9px;color:var(--ui-sec-tx);font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.btn.red{background:color-mix(in srgb,var(--ui-bad) 16%,transparent)}
+.btn.confirm{border-color:var(--bad)}
+.pins{grid-area:pins}
+.sec{display:flex;align-items:center;gap:8px;margin-bottom:9px}
 .sec .n{color:var(--tx3);font-weight:500;letter-spacing:0;text-transform:none}
 .sec .grow{flex:1}
 .sec .lnk{color:var(--tx3);font-weight:500;letter-spacing:0;text-transform:none}
 .pinrow{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
-.menu.lateral .pinrow{grid-template-columns:repeat(5,1fr)}
-.pin{position:relative;height:80px;border-radius:min(12px, var(--ui-r-max, 99px));border:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--ui-ac) 10%,transparent),color-mix(in srgb,var(--ui-ac) 3%,transparent));
-	display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:6px 4px;transition:transform .08s,background .12s,border-color .12s}
+.pin{position:relative;
+	display:flex;flex-direction:column;align-items:center;transition:transform .08s,background .12s,border-color .12s}
+.pin[data-id]{cursor:pointer}
 .pin:hover{border-color:color-mix(in srgb,var(--ui-ac) 45%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--ui-ac) 18%,transparent),color-mix(in srgb,var(--ui-ac) 5%,transparent))}
 .pin:active{transform:scale(.97)}
-.pin svg{width:24px;height:24px;color:var(--ui-gold)}
-.pin .l{font-size:calc(var(--ui-fs) - 1.5px);text-align:center;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pin .k{position:absolute;left:6px;top:5px;color:var(--tx3);font-size:calc(var(--ui-fs) - 3px);font-weight:700}
+.pin .l{text-align:center;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pin .k{position:absolute}
 .pin kbd{position:absolute;right:5px;top:5px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 3px;font-size:calc(var(--ui-fs) - 4px)}
 .pin.empty{background:none;border:1px dashed var(--line2);color:var(--tx3);cursor:default}
 .pin.empty .l{font-size:calc(var(--ui-fs) - 2px)}
 .pin.drop{border-color:var(--ac);border-style:solid;background:var(--ac2)}
 .pin.dragging{opacity:.35}
-.badge{position:absolute;right:6px;bottom:6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--blue);color:var(--ui-on-ac);font-size:calc(var(--ui-fs) - 2px);font-weight:700;display:grid;place-items:center}
-.pin .pi{position:relative;display:grid;place-items:center}
-.pin .badge{right:-12px;top:-7px;bottom:auto;min-width:16px;height:16px;font-size:calc(var(--ui-fs) - 3px);padding:0 4px;box-shadow:0 0 0 2px #1a1f2c}
+.badge{position:absolute;border-radius:9px;display:grid;place-items:center}
 .note{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:calc(var(--ui-fs) - 3px);color:var(--ok)}
 .pin.has-note .l{margin-bottom:8px}
 .pin.has-note svg{margin-top:-4px}
-.art{display:grid;place-items:center;width:30px;height:30px;border-radius:min(7px, var(--ui-r-max, 99px));background:var(--ui-title-bg);border:1px solid var(--ui-line-2);color:var(--ui-tx);font-size:calc(var(--ui-fs) + 3px);overflow:hidden}
+.art{display:grid;place-items:center;font-size:calc(var(--ui-fs) + 3px)}
 .art svg,.art img{width:22px!important;height:22px!important;color:var(--ui-tx)}
 .art .ui-hudglyph{color:var(--ui-gold);font-size:18px;line-height:1}.chip .art .ui-hudglyph{font-size:11px}
-.tabs{grid-area:tabs;display:flex;gap:4px;padding:10px 18px 0;border-bottom:1px solid var(--line)}
-.tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;color:var(--tx2);border-radius:min(8px, var(--ui-r-max, 99px)) min(8px, var(--ui-r-max, 99px)) 0 0;white-space:nowrap}
+.tabs{grid-area:tabs;display:flex}
+.tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;white-space:nowrap}
 .tab svg{width:16px;height:16px;opacity:.8;flex:none}
-.tab .c{font-size:calc(var(--ui-fs) - 2px);color:var(--tx3);background:var(--ui-tile);border-radius:10px;padding:1px 6px}
-.tab:hover{color:var(--tx);background:var(--tile)}
-.tab.on{color:var(--tx)}
+.tab .c{color:var(--tx3)}
 .tab.on:hover { filter: var(--ui-hov-f); }
-.tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--ac)}
-.tab.on svg{color:var(--ac);opacity:1}
-.menu.lateral .tabs{flex-direction:column;padding:12px 8px;border-bottom:0;border-right:1px solid var(--line);gap:2px}
+.tab.on::after{content:"";position:absolute}
+.tab.on svg{opacity:1}
+.menu.lateral .tabs{flex-direction:column;padding:12px 8px;gap:2px}
 .menu.lateral .tab{border-radius:min(8px, var(--ui-r-max, 99px));padding:9px 10px}
 .menu.lateral .tab .c{margin-left:auto}
-.menu.lateral .tab.on{background:var(--ac2)}
-.menu.lateral .tab.on::after{left:-8px;right:auto;top:8px;bottom:8px;width:3px;height:auto}
 .mx.searching .tabs,.mx.incfg .tabs{opacity:.35;pointer-events:none}
 .body{grid-area:body;overflow:auto;padding:14px 18px 18px;scrollbar-width:thin;scrollbar-color:var(--ui-tx-3) transparent;min-height:0}
-.group+.group{margin-top:18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
+.grid{display:grid}
 .mx.compact .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
-.tile{position:relative;height:92px;border-radius:min(12px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;
-	display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px 6px;outline:0;transition:background .12s,border-color .12s,transform .08s}
+.tile{position:relative;cursor:pointer;
+	display:flex;flex-direction:column;align-items:center;outline:0;transition:background .12s,border-color .12s,transform .08s}
 .mx.compact .tile{height:76px;gap:6px}
 .tile:hover,.tile:focus-visible{background:var(--tile-h);border-color:var(--line2)}
 .tile:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--ui-ac) 55%,transparent)}
 .tile:active{transform:scale(.97)}
-.tile .ic{width:38px;height:38px;border-radius:min(10px, var(--ui-r-max, 99px));display:grid;place-items:center;background:var(--ui-tile)}
 .mx.compact .tile .ic{width:30px;height:30px}
-.tile .ic>svg{width:22px;height:22px}
 .mx.compact .tile .ic>svg{width:19px;height:19px}
-.tile .l{font-size:calc(var(--ui-fs) - 0.5px);text-align:center;line-height:1.15;max-width:100%}
-.tile kbd{position:absolute;right:6px;top:6px;color:var(--tx3);background:var(--ui-field);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 4px}
-.tile .star{position:absolute;left:5px;top:5px;width:22px;height:22px;border-radius:min(6px, var(--ui-r-max, 99px));display:none;place-items:center;color:var(--tx3);cursor:pointer}
+.tile .l{text-align:center;max-width:100%}
+.tile kbd{position:absolute;border-radius:min(4px, var(--ui-r-max, 99px))}
+.tile .star{position:absolute;border-radius:min(6px, var(--ui-r-max, 99px));display:none;place-items:center;color:var(--tx3);cursor:pointer}
 .tile:hover .star,.tile.pinned .star{display:grid}
 .tile.pinned .star{color:var(--ac)}
 .tile .star:hover{background:var(--ui-tile-h);color:var(--ac)}
-.tile .star svg{width:14px;height:14px}
 .tile.has-note .l{margin-bottom:6px}
 .tile.drag{opacity:.4}
-.c-char .ic{color:var(--ui-info);background:color-mix(in srgb,var(--ui-info) 10%,transparent)}
-.c-item .ic{color:var(--ui-gold);background:color-mix(in srgb,var(--ui-ac) 10%,transparent)}
-.c-hunt .ic{color:var(--ui-ok);background:color-mix(in srgb,var(--ui-ok) 10%,transparent)}
-.c-social .ic{color:var(--ui-trait);background:color-mix(in srgb,var(--ui-trait) 10%,transparent)}
-.c-cfg .ic{color:var(--ui-tx-2);background:var(--ui-tile-h)}
+.c-char .ic{background:color-mix(in srgb,var(--ui-info) 10%,transparent)}
+.c-item .ic{background:color-mix(in srgb,var(--ui-ac) 10%,transparent)}
+.c-hunt .ic{background:color-mix(in srgb,var(--ui-ok) 10%,transparent)}
+.c-social .ic{background:color-mix(in srgb,var(--ui-trait) 10%,transparent)}
+.c-cfg .ic{background:var(--ui-tile-h)}
 .recent{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
-.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border-radius:14px;border:1px solid var(--line);background:var(--tile);cursor:pointer;font-size:calc(var(--ui-fs) - 1px);color:var(--tx2)}
-.chip:hover{background:var(--tile-h);color:var(--tx)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border:1px solid var(--line);cursor:pointer;font-size:calc(var(--ui-fs) - 1px)}
+.chip:hover{color:var(--tx)}
 .chip>svg{width:14px;height:14px}
 .chip .art{width:18px;height:18px;border-radius:min(4px, var(--ui-r-max, 99px))}
 .chip .art svg,.chip .art img{width:13px!important;height:13px!important}
-.res{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border-radius:min(9px, var(--ui-r-max, 99px));border:1px solid transparent;background:none;cursor:pointer;text-align:left}
+.res{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border:1px solid transparent;background:none;cursor:pointer;text-align:left}
 .res:hover,.res.sel{background:var(--tile-h);border-color:var(--line)}
 .res.sel:hover { filter: var(--ui-hov-f); }
-.res .ic{width:32px;height:32px;border-radius:min(8px, var(--ui-r-max, 99px));display:grid;place-items:center;flex:none}
+.res .ic{display:grid;place-items:center;flex:none}
 .res .ic>svg{width:18px;height:18px}
 .res .t{flex:1;min-width:0}
 .res .t b{font-weight:600}
-.res .t mark{background:none;color:var(--ac)}
+.res .t mark{background:none}
 .res .t small{display:block;color:var(--tx3);font-size:calc(var(--ui-fs) - 1.5px)}
 .res kbd{color:var(--tx3);border:1px solid var(--line);border-radius:min(4px, var(--ui-r-max, 99px));padding:3px 5px}
 .res .go{color:var(--tx3);font-size:calc(var(--ui-fs) - 2px)}
@@ -999,13 +1061,13 @@ const CSS = `
 .cfg-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .hk{display:inline-flex;gap:6px;flex:none}
 .hk .hk-record{min-width:120px}
-.cfg-top h2{margin:0;font-size:calc(var(--ui-fs) + 3px);font-weight:600}
+.cfg-top h2{margin:0;font-weight:600}
 .cfg-top .sub{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px)}
 .back{height:30px;padding:0 10px;border-radius:min(8px, var(--ui-r-max, 99px));border:1px solid var(--line);background:var(--tile);cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--tx2)}
 .back:hover{background:var(--tile-h);color:var(--tx)}
 .back svg{width:14px;height:14px}
-.card{border:1px solid var(--line);border-radius:min(12px, var(--ui-r-max, 99px));background:var(--ui-card);margin-bottom:12px}
-.card h3{margin:0;padding:11px 14px 0;font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ui-sec-tx)}
+.card{border:1px solid var(--line);margin-bottom:12px}
+.card h3{margin:0;padding:11px 14px 0;font-weight:600}
 .row{display:flex;align-items:center;gap:16px;padding:11px 14px;border-top:1px solid var(--line)}
 .card h3+.row{border-top:0}
 .row .lab{flex:1;min-width:0}
@@ -1047,18 +1109,106 @@ const CSS = `
 .th.obsidiana .sw8{border-color:#94743a;border-radius:0}.th.obsidiana .sw8 .tb{background:linear-gradient(#1c1f29,#12151d);border-bottom:1px solid #94743a}.th.obsidiana .sw8 .ct{background:#0b0d13}.th.obsidiana .sw8 .ct i{background:#1d1f27;border:1px solid #54472d;border-radius:0}.th.obsidiana .sw8 .ct i:first-child{border-color:#e6bf6c} /* tema:amostra */
 .th.marfim .sw8{border-color:#a9782c;border-radius:0}.th.marfim .sw8 .tb{background:linear-gradient(#fffaf0,#eee1c5);border-bottom:1px solid #a9782c}.th.marfim .sw8 .ct{background:#f6efdf}.th.marfim .sw8 .ct i{background:#fffdf8;border:1px solid #c9ad74;border-radius:0}.th.marfim .sw8 .ct i:first-child{border-color:#8a5c14} /* tema:amostra */
 .th.light .sw8 .tb{background:linear-gradient(#f7f9fc,#dde3ee)}.th.light .sw8 .ct{background:#fff}.th.light .sw8 .ct i{background:linear-gradient(#fff,#e9eef6);border:1px solid #b7c0d0}.th.light .sw8 .ct i:first-child{border-color:#dca23a} /* tema:amostra */
-.foot{grid-area:foot;display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--ui-field);border-radius:0 0 min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px))}
+.foot{grid-area:foot;display:flex;align-items:center;gap:8px;background:var(--ui-field);border-radius:0 0 min(16px, var(--ui-r-max, 99px)) min(16px, var(--ui-r-max, 99px))}
 .menu.lateral .foot{border-radius:0 0 0 min(16px, var(--ui-r-max, 99px))}
 .menu.lateral.esq .foot{border-radius:0 0 min(16px, var(--ui-r-max, 99px)) 0}
 .foot .help{flex:1;color:var(--tx3);font-size:calc(var(--ui-fs) - 1.5px);display:flex;gap:14px;flex-wrap:wrap;min-width:0}
 .foot .help kbd{color:var(--tx2);border:1px solid var(--line2);border-radius:min(4px, var(--ui-r-max, 99px));padding:2px 5px;margin-right:4px}
 .menu.lateral .foot .help{visibility:hidden}
-.ctx{position:absolute;z-index:150;min-width:190px;padding:5px;border-radius:min(10px, var(--ui-r-max, 99px));background:var(--ui-menu-bg);border:1px solid var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.5);display:none}
-.ctx button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 10px;border:0;background:none;border-radius:min(7px, var(--ui-r-max, 99px));cursor:pointer;text-align:left;font-size:var(--ui-fs)}
-.ctx button:hover{background:var(--tile-h)}
-.ctx button svg{width:15px;height:15px;color:var(--tx2)}
 .toast{position:absolute;left:50%;bottom:84px;transform:translate(-50%,20px);z-index:160;background:var(--ui-menu-bg);border:1px solid var(--line2);color:var(--tx);
 	padding:9px 16px;border-radius:min(10px, var(--ui-r-max, 99px));box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transition:.18s;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
+/* ---------- o visual da barra de atalhos (#1774): cada janela é um espaço dela, os fixados são a barra, com o losango no meio. Vem depois da estrutura, e vence ---------- */
+.mx{--g:var(--ui-gold);--gd:color-mix(in srgb,var(--g) 55%,black);--alto:var(--ui-tx);--fio:color-mix(in srgb,var(--g) 46%,transparent);--fio2:color-mix(in srgb,var(--g) 22%,transparent);
+	--serif:"Palatino Linotype","Book Antiqua",Georgia,serif;--cela:linear-gradient(color-mix(in srgb,var(--ui-bg) 78%,var(--ui-tx) 5%),var(--ui-panel));--s:50px;--tinta:color-mix(in srgb,var(--ui-tx) 88%,var(--g))}
+/* moldura */
+.mx .menu{border:1px solid color-mix(in srgb,var(--g) 70%,black);border-radius:0!important;background:linear-gradient(color-mix(in srgb,var(--ui-bg) 97%,var(--g)),var(--ui-bg) 30%,color-mix(in srgb,var(--ui-panel) 70%,var(--ui-bg)));
+	box-shadow:0 0 0 1px rgba(0,0,0,.6),inset 0 0 0 1px var(--fio2),0 26px 70px rgba(0,0,0,.6)}
+.mx .mold{display:block;position:absolute;inset:0;pointer-events:none;z-index:3}
+.mx .mold .q{position:absolute;width:38px;height:38px;fill:none;stroke:var(--g);stroke-width:1.6}.mx .mold .p{fill:var(--g);stroke:none}
+.mx .mold .a{left:-3px;top:-3px}.mx .mold .b{right:-3px;top:-3px;transform:scaleX(-1)}.mx .mold .c{left:-3px;bottom:-3px;transform:scaleY(-1)}.mx .mold .d{right:-3px;bottom:-3px;transform:scale(-1)}
+.mx .menu.lateral.dir .mold :is(.b,.d),.mx .menu.lateral.esq .mold :is(.a,.c){display:none}
+.mx :is(.head,.pins,.foot){background:none!important;border-radius:0!important}
+/* topo: retrato, nome e níveis como nos dados básicos */
+.mx .head{padding:14px 22px 10px;border-bottom:0;gap:12px}
+.mx .avatar{position:relative;overflow:hidden;width:62px;height:62px;border-radius:50%;border:0;color:var(--g);background:var(--ui-panel);box-shadow:0 0 0 2px var(--g),0 0 0 4px var(--ui-bg),0 0 0 5px var(--fio),0 3px 10px rgba(0,0,0,.5)}
+.mx .avatar>*{position:absolute;inset:0}.mx .avatar span{display:grid;place-items:center;font:700 20px/1 var(--serif)}
+.mx .char{gap:16px;margin-left:4px}.mx .char .nm{font:700 17px/1.2 var(--serif);color:var(--tinta)}
+.mx .char .sub{margin-top:1px}.mx .char .sub i{color:var(--g)}
+.mx .nv{display:flex;gap:16px;margin-top:3px;font:700 11px/1 var(--serif);letter-spacing:.8px;color:var(--tx2)}.mx .nv b{font-size:17px;letter-spacing:0;color:color-mix(in srgb,var(--g) 82%,var(--alto));font-variant-numeric:lining-nums tabular-nums}.mx .nv small{font-size:11px;opacity:.85}
+.mx .search.ui-search{height:36px;border-radius:0;border:0;border-bottom:1px solid var(--fio);background:color-mix(in srgb,var(--ui-panel) 45%,transparent)}
+.mx .search.ui-search:focus-within{border-bottom-color:var(--g);box-shadow:0 1px 0 var(--g)}
+.mx kbd{border-radius:0!important;border-color:var(--fio2)!important}
+.mx .hbtn{width:34px;height:34px;border-radius:0;border:1px solid var(--fio);background:var(--cela);color:var(--tinta)}.mx .hbtn:hover{border-color:var(--g);color:var(--g);background:var(--cela);box-shadow:0 0 9px color-mix(in srgb,var(--g) 40%,transparent)}
+.mx .hbtn.on{background:color-mix(in srgb,var(--g) 18%,var(--ui-bg));border-color:var(--g);color:var(--g)}
+/* fixados: a barra de atalhos, com o losango no meio */
+.mx .pins{position:relative;padding:4px 22px 12px;border-bottom:0}
+.mx .pins>.sec{margin:0 0 4px}
+.mx .sec{font:700 13px/1.2 var(--serif);letter-spacing:.5px;text-transform:none;color:color-mix(in srgb,var(--g) 82%,var(--alto))}
+.mx .group>.sec::after,.mx .body>.sec::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--fio),transparent)}
+.mx .group>.sec::before,.mx .body>.sec::before{content:"";width:6px;height:6px;transform:rotate(45deg);background:var(--g)}
+.mx .menu.central .pinrow{grid-template-columns:repeat(5,minmax(0,1fr)) 190px repeat(5,minmax(0,1fr));gap:4px}.mx .menu.lateral .pinrow{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.mx .menu.central .pin:nth-child(6){grid-column:7}
+.mx .pin{height:82px;border:0!important;background:none!important;border-radius:0;padding:4px 2px 0;justify-content:flex-start;gap:6px}
+.mx .pin .pi,.mx .tile .ic{position:relative;width:var(--s);height:var(--s);display:grid;place-items:center;border:1px solid var(--fio);border-radius:0;background:var(--cela);box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);transition:border-color .12s,box-shadow .12s}
+.mx :is(.pin,.tile):hover :is(.pi,.ic),.mx .tile:focus-visible .ic{border-color:var(--g);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 11px color-mix(in srgb,var(--g) 50%,transparent)}
+.mx .pin svg,.mx .tile .ic>svg,.mx .art svg,.mx .art img{width:26px!important;height:26px!important}
+.mx .art{width:auto;height:auto;border:0;background:none;border-radius:0;color:inherit;overflow:visible}.mx .art svg{color:inherit!important}
+.mx .pin{color:var(--tinta)}.mx .pin svg{color:color-mix(in srgb,var(--g) 60%,var(--alto))}
+.mx .pin .k{left:calc(50% - 21px);top:7px;z-index:2;font:700 11px/1 var(--serif);color:var(--tinta);text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg)}
+.mx .pin kbd{display:none}
+.mx .pin .l{font-size:12px;color:var(--tx2);max-width:100%;padding:0 2px}.mx .pin:hover .l{color:var(--tx)}
+.mx .pin.empty::before{content:"";width:var(--s);height:var(--s);box-sizing:border-box;border:1px dashed var(--fio);background:radial-gradient(circle,color-mix(in srgb,var(--g) 40%,transparent) 0 1.5px,transparent 2px) center/100% 100% no-repeat,var(--cela);opacity:.75}
+.mx .pin.empty .l{visibility:hidden}.mx .pin.drop :is(.pi),.mx .pin.drop.empty::before{border:1px solid var(--g);background:color-mix(in srgb,var(--g) 20%,var(--ui-bg));opacity:1}
+.mx .badge,.mx .pin .badge{left:auto;right:calc(50% - 25px);top:auto;bottom:auto;min-width:0;height:auto;padding:0;background:none;box-shadow:none;font:700 12px/1 var(--ui-font);color:var(--alto);text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg)}
+.mx .pin .badge{right:4px;bottom:3px}.mx .tile .badge{top:45px;right:calc(50% - 21px)}
+/* ligado: o espaço acende, sem texto a mais */
+.mx .note{display:none}.mx .has-note .l{margin-bottom:0!important}.mx .has-note svg{margin-top:0!important}
+.mx .has-note :is(.pi,.ic){border-color:var(--ui-ok);box-shadow:inset 0 0 9px color-mix(in srgb,var(--ui-ok) 38%,transparent)}
+.mx .has-note :is(.pi,.ic)::after{content:"";position:absolute;right:-4px;top:-4px;width:7px;height:7px;transform:rotate(45deg);background:var(--ui-ok);box-shadow:0 0 0 1.5px var(--ui-bg)}
+.mx .gema{position:absolute;left:50%;top:-6px;width:230px;height:134px;margin-left:-115px;padding:0;border:0;background:none;cursor:pointer;display:none;pointer-events:none}
+.mx .menu.central .gema{display:block}.mx .gema svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+.mx .gema .cx{fill:var(--ui-panel);pointer-events:auto}.mx .gema .fi{stroke:color-mix(in srgb,var(--g) 32%,transparent);stroke-width:4}.mx .gema .asas{opacity:.9}
+.mx .gema:hover .cx{fill:color-mix(in srgb,var(--g) 16%,var(--ui-panel))}.mx .gema img:not([src]){visibility:hidden}.mx .gema img.px{width:50px!important;height:50px!important;image-rendering:pixelated}.mx .gema img{position:absolute;left:50%;top:50%;width:66px;height:66px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 2px black)}
+:host-context(html[data-ui-theme="light"]) .mx .gema .cx{fill:color-mix(in srgb,var(--ui-tx) 86%,var(--g))}:host-context(html[data-ui-theme="light"]) .mx .gema:hover .cx{fill:color-mix(in srgb,var(--ui-tx) 70%,var(--g))}
+/* abas */
+.mx .tabs{border-bottom:1px solid var(--fio);padding:6px 22px 0;justify-content:center;gap:2px}
+.mx .tab{border-radius:0;font:700 13.5px/1.2 var(--serif);color:var(--tx2)}.mx .tab .c{border-radius:0;background:none;padding:0;font:600 11px/1 var(--ui-font);opacity:.8}
+.mx .tab:hover{background:linear-gradient(transparent,color-mix(in srgb,var(--g) 10%,transparent));color:var(--tx)}.mx .tab.on{color:color-mix(in srgb,var(--g) 82%,var(--alto))}.mx .tab.on svg{color:var(--g)}
+.mx .tab.on::after{left:0;right:0;height:1px;bottom:-1px;background:var(--g);border-radius:0}.mx .tab.on::before{content:"";position:absolute;left:50%;bottom:-4px;width:7px;height:7px;margin-left:-3.5px;transform:rotate(45deg);background:var(--g);box-shadow:0 0 0 2px var(--ui-bg);z-index:1}
+.mx .menu.lateral .tabs{border-right:1px solid var(--fio);border-bottom:0;justify-content:flex-start}.mx .menu.lateral .tab.on{background:linear-gradient(90deg,color-mix(in srgb,var(--g) 16%,transparent),transparent)}
+.mx .menu.lateral .tab.on::after{left:auto;right:-9px;top:0;bottom:0;width:1px;height:auto}.mx .menu.lateral .tab.on::before{left:auto;right:-12px;bottom:50%;margin:0 0 -3.5px}
+/* grade: cada janela é um espaço da barra, com o nome embaixo */
+.mx .grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px 2px}.mx .group+.group{margin-top:12px}
+.mx .tile{height:88px;padding:4px 2px 0;border:0;background:none!important;border-radius:0;justify-content:flex-start;gap:6px;box-shadow:none!important}
+.mx .tile .l{font-size:12px;line-height:1.2;color:var(--tx2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mx .tile:hover .l{color:var(--tx)}
+.mx .tile kbd{left:calc(50% - 22px);right:auto;top:7px;z-index:2;padding:0;border:0;background:none;font:700 9.5px/1 var(--serif);color:var(--tinta);text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg)}
+.mx .tile kbd{white-space:nowrap;max-width:calc(100% - 4px);overflow:hidden;text-overflow:ellipsis}
+.mx .tile .star{left:auto;right:calc(50% - 27px);top:0;z-index:3;width:18px;height:18px}.mx .tile .star svg{width:12px;height:12px}
+.mx .tile.has-note .star{right:calc(50% - 25px);top:4px}
+.mx .tile:has(kbd) .ic>:is(svg,.art){margin-top:9px}.mx:not(.los) .pin .pi>:is(svg,.art){margin-top:5px}
+/* o próprio menu não é um atalho dele */
+.mx .tile[data-id="hud:MenuEscIcon"]{display:none}
+.mx.compact{--s:42px}.mx.compact .grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.mx.compact .tile{height:78px}.mx.compact .tile .ic>svg,.mx.compact .art svg{width:22px!important;height:22px!important}
+.mx.compact .tile .ic{width:var(--s);height:var(--s)}.mx.compact .tile:has(kbd) .ic>:is(svg,.art) ,.mx.compact .tile:has(kbd) .art svg{width:20px!important;height:20px!important}.mx.compact .tile .badge{top:37px}.mx.compact .tile kbd{left:calc(50% - 18px)}
+.mx :is(.c-char,.c-item,.c-hunt,.c-social,.c-event,.c-cfg) .ic{background:var(--cela)}
+.mx .c-char .ic{color:color-mix(in srgb,var(--ui-info) 62%,var(--alto))}.mx .c-item .ic{color:color-mix(in srgb,var(--g) 72%,var(--alto))}.mx .c-hunt .ic{color:color-mix(in srgb,var(--ui-ok) 58%,var(--alto))}
+.mx .c-event .ic{color:color-mix(in srgb,var(--ui-warn) 72%,var(--alto))}.mx .c-social .ic{color:color-mix(in srgb,var(--ui-trait) 66%,var(--alto))}.mx .c-cfg .ic{color:var(--tx2)}
+.mx .chip{border-radius:0;border-color:var(--fio2);background:var(--cela);color:var(--tx)}.mx .chip:hover{border-color:var(--g);background:var(--cela)}.mx .chip svg,.mx .chip .art svg{width:15px!important;height:15px!important}
+/* busca, configurações, rodapé */
+.mx .res{border-radius:0}.mx .res:hover,.mx .res.sel{border-color:var(--fio);background:linear-gradient(90deg,color-mix(in srgb,var(--g) 14%,transparent),transparent)}
+.mx .res .ic{width:36px;height:36px;border:1px solid var(--fio);border-radius:0}.mx .res .art svg{width:20px!important;height:20px!important}.mx .res .t mark{color:var(--g)}
+.mx .card{border-radius:0;border-color:var(--fio2);background:color-mix(in srgb,var(--ui-panel) 40%,transparent)}.mx .card h3,.mx .cfg-top h2{font-family:var(--serif);text-transform:none;letter-spacing:.3px;font-size:15px;color:color-mix(in srgb,var(--g) 82%,var(--alto))}
+.mx .row{border-color:var(--fio2)}.mx :is(.seg2,.seg2 button,.lay,.th,.back,.btn,.acc){border-radius:0}.mx :is(.lay,.th).on{border-color:var(--g);box-shadow:0 0 0 1px var(--g) inset}
+.mx .foot{border-top:1px solid var(--fio);padding:10px 22px}.mx .btn{border-color:var(--fio);background:var(--cela);font-weight:600}.mx .btn:hover{border-color:var(--g);box-shadow:0 0 9px color-mix(in srgb,var(--g) 35%,transparent)}
+.mx .btn.pri{background:linear-gradient(color-mix(in srgb,var(--g) 85%,white),var(--g) 45%,color-mix(in srgb,var(--g) 72%,black));border-color:var(--gd);color:var(--ui-on-ac)}.mx .btn.red{color:var(--ui-bad);border-color:color-mix(in srgb,var(--ui-bad) 45%,transparent)}
+.mx .btn.confirm{background:var(--ui-bad);color:white}.mx .toast{border-radius:0;border-color:var(--fio)}
+/* ícones em losango */
+.mx.los{--s:56px}.mx.los .pin .pi,.mx.los .tile .ic{border:0;background:none;box-shadow:none!important;isolation:isolate}
+.mx.los :is(.pin .pi,.tile .ic)::before{content:"";position:absolute;inset:8.5px;z-index:-1;transform:rotate(45deg);border:1px solid color-mix(in srgb,var(--g) 60%,transparent);background:var(--ui-bg);box-shadow:inset 0 0 0 2px var(--ui-bg),inset 0 0 0 3px var(--fio2);transition:border-color .12s,box-shadow .12s}
+.mx.los :is(.pin,.tile):hover :is(.pi,.ic)::before{border-color:var(--g);box-shadow:inset 0 0 0 2px var(--ui-bg),inset 0 0 0 3px var(--fio),0 0 11px color-mix(in srgb,var(--g) 50%,transparent)}
+.mx.los .has-note :is(.pi,.ic)::before{border-color:var(--ui-ok);box-shadow:inset 0 0 8px color-mix(in srgb,var(--ui-ok) 45%,transparent)}.mx.los .has-note :is(.pi,.ic)::after{right:24px;top:-3px}
+.mx.los :is(.pin svg,.tile .ic>svg,.art svg){width:22px!important;height:22px!important}.mx.los .tile{height:95px}.mx.los .pin{height:88px}.mx.los .pin .k{left:50%;top:0;transform:translateX(-50%)}
+.mx.los .tile:has(kbd) .ic>:is(svg,.art){margin-top:4px}.mx.los .tile kbd{left:50%;top:0;transform:translateX(-50%);z-index:3;text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg),0 0 4px var(--ui-bg)}.mx.los .tile .star{right:calc(50% - 32px);top:2px}.mx.los .pin.empty::before{inset:auto;width:39px;height:39px;margin:8.5px;transform:rotate(45deg)}
+.mx.los.compact{--s:48px}.mx.los.compact :is(.pin .pi,.tile .ic)::before{inset:7.2px}.mx.los.compact .tile{height:86px}
 `;

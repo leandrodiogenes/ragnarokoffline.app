@@ -11,8 +11,9 @@ import DragSort from 'UI/Components/UiTheme/DragSort.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import { setupShadowCursorEvents } from 'UI/GUI/MouseMode.js';
+import Uso from 'UI/Components/HudButtonDock/HudUso.js';
 import { FORMAS, ANIMS, LADOS, LIMITES, PADRAO as LISTA_PADRAO, FORMA_CSS, RADIAL_CSS, ONDA_CSS, LOSANGO, limpa as limpaLista, celula, lugar, leitura, ocupa, resultado, guarda, longe, curta, centra } from 'UI/Components/HudButtonDock/HudLista.js';
-import { RINGS, NSLOTS, HALF, usedRing, placeFull, slotXY, isOff, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
+import { RINGS, GEO, HALF, usedRing, placeFull, slotXY, isOff, escala, vagasEm, aneis, apara, estica, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const STEP = 52;            // grade antiga (só para migrar preferências velhas)
@@ -46,7 +47,7 @@ button.ui-hudbtn>svg[data-c]{width:21px!important;height:21px!important;margin:2
 [id$="Icon"]>small:empty{display:none!important}
 .ui-hudname.long{font-size:9.5px;letter-spacing:-.2px}
 [id$="Icon"]>i{top:6px!important;right:6px!important;bottom:auto!important;width:9px!important;height:9px!important;border:0!important;box-shadow:0 0 0 2px var(--ui-title-bg)!important}
-:host([data-hud-round]){width:${ROUND}px!important;height:${ROUND}px!important}
+:host([data-hud-round]){scale:var(--hud-rk,1);width:${ROUND}px!important;height:${ROUND}px!important}
 :host([data-hud-round]) [id$="Icon"]{width:${ROUND}px!important;height:${ROUND}px!important}
 :host([data-hud-round]) button.ui-hudbtn{width:${ROUND}px!important;height:${ROUND}px!important;border-radius:50%!important;padding:0!important;justify-content:center!important}
 :host([data-hud-round]) .ui-hudname{position:absolute;top:${ROUND + 3}px;left:50%;width:84px;transform:translateX(-50%);padding:1px 4px;border-radius:min(6px, var(--ui-r-max, 99px));background:color-mix(in srgb,var(--ui-title-bg) 88%,transparent)}
@@ -366,9 +367,9 @@ function place(host, corner, h, v, w, hgt) {
 	host.style.height = `${hgt}px`;
 }
 
-// ---------- vagas dos radiais (épico 42): prefs.radial = { v, full[42], quarter[31], known, fresh } ----------
+// ---------- vagas dos radiais (épico 42): prefs.radial = { v, full[], quarter[], known, fresh }; as listas vão até o último anel usado (#1811), no mínimo 42 e 31 ----------
 function defaultSlots(kind) {
-	const arr = Array(NSLOTS[kind]).fill(null);
+	const arr = Array(vagasEm(kind)).fill(null);
 	ordered(true).filter(entry => !isHidden(entry.id)).slice(0, arr.length).forEach((entry, i) => { arr[i] = entry.id; });
 	return arr;
 }
@@ -376,7 +377,7 @@ function defaultSlots(kind) {
 function radialData() {
 	const ids = [...entries.values()].filter(e => !e.extra).map(e => e.id);
 	let r = prefs.radial, changed = false;
-	if (!r || r.v !== 1 || r.full?.length !== NSLOTS.full || r.quarter?.length !== NSLOTS.quarter) {
+	if (!r || r.v !== 1 || !(r.full?.length >= vagasEm('full')) || !(r.quarter?.length >= vagasEm('quarter'))) {
 		r = prefs.radial = { v: 1, full: defaultSlots('full'), quarter: defaultSlots('quarter'), known: ids, fresh: [] };
 		changed = true;
 	} else {
@@ -393,7 +394,11 @@ function radialData() {
 	return r;
 }
 const slotsOf = kind => radialData()[kind].map(id => (id && entries.has(id) ? id : null));
+/** "12 de 42 vagas", com as do anel que o jogador acrescentou. */
+const contaVagas = kind => { const arr = slotsOf(kind); return [arr.filter(Boolean).length, vagasEm(kind, aneis(kind, arr, Boolean))]; };
 const shortOf = entry => SHORT[entry.id] || entry.short || entry.label;
+/** Nome curto de um atalho, pelo id do botão ou pelo nome inteiro: cabe embaixo do ícone (botões da HUD e fixados do Menu Esc). */
+const curto = (id, nome) => SHORT[id] || entries.get(id)?.short || CURTO[nome] || nome;
 const keyOf = entry => entry.icon.hotkeyText || (typeof entry.icon.hotkey === 'function' ? hotkeyLabel(entry.icon.hotkey(), '') : '');
 
 /** Centro do botão Atalhos na tela, pelas margens do canto (vale mesmo sem o botão, no modo "Sempre aberta"). */
@@ -412,8 +417,9 @@ function losango(host, lado, ic, tc) {
 	host.setAttribute('data-hud-los', '');
 	for (const [n, v] of [['--hud-w', lado], ['--hud-h', lado], ['--hud-ic', ic], ['--hud-tc', tc]]) host.style.setProperty(n, `${v}px`);
 }
-function roundAt(host, p, delay) {
+function roundAt(host, p, delay, k = 1) {
 	host.setAttribute('data-hud-round', '');
+	host.style.setProperty('--hud-rk', String(k));
 	losango(host, ROUND, 22, 9.5);
 	place(host, 'top-left', p.x - ROUND / 2, p.y - ROUND / 2, ROUND, ROUND);
 	host.style.setProperty('z-index', MENU_Z, 'important');
@@ -534,18 +540,16 @@ function arrange() {
 	// radial inteiro aberto (em qualquer modo): os atalhos vão para as vagas em volta do centro
 	if (full) {
 		const arr = slotsOf('full');
-		const R = RINGS.full[usedRing('full', arr, id => entries.has(id))].r;
-		full.center = placeFull(full.req, R);
+		const R = RINGS.full[usedRing('full', arr, id => entries.has(id))].r, k = escala('full', R);
+		full.center = placeFull(full.req, R, k);
 		for (const entry of hosts) {
 			const i = arr.indexOf(entry.id);
 			entry.icon._host.style.display = i < 0 ? 'none' : '';
 			if (i < 0) continue;
 			tile(entry);
-			const g = RINGS.full;
-			const p = slotXY('full', i, full.center);
-			roundAt(entry.icon._host, p, (i < g[0].n ? 0 : i < g[0].n + g[1].n ? 1 : 2) * 45);
+			roundAt(entry.icon._host, slotXY('full', i, full.center, null, k), GEO.full[i].ring * 45, k);
 		}
-		layer.showUse({ kind: 'full', center: full.center, req: full.req, R, label: id => {
+		layer.showUse({ kind: 'full', center: full.center, req: full.req, R, k, label: id => {
 			const entry = entries.get(id);
 			return entry ? { full: entry.label, key: keyOf(entry) } : null;
 		} });
@@ -594,24 +598,22 @@ function arrange() {
 			return shape(0);
 		}
 		const arr = slotsOf('quarter'), L = launcherBox();
-		const ring = usedRing('quarter', arr, id => entries.has(id));
+		const R = RINGS.quarter[usedRing('quarter', arr, id => entries.has(id))].r, k = escala('quarter', R, L);
 		for (const entry of hosts) {
 			const i = arr.indexOf(entry.id);
-			const p = i < 0 ? null : slotXY('quarter', i, null, L);
-			const show = p && !isOff('quarter', p);
+			const p = i < 0 ? null : slotXY('quarter', i, null, L, k);
+			const show = p && !isOff('quarter', p, k);
 			entry.icon._host.style.display = show ? '' : 'none';
 			if (!show) continue;
 			tile(entry);
-			let k = 0, n = i;
-			while (n >= RINGS.quarter[k].n) { n -= RINGS.quarter[k].n; k++; }
-			roundAt(entry.icon._host, p, k * 45);
+			roundAt(entry.icon._host, p, GEO.quarter[i].ring * 45, k);
 		}
-		const fanR = RINGS.quarter[ring].r + 72;
+		const fanR = (R + 72) * k;
 		if (fan) {
 			fan.hidden = false;
 			Object.assign(fan.style, { width: `${fanR * 2}px`, height: `${fanR * 2}px`, left: `${LAUNCH / 2 - fanR}px`, top: `${LAUNCH / 2 - fanR}px` });
 		}
-		layer.showUse({ kind: 'quarter', L, R: RINGS.quarter[ring].r });
+		layer.showUse({ kind: 'quarter', L, R, k });
 		paintKeys();
 		launcherBadge();
 		return shape(arr.filter(Boolean).length);
@@ -751,6 +753,12 @@ function openEdit(kind) {
 	cursorOnTop();
 	layer.enterEdit(kind, null, { x: window.innerWidth / 2, y: window.innerHeight / 2 });
 }
+
+// o clique num botão da HUD, em qualquer modo, conta como uso da janela dele (#1812)
+window.addEventListener('click', event => {
+	const path = event.composedPath();
+	for (const e of entries.values()) if (e.icon !== menuIcon && e.icon._host && path.includes(e.icon._host)) { Uso.conta(e.id); return; }
+}, { capture: true, passive: true });
 
 // segurar e soltar (tecla, botão do meio, toque longo): o atalho sob o ponteiro acende e é escolhido ao soltar
 const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
@@ -1112,12 +1120,12 @@ const layer = createLayer({
 		tentou = 0;
 		ensureExtras();
 	},
-	slots: kind => [...radialData()[kind]],
-	defaults: kind => defaultSlots(kind),
+	slots: kind => estica(kind, radialData()[kind]),
+	defaults: kind => estica(kind, defaultSlots(kind)),
 	fresh: () => [...(prefs.radial?.fresh || [])],
 	save: (kind, arr) => {
 		const r = radialData();
-		r[kind] = arr.map(id => id || null);
+		r[kind] = apara(kind, arr.map(id => id || null), Boolean);
 		r.fresh = [];
 		prefs.save();
 		tentou = 0;
@@ -1236,6 +1244,7 @@ const css = `:host{width:480px;height:620px;left:220px;top:90px;--ui-mod:#7d8fb8
 .entry .ui-check{flex:1;min-width:0}
 .entry .ui-iconbtn{width:26px;height:26px;font-size:13px}
 .order .sec{padding:10px 10px 5px;color:var(--ui-tx-2);font-weight:600;font-size:calc(var(--ui-fs) - 1px)}
+.entry .uso{flex:none;min-width:34px;text-align:right;color:var(--ui-gold);font:600 calc(var(--ui-fs) - 2px) var(--ui-font);font-variant-numeric:tabular-nums}
 .entry .key{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
 .count{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
 [hidden]{display:none!important}
@@ -1396,8 +1405,8 @@ settings.refresh = function () {
 	root.querySelector('.radial-hint').hidden = !radialMode;
 	if (inMap()) {
 		for (const kind of ['quarter', 'full']) {
-			const used = slotsOf(kind).filter(Boolean).length, fresh = (prefs.radial?.fresh || []).length;
-			root.querySelector(`.sum-${kind}`).textContent = `${used} de ${NSLOTS[kind]} vagas` + (fresh ? ` · ${fresh} ${fresh === 1 ? 'novo' : 'novos'} em Disponíveis` : '');
+			const [used, vagas] = contaVagas(kind), fresh = (prefs.radial?.fresh || []).length;
+			root.querySelector(`.sum-${kind}`).textContent = `${used} de ${vagas} vagas` + (fresh ? ` · ${fresh} ${fresh === 1 ? 'novo' : 'novos'} em Disponíveis` : '');
 		}
 	}
 	for (const key of ['flow', 'anchorX', 'anchorY']) root.querySelector(`[name="${key}"]`).value = active[key];
@@ -1408,7 +1417,7 @@ settings.refresh = function () {
 	const reset = root.querySelector('.reset'), conta = root.querySelector('.count');
 	reset.disabled = false;
 	reset.textContent = 'Restaurar este canto';
-	conta.textContent = radialMode ? (inMap() ? `Radial ${mode() === 'full' ? 'inteiro' : '¼'}: ${slotsOf(mode() === 'full' ? 'full' : 'quarter').filter(Boolean).length} de ${NSLOTS[mode() === 'full' ? 'full' : 'quarter']} vagas` : '')
+	conta.textContent = radialMode ? (inMap() ? `Radial ${mode() === 'full' ? 'inteiro' : '¼'}: ${contaVagas(mode() === 'full' ? 'full' : 'quarter').join(' de ')} vagas` : '')
 		: `${visiveis().length} botões · ${size.columns} colunas × ${size.rows} linhas`;
 	if (this.tab !== 0) return;
 
@@ -1424,11 +1433,12 @@ settings.refresh = function () {
 	if (radial) {
 		const kind = q === 'full' ? 'full' : 'quarter', d = document.createElement('div');
 		d.className = 'vagas';
-		d.innerHTML = `<div><b>${inMap() ? slotsOf(kind).filter(Boolean).length : 0}</b> de ${NSLOTS[kind]} vagas com botão</div><button class="ui-btn pri" data-edita="${kind}">Editar o radial ${kind === 'full' ? 'inteiro' : '¼'}</button><div>Arraste os botões da lista Disponíveis para as vagas, na ordem que quiser.</div>`;
+		d.innerHTML = `<div><b>${inMap() ? contaVagas(kind)[0] : 0}</b> de ${inMap() ? contaVagas(kind)[1] : vagasEm(kind)} vagas com botão</div><button class="ui-btn pri" data-edita="${kind}">Editar o radial ${kind === 'full' ? 'inteiro' : '¼'}</button><div>Arraste os botões da lista Disponíveis para as vagas, na ordem que quiser.</div>`;
 		box.append(d);
 		conta.textContent = '';
 		return;
 	}
+	const uso1 = id => Uso.vezes(id), selo = id => Object.assign(document.createElement('span'), { className: 'uso', textContent: uso1(id) ? `${uso1(id)}×` : '', title: Uso.rotulo(id) });
 	const linha = (id, label, key, index, n) => {
 		if (termo && !limpo(label).includes(termo)) return;
 		const line = document.createElement('div');
@@ -1437,7 +1447,7 @@ settings.refresh = function () {
 		if (index >= 0) line.append(Object.assign(document.createElement('span'), { className: 'pega', textContent: '⋮⋮', title: 'Arraste para mudar a ordem' }));
 		if (tres) {
 			const onde1 = onde(id), seg = document.createElement('div');
-			line.append(Object.assign(document.createElement('span'), { className: 'nome', textContent: label, title: label }));
+			line.append(Object.assign(document.createElement('span'), { className: 'nome', textContent: label, title: label }), selo(id));
 			if (key) line.append(Object.assign(document.createElement('span'), { className: 'key', textContent: key }));
 			seg.className = 'tres ui-seg';
 			for (const [v, nome, dica] of [['fora', 'Fora', 'Não aparece na lista'], ['recolhe', 'Recolhe', 'Some e volta com o Menu'], ['sempre', 'Sempre', 'Fica sempre à vista, ao lado do Menu']]) {
@@ -1458,7 +1468,7 @@ settings.refresh = function () {
 		show.checked = index >= 0;
 		show.addEventListener('change', () => { setHidden(id, !show.checked, q); this.refresh(); });
 		check.append(show, document.createElement('i'), document.createTextNode(label));
-		line.append(check);
+		line.append(check, selo(id));
 		if (key) line.append(Object.assign(document.createElement('span'), { className: 'key', textContent: key }));
 		if (index >= 0) {
 			for (const [move, symbol, title] of [[-1, '↑', 'Subir'], [1, '↓', 'Descer']]) {
@@ -1472,10 +1482,10 @@ settings.refresh = function () {
 	};
 	const secao = t => box.append(Object.assign(document.createElement('div'), { className: 'sec', textContent: t }));
 	const vis = visiveis(q), nomes = new Intl.Collator('pt-BR'), tres = q === 'open' && c.recolhe, g = q === 'open' ? grupos() : null;
-	const fora = [...ordered(true, q).filter(e => isHidden(e.id, q)).map(e => [e.id, e.label, keyOf(e)]), ...[...extras().values()].filter(it => !entries.has(it.id)).map(it => [it.id, it.l, it.tecla?.() || ''])].sort((a, b) => nomes.compare(a[1], b[1]));
+	const fora = [...ordered(true, q).filter(e => isHidden(e.id, q)).map(e => [e.id, e.label, keyOf(e)]), ...[...extras().values()].filter(it => !entries.has(it.id)).map(it => [it.id, it.l, it.tecla?.() || ''])].sort((a, b) => uso1(b[0]) - uso1(a[0]) || nomes.compare(a[1], b[1]));   // os que mais se abre primeiro: são os que fazem falta aqui
 	const grupo = (titulo, l) => { secao(titulo); l.forEach((id, i) => { const e = entries.get(id); linha(id, e.label, keyOf(e), i, l.length); }); };
 	if (tres) { grupo('Sempre à vista, ao lado do Menu', g.fixos); grupo('Recolhem com o Menu: arraste para mudar a ordem', g.resto); } else grupo('Na tela: arraste para mudar a ordem', g ? g.resto : vis);
-	secao(tres ? 'Fora da lista' : 'Fora da tela: marque para pôr');
+	secao(`${tres ? 'Fora da lista' : 'Fora da tela: marque para pôr'} · primeiro os que você mais abre`);
 	for (const [id, label, key] of fora) linha(id, label, key, -1);
 	conta.textContent = `${vis.length} na tela · ${fora.length} fora`;
 	box.scrollTop = rola;
@@ -1493,4 +1503,4 @@ UIManager.addComponent(settings);
 export { settings };
 /** Aba extra na janela Atalhos da HUD; chame ao carregar o módulo, antes do prepare(). */
 function addPanel(label, build) { panels.push({ label, build }); }
-export default { tecla: escolheTecla, config: cfg, configura, abre: abreLista, onde, vai, editar: openEdit, conta, menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), area, onLayout, setCatalog, setFiguras };
+export default { tecla: escolheTecla, config: cfg, configura, abre: abreLista, onde, vai, editar: openEdit, conta, menuEntries: id => menuEntries(entries.get(id)), listas: () => prefs.listas, register, addPanel, layout, update, ordered: () => ordered(), curto, area, onLayout, setCatalog, setFiguras };

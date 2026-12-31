@@ -4,6 +4,7 @@
  * Só aqui: trava (ItemMarks) e raridade dos afixos (AffixRarity), que o servidor não conhece.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import { makeHudIcon } from 'UI/Components/AutoSellWindow/HudIcon.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
@@ -38,10 +39,16 @@ const win = new GUIComponent('ReciclagemWindow', css);
 win.render = () => html;
 win.mouseMode = GUIComponent.MouseMode.STOP;
 
-const icon = new GUIComponent('ReciclagemIcon', ':host{--ui-mod:#7da282;right:147px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button class="ui-hudbtn" title="Central de Reciclagem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7.5 12 2l3.5 5.5M18 11l3 6h-6.5M9.5 17H3l3-6"/><path style="stroke:var(--ui-gold)" d="m12 10 2.5 3-2.5 3-2.5-3z"/></svg></button>';
-icon.needFocus = false;
-icon.mouseMode = GUIComponent.MouseMode.CROSS;
+// A bolinha diz se a reciclagem automática deste personagem está ligada (o Menu Esc e a HUD mostram).
+const icon = makeHudIcon({
+	name: 'ReciclagemIcon', right: 147, top: 121, title: 'Central de Reciclagem', host: '--ui-mod:#7da282;',
+	svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7.5 12 2l3.5 5.5M18 11l3 6h-6.5M9.5 17H3l3-6"/><path style="stroke:var(--ui-gold)" d="m12 10 2.5 3-2.5 3-2.5-3z"/></svg>',
+	onClick: () => win.toggle(),
+	// Trocar de mapa desmonta as janelas. A seleção continua: o lote do servidor não depende do mapa.
+	onAppend() { luz(); hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); },
+});
+/** null = ainda não sabe: o personagem trocou e o servidor não respondeu. */
+const luz = () => icon.update(auto && autoGid === Session.GID ? !!auto.on : null);
 
 const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, look: false, view: 'list', cat: '' }, 1.0);
 const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', card: 'tem carta equipada', affix: 'afixo protegido', perfect: 'afixo perfeito' };
@@ -202,6 +209,7 @@ async function autoRequest(line) {
 	auto = raw; autoGid = gid;
 	rules = new Map(raw.rules.map(([id, trigger, keep, active, affix, scope, blocked]) => [id, { id, trigger, keep, active, affix, scope, blocked }]));
 	if (win.__active) draw();
+	luz();
 }
 /** Só para o personagem que você controla: os outros do grupo, sem client, o servidor recicla (#1762, recycling.hpp).
  *  Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
@@ -244,7 +252,7 @@ async function autoTick() {
 	} catch (error) {
 		autoDirty = true;   // armazém aberto, troca de mapa, mochila mudou: tenta de novo na próxima volta
 		// Módulo desligado no servidor: para de perguntar. Outra falha (troca de mapa) tenta de novo.
-		if (error.message.startsWith('A Reciclagem está desligada')) { auto = { on: 0, rules: [], log: [] }; rules = new Map(); autoGid = Session.GID; }
+		if (error.message.startsWith('A Reciclagem está desligada')) { auto = { on: 0, rules: [], log: [] }; rules = new Map(); autoGid = Session.GID; luz(); }
 	} finally { autoBusy = false; }
 }
 setInterval(autoTick, AUTO_MS);
@@ -811,16 +819,8 @@ win.onRemove = function () {
 	ItemGuard.closePanel();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
-// Só vale dentro do mapa: o ícone está montado.
-icon.init = function () {
-	const button = this.getRoot().querySelector('button');
-	button.addEventListener('mousedown', event => event.stopImmediatePropagation());
-	button.addEventListener('click', () => win.toggle());
-};
-// Trocar de mapa desmonta as janelas. A seleção continua: o lote do servidor não depende do mapa.
-icon.onAppend = function () { hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); };
 globalThis.__reciclagemWindow = win;
-export const reciclagemIcon = UIManager.addComponent(icon);
+export const reciclagemIcon = icon;
 // Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
 const hotkey = Hotkeys.register({
 	id: 'reciclagem.open', label: 'Abrir a Central de Reciclagem', module: 'Central de Reciclagem', group: 'midgard', icon: reciclagemIcon,

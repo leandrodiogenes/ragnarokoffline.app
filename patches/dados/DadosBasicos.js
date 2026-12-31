@@ -28,7 +28,7 @@ import WindowPlace from 'UI/WindowPlace.js';
 import WidgetSize from 'UI/WidgetSize.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { pinta } from 'UI/Components/CharRetrato/CharRetrato.js';
-import { emblema } from './DadosClasse.js';
+import { mostraEmblema } from './DadosClasse.js';
 import HotBar from 'UI/Components/ShortCut/HotBar.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import { cria } from './DadosBarra.js';
@@ -196,17 +196,8 @@ function classe(job) {
 	const chave = `${job}/${c.icone}`;
 	if (!job || chave === classeVista || c.icone === 'nada') return;
 	classeVista = chave;
-	const img = $('.emblema img'), nosso = c.icone === 'novo' ? emblema(job) : '';
 	dica($('.emblema'), nomeClasse(job));
-	const doJogo = () => {
-		if (classeVista !== chave) return;
-		Client.loadFile(`${DB.INTERFACE_PATH}renewalparty/icon_jobs_${job}.bmp`, url => { if (classeVista !== chave) return; img.classList.add('px'); img.src = url; });
-	};
-	if (!nosso) return doJogo();
-	const teste = new Image();
-	teste.onload = () => { if (classeVista !== chave) return; img.classList.remove('px'); img.src = teste.src; };
-	teste.onerror = doJogo;
-	teste.src = `/data/hud/classes/${nosso}`;
+	mostraEmblema($('.emblema img'), job, { nosso: c.icone === 'novo' });
 }
 
 // ---------------------------------------------------------------- retrato: a aparência de agora, com as camadas do Armário
@@ -230,6 +221,8 @@ function retrato() {
 	veste = chave;
 	pinta($('.rosto canvas'), look, { w: 138, h: 186, zoom: 2.1, y: .5, nitidez });
 }
+
+globalThis.__dadosBasicos = { dados, milExp, aparencia };   // o topo do Menu Esc mostra os mesmos (#1774); sem import, por causa do ciclo entre os dois
 
 // ---------------------------------------------------------------- vida do widget
 let relogio = 0;

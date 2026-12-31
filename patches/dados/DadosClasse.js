@@ -6,6 +6,8 @@
  * Grau: 1 = primeira classe, 2 = segunda, 3 = transcendente, 4 = terceira, 5 = quarta. Bebê usa o da classe adulta.
  */
 import JobId from 'DB/Jobs/JobConst.js';
+import DB from 'DB/DBManager.js';
+import Client from 'Core/Client.js';
 
 // linha: [grau, classes...]; grau que o pacote não tem usa o de baixo
 const LINHAS = {
@@ -29,4 +31,20 @@ const LINHAS = {
 const DE = new Map();
 for (const [linha, graus] of Object.entries(LINHAS)) for (const [grau, nomes] of Object.entries(graus)) for (const n of nomes.split(' ')) if (JobId[n] !== undefined) DE.set(JobId[n], `icon_${linha}_${grau}.png`);
 export const emblema = job => DE.get(Number(job)) || '';
+/**
+ * Põe o emblema da classe num <img>: o nosso desenho e, sem ele, o ícone do jogo (que ganha a classe `px`: é de 25 px e se amplia sem borrar).
+ * `nosso: false` = sempre o do jogo. Pode chamar de novo à vontade: só troca quando a classe muda, e resposta atrasada de outra classe não entra.
+ */
+export function mostraEmblema(img, job, { nosso = true } = {}) {
+	const chave = `${job}/${nosso}`, vale = () => img.dataset.emblema === chave;
+	if (!job || vale()) return;
+	img.dataset.emblema = chave;
+	const doJogo = () => { if (vale()) Client.loadFile(`${DB.INTERFACE_PATH}renewalparty/icon_jobs_${job}.bmp`, url => { if (!vale()) return; img.classList.add('px'); img.src = url; }); };
+	const nome = nosso ? emblema(job) : '';
+	if (!nome) { doJogo(); return; }
+	const teste = new Image();
+	teste.onload = () => { if (!vale()) return; img.classList.remove('px'); img.src = teste.src; };
+	teste.onerror = doJogo;
+	teste.src = `/data/hud/classes/${nome}`;
+}
 export default emblema;

@@ -13,11 +13,12 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { LOSANGO, LOSANGO_CSS, curta } from 'UI/Components/HudButtonDock/HudLista.js';
+import Uso from 'UI/Components/HudButtonDock/HudUso.js';
 
 // ---------- vagas fixas ----------
 export const RINGS = {
-	full: [{ n: 8, r: 100 }, { n: 14, r: 176 }, { n: 20, r: 252 }],
-	quarter: [3, 4, 6, 8, 10].map((n, k) => ({ n, r: 118 + 100 * k })),
+	full: [8, 14, 20, 26, 32, 38].map((n, k) => ({ n, r: 100 + 76 * k })),
+	quarter: [3, 4, 6, 8, 10, 12, 14].map((n, k) => ({ n, r: 118 + 100 * k })),
 };
 export const GEO = {};
 for (const kind of ['full', 'quarter']) {
@@ -29,7 +30,14 @@ for (const kind of ['full', 'quarter']) {
 		}
 	});
 }
-export const NSLOTS = { full: GEO.full.length, quarter: GEO.quarter.length };   // 42 e 31
+/** Quantos anéis o radial tem sempre (#1811). Os outros nascem na edição, um por vez, quando o jogador arrasta um botão para fora do último. */
+export const INICIO = { full: 3, quarter: 5 };
+/** Vagas nos primeiros `n` anéis (as de sempre: 42 no inteiro e 31 no ¼), e quantos anéis esta arrumação usa. */
+export const vagasEm = (kind, n = INICIO[kind]) => RINGS[kind].slice(0, n).reduce((s, g) => s + g.n, 0);
+export const aneis = (kind, arr, has) => Math.max(INICIO[kind], usedRing(kind, arr, has) + 1);
+/** Guarda só até o último anel usado; para editar, a lista volta a ter as vagas de todos os anéis. */
+export const apara = (kind, arr, has) => arr.slice(0, vagasEm(kind, aneis(kind, arr, has)));
+export const estica = (kind, arr) => GEO[kind].map((g, i) => arr[i] || null);
 export const HALF = 28, LABEL = 20, MARGIN = 8;
 const TRAY_W = 392, TRAY_H = 520;
 // Lista Disponíveis (#1772): tudo o que o Menu Esc abre, com busca e categorias. Move-se pelo título e lembra onde ficou.
@@ -44,19 +52,24 @@ export function usedRing(kind, arr, has) {
 	arr.forEach((id, i) => { if (id && has(id)) m = Math.max(m, GEO[kind][i].ring); });
 	return m;
 }
+/** Radial grande numa tela pequena: encolhe inteiro (raio e botões) até caber, em vez de esconder quem ficaria de fora. 1 = tamanho normal. */
+export function escala(kind, R, L) {
+	if (kind === 'full') return Math.min(1, (H() - 2 * MARGIN) / (2 * R + 2 * HALF + LABEL), (W() - 2 * MARGIN) / (2 * (R + HALF + LABEL)));
+	return Math.min(1, Math.min(L.left ? W() - L.cx : L.cx, L.top ? H() - L.cy : L.cy) / (R + HALF + LABEL + 4));
+}
 /** Centro do radial inteiro: o cursor, ou o ponto mais próximo em que o radial cabe inteiro (preso por eixo). */
-export function placeFull(req, R) {
-	const need = R + HALF + LABEL + MARGIN, needTop = R + HALF + MARGIN;
+export function placeFull(req, R, k = 1) {
+	const need = (R + HALF + LABEL) * k + MARGIN, needTop = (R + HALF) * k + MARGIN;
 	return { x: clamp(req.x, need, W() - need), y: clamp(req.y, needTop, H() - need) };
 }
 /** Centro da vaga i na tela. Inteiro: em volta de o; ¼: em volta do botão Atalhos (L), espelhado pelo canto. */
-export function slotXY(kind, i, o, L) {
-	const g = GEO[kind][i];
-	if (kind === 'full') return { x: o.x + g.r * Math.cos(g.a), y: o.y + g.r * Math.sin(g.a) };
-	return { x: L.cx + L.sx * g.r * Math.cos(g.a), y: L.cy + L.sy * g.r * Math.sin(g.a) };
+export function slotXY(kind, i, o, L, k = 1) {
+	const g = GEO[kind][i], r = g.r * k;
+	if (kind === 'full') return { x: o.x + r * Math.cos(g.a), y: o.y + r * Math.sin(g.a) };
+	return { x: L.cx + L.sx * r * Math.cos(g.a), y: L.cy + L.sy * r * Math.sin(g.a) };
 }
-/** No ¼, vaga que cai fora da tela (tela baixa com 5 anéis) não aparece. */
-export const isOff = (kind, p) => kind === 'quarter' && (p.x < HALF + 4 || p.x > W() - HALF - 4 || p.y < HALF + 4 || p.y > H() - HALF - LABEL);
+/** No ¼, vaga que cai fora da tela não aparece. */
+export const isOff = (kind, p, k = 1) => kind === 'quarter' && (p.x < (HALF + 4) * k - 1 || p.x > W() - (HALF + 4) * k + 1 || p.y < (HALF + 4) * k - 1 || p.y > H() - (HALF + LABEL) * k + 1);
 
 // ---------- camada ----------
 const ALFINETE = '<span class="alf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg></span>';
@@ -73,7 +86,7 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .shift.show{opacity:1}
 .shift line{stroke:var(--ui-ac);stroke-width:2;stroke-dasharray:5 5}
 .shift circle{fill:var(--ui-ac)}
-.it{position:absolute;left:0;top:0;z-index:8;width:56px;height:56px;border-radius:50%!important;display:grid;place-items:center;padding:0;margin:0;font:inherit;transform:translate(var(--fx),var(--fy)) scale(.3);opacity:0;transition:transform .32s cubic-bezier(.2,.9,.3,1.2),opacity .2s ease,border-color .15s,box-shadow .15s,filter .15s;touch-action:none}
+.it{position:absolute;left:0;top:0;z-index:8;width:56px;height:56px;border-radius:50%!important;display:grid;place-items:center;padding:0;margin:0;font:inherit;transform:translate(var(--fx),var(--fy)) scale(calc(.3*var(--ek,1)));opacity:0;transition:transform .32s cubic-bezier(.2,.9,.3,1.2),opacity .2s ease,border-color .15s,box-shadow .15s,filter .15s;touch-action:none}
 .it .art{width:26px;height:26px;display:grid;place-items:center;pointer-events:none}
 .it .art svg,.it .art img{width:26px;height:26px;object-fit:contain}
 .it .ui-hudglyph{font-size:22px;line-height:26px;color:var(--ui-gold)}
@@ -85,20 +98,20 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .it .rm{display:none;position:absolute;right:-7px;top:-7px;width:24px;height:24px;border-radius:50%;place-items:center;font:700 16px/1 var(--ui-font);background:var(--ui-bad);color:var(--ui-on-mod);box-shadow:0 0 0 2px var(--ui-title-bg);cursor:pointer;transition:transform .15s,filter .15s}
 .it .rm:hover{filter:var(--ui-hov-f);transform:scale(1.1)}
 .it.inslot .rm{display:grid}
-.it.show{transform:translate(var(--tx),var(--ty)) scale(1);opacity:1;pointer-events:auto;cursor:grab}
+.it.show{transform:translate(var(--tx),var(--ty)) scale(calc(1*var(--ek,1)));opacity:1;pointer-events:auto;cursor:grab}
 .entering .it.show{transition-delay:var(--d)}
-.it.sel{border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow),0 0 0 4px var(--ui-ac)!important;transform:translate(var(--tx),var(--ty)) scale(1.1)}
+.it.sel{border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow),0 0 0 4px var(--ui-ac)!important;transform:translate(var(--tx),var(--ty)) scale(calc(1.1*var(--ek,1)))}
 .it.sel:hover{filter:var(--ui-hov-f)}
-.it.swap{transform:translate(var(--tx),var(--ty)) scale(.86);opacity:.6}
-.it.drag{transition:none;transform:translate(var(--dx),var(--dy)) scale(1.14);z-index:40;cursor:grabbing;box-shadow:var(--ui-shadow),0 0 0 3px var(--ui-ac)!important;opacity:.96}
+.it.swap{transform:translate(var(--tx),var(--ty)) scale(calc(.86*var(--ek,1)));opacity:.6}
+.it.drag{transition:none;transform:translate(var(--dx),var(--dy)) scale(calc(1.14*var(--ek,1)));z-index:40;cursor:grabbing;box-shadow:var(--ui-shadow),0 0 0 3px var(--ui-ac)!important;opacity:.96}
 .it.drag .rm,.it.drag .nm{display:none}
-.slot{position:absolute;left:0;top:0;z-index:5;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:2px dashed var(--ui-line-2);background:color-mix(in srgb,var(--ui-bg) 55%,transparent);color:var(--ui-tx-3);font:400 20px/1 var(--ui-font);transform:translate(var(--tx),var(--ty)) scale(.3);opacity:0;cursor:pointer;transition:transform .3s cubic-bezier(.2,.9,.3,1.2),opacity .25s,border-color .15s,background .15s}
+.slot{position:absolute;left:0;top:0;z-index:5;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:2px dashed var(--ui-line-2);background:color-mix(in srgb,var(--ui-bg) 55%,transparent);color:var(--ui-tx-3);font:400 20px/1 var(--ui-font);transform:translate(var(--tx),var(--ty)) scale(calc(.3*var(--ek,1)));opacity:0;cursor:pointer;transition:transform .3s cubic-bezier(.2,.9,.3,1.2),opacity .25s,border-color .15s,background .15s}
 .slot span{opacity:0;transition:opacity .15s}
-.slot.show{transform:translate(var(--tx),var(--ty)) scale(1);opacity:1;pointer-events:auto}
+.slot.show{transform:translate(var(--tx),var(--ty)) scale(calc(1*var(--ek,1)));opacity:1;pointer-events:auto}
 .slot.show.empty span{opacity:.8}
 .slot.show:hover{border-color:var(--ui-ac);background:var(--ui-ac-soft)}
 .entering .slot.show{transition-delay:var(--d)}
-.slot.target{border-style:solid;border-color:var(--ui-ac);background:var(--ui-ac-soft);transform:translate(var(--tx),var(--ty)) scale(1.18)}
+.slot.target{border-style:solid;border-color:var(--ui-ac);background:var(--ui-ac-soft);transform:translate(var(--tx),var(--ty)) scale(calc(1.18*var(--ek,1)))}
 .picking .slot.show.empty{animation:hr-pulse 1.1s ease-in-out infinite;border-color:var(--ui-ac)}
 @keyframes hr-pulse{50%{background:var(--ui-ac-soft)}}
 .pen{position:absolute;left:0;top:0;z-index:7;width:30px;height:30px;border-radius:0;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;border:1px solid var(--ui-line-2);background:var(--ui-title-bg);color:var(--ui-tx-2);box-shadow:var(--ui-shadow-sm);transform:translate(var(--x),var(--y)) translate(-50%,-50%) scale(.4) rotate(45deg);opacity:0;transition:transform .3s cubic-bezier(.2,.9,.3,1.2) .12s,opacity .2s,border-color .15s,color .15s,filter .15s;touch-action:none}
@@ -137,6 +150,7 @@ const CSS = `:host{left:0!important;top:0!important;width:100vw;height:100vh;poi
 .tb .ui-hudglyph{font-size:21px;line-height:24px;color:var(--ui-gold)}
 .tb .nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 .tb .ky{position:absolute;left:3px;top:2px;font:600 8.5px/1.2 var(--ui-font);color:var(--ui-tx-3);pointer-events:none}
+.tb .uso{position:absolute;right:3px;top:2px;font:700 9.5px/1.2 var(--ui-font);font-variant-numeric:tabular-nums;color:var(--ui-gold);pointer-events:none}
 .tb .new{position:absolute;right:2px;top:2px;padding:1px 4px;font:700 8.5px/1.2 var(--ui-font);background:var(--ui-ac);color:var(--ui-on-ac);pointer-events:none}
 .tb.sel{border-color:var(--ui-ac);box-shadow:0 0 0 2px var(--ui-ac)}
 .tb.puxado{opacity:.3}
@@ -228,16 +242,6 @@ export function createLayer(api) {
 
 	comp.init = function () {
 		$root = this.getRoot().querySelector('#HudRadial');
-		for (const kind of ['full', 'quarter']) {
-			for (let i = 0; i < NSLOTS[kind]; i++) {
-				const el = document.createElement('div');
-				el.className = 'slot lz';
-				el.innerHTML = `${LOSANGO}<span>+</span>`;
-				el.addEventListener('click', () => { if (S.edit?.kind === kind) tapSlot(i); });
-				$root.insertBefore(el, q('.hubtxt'));
-				slotEls[kind].push(el);
-			}
-		}
 		q('.pen').addEventListener('click', () => { if (S.use) enterEdit(S.use.kind, null); });
 		q('.fan').addEventListener('pointerdown', event => {
 			if (S.edit) { if (S.edit.sel) { S.edit.sel = null; render(); } return; }
@@ -261,9 +265,9 @@ export function createLayer(api) {
 		q('.b-fill').addEventListener('click', () => {
 			const e = S.edit;
 			if (!e) return;
-			const o = origin(), tem = new Set(e.draft), faltam = api.modules(e.kind).filter(id => has(id) && !tem.has(id) && id !== e.g?.canto);
+			const o = origin(), tem = new Set(e.draft), cheios = ehLista() ? 0 : usadosEm(), faltam = api.modules(e.kind).filter(id => has(id) && !tem.has(id) && id !== e.g?.canto);
 			if (ehLista()) { for (const id of faltam) poe(id); render(); return; }
-			GEO[e.kind].forEach((g, i) => { if (faltam.length && !(e.draft[i] && has(e.draft[i])) && !isOff(e.kind, slotXY(e.kind, i, o, e.L))) e.draft[i] = faltam.shift(); });
+			GEO[e.kind].forEach((g, i) => { if (faltam.length && g.ring < cheios && !(e.draft[i] && has(e.draft[i])) && !isOff(e.kind, slotXY(e.kind, i, o, e.L, e.k), e.k)) e.draft[i] = faltam.shift(); });
 			e.sel = null;
 			render();
 		});
@@ -298,8 +302,49 @@ export function createLayer(api) {
 	const has = id => byId.has(id);
 	const ehLista = () => S.edit?.kind === 'lista';
 	/** Centro da vaga i na tela, em qualquer tipo; e metade da medida do botão. */
-	const ponto = i => (ehLista() ? S.edit.g.centro(i) : slotXY(S.edit.kind, i, origin(), S.edit.L));
+	const ponto = i => (ehLista() ? S.edit.g.centro(i) : slotXY(S.edit.kind, i, origin(), S.edit.L, S.edit.k));
 	const meia = () => (ehLista() ? [S.edit.g.w * S.edit.g.k / 2, S.edit.g.h * S.edit.g.k / 2] : [HALF, HALF]);
+	// ---------- anéis na edição (#1811) ----------
+	/** Quantos aparecem: os de sempre ou os usados e, com um botão sendo levado para fora (ou marcado, no toque), mais um, até o que cabe na tela. */
+	const usadosEm = () => aneis(S.edit.kind, S.edit.draft, has);
+	const visiveis = () => Math.min(S.edit.teto, usadosEm() + (S.edit.mais || S.edit.sel ? 1 : 0));
+	const raioEm = n => RINGS[S.edit.kind][n - 1].r;
+	const leque = (kind, R, k) => (kind === 'full' ? (R + HALF + LABEL) * k + 12 : (R + 72) * k);
+	/** O ponteiro passou do último anel levando um botão: nasce o próximo. Voltou para dentro: some. O centro e os outros botões não se movem. */
+	function cresce(x, y, dentroDaLista) {
+		const e = S.edit;
+		if (!e || ehLista()) return;
+		const o = origin(), R = raioEm(usadosEm()), d = Math.hypot(x - o.x, y - o.y) / e.k, mais = !dentroDaLista && usadosEm() < e.teto && d > R + (e.mais ? 30 : 42);
+		if (mais === !!e.mais) return;
+		e.mais = mais;
+		pintaVagas(o);
+		medeLeque(o, leque(e.kind, raioEm(visiveis()), e.k));
+	}
+	const medeLeque = (o, fr) => Object.assign(q('.fan').style, { left: `${o.x - fr}px`, top: `${o.y - fr}px`, width: `${fr * 2}px`, height: `${fr * 2}px` });
+	function pintaVagas(o) {
+		const e = S.edit;
+		for (const kind of ['full', 'quarter']) {
+			const minhas = e?.kind === kind, n = minhas ? vagasEm(kind, visiveis()) : 0;
+			while (slotEls[kind].length < n) {
+				const el = document.createElement('div'), i = slotEls[kind].length;
+				el.className = 'slot lz';
+				el.innerHTML = `${LOSANGO}<span>+</span>`;
+				el.addEventListener('click', () => { if (S.edit?.kind === kind) tapSlot(i); });
+				$root.insertBefore(el, q('.hubtxt'));
+				slotEls[kind].push(el);
+			}
+			slotEls[kind].forEach((el, i) => {
+				if (i >= n) { el.classList.remove('show', 'target'); return; }
+				const p = slotXY(kind, i, o, e.L, e.k), g = GEO[kind][i];
+				if (!el.classList.contains('show')) { el.style.transition = 'none'; el.style.setProperty('--tx', `${p.x - HALF}px`); el.style.setProperty('--ty', `${p.y - HALF}px`); void el.offsetWidth; el.style.transition = ''; }
+				el.style.setProperty('--tx', `${p.x - HALF}px`);
+				el.style.setProperty('--ty', `${p.y - HALF}px`);
+				el.style.setProperty('--d', `${g.ring * 90 + g.j * 14}ms`);
+				el.classList.toggle('show', !isOff(kind, p, e.k));
+				el.classList.toggle('empty', !(e.draft[i] && has(e.draft[i])));
+			});
+		}
+	}
 	const livres = () => S.edit.draft.filter(id => !(id && has(id))).length;
 	/** Na lista há sempre vaga para pôr mais: a fileira de fora se completa e, se faltar, nasce outra depois dela. Nada do que já existe se move. */
 	function folga() {
@@ -373,8 +418,9 @@ export function createLayer(api) {
 	function defaultTray() {
 		const e = S.edit, h = trayH(), w = W();
 		if (e.kind === 'full') {
-			const R = RINGS.full[RINGS.full.length - 1].r, need = R + HALF + LABEL + MARGIN;
-			const c = placeFull(e.req, R);
+			// o centro já conta com o maior anel que cabe na tela: crescer não o tira do lugar
+			const R = raioEm(e.teto), need = (R + HALF + LABEL) * e.k + MARGIN;
+			const c = placeFull(e.req, R, e.k);
 			const left = c.x - need, right = w - (c.x + need), side = right >= left ? 'right' : 'left';
 			if (Math.max(left, right) < TRAY_W + 24) {
 				c.x = side === 'right' ? Math.max(need, w - TRAY_W - 24 - need) : Math.min(w - need, need + TRAY_W + 24);
@@ -395,20 +441,21 @@ export function createLayer(api) {
 		const rol = q('.rol'), usados = new Set([...e.draft.filter(Boolean), e.g?.canto]), fresh = api.fresh();
 		const fora = items.filter(d => !usados.has(d.id));
 		const ver = fora.filter(d => (!S.cat || d.cat === S.cat) && (!S.termo || limpo(d.full).includes(S.termo)))
-			.sort((a, b) => fresh.includes(b.id) - fresh.includes(a.id));
+			.sort((a, b) => fresh.includes(b.id) - fresh.includes(a.id) || Uso.vezes(b.id) - Uso.vezes(a.id));   // novos, mais usados, e o resto na ordem do catálogo
 		const y = topo ? 0 : rol.scrollTop;
 		rol.replaceChildren(...ver.map(d => {
 			const b = document.createElement('button');
 			b.className = `tb${e.sel?.id === d.id ? ' sel' : ''}`;
 			b.dataset.id = d.id;
 			if (d.mod) b.style.setProperty('--ui-mod', d.mod);
-			b.title = d.full + (d.key ? ` [${d.key}]` : '');
+			b.title = `${d.full}${d.key ? ` [${d.key}]` : ''} · ${Uso.rotulo(d.id)}`;
 			const art = document.createElement('span');
 			art.className = 'art';
 			if (d.art) art.append(d.art.cloneNode(true));
 			b.append(art, Object.assign(document.createElement('span'), { className: 'nm', textContent: d.short }));
 			if (d.key) b.append(Object.assign(document.createElement('span'), { className: 'ky', textContent: d.key }));
 			if (fresh.includes(d.id)) b.append(Object.assign(document.createElement('span'), { className: 'new', textContent: 'Novo' }));
+			else if (Uso.vezes(d.id)) b.append(Object.assign(document.createElement('span'), { className: 'uso', textContent: `${Uso.vezes(d.id)}×` }));
 			wireItem(b, d);
 			return b;
 		}));
@@ -438,6 +485,7 @@ export function createLayer(api) {
 				const [hw, hh] = meia();
 				el.style.setProperty('--dx', `${ev.clientX - hw}px`);
 				el.style.setProperty('--dy', `${ev.clientY - hh}px`);
+				cresce(ev.clientX, ev.clientY, inTray(ev.clientX, ev.clientY));
 				target = findTarget(ev.clientX, ev.clientY);
 				highlight(target?.tray ? null : target, d.id);
 			};
@@ -446,6 +494,7 @@ export function createLayer(api) {
 				window.removeEventListener('pointerup', up, true);
 				window.removeEventListener('pointercancel', cancelado, true);
 				if (!S.edit) return;
+				S.edit.mais = false;
 				highlight(null);
 				if (!el) { if (ok && ehLista()) { poe(d.id); render(); } else if (ok) tap({ id: d.id, from: { tray: true } }); return; }
 				el.style.setProperty('--tx', el.style.getPropertyValue('--dx'));
@@ -493,7 +542,7 @@ export function createLayer(api) {
 		el.className = ehLista() ? 'it' : 'ui-hudbtn it lz';
 		el.dataset.id = d.id;
 		if (d.mod) el.style.setProperty('--ui-mod', d.mod);
-		el.title = d.full + (d.key ? ` [${d.key}]` : '');
+		el.title = `${d.full}${d.key ? ` [${d.key}]` : ''} · ${Uso.rotulo(d.id)}`;
 		const art = document.createElement('span');
 		art.className = 'art';
 		if (d.art) art.append(d.art);
@@ -537,11 +586,12 @@ export function createLayer(api) {
 			kind = e.kind;
 			tr = trayRect();
 			o = origin();
-			fr = kind === 'full' ? RINGS.full[2].r + HALF + LABEL + 12 : RINGS.quarter[RINGS.quarter.length - 1].r + 72;
+			$root.style.setProperty('--ek', e.k);
+			fr = ehLista() ? 0 : leque(kind, raioEm(visiveis()), e.k);
 		} else if (u) {
 			kind = u.kind;
 			o = kind === 'full' ? u.center : { x: u.L.cx, y: u.L.cy };
-			fr = kind === 'full' ? u.R + HALF + LABEL + 12 : u.R + 72;
+			fr = leque(kind, u.R, u.k || 1);
 		}
 		// fundo: no uso só o inteiro (o ¼ usa o leque do botão Atalhos); na edição os dois
 		const showFan = (!!e && !ehLista()) || (u && kind === 'full');
@@ -556,7 +606,7 @@ export function createLayer(api) {
 			void el.offsetWidth;
 			el.style.transition = '';
 		};
-		if (o) snap(fan, jump || !fan.classList.contains('show'), () => Object.assign(fan.style, { left: `${o.x - fr}px`, top: `${o.y - fr}px`, width: `${fr * 2}px`, height: `${fr * 2}px` }));
+		if (o) snap(fan, jump || !fan.classList.contains('show'), () => medeLeque(o, fr));
 		S.lastO = o;
 		fan.classList.toggle('quarter', kind === 'quarter');
 		fan.classList.toggle('show', !!showFan);
@@ -569,17 +619,7 @@ export function createLayer(api) {
 			c.setAttribute('cx', u.req.x); c.setAttribute('cy', u.req.y);
 		}
 		// vagas
-		for (const k of ['full', 'quarter']) {
-			slotEls[k].forEach((el, i) => {
-				if (!(e && k === e.kind)) { el.classList.remove('show', 'target'); return; }
-				const p = slotXY(k, i, o, e.L), g = GEO[k][i];
-				el.style.setProperty('--tx', `${p.x - HALF}px`);
-				el.style.setProperty('--ty', `${p.y - HALF}px`);
-				el.style.setProperty('--d', `${g.ring * 90 + g.j * 14}ms`);
-				el.classList.toggle('show', !isOff(k, p));
-				el.classList.toggle('empty', !(e.draft[i] && has(e.draft[i])));
-			});
-		}
+		pintaVagas(o);
 		if (ehLista()) pintaLista(); else if (slotEls.lista.length || cantoEl) limpaLista();
 		// cópias: na vaga, na bandeja ou recolhidas no centro
 		const fresh = api.fresh();
@@ -593,7 +633,7 @@ export function createLayer(api) {
 					continue;
 				}
 				const el = tileEl(d);
-				const i = placed.get(d.id), p = ponto(i), li = ehLista(), g = li ? { ring: 0, j: 0 } : GEO[kind][i], ve = !isOff(kind, p), [hw, hh] = meia();
+				const i = placed.get(d.id), p = ponto(i), li = ehLista(), g = li ? { ring: 0, j: 0 } : GEO[kind][i], ve = !isOff(kind, p, e.k), [hw, hh] = meia();
 				el.style.setProperty('--fx', `${(li ? p : o).x - hw}px`);
 				el.style.setProperty('--fy', `${(li ? p : o).y - hh}px`);
 				if (li) { el.classList.toggle('fixo', e.g.recolhe && e.fixo[i]); el.style.zIndex = String(Math.max(6, Math.min(18, 8 + e.g.altura(i)))); }
@@ -614,10 +654,10 @@ export function createLayer(api) {
 			tray.style.setProperty('--y', `${tr.y}px`);
 			tray.style.setProperty('--slide', tr.side === 'right' ? '40px' : '-40px');
 			tray.style.height = `${tr.h}px`;
-			const n = NSLOTS[kind], li = ehLista();
+			const li = ehLista(), n = li ? 0 : vagasEm(kind, usadosEm());
 			q('.cnt').innerHTML = li ? `<b>${placed.size}</b> na lista` : `<b>${placed.size}</b> de ${n} vagas`;
-			q('.hd p').innerHTML = !li ? 'Arraste para uma vaga, ou toque no botão e depois na vaga.'
-				: `Arraste para a lista, ou clique para pôr na primeira vaga. Na lista: ${e.g.recolhe ? '<b>clique</b> fixa ou solta, ' : ''}<b>−</b> tira, <b>arrastar</b> troca de lugar.`;
+			q('.hd p').innerHTML = (!li ? `Arraste para uma vaga, ou toque no botão e depois na vaga. ${usadosEm() < e.teto ? 'Levando <b>para fora</b> do último anel, nasce mais um.' : 'Nesta tela não cabe mais um anel.'}`
+				: `Arraste para a lista, ou clique para pôr na primeira vaga. Na lista: ${e.g.recolhe ? '<b>clique</b> fixa ou solta, ' : ''}<b>−</b> tira, <b>arrastar</b> troca de lugar.`) + `<br>Primeiro os que você mais abre${Uso.desde() ? `, contados desde ${Uso.desde()}` : ' (a contagem começa agora)'}.`;
 			q('.grade').hidden = !li;
 			if (li) { q('.eixo').textContent = e.g.eixo; q('.grade output').textContent = quantas(); q('.menos').disabled = quantas() < 2 || e.draft.slice(-e.g.p).some(id => id && has(id)); }
 			q('.drophint').textContent = `Solte aqui para tirar ${li ? 'da lista' : 'do radial'}`;
@@ -653,7 +693,7 @@ export function createLayer(api) {
 			hub.classList.toggle('show', e.kind === 'full');
 			hub.querySelector('b').textContent = 'Editando';
 			const used = e.draft.filter(id => id && has(id)).length;
-			hub.querySelector('small').textContent = `${used} de ${NSLOTS[e.kind]} vagas`;
+			hub.querySelector('small').textContent = ehLista() ? '' : `${used} de ${vagasEm(e.kind, usadosEm())} vagas`;
 			return;
 		}
 		const d = S.use?.kind === 'full' && S.hoverId ? S.use.label?.(S.hoverId) : null;
@@ -671,8 +711,13 @@ export function createLayer(api) {
 		tiles.clear();
 		const g = kind === 'lista' ? api.lista() : null, saved = g ? [...g.ids] : api.slots(kind);
 		const req = kind === 'full' ? (S.use?.kind === 'full' ? S.use.center : center || { x: W() / 2, y: H() / 2 }) : null;
-		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, req, center: req, L: api.launcherBox(), g, fixo: g ? [...g.fixo] : null, eraFixo: g?.fixo, antes: g ? g.fixo.filter(Boolean).length : 0, outra: g?.outra || 0, eraOutra: g?.outra || 0 };
+		S.edit = { kind, saved, draft: [...saved], sel: null, armed: 0, k: 1, teto: 0, mais: false, req, center: req, L: api.launcherBox(), g, fixo: g ? [...g.fixo] : null, eraFixo: g?.fixo, antes: g ? g.fixo.filter(Boolean).length : 0, outra: g?.outra || 0, eraOutra: g?.outra || 0 };
 		if (g) folga();
+		else {   // até onde pode crescer nesta tela; o que já está guardado maior que ela aparece encolhido
+			const e = S.edit, cabe = RINGS[kind].filter(x => escala(kind, x.r, e.L) === 1).length;
+			e.teto = Math.max(usadosEm(), cabe);
+			e.k = escala(kind, raioEm(e.teto), e.L);
+		}
 		S.termo = ''; S.cat = '';
 		if (selId) {
 			const i = saved.indexOf(selId);
@@ -715,7 +760,7 @@ export function createLayer(api) {
 		api.save(e.kind, e.draft);
 		const n = e.draft.filter(id => id && has(id)).length, kind = e.kind;
 		leaveEdit(true);
-		api.toast(`Radial ${kind === 'full' ? 'inteiro' : '¼'} salvo · ${n} ${n === 1 ? 'atalho' : 'atalhos'} em ${NSLOTS[kind]} vagas`);
+		api.toast(`Radial ${kind === 'full' ? 'inteiro' : '¼'} salvo · ${n} ${n === 1 ? 'atalho' : 'atalhos'} em ${vagasEm(kind, aneis(kind, e.draft, has))} vagas`);
 	}
 	function cancel() {
 		const e = S.edit;
@@ -772,13 +817,19 @@ export function createLayer(api) {
 	function findTarget(x, y) {
 		if (inTray(x, y)) return { tray: true };
 		const e = S.edit;
-		let best = null, bd = ehLista() ? meia()[0] * 1.24 : 42;
-		(ehLista() ? e.draft : GEO[e.kind]).forEach((g, i) => {
+		let best = null, bd = ehLista() ? meia()[0] * 1.24 : 42 * e.k;
+		const n = ehLista() ? 0 : vagasEm(e.kind, visiveis()), novo = e.mais ? visiveis() - 1 : -1;
+		(ehLista() ? e.draft : GEO[e.kind].slice(0, n)).forEach((g, i) => {
 			const p = ponto(i);
-			if (isOff(e.kind, p)) return;
+			if (isOff(e.kind, p, e.k)) return;
 			const d = Math.hypot(p.x - x, p.y - y);
 			if (d < bd) { bd = d; best = { slot: i }; }
 		});
+		// solto além do anel que acabou de nascer: vale a vaga mais perto dele
+		if (!best && novo >= 0) {
+			bd = 130 * e.k;
+			GEO[e.kind].forEach((g, i) => { if (g.ring !== novo) return; const p = ponto(i), d = Math.hypot(p.x - x, p.y - y); if (d < bd && !isOff(e.kind, p, e.k)) { bd = d; best = { slot: i }; } });
+		}
 		return best;
 	}
 	function highlight(t, id) {
@@ -818,6 +869,7 @@ export function createLayer(api) {
 					el.classList.add('drag');
 					$root.classList.toggle('dragging-slot', from.slot != null);
 				}
+				cresce(x, y, inTray(x, y));
 				target = findTarget(x, y);
 				highlight(target, id);
 			};
@@ -826,6 +878,7 @@ export function createLayer(api) {
 				el.removeEventListener('pointerup', up);
 				el.removeEventListener('pointercancel', cancelDrag);
 				if (!S.edit) return;
+				S.edit.mais = false;
 				highlight(null);
 				$root.classList.remove('dragging-slot');
 				if (!dragging) { if (ok) tap({ id, from }); return; }
