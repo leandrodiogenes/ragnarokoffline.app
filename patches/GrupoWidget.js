@@ -112,6 +112,10 @@ export const podeSozinho = () => !visita() && outros().some(m => lugarDe(m) === 
 export const podeChamar = () => !visita() && outros().some(m => lugarDe(m) !== 2);
 /** Moradores do lounge (#1598): [cid, id no mapa (0 = não está lá), pose, nome, classe, base, motivo], um por personagem da lista da conta. */
 export const moradores = () => state?.mr || [];
+/** #1738: os moradores que já estão no mundo, no formato de `g`. O lugar (22) não vale para eles: em missão é o 23 (id da missão). */
+export const moradoresNoMundo = () => state?.mm || [];
+/** Missão em que o morador está (0 = no lounge). */
+export const missaoDoMorador = cid => moradoresNoMundo().find(m => m[0] === +cid)?.[23] || 0;
 export const missaoDe = id => (state?.ms || []).find(x => x.id === id);
 const nomeMapa = map => { const t = WorldData.title(map); try { return t || DB.getMapName?.(`${map}.rsw`, '') || map; } catch { return t || map; } };
 export { nomeMapa };
@@ -338,7 +342,7 @@ export async function desfazer() {
 export async function trocar(cid, nome) {
 	if (!ask || busy || globalThis.__grupoVoo?.ativo?.()) return;
 	// #806: ele caçava como membro? Depois da troca o bot dele parou: pergunta (ou faz o que ficou escolhido) se continua.
-	const cacava = !!state?.g?.find(m => m[0] === cid)?.[13];
+	const cacava = !!(state?.g?.find(m => m[0] === cid) || moradoresNoMundo().find(m => m[0] === cid && m[23]))?.[13];
 	busy = true;
 	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
 	busy = false;

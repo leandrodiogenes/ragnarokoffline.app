@@ -40,7 +40,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
-import { grupoEstado, aoMudar } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, moradoresNoMundo } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import { SLOT } from 'UI/Components/CozinhaWindow/CozinhaDados.js';   // espaço de buff das comidas e poções próprias (#1252)
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
@@ -501,7 +501,7 @@ function drawLive() {
 	const sw = $('.bw-on');
 	if (!busy) sw.checked = on;
 	sw.disabled = busy || !!alvo || (!!server?.town && !on);
-	sw.closest('label').title = alvo ? `O bot de ${alvo.nome} liga e desliga pelo modo do grupo (Seguir, Solo, Parado).`
+	sw.closest('label').title = alvo ? (ehMorador(alvo.cid) ? `O bot de ${alvo.nome} liga sozinho quando ele vai em missão.` : `O bot de ${alvo.nome} liga e desliga pelo modo do grupo (Seguir, Solo, Parado).`)
 		: server?.town && !on ? 'Cidade: o bot não liga aqui.' : 'Liga e desliga o bot';
 	if (!alvo) BotIcon.update(on, st.s);
 	if (draft && tab === 'ataque') {
@@ -1721,8 +1721,11 @@ BotWindow.toggle = function () { if (this.__active) this.close(); else this.open
 function membrosDoGrupo() {
 	const g = grupoEstado();
 	if (g?.v && g.g?.length) return { ...g, g: [...g.g, g.v] };   // #1605: você está com um morador, fora do grupo
-	return g?.g?.length >= 2 ? g : null;
+	return g?.g?.length >= 2 || (g?.g?.length && doLounge().length) ? g : null;
 }
+/** #1738: os moradores do lounge também vão em missão, então também se configuram aqui. */
+const doLounge = () => moradoresNoMundo().filter(m => m[0] !== grupoEstado()?.me && !grupoEstado()?.g?.some(x => x[0] === m[0]));
+const ehMorador = cid => doLounge().some(m => m[0] === cid);
 function drawWho() {
 	const sel = $('.bw-who'), g = membrosDoGrupo();
 	if (!sel) return;
@@ -1730,7 +1733,11 @@ function drawWho() {
 	const t = $('.bw-title');
 	if (t) t.textContent = alvo ? `Auto Caça · ${alvo.nome}` : 'Auto Caça';
 	if (!g) return;
-	const html = g.g.map(m => `<option value="${m[0]}"${(alvo ? alvo.cid : g.me) === m[0] ? ' selected' : ''}>${m[1].replace(/[<&]/g, '')}${m[0] === g.me ? ' (você)' : ''}</option>`).join('');
+	const op = m => `<option value="${m[0]}"${(alvo ? alvo.cid : g.me) === m[0] ? ' selected' : ''}>${m[1].replace(/[<&]/g, '')}${m[0] === g.me ? ' (você)' : ''}</option>`;
+	const la = doLounge();
+	// quem está aberto e não está em nenhuma das listas (saiu do jogo) continua aparecendo: o seletor nunca mostra outro nome
+	const html = g.g.map(op).join('') + (la.length ? `<optgroup label="Moradores do lounge">${la.map(op).join('')}</optgroup>` : '')
+		+ (alvo && ![...g.g, ...la].some(m => m[0] === alvo.cid) ? op([alvo.cid, alvo.nome]) : '');
 	if (sel.innerHTML !== html) sel.innerHTML = html;
 }
 /** #806: perfil editado (Jogando / Como membro). O ativo é o que o bot usa agora; o outro fica guardado para o outro papel. */
@@ -1753,8 +1760,8 @@ function escolherPapel(valor) {
 /** Troca o personagem configurado. O rascunho não salvo do anterior é descartado (seria gravado no outro). */
 function escolherAlvo(cid, nome) {
 	const g = grupoEstado();
-	papel = null;
-	alvo = !cid || cid === g?.me ? null : { cid, nome: nome || g?.g?.find(m => m[0] === cid)?.[1] || `#${cid}` };
+	alvo = !cid || cid === g?.me ? null : { cid, nome: nome || [...(g?.g || []), ...doLounge()].find(m => m[0] === cid)?.[1] || `#${cid}` };
+	papel = alvo && ehMorador(cid) ? 'membro' : null;   // #1738: a missão usa o perfil "Como membro"; o morador pode estar com o "Jogando" ativo
 	server = null;
 	draft = null;
 	live = null;

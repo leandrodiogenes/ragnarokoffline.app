@@ -646,6 +646,35 @@ if 'midgard::mesa_map_loaded(' not in text:
         raise SystemExit('apply-midgard: includes do chrif.cpp mudaram (#1252)')
     chrif.write_text(text.replace(first, first + '\n#include "midgard/mesa.hpp" // Midgard'), encoding='utf-8', newline='\n')
 
+# Limite de nível da EXP dividida (#1737): o char-server começa com o do inter_athena.conf; o nosso vai a cada conexão, antes de tudo.
+text = chrif.read_text(encoding='utf-8')
+if 'midgard::grupo_exp_limite(' not in text:
+    old = '\tShowStatus("Map Server is now online.\\n");\n\n\tchrif_state = 2;\n'
+    if text.count(old) != 1:
+        raise SystemExit('apply-midgard: chrif_on_ready mudou, refaça o limite da EXP dividida (#1737)')
+    text = text.replace(old, old + '\tmidgard::grupo_exp_limite(true); // Midgard: limite de nível da EXP dividida (#1737)\n')
+    first = '#include "midgard/mesa.hpp" // Midgard\n'
+    if text.count(first) != 1:
+        raise SystemExit('apply-midgard: includes do chrif.cpp mudaram (#1737)')
+    chrif.write_text(text.replace(first, '#include "midgard/grupo.hpp" // Midgard\n' + first), encoding='utf-8', newline='\n')
+
+# Party do grupo (#1741): a troca de líder muda a conta de login do personagem, e a party guardada no map-server tem a antiga. Vale o char_id.
+party = server / 'src/map/party.cpp'
+text = party.read_text(encoding='utf-8')
+if 'Midgard: conta nova (#1741)' not in text:
+    old = "\tARR_FIND( 0, MAX_PARTY, i, p->party.member[i].account_id == sd.status.account_id && p->party.member[i].char_id == sd.status.char_id );\n\n\tif (i < MAX_PARTY) {\n"
+    if text.count(old) != 1:
+        raise SystemExit('apply-midgard: party_member_joined mudou, refaça a conta nova do membro (#1741)')
+    text = text.replace(old, old.replace("\tif (i < MAX_PARTY) {\n", """\tif (i == MAX_PARTY) { // Midgard: conta nova (#1741)
+\t\tARR_FIND( 0, MAX_PARTY, i, p->party.member[i].account_id != 0 && p->party.member[i].char_id == sd.status.char_id );
+\t\tif (i < MAX_PARTY)
+\t\t\tp->party.member[i].account_id = sd.status.account_id;
+\t}
+
+\tif (i < MAX_PARTY) {
+"""))
+    party.write_text(text, encoding='utf-8', newline='\n')
+
 # @mobedui: Editor de monstros (épico 66, #1046, mobedit.hpp). Só GM 99.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mobedui)', 'ACMD_DEF(mobedui), // Midgard: editor de monstros')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_mobedui', '''

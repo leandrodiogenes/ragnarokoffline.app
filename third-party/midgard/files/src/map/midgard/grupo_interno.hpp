@@ -10,6 +10,7 @@
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
+struct party_data;
 
 namespace midgard {
 
@@ -65,6 +66,8 @@ bool grupo_voltando(map_session_data& dono);
 std::vector<uint32> grupo_salvos(map_session_data& dono);
 /// Pede ao char-server um personagem que vai morar no lounge. "" = pedido; senão o motivo (`passa` = dá para tentar daqui a pouco).
 std::string grupo_carregar_morador(map_session_data& dono, uint32 cid, bool& passa);
+/// A diferença de nível de quem da party está no jogo cabe no limite para dividir a EXP igual (#1737)?
+bool grupo_exp_cabe(const party_data& p);
 /// Salva e tira do jogo um personagem sem client.
 void grupo_tirar_do_jogo(uint32 cid);
 

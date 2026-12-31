@@ -32,7 +32,9 @@ EVENTOS = {
 
 
 def native_maps(root: Path) -> dict:
-    out = {}
+    # cidades com a música normal: o patch do iRO trouxe a de Natal (#1750, scripts/cidades-normais.py)
+    towns = root / 'patches/mapas/cidades_normais.json'
+    out = {f'{name}.rsw': {'bgm': bgm} for name, bgm in json.loads(towns.read_text(encoding='utf-8')).items()} if towns.is_file() else {}
     for path in sorted((root / 'patches/mapas').glob('*/mapa.json')):
         m = json.loads(path.read_text(encoding='utf-8'))
         look = {}

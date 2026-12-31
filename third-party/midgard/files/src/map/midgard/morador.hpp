@@ -1,7 +1,7 @@
 // Midgard -- moradores do lounge (épico 95, #1598): personagens da conta que ficam no lounge sem estar no Grupo.
 //
-// Morador é carregado sem client, como um membro, mas fica fora do grupo e da party: não caça, não ganha EXP nem loot, não vai em missão e
-// não ocupa vaga. Por isso não passa pelo limite de nível (`grupo.nivel_dif`), que continua valendo para ele entrar no grupo.
+// Morador é carregado sem client, como um membro, mas fica fora do grupo e da party: não caça com você, não ganha EXP nem loot e não ocupa
+// vaga. Pode ir em missão (#1738, missao.hpp): enquanto está nela o lounge não manda nele, e no fim ele volta para lá. Por isso não passa pelo limite de nível (`grupo.nivel_dif`), que continua valendo para ele entrar no grupo.
 //
 // - A lista é da conta principal (`#MG_GRUPO_MORA$`, char_ids separados por vírgula). Pode ter quem está no grupo: ao sair do grupo, ele volta
 //   para o lounge em vez de sair do jogo.

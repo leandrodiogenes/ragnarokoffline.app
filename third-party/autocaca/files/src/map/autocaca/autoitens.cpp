@@ -921,7 +921,7 @@ bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
 	const char* prev = g_mod;
 	g_mod = MOD_STORE;
 	const int32 st0 = job.stored, rs0 = job.restocked;
-	if (quem == nullptr || (quem != sd && !midgard::grupo_mesmo(*sd, *quem))) {   // saiu do jogo enquanto a pagina vinha
+	if (quem == nullptr || (quem != sd && !midgard::grupo_cuida(*sd, *quem))) {   // saiu do jogo enquanto a pagina vinha (#1738: morador em missao tambem guarda)
 		g_mod = prev;
 		return true;
 	}

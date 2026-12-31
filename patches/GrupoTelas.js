@@ -16,7 +16,7 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import MobTooltip, { mapPic, mobSprite } from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
-import { grupoEstado, pedir, perguntar, acao, trocar, esc, pct, jobName, MODOS, LUGARES, lugarDe, dura, nomeMapa, nomeMob, nomeDoServidor, missaoDe, ondeMissao, comps, usarComp, teclaComp } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, pedir, perguntar, acao, trocar, esc, pct, jobName, MODOS, LUGARES, lugarDe, dura, nomeMapa, nomeMob, nomeDoServidor, missaoDe, ondeMissao, comps, usarComp, teclaComp, moradores, moradoresNoMundo } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 
 import { curto } from 'UI/Components/GrupoWidget/GrupoWidgetCard.js';
 
@@ -24,7 +24,7 @@ const n = v => Math.round(Number(v) || 0).toLocaleString('pt-BR');
 const nomes = v => (v.length < 2 ? v[0] || '' : `${v.slice(0, -1).join(', ')} e ${v.at(-1)}`);
 const plano = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const hex = t => [...new TextEncoder().encode(t)].map(b => b.toString(16).padStart(2, '0')).join('');
-const st = () => grupoEstado(), g = () => st()?.g || [], P = cid => g().find(m => m[0] === +cid), eu = () => st()?.me, outros = () => g().filter(m => m[0] !== eu());
+const st = () => grupoEstado(), g = () => st()?.g || [], mora = cid => moradoresNoMundo().find(m => m[0] === +cid), P = cid => g().find(m => m[0] === +cid) || mora(cid) || (st()?.v?.[0] === +cid ? st().v : undefined), eu = () => st()?.me, outros = () => g().filter(m => m[0] !== eu());
 const op = () => st()?.o || {}, hora = () => `${String(Math.floor((op().hora ?? 240) / 60)).padStart(2, '0')}:${String((op().hora ?? 240) % 60).padStart(2, '0')}`;
 const porDia = m => Math.floor(m[3] / (op().niveis || 80)) * 3600, saldo = m => m[24] || 0;
 const saldoTx = m => (saldo(m) > 0 ? dura(saldo(m)) : 'sem tempo');
@@ -196,11 +196,17 @@ function desenharM() {
 	if (rol.dataset.de !== de) { rol.dataset.de = de; rol.scrollTop = 0; }
 	if (x) { detalhe(x); lerDetalhe(); } else formulario();
 }
+/** #1748: nível e quanto já tem do próximo, em centésimos de % (-1 = máximo). Servidor antigo não manda: fica só o nível. */
+function expDe(nome, nv, v) {
+	const max = v < 0, tx = v === undefined ? '' : max ? 'máximo' : `${(v / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+	return `<span class="tn">${nome} <b>${nv}</b></span><div class="ui-progress exp" style="--v:${max ? 100 : (v || 0) / 100}%"><i></i></div><small class="tn">${tx}</small>`;
+}
 function detalhe(x) {
 	const s = lerSpec(x.sp), d = det?.id === x.id ? det : null, cap = x.nm.split(', ')[0];
-	const eq = x.eq.map(([cid, modo], i) => { const m = P(cid); if (!m) return ''; const mine = cid === eu(); return `<div class="mi-m">${pj(cid)}<span><b>${esc(m[1])}</b>${i ? '' : ' <span class="ui-tag ac">♛ capitão</span>'}<small>${mine ? 'você está com este personagem' : esc(m[11] ? 'caído' : m[13] || (i && modo === 0 ? `segue ${P(x.eq[0][0])?.[1] || 'o capitão'}` : MODOS[modo]?.[0] || ''))}</small></span>
+	const eq = x.eq.map(([cid, modo, xb, xj], i) => { const m = P(cid); if (!m) return ''; const mine = cid === eu(); return `<div class="mi-m">${pj(cid)}<span><b>${esc(m[1])}</b>${i ? '' : ' <span class="ui-tag ac">♛ capitão</span>'}<small>${mine ? 'você está com este personagem' : esc(m[11] ? 'caído' : m[13] || (i && modo === 0 ? `segue ${P(x.eq[0][0])?.[1] || 'o capitão'}` : MODOS[modo]?.[0] || ''))}</small></span>
 		<span><div class="ui-progress bad" style="--v:${pct(m[5], m[6])}%"><i></i></div><small>HP ${pct(m[5], m[6])}% · peso ${pct(m[20], m[21])}%</small></span><span class="tn" title="Tempo de missão que ainda resta. Não gasta enquanto você joga com ele.">⏳ ${saldoTx(m)}<small>${mine ? 'parado com você' : 'restam'}</small></span>
-		<span class="b"><button class="ui-btn sm" data-g-play="${cid}" ${mine || m[11] ? 'disabled' : ''}>Jogar</button><button class="ui-btn sm" data-g-chama="${cid}" ${mine ? 'disabled' : ''} title="Só ele vem para o seu lado; os outros continuam">⤓ Chamar</button></span></div>`; }).join('');
+		<span class="b"><button class="ui-btn sm" data-g-play="${cid}" ${mine || m[11] ? 'disabled' : ''}>Jogar</button>${mora(cid) || (mine && st()?.v) ? `<button class="ui-btn sm" data-g-volta="${cid}" ${mine ? 'disabled' : ''} title="Só ele volta para o lounge; os outros continuam">☾ Lounge</button>` : `<button class="ui-btn sm" data-g-chama="${cid}" ${mine ? 'disabled' : ''} title="Só ele vem para o seu lado; os outros continuam">⤓ Chamar</button>`}</span>
+		<div class="xp">${expDe('Nv', m[3], xb)}${expDe('Classe', m[4], xj)}</div></div>`; }).join('');
 	const itens = [...(d?.it || [])].sort((a, b) => b[1] - a[1]), sk = '<div class="ui-sk gwn-sk-lg"></div>';
 	const caidos = (d?.ca || []).slice(-40).reverse().map(([id, tp, seg]) => `<tr><td data-tip-mob="${id}"><span class="junto">${mob(id, 34)}${esc(nomeMob(id))}</span></td><td><span class="ui-tag ${tp === 2 ? 'ac' : ''}">${tp === 2 ? 'MVP' : 'Chefe'}</span></td><td class="r nw">aos ${dura(seg)}</td></tr>`).join('');
 	const chefes = s.tipo > 0 || caidos;
@@ -218,20 +224,38 @@ function detalhe(x) {
 const num = (k, max, suf = '') => `<span class="ui-num ${F[k].on ? '' : 'off'}"><button data-g-num="${k}" data-d="-1" ${F[k].on ? '' : 'disabled'}>−</button><input type="text" inputmode="numeric" value="${F[k].n}" data-g-campo="${k}" data-max="${max}" ${F[k].on ? '' : 'disabled'}>${suf ? `<span class="suf">${suf}</span>` : ''}<button data-g-num="${k}" data-d="1" ${F[k].on ? '' : 'disabled'}>+</button></span>`;
 const chave = (k, t) => `<label class="ui-switch"><input type="checkbox" data-g-liga="${k}" ${F[k].on ? 'checked' : ''}><i></i>${t}</label>`;
 /** Por que ele não pode ir ('' = pode). */
-const impede = m => (m[0] === eu() ? 'você está com ele' : lugarDe(m) === 2 ? 'já está em missão' : saldo(m) <= 0 ? `mais tempo às ${hora()}` : '');
+const impede = m => (m[0] === eu() ? 'você está com ele' : (mora(m[0]) ? m[23] : lugarDe(m) === 2) ? 'já está em missão' : saldo(m) <= 0 ? `mais tempo às ${hora()}` : '');
+/** #1738: os moradores do lounge fora do grupo. A lista é a de quem mora lá: quem ainda está entrando no jogo já ocupa o lugar dele. */
+function doLounge(vagas, pessoa) {
+	return moradores().filter(x => !g().some(m => m[0] === x[0])).map(x => {
+		const m = P(x[0]);
+		if (m) return pessoa(m);
+		const c = (st()?.c || []).find(y => y[0] === x[0]), por = x[6] || 'entrando no jogo…';
+		return `<div class="mi-p off" title="${esc(por)}">${pj(x[0])}<span class="n"><b>${esc(c?.[1] || '…')}</b><small>${c ? `Nv ${c[3]} · ${esc(jobName(c[2]))}` : '…'}</small><small>…</small></span><span></span><div class="pe"><span class="corta">${esc(por)}</span></div></div>`;
+	}).join('');
+}
+/** Equipe com morador tem party própria: diz se a EXP divide igual (o limite é o da #1737). '' = equipe só do grupo, ou um só. */
+function expDaEquipe() {
+	const v = F.quem.map(P).filter(Boolean), lv = v.map(m => m[3]), lim = op().expnivel ?? 15;
+	if (v.length < 2 || !v.some(m => mora(m[0]))) return '';
+	const dif = Math.max(...lv) - Math.min(...lv);
+	return !lim || dif <= lim ? 'a EXP divide igual entre eles' : `cada um com a sua EXP: ${dif} níveis de diferença, e o limite para dividir é ${lim}`;
+}
 /** Quem lidera a escolha (o capitão, ou você enquanto ninguém foi marcado): o nível dele diz se o mapa serve. */
 const lider = () => P(F.quem[0]) || P(eu()) || st()?.v || [];
 function formulario() {
 	F.quem = F.quem.filter(c => P(c) && !impede(P(c)));
 	const vagas = (op().max || 4) - emMissao();
-	const quem = g().filter(m => !m.falta).map(m => {
+	const pessoa = m => {
 		const i = F.quem.indexOf(m[0]), on = i >= 0, por = impede(m) || (!on && F.quem.length >= vagas ? 'limite de missões' : '');
 		return `<div class="mi-p ${on ? 'on' : ''} ${por ? 'off' : ''}" ${por ? '' : `data-g-quem="${m[0]}"`}>${pj(m[0])}<span class="n"><b>${esc(m[1])}</b><small>Nv ${m[3]} · ${esc(jobName(m[2]))}</small><small class="${saldo(m) > 0 ? 'tempo' : 'falta'}" title="Tempo de missão guardado. Ganha ${dura(porDia(m))} por dia, às ${hora()}, e guarda até ${op().horas || 12} h.">⏳ ${saldoTx(m)}</small></span>
 			<button class="ui-iconbtn mi-cap ${on && !i ? 'on' : ''}" data-g-cap="${m[0]}" style="visibility:${on ? 'visible' : 'hidden'}" title="${i ? 'Fazer capitão' : 'Capitão: escolhe o caminho; o loot de MVP da missão vai para ele, com o bônus dele'}">♛</button>
 			<div class="pe">${por || (!on ? 'clique para mandar' : !i ? 'Capitão' : `<span class="ui-seg">${['Segue', 'Solo', 'Parado'].map((t, k) => `<button data-g-emodo="${m[0]}" data-v="${k}" class="${(F.modos[m[0]] || 0) === k ? 'on' : ''}">${t}</button>`).join('')}</span>`)}</div></div>`;
-	}).join('');
+	};
+	const quem = g().filter(m => !m.falta).map(pessoa).join(''), lounge = doLounge(vagas, pessoa);
 	const pi = F.item.id ? itemName(F.item.id) || `Item #${F.item.id}` : 'Escolher item';
-	const mudou = poe($('.mi-rol'), `<div class="mi-bloco"><h4 class="mi-h">Quem vai <small>um ou vários; o primeiro é o capitão</small></h4><div class="mi-quem">${quem}</div></div>
+	const mudou = poe($('.mi-rol'), `<div class="mi-bloco"><h4 class="mi-h">Quem vai <small class="corta" title="${esc(expDaEquipe())}">${esc(expDaEquipe() || 'um ou vários; o primeiro é o capitão')}</small></h4><div class="mi-quem">${quem}</div>
+			${lounge ? `<div class="gwn-h5">☾ Moradores do lounge <small>vão sem entrar no grupo; o limite de nível do grupo não vale</small></div><div class="mi-quem">${lounge}</div>` : ''}</div>
 		<div class="mi-bloco cresce"><h4 class="mi-h">O que faz <span class="ui-seg">${TIPOS.map(([t, d], k) => `<button data-g-tipo="${k}" class="${F.tipo === k ? 'on' : ''}" title="${d}">${t}</button>`).join('')}</span></h4><div class="mi-que">${F.tipo === 0 ? mapas() : chefes()}</div></div>
 		<div class="mi-bloco"><h4 class="mi-h">Quando para <small>além de quando você chamar ou o tempo de missão de cada um acabar</small></h4><div class="mi-para">
 			<div class="mi-linha">${chave('seg', 'Depois de')}${num('seg', 14400, 'min')}</div><div class="mi-linha">${chave('qd', 'Se passar de')}${num('qd', 50, 'quedas')}</div>
@@ -439,6 +463,7 @@ async function clique(e) {
 	}
 	if ((q = a('play'))) return trocar(+q.gPlay, P(q.gPlay)?.[1] || '');
 	if ((q = a('chama'))) return diz(await acao(`chamar ${q.gChama}`));
+	if ((q = a('volta'))) return diz(await acao(`descansar ${q.gVolta}`));
 	if ((q = a('ms'))) { verMissao(q.gMs); return desenharM(); }
 	if ((q = a('cap'))) { F.quem = [+q.gCap, ...F.quem.filter(c => c !== +q.gCap)]; return desenharM(); }
 	if ((q = a('emodo'))) { F.modos[q.gEmodo] = +q.v; return desenharM(); }

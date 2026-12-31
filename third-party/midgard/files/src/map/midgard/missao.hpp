@@ -12,6 +12,9 @@
 //     Passou do limite de quedas: a missão acaba.
 //   - Mochila: o bot vende e guarda (Auto Sell e Auto Store dele, na Kafra da conta). Continuou cheia: ele vai descansar, com aviso.
 //   - Um MVP ou chefe que outro personagem do grupo já caça fica reservado (autocaca.cpp, mvph_step).
+//   - Morador do lounge também vai (#1738), sozinho ou misturado com membros, sem entrar no grupo e sem o limite de nível dele. Com 2 ou mais
+//     e algum morador, a equipe tem party própria ("Equipe em missao <id>"), com a EXP dividida igual se a diferença couber em `exp_dif`.
+//     No fim, cada um volta para a party de antes, e o morador, para o lounge.
 //   - Você saiu do jogo: todos saem e a missão para; continua no próximo login.
 //
 // Schema 62: `midgard_missao` (uma linha por missão), `midgard_missao_tempo` (por personagem), `midgard_grupo_comp` e `midgard_lounge`.
@@ -22,6 +25,7 @@
 //               cfg <missao_max|missao_hora|missao_niveis|missao_horas> <n>
 //               comp salva <id|0> <nome em hex> <dados> | comp apaga <id> | comp usa <id> | comp ordem <id,...>
 // Especificação: <tipo>;<alvo>;<bot 1|2>;<reserva 0|1>;<segundos>;<quedas|-1>;<item>;<n>  (alvo: mapa; ids; mapas por abates)
+// No estado (`ms`), `eq` = quem está nela agora: [cid,modo,% de EXP de base,% de classe], em centésimos (-1 = nível máximo); os níveis vêm na linha dele (`g`/`mm`).
 // Dados da composição: <cid:lugar:modo:segue:k,...>|<especificação 0>|<especificação 1>...  (k = qual especificação, no lugar 2)
 
 #ifndef MIDGARD_MISSAO_HPP
@@ -48,6 +52,8 @@ int32 missao_modo(const map_session_data& s, int32 dele);
 uint32 missao_guia(const map_session_data& s, uint32 dele);
 /// Segundos de missão que o personagem ainda tem (credita os dias que faltam).
 int64 tempo_saldo(const map_session_data& s);
+/// Está, ou deve ficar, na party própria de uma missão (#1738)? Então a party do grupo não mexe nele.
+bool missao_party(const map_session_data& s);
 /// Sai da missão, sem parar os outros. Não mexe no lugar dele.
 void missao_tira(map_session_data& s, const std::string& porque);
 

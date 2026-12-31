@@ -1429,6 +1429,7 @@ bool load_config() {
 	g_config.swap(fresh);
 	g_config_version = version;
 	observatory_config();
+	grupo_exp_limite();   // #1737
 	return true;
 }
 

@@ -396,7 +396,7 @@ bool lounge_verbo(map_session_data& sd, const std::string& verbo, const std::str
 	auto recoloca = [&]() {   // #1623: os lugares mudaram: quem precisa sair vai andando; teleporte só para outro mapa ou longe demais
 		std::vector<map_session_data*> v;
 		for (map_session_data* s : gente(sd))
-			if (s->fd == 0 && (morador_e(s->status.char_id) || grupo_lugar(*s) == LUGAR_DESCANSO)) {
+			if (s->fd == 0 && missao_id(*s) == 0 && (morador_e(s->status.char_id) || grupo_lugar(*s) == LUGAR_DESCANSO)) {
 				v.push_back(s);
 				lounge_solta(s->status.char_id);
 			}

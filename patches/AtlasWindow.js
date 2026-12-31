@@ -159,14 +159,16 @@ function matchesText(m, q) {
 	if (!q) return true;
 	return fold(m.display).includes(q) || m.id.includes(q) || fold(titleOf(m.id)).includes(q) || fold(noteOf(m.id)).includes(q) || m.mobs.some(([id]) => fold(mobLabel(id)).includes(q));
 }
-function filtered(base) {
+/** `solto`: mapas do tipo Outros entram mesmo sem título nem favorito (Recentes); os outros filtros valem para eles também (#1746). */
+function filtered(base, solto = false) {
 	const q = fold(ui.text), min = +$('.at-lvmin').value || 0, max = +$('.at-lvmax').value || 9999, race = $('.at-race').value, elem = $('.at-elem').value;
+	// #1746: pelo nível médio, o número em destaque na linha. Pela faixa inteira (1–142) quase todo mapa entrava em qualquer busca.
 	const byLevel = $('.at-lvmin').value || $('.at-lvmax').value, items = ui.item ? itemMaps.get(ui.item) : null;
 	// #678: caixas lidas uma vez, não uma por mapa
 	const near = $('.at-near').checked, warp = $('.at-fwarp').checked, titled = $('.at-ftitle').checked, mvp = $('.at-fmvp').checked;
-	return base.filter(m => (ui.kind === '' ? m.kind !== 3 || titleOf(m.id) || acct?.favs.has(m.id) || q : m.kind === +ui.kind) && matchesText(m, q)
+	return base.filter(m => (ui.kind === '' ? solto || m.kind !== 3 || titleOf(m.id) || acct?.favs.has(m.id) || q : m.kind === +ui.kind) && matchesText(m, q)
 		&& (!ui.item || items?.has(m.id)) && (!ui.mob || mobQty(m))
-		&& (!byLevel || (m.lvMax >= min && m.lvMin <= max)) && (!near || nearMe(m))
+		&& (!byLevel || (m.lvAvg && m.lvAvg >= min && m.lvAvg <= max)) && (!near || nearMe(m))
 		&& (race === '' || (m.lvAvg && m.race === +race)) && (elem === '' || (m.lvAvg && m.ele === +elem))
 		&& (!warp || m.warp) && (!titled || titleOf(m.id)) && (!mvp || m.mvp));
 }
@@ -278,6 +280,9 @@ function drawList() {
 	box.classList.toggle('at-world', ui.tab === 'world');
 	$('.at-body').classList.toggle('world', ui.tab === 'world');
 	$('.at-filters').hidden = ui.tab === 'world';
+	const ordem = $('.at-sort');   // #1746: nas outras abas a ordem é a delas (sua, por data, ou a da sugestão)
+	ordem.disabled = ui.tab !== 'all';
+	ordem.title = ordem.disabled ? 'A ordem vale na aba Todos' : '';
 	if (!cat || !acct) { box.replaceChildren(empty('Lendo os mapas…')); return; }
 	if (ui.tab === 'world') { drawWorld(box); return; }
 	if (ui.tab === 'all') {
@@ -286,7 +291,7 @@ function drawList() {
 		box.replaceChildren(...(list.length ? list.map(cachedRow) : [empty(ui.item && itemMaps.get(ui.item)?.size === 0 ? 'Esse item não cai de monstro de mapa (pode vir de caixa, quest ou loja).' : 'Nenhum mapa com esses filtros.')]));
 	} else if (ui.tab === 'fav') drawFavs(box);
 	else if (ui.tab === 'recent') {
-		const src = +ui.rsrc, list = recentOf(src).map(r => [mapInfo(r[0]), recentAgo(r)]).filter(([m]) => filtered([m]).length || m.kind === 3);
+		const src = +ui.rsrc, list = recentOf(src).map(r => [mapInfo(r[0]), recentAgo(r)]).filter(([m]) => filtered([m], true).length);
 		$('.at-count').textContent = src ? `${list.length} teleportes pelo Atlas` : `${list.length} mapas visitados`;
 		const head = el('div', 'at-ghead static'), seg = el('span', 'at-seg');
 		for (const [s, n, tip] of [['1', 'Pelo Atlas', 'Mapas para onde você foi pelo Atlas, @ir ou teleporte rápido (últimos 30)'], ['0', 'Todos os mapas', 'Todo mapa em que você entrou, de qualquer jeito (últimos 60)']]) {
@@ -306,7 +311,7 @@ function drawList() {
 function drawFavs(box) {
 	const scope = ui.favScope, all = [...acct.favs.keys()].map(mapInfo), list = filtered(all.map(m => ({ ...m, kind: m.kind === 3 ? 3 : m.kind })))
 		.filter(m => scope === '' || acct.favs.get(m.id).s === +scope);
-	const shown = new Set(list.map(m => m.id).concat(all.filter(m => m.kind === 3 && (scope === '' || acct.favs.get(m.id).s === +scope)).map(m => m.id)));
+	const shown = new Set(list.map(m => m.id));
 	$('.at-count').textContent = `${acct.favs.size} favoritos`;
 	const head = el('div', 'at-ghead static'), seg = el('span', 'at-seg');
 	for (const [s, n] of [['', 'Todos'], ['0', 'Da conta'], ['1', 'Deste personagem']]) seg.append(btn(n, () => { ui.favScope = s; drawList(); }, scope === s ? 'on' : ''));
@@ -337,11 +342,21 @@ function drawFavs(box) {
 	}
 	box.replaceChildren(...(acct.favs.size ? out : [head, empty('Clique na ☆ de um mapa para favoritar.')]));
 }
+const SUGG = 8;   // quantas por seção
+/** #1746: os filtros da barra valem aqui também. Sem nível escolhido, "para o seu nível" e o Bestiário ficam perto do seu. */
+function suggFor() {
+	const min = $('.at-lvmin').value, max = $('.at-lvmax').value, faixa = !!(min || max), nivel = m => (faixa ? m.lvAvg > 0 : nearMe(m));
+	const top = (list, ok = () => true) => list.filter(([map]) => { const m = mapInfo(map); return ok(m) && filtered([m], true).length; }).slice(0, SUGG);
+	const level = filtered(cat.maps.filter(m => m.warp && m.kind !== 0 && m.tot >= 30 && nivel(m))).sort((a, b) => b.expHp - a.expHp).slice(0, SUGG);
+	return { level, cards: top(sugg.cards), rank: top(sugg.rank, nivel), faixa,
+		nome: !faixa ? 'Para o seu nível' : min && max ? `Para o nível ${min} a ${max}` : min ? `Para o nível ${min} em diante` : `Para o nível até ${max}`,
+		mexeu: faixa || ui.kind !== '' || !!ui.text || !!ui.item || !!ui.mob || !!$('.at-race').value || !!$('.at-elem').value || ['.at-near', '.at-fwarp', '.at-ftitle', '.at-fmvp'].some(s => $(s).checked) };
+}
 async function drawSugg(box) {
 	$('.at-count').textContent = '';
 	if (!sugg) {
 		box.replaceChildren(empty('Procurando os melhores mapas para você…'));
-		try { sugg = await request('sugg', CMD, 30000); } catch (error) { box.replaceChildren(empty(esc(error.message))); return; }
+		try { sugg = await request('sugg todos', CMD, 30000); } catch (error) { box.replaceChildren(empty(esc(error.message))); return; }
 		if (ui.tab !== 'sugg' || !win.__active) return;
 	}
 	const why = (map, node) => { const w = el('div', 'at-why'); w.append(...[].concat(node)); return row(mapInfo(map), { extra: w }); };
@@ -351,13 +366,13 @@ async function drawSugg(box) {
 		for (const id of cards.slice(0, 10)) icons.append(ItemSlot.img(plain(id)));
 		return why(map, [`${cards.length} ${cards.length > 1 ? 'cartas faltando' : 'carta faltando'}`, icons]);
 	};
-	const wrap = el('div', 'at-sugg');
+	const wrap = el('div', 'at-sugg'), s = suggFor(), nada = text => (s.mexeu ? 'Nenhum mapa com esses filtros.' : text);
 	wrap.append(
-		...sec('Para o seu nível', `Nv ${cat.lv}: mais EXP por ponto de dano (EXP somada ÷ HP somado dos monstros comuns), entre os mapas com teleporte`,
-			sugg.level.map(([map, lv, exp]) => why(map, `Nv médio ${lv} · ≈ ${fmt2(exp / 100)} EXP por ponto de dano`)), 'Nenhum mapa perto do seu nível.'),
-		...sec('Cartas que faltam no seu Álbum', 'mapas com mais cartas ainda incompletas', sugg.cards.map(cardsRow), 'Nada a sugerir (ou o Álbum está desligado).'),
-		...sec('Bestiário', 'monstros perto do próximo rank, no seu nível',
-			sugg.rank.map(([map, list]) => why(map, list.map(([id, rank, left]) => `${mobLabel(id)} (${RANKS[rank]}→${RANKS[rank + 1]}, faltam ${fmt(left)})`).join(', '))), 'Nada a sugerir agora.'));
+		...sec(s.nome, `${s.faixa ? '' : `Nv ${cat.lv}: `}mais EXP por ponto de dano (EXP somada ÷ HP somado dos monstros comuns), entre os mapas com teleporte`,
+			s.level.map(m => why(m.id, `Nv médio ${m.lvAvg} · ≈ ${fmt2(m.expHp)} EXP por ponto de dano`)), nada('Nenhum mapa perto do seu nível.')),
+		...sec('Cartas que faltam no seu Álbum', 'mapas com mais cartas ainda incompletas', s.cards.map(cardsRow), nada('Nada a sugerir (ou o Álbum está desligado).')),
+		...sec('Bestiário', `monstros perto do próximo rank${s.faixa ? '' : ', no seu nível'}`,
+			s.rank.map(([map, list]) => why(map, list.map(([id, rank, left]) => `${mobLabel(id)} (${RANKS[rank]}→${RANKS[rank + 1]}, faltam ${fmt(left)})`).join(', '))), nada('Nada a sugerir agora.')));
 	box.replaceChildren(wrap);
 }
 

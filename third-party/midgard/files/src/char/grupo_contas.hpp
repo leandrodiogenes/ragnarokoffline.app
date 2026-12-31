@@ -34,6 +34,9 @@
 #include "char.hpp"   // char_session_data, char_get_chardb
 #include "inter.hpp"  // sql_handle
 
+/// int_party.cpp (scripts/apply-grupo-char.py): o personagem mudou de conta de login; a party em memória passa a ter a conta nova.
+void int_party_midgard_conta(uint32 char_id, uint32 account_id);
+
 namespace grupo_contas {
 
 inline std::unordered_map<uint32, uint32>& mapa() {
@@ -118,6 +121,15 @@ inline bool tem_tabela(const char* nome) {
 	return visto[nome] = ok;
 }
 
+inline int64 um_numero(const std::string& q);
+/// O personagem mudou de conta (depois do COMMIT): esquece a ficha em memória e corrige a conta dele na party (#1741). Sem isso o servidor
+/// não o reconhecia como membro, ele perdia a party ao entrar e ela ficava no banco sem ninguém, prendendo o nome.
+inline void conta_mudou(uint32 c) {
+	char_get_chardb().erase(c);
+	if (const int64 a = um_numero("SELECT `account_id` FROM `char` WHERE `char_id` = " + std::to_string(c)); a > 0)
+		int_party_midgard_conta(c, static_cast<uint32>(a));
+}
+
 /// Reparo (2026-12-17): uma conta ligada sem personagem, cujo personagem da linha `midgard_grupo_conta` está na principal e
 /// fora do jogo, recebe ele de volta (como o `grupo_contas.py ida`). Desfaz o que a troca incompleta deixou e não toca em
 /// quem não tem linha (os personagens que são só da principal). Roda na lista da seleção, com ninguém da conta no mapa.
@@ -156,7 +168,7 @@ inline void reparar(uint32 p) {
 			}
 		Sql_QueryStr(sql_handle, ok ? "COMMIT" : "ROLLBACK");
 		if (ok) {
-			char_get_chardb().erase(x.c);
+			conta_mudou(x.c);
 			ShowInfo("grupo: reparo: o personagem %u voltou para a conta ligada %u (estava na principal %u).\n", x.c, x.a, p);
 		}
 	}
@@ -225,7 +237,7 @@ inline bool ligar_um(uint32 p, uint32 c) {
 	const int64 a = um_numero("SELECT `account_id` FROM `char` WHERE `char_id` = " + C);
 	if (a > 0)
 		mapa()[static_cast<uint32>(a)] = p;
-	char_get_chardb().erase(c);
+	conta_mudou(c);
 	ShowInfo("grupo: o personagem %u ganhou a conta ligada %lld (principal %u).\n", c, static_cast<long long>(a), p);
 	return true;
 }
@@ -317,7 +329,7 @@ inline void desligar_pendentes(uint32 p, int32 max_chars) {
 			continue;
 		}
 		mapa().erase(static_cast<uint32>(a));
-		char_get_chardb().erase(c);
+		conta_mudou(c);
 		ShowInfo("grupo: o personagem %u voltou para a conta principal %u (vaga %d); a conta interna %lld foi apagada.\n", c, p, vaga, static_cast<long long>(a));
 	}
 }
@@ -566,9 +578,9 @@ inline bool remanejar(char_session_data& sd, int32 slot) {
 		return false;
 	}
 	// O char-server guarda personagens na memória: os dois recarregam do banco.
-	char_get_chardb().erase(m);
+	conta_mudou(m);
 	if (l != 0)
-		char_get_chardb().erase(l);
+		conta_mudou(l);
 	vm->second.clear();
 	ShowInfo("grupo: %u virou líder na conta %u (vaga %d); %u foi para a conta ligada %lld.\n", m, p, slot, l, static_cast<long long>(a));
 	return true;

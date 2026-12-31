@@ -89,6 +89,33 @@ export default async function () {
 	KafraLote.serverEvent('ok|{"n":3,"q":3,"para":3,"undo":1}'); await W(700);
 	ok('guardado por fora some da janela', mineNow() === ui.list.length, [mineNow(), ui.list.length]);
 
+	// "Para" e o nível nas abas de equipamento do modo Tipo (#1747)
+	win.openAt('*'); $('[data-mode="tipo"]').click(); await W(60);
+	const campos = () => $$('.td-who select, .td-who input');
+	const pega = async (s, v, tipo = 'change') => { $(s).value = v; $(s).dispatchEvent(new Event(tipo, { bubbles: true, composed: true })); await W(260); };
+	const ligadas = [];
+	for (const k of $$('.td-tabs [data-tab]').map(x => x.dataset.tab)) { await tab(k); if (campos().every(e => !e.disabled)) ligadas.push(k); else if (!campos().every(e => e.disabled)) ligadas.push(`${k}?`); }
+	ok('Tipo: o filtro liga em Armaduras, Armas e Costume, e só nelas', ligadas.join() === 'armor,weapon,costume', ligadas);
+	await tab('etc');
+	ok('Tipo: a dica do filtro desligado cita as abas que existem ali', $('.td-who').title.includes('Armaduras, Armas e Costume'), $('.td-who').title);
+	await tab('armor'); await pega('.td-when', ''); await pega('.td-char', '0');
+	const naTela = boxes(), todasA = total();
+	await pega('.td-when', 'faixa'); await pega('.td-lo', '1', 'input'); await pega('.td-hi', '', 'input');
+	const semLimite = total(), ovos = Tudo.entries.filter(e => !e.gear && e.tipo?.tab === 'armor').length;
+	ok('faixa 1 em diante não perde peça sem nível mínimo', semLimite === todasA - ovos, [semLimite, todasA, ovos]);
+	await pega('.td-hi', '99', 'input'); const ate99 = total();
+	await pega('.td-lo', '100', 'input'); await pega('.td-hi', '', 'input'); const de100 = total();
+	ok('a faixa divide as Armaduras em duas partes', ate99 > 0 && de100 > 0 && ate99 + de100 === semLimite, [ate99, de100, semLimite]);
+	const alguem = [...$('.td-char').options].map(o => o.value).find(v => v !== '0');
+	await pega('.td-when', ''); await pega('.td-char', alguem); const dele = total();
+	ok('escolher um personagem filtra as Armaduras', dele > 0 && dele < todasA, [dele, todasA]);
+	await pega('.td-when', 'now');
+	ok('"Agora" vale no modo Tipo', total() > 0 && total() <= dele, [total(), dele]);
+	ok('usar o filtro não tira nada do lugar', boxes() === naTela, [naTela, boxes()]);
+	await pega('.td-char', '0'); await pega('.td-when', '');
+	ok('sem filtro, volta tudo', total() === todasA, [total(), todasA]);
+	$('[data-mode="uso"]').click(); await tab('*');
+
 	// parado: confere sem redesenhar
 	let draws = 0;
 	const stop = Tudo.onChange(() => { draws++; }), p0 = window.PEDIDOS.length;

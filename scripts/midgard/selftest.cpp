@@ -48,6 +48,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "../storage.hpp"
 #include "abates.hpp"
 #include "affix_rule.hpp"
+#include "../party.hpp"
 #include "album.hpp"
 #include "bossnia.hpp"
 #include "atlas.hpp"
@@ -3881,6 +3882,15 @@ void midgard_selftest() {
 		check("atlas: limpar recentes por origem", kept && has("\"recent\":[]"));
 		at("23 sugg");
 		check("atlas: sugestoes", has("ok|{\"level\":[") && has("\"cards\":[") && has("\"rank\":["));
+		{	// #1746: a lista inteira começa pelos mesmos mapas e traz mais; o client filtra
+			auto conta = [](const std::string& t, const char* de) { size_t n = 0; for (size_t p = t.find(de); p != std::string::npos && (p = t.find("[\"", p)) != std::string::npos; ++p) ++n; return n; };
+			const std::string curta = midgard::ui_last_reply;
+			at("23 sugg todos");
+			const std::string toda = midgard::ui_last_reply;
+			const size_t rc = conta(curta, "\"rank\":"), rt = conta(toda, "\"rank\":");
+			ShowInfo("MGT atlas sugg: curta %zu bytes e %zu do bestiario, toda %zu bytes e %zu\n", curta.size(), rc, toda.size(), rt);
+			check("atlas: sugestoes de todos os mapas", has("ok|{\"level\":[") && has("\"cards\":[") && rc <= 8 && rt > rc);
+		}
 		at("24 title prt_fild08 -");
 		at("25 note prt_fild08 1 1 -");
 		at("26 unfav prt_fild08");
@@ -6814,6 +6824,24 @@ void midgard_selftest() {
 				obs_item(*m2, LOG_TYPE_PICKDROP_PLAYER, 3, &it);
 				gu("206 estado g");
 				diga("estado");
+				{   // % de EXP de cada um (#1748)
+					const auto b0 = m2->status.base_exp, j0 = m2->status.job_exp;
+					const auto lv0 = m2->status.base_level;
+					m2->status.base_level = 50;   // Super Novice: o maximo dele e 99, e o de teste nasce no 200
+					m2->status.base_exp = pc_nextbaseexp(m2) / 4;
+					m2->status.job_exp = 0;
+					gu("206 estado g");
+					const bool quarto = has("\"eq\":[[150998,0,2499,") || has("\"eq\":[[150998,0,2500,");
+					m2->status.base_level = static_cast<decltype(m2->status.base_level)>(pc_maxbaselv(m2));
+					gu("206 estado g");
+					const bool maximo = has("\"eq\":[[150998,0,-1,");
+					ShowInfo("MGT e95 exp: quarto %d maximo %d\n", quarto, maximo);
+					check("missao: a % de EXP de cada um vai no estado", quarto && maximo);
+					m2->status.base_level = lv0;
+					m2->status.base_exp = b0;
+					m2->status.job_exp = j0;
+					gu("206 estado g");
+				}
 				check("missao: o resumo vai no estado", has("\"ms\":[{\"id\":" + std::to_string(id)) && has("\"b\":1000,\"j\":500") && has("\"ni\":3") && has(",2," + std::to_string(id) + ",7198,0," + std::to_string(m2->id) + ",\""));
 				check("missao: exp por hora dos ultimos minutos", ritmo_exp(150998) == 60000);
 				// queda: conta, espera, descansa e volta
@@ -7140,6 +7168,95 @@ void midgard_selftest() {
 						map_setmapflag(m2->m, MF_TOWN, l_town);
 						sd->m = l_sd;
 					}
+					{   // #1738: equipe só de moradores, com party própria (o char-server não existe aqui: as respostas são feitas à mão)
+						gu("309 missao nova 150998:0,150994:0 0;prt_fild08;2;0;0;-1;0;0");
+						const int32 id = missao_id(*m2);
+						const bool foi = has("ok|") && id > 0 && missao_id(*m3) == id && missao_capitao(*m3) == m2 && grupo_mesmo(*m2, *m3) && !grupo_mesmo(*sd, *m2);
+						morador_tique(true);
+						const bool cria = m2->party_creating && !m3->party_creating && missao_party(*m2) && missao_party(*m3);
+						struct party pt = {};
+						pt.party_id = 987655;
+						safesnprintf(pt.name, sizeof(pt.name), "Equipe em missao %d", id);
+						auto poe = [&](int32 k, map_session_data* q) {
+							pt.member[k].account_id = q->status.account_id;
+							pt.member[k].char_id = q->status.char_id;
+							pt.member[k].lv = q->status.base_level;
+							pt.member[k].leader = k == 0;
+							safestrncpy(pt.member[k].name, q->status.name, NAME_LENGTH);
+							pt.member[k].online = 1;
+							party_recv_info(&pt, 0);
+							q->party_creating = q->party_joining = false;
+							q->status.party_id = pt.party_id;
+							party_member_joined(*q);
+						};
+						poe(0, m2);
+						morador_tique(true);
+						const bool entra = m3->party_joining;
+						poe(1, m3);
+						morador_tique(true);
+						const party_data* pd = party_search(pt.party_id);
+						const bool juntos = pd != nullptr && pd->data[0].sd == m2 && pd->data[1].sd == m3 && m2->status.party_id == pt.party_id && m3->status.party_id == pt.party_id;
+						const int16 campo2 = map_mapname2mapid("prt_fild08");
+						ShowInfo("MGT morador equipe: foi %d cria %d entra %d juntos %d, em %d e %d de %d, bots %d %d\n", foi, cria, entra, juntos, m2->m, m3->m, campo2, autocaca_is_hunting(150998), autocaca_is_hunting(150994));
+						check("morador: equipe de moradores ganha party propria", foi && cria && entra && juntos);
+						check("morador: a equipe caca junta e segue o capitao", m2->m == campo2 && m3->m == campo2 && autocaca_is_hunting(150998) && autocaca_is_hunting(150994) && grupo_lider_de(*m3) == m2 && grupo_lider_de(*m2) == nullptr);
+						gu("309 missao encerrar " + std::to_string(id));
+						const bool fim = missao_id(*m2) == 0 && missao_id(*m3) == 0 && m2->m == lounge_mapa(*sd) && m3->m == lounge_mapa(*sd) && morador_e(150998) && morador_e(150994);
+						check("morador: a missao acabou, todos no lounge", fim && missao_party(*m2));
+						party_broken(pt.party_id);
+						m2->status.party_id = m3->status.party_id = 0;
+						check("morador: sem a party da missao, a do grupo volta a valer", !missao_party(*m2) && !missao_party(*m3));
+						// equipe misturada: o membro sai da party do grupo, que continua com você, e volta para ela no fim
+						struct party gp = {};
+						gp.party_id = 987656;
+						safestrncpy(gp.name, "MGT grupo", sizeof(gp.name));
+						for (int32 k = 0; k < 2; ++k) {
+							map_session_data* q = k == 0 ? sd : m2;
+							gp.member[k].account_id = q->status.account_id;
+							gp.member[k].char_id = q->status.char_id;
+							gp.member[k].lv = q->status.base_level;
+							gp.member[k].leader = k == 0;
+							gp.member[k].online = 1;
+						}
+						party_recv_info(&gp, 0);
+						for (map_session_data* q : { sd, m2 }) {
+							q->status.party_id = gp.party_id;
+							party_member_joined(*q);
+						}
+						gu("309 carregar 150998");
+						const bool membro = grupo_mesmo(*sd, *m2) && !morador_e(150998);
+						gu("309 missao nova 150998:0,150994:0 0;prt_fild08;2;0;0;-1;0;0");
+						const int32 id2 = missao_id(*m2);
+						missao_tique(*sd);
+						const bool pede = id2 > 0 && missao_id(*m3) == id2 && missao_party(*m2) && !missao_party(*sd) && !m2->party_creating;
+						m2->status.party_id = 0;   // o char-server confirmou a saída: some da lista também, senão a volta seria recusada
+						gp.member[1] = {};
+						party_recv_info(&gp, 0);
+						missao_tique(*sd);
+						const bool cria2 = m2->party_creating;
+						pt = {};
+						pt.party_id = 987657;
+						safesnprintf(pt.name, sizeof(pt.name), "Equipe em missao %d", id2);
+						poe(0, m2);
+						missao_tique(*sd);
+						const bool entra2 = m3->party_joining;
+						poe(1, m3);
+						missao_tique(*sd);
+						const bool lutam = grupo_mesmo(*m2, *m3) && grupo_mesmo(*sd, *m2) && !grupo_mesmo(*sd, *m3) && sd->status.party_id == gp.party_id && m3->m == campo2;
+						gu("309 missao encerrar " + std::to_string(id2));
+						m2->status.party_id = m3->status.party_id = 0;
+						missao_tique(*sd);
+						const bool volta = m2->party_joining && !m3->party_joining && grupo_lugar(*m2) == LUGAR_DESCANSO && morador_e(150994);
+						ShowInfo("MGT morador misturada: membro %d pede %d cria %d entra %d lutam %d volta %d (entrando %d %d, lugar %d)\n", membro, pede, cria2, entra2, lutam, volta, m2->party_joining, m3->party_joining, grupo_lugar(*m2));
+						check("morador: equipe misturada tem a sua party, e o membro volta para a do grupo", membro && pede && cria2 && entra2 && lutam && volta);
+						m2->party_joining = false;
+						party_broken(pt.party_id);
+						party_broken(gp.party_id);
+						sd->status.party_id = m2->status.party_id = m3->status.party_id = 0;
+						pc_setaccountregstr(sd, add_str("#MG_GRUPO$"), "");
+						grupo_on_quit(*m2);
+						morador_fica(*sd, *m2);
+					}
 					gu("304 mora 150994 0");
 					morador_tique(true);
 					lounge_solta(150994);
@@ -7158,8 +7275,30 @@ void midgard_selftest() {
 				m2->state.dead_sit = m2->vd.dead_sit = 1;
 				morador_tique(true);
 				check("morador: caido, levanta no lounge", !pc_isdead(m2) && m2->m == lounge_mapa(*sd));
-				gu("306 missao nova 150998 0;prt_fild08;2;0;0;-1;0;0");
-				check("morador: nao vai em missao", has("err|") && missao_id(*m2) == 0);
+				{   // #1738: morador em missão, com você sem grupo nenhum: quem anda com ela é o tique dos moradores
+					gu("306 missao nova 150997 0;prt_fild08;2;0;0;-1;0;0");
+					const bool fora = has("err|Só vai quem");
+					gu("306 missao nova 150998 0;prt_fild08;2;0;0;-1;0;0");
+					const int32 id = missao_id(*m2);
+					const bool foi = has("ok|") && id > 0 && !grupo_tem(*sd) && grupo_conexao_de(*m2) == sd && grupo_cuida(*sd, *m2) && !grupo_mesmo(*sd, *m2);
+					const int64 saldo = tempo_saldo(*m2);
+					morador_tique(true);
+					morador_tique(true);
+					gu("306 estado g");
+					const bool caca = autocaca_is_hunting(150998) && !strcmp(map_getmapdata(m2->m)->name, "prt_fild08") && tempo_saldo(*m2) == saldo - 2;
+					ShowInfo("MGT morador missao: fora %d foi %d caca %d em %s party %d\n", fora, foi, caca, map_getmapdata(m2->m)->name, missao_party(*m2));
+					check("morador: vai em missao fora do grupo e gasta o tempo dele", fora && foi && caca && !missao_party(*m2) && !m2->party_creating);
+					check("morador: em missao, a linha dele vai no estado", has("\"mm\":[[150998,\"Membro\"") && has(",2," + std::to_string(id) + "," + std::to_string(saldo - 2) + ","));
+					gu("306 mora 150998 0");
+					const bool avisa = has("em missão");
+					morador_tique(true);
+					const bool segue = morador_e(150998) && missao_id(*m2) == id;
+					gu("306 mora 150998 1");
+					gu("306 descansar 150998");
+					morador_tique(true);
+					check("morador: tirado da lista no meio, so sai no fim; mandado descansar, volta a morar la", avisa && segue && has("ok|") && missao_id(*m2) == 0 && morador_e(150998)
+						&& m2->m == lounge_mapa(*sd) && !autocaca_is_hunting(150998));
+				}
 				// Master Buffer (#1602): no arpg_hub atende o grupo, não os moradores
 				auto buffa = [&]() {
 					npc_data* buf = npcedit_acha(NPC_BUFFER);
@@ -7250,6 +7389,29 @@ void midgard_selftest() {
 					ShowInfo("MGT visita: barra %d volta %d morador %d grupo %d\n", barra, volta_foi, morador_e(150998), grupo_tem(*sd));
 					check("visita: o limite de nivel vale para entrar no grupo", barra);
 					check("visita: volta para quem voce deixou, e o morador fica no lounge", volta_foi && morador_e(150998) && !grupo_tem(*sd) && !grupo_visita(*sd) && grupo_lugar(*sd) == LUGAR_JUNTO && m2->m == lounge_mapa(*sd));
+					{   // #1738: jogar com um morador em missão: ela continua, sem gastar o tempo dele, e o grupo só o leva se o nível deixar
+						sd->group_id = 99;
+						gu("325 missao nova 150998 0;prt_fild08;2;0;0;-1;0;0");
+						const int32 id = missao_id(*m2);
+						morador_tique(true);
+						const bool foi = troca(sd, m2);
+						const int64 saldo = tempo_saldo(*m2);
+						missao_tique(*m2);
+						const bool comigo = foi && id > 0 && missao_id(*m2) == id && grupo_visita(*m2) && grupo_lugar(*m2) == LUGAR_MISSAO && tempo_saldo(*m2) == saldo;
+						const bool voltou = troca(m2, sd);
+						morador_tique(true);
+						const bool segue = voltou && missao_id(*m2) == id && morador_e(150998) && strcmp(map_getmapdata(m2->m)->name, "prt_fild08") == 0 && tempo_saldo(*m2) == saldo - 1;
+						ShowInfo("MGT visita missao: foi %d comigo %d voltou %d segue %d em %s\n", foi, comigo, voltou, segue, map_getmapdata(m2->m)->name);
+						check("visita: joga com o morador em missao e ela continua", comigo && segue);
+						sd->status.base_level = 100;
+						gu("325 nivel 30");
+						gu("325 carregar 150998");
+						const bool barrou = has("err|Membro (Nv 200)") && missao_id(*m2) == id;
+						sd->status.base_level = 190;
+						gu("325 nivel 0");
+						gu("325 descansar 150998");
+						check("visita: fora do limite de nivel, a chamada para o grupo nao tira da missao", barrou && missao_id(*m2) == 0 && morador_e(150998));
+					}
 					// entra no grupo de verdade
 					sd->group_id = 99;
 					const bool ida2 = troca(sd, m2);

@@ -110,7 +110,9 @@ function placeIcon(k, tip = false) {
 }
 
 // ---------------------------------------------------------------- filtros
-const gearOn = () => uso() && prefs.tab === 'eq';
+/** Abas em que "Para" e o nível valem: em Tipo, a Equipamentos do Uso vira estas três (#1747). */
+const GEAR_TABS = new Set(['armor', 'weapon', 'costume']);
+const gearOn = () => (uso() ? prefs.tab === 'eq' : GEAR_TABS.has(prefs.tab));
 const chars = () => [...Tudo.places.values()].filter(p => p.kind === 'm');
 const who = () => chars().find(p => p.id === prefs.char) || null;
 function range() {
@@ -135,7 +137,8 @@ const maxLv = e => ItemMeta.get(e.item)?.elvMax || 0;
 function fits(e, p, lim) {
 	if (!p && !prefs.when) return true;
 	if (!e.gear || e.auto[0] === 60) return false;
-	if (e.lv < lim[0] || e.lv > lim[1]) return false;
+	const lv = Math.max(1, e.lv);   // sem nível mínimo = nível 1
+	if (lv < lim[0] || lv > lim[1]) return false;
 	if (!p) return true;
 	const max = maxLv(e);
 	if (max && p.lv > max) return false;
@@ -291,6 +294,7 @@ function syncWho() {
 	const key = list.map(c => `${c.id}:${c.name}:${c.lv}`).join('|');
 	if (sel.dataset.key !== key) { sel.dataset.key = key; sel.innerHTML = '<option value="0">Todos os personagens</option>' + list.map(c => `<option value="${c.id}">${esc(c.name)} (${c.lv})</option>`).join(''); }
 	$('.td-who').classList.toggle('off', !on);
+	$('.td-who').title = on ? '' : `Vale ${uso() ? 'na aba Equipamentos' : 'nas abas Armaduras, Armas e Costume'}`;
 	$$('.td-who select, .td-who input').forEach(e => { e.disabled = !on; });
 	sel.value = String(who()?.id || 0);
 	$('.td-when').value = prefs.when;

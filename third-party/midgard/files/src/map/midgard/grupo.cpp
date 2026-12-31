@@ -414,6 +414,18 @@ std::string visual(const map_session_data& s) {
 }
 
 TIMER_FUNC(grupo_volta_timer);
+/// #1737: diferença máxima de nível para dividir a EXP (0 = sem limite).
+int64 exp_dif() { return std::clamp<int64>(config_int("grupo", "exp_dif", 15), 0, 1000); }
+/// Menor e maior nível de quem da party está no jogo: é o que o char-server confere.
+std::pair<int32, int32> niveis_da_party(const party_data& p) {
+	int32 menor = 0, maior = 0;
+	for (const party_member& pm : p.party.member)
+		if (pm.account_id != 0 && pm.online) {
+			menor = menor == 0 ? pm.lv : std::min<int32>(menor, pm.lv);
+			maior = std::max<int32>(maior, pm.lv);
+		}
+	return { menor, maior };
+}
 bool na_lista_salva(map_session_data& sd, uint32 cid);
 /// Por que alguém de nível `nivel` não cabe num grupo que vai de `menor` a `maior` (#864). "" = cabe, ou não há limite.
 std::string fora_do_limite(const std::string& nome, int32 nivel, int32 menor, int32 maior) {
@@ -463,7 +475,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	// andando (as viagens do próprio bot, como o preparo, contam como andando).
 	// #1553: quem está descansando ou em missão pode ser assumido onde está. O time que estava com você fica esperando ali
 	// (se defende, não sai do lugar) até você voltar ou chamar.
-	const int32 lnxt = ida ? static_cast<int32>(LUGAR_DESCANSO) : grupo_lugar(*nxt);
+	const int32 lnxt = !ida ? grupo_lugar(*nxt) : missao_id(*nxt) != 0 ? static_cast<int32>(LUGAR_MISSAO) : static_cast<int32>(LUGAR_DESCANSO);
 	// Você entrou no jogo com alguém fora do limite de nível, sem o grupo, e troca para um do grupo guardado: o grupo volta com ele.
 	const bool reune = ida && grupo_da(*cur) == 0 && !pc_readaccountreg(cur, add_str("#MG_GRUPO_SEMVOLTA")) && na_lista_salva(*cur, nxt->status.char_id);
 	uint32 visitado = ida ? grupo_da(*cur) : 0;
@@ -489,7 +501,7 @@ TIMER_FUNC(grupo_troca_timer) {
 		clif_standing(*nxt);
 	if (ida) {
 		morador_solta(nxt->status.char_id);
-		grupo_lugar_poe(*nxt, LUGAR_JUNTO);
+		grupo_lugar_poe(*nxt, lnxt == LUGAR_MISSAO ? LUGAR_MISSAO : LUGAR_JUNTO);
 	}
 	lounge_solta(nxt->status.char_id);
 	const bool eu_cacando = autocaca_em_ciclo(static_cast<int32>(cur->status.char_id));
@@ -652,6 +664,8 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 		if (morador)
 			return passa(nome + " já está no jogo.");
 		// Já no mundo, fora do grupo: morador do lounge (#1598), ou ficou solto quando o dono saiu durante a espera de logout.
+		if (limite)
+			missao_tira(*solto, "foi chamado para o grupo");   // #1738
 		morador_solta(cid);
 		entrar_no_grupo(sd, cid);
 		ordenar_grupo(sd);
@@ -845,6 +859,8 @@ std::string acao_desligar(map_session_data& sd, const std::string& alvo, std::st
 /// Sem custo por enquanto (decisão pendente do usuário). Vale em qualquer mapa (#1625: a trava de teleporte não conta).
 std::string acao_ir(map_session_data& sd, uint32 cid) {
 	map_session_data* m = cid != 0 ? achar_membro(sd, std::to_string(cid)) : nullptr;
+	if (m == nullptr)
+		m = morador_achar(sd, cid);   // #1738: a equipe pode ser só de moradores
 	if (m == nullptr || m == &sd)
 		return "Escolha outro personagem do grupo.";
 	if (m->prev == nullptr || !m->state.active)
@@ -1089,6 +1105,10 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		contas_no_mapa.insert(s->status.account_id);
 		g += (g.empty() ? "" : ",") + linha(s);
 	}
+	std::string mm;   // #1738: moradores que estão no mundo, no formato de `g` (missão, tempo, vida, mochila)
+	for (map_session_data* s : morador_todos(sd))
+		if (s->state.active && s->prev != nullptr)
+			mm += (mm.empty() ? "" : ",") + linha(s);
 	const map_session_data* principal = map_id2sd(conta_de(sd));   // #1604: quem está na conta principal; a volta à seleção passa por ele
 	if (principal != nullptr && !principal->state.active)
 		principal = nullptr;
@@ -1136,11 +1156,12 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"pr\":" + (principal != nullptr ? "[" + std::to_string(principal->status.char_id) + ",\"" + jesc(principal->status.name) + "\"]" : "0") + ",\"v\":" + (fora ? linha(&sd) : "0") + ",\"g\":[" + g + "],\"c\":[" + c + "],\"f\":[" + f + "],\"o\":{\"volta\":" + std::to_string(volta)
 		+ ",\"exp\":" + std::to_string(p != nullptr ? int(p->party.exp) : 0) + ",\"party\":" + std::to_string(p != nullptr ? 1 : 0)
 		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0))   // #864
+		+ ",\"expnivel\":" + std::to_string(exp_dif())   // #1737
 		+ ",\"revive\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_REVIVE")) ? 1 : 0)   // #869
 		+ ",\"loot\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMLOOT")) ? 0 : 1)   // #1548
 		+ ",\"lootc\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_LOOTCHEFE")) ? 1 : 0)   // #1551 em diante: segurar, avisos desligados e as opções das missões
 		+ ",\"segura\":" + std::to_string(g_segura.count(chave_de(sd)) ? 1 : 0) + ",\"avisos\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_AVISOS")))
-		+ missao_opcoes_json() + "},\"mr\":" + morador_json(sd) + ",\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
+		+ missao_opcoes_json() + "},\"mr\":" + morador_json(sd) + ",\"mm\":[" + mm + "]" + ",\"ms\":" + missao_resumo_json(sd) + (conta ? ",\"cp\":" + comp_json(sd) : "") + "}";
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -1208,18 +1229,20 @@ void andar_ate(map_session_data& s, map_session_data& dono) {
 /// Party nativa do grupo (#802): todos na mesma party, com quem você controla de líder. Assim a janela de party mostra o grupo,
 /// a EXP segue a regra da party e o suporte do Auto Caça ("grupo", "líder") reconhece todos. Criar, entrar, sair e trocar
 /// líder são pedidos ao char-server (respostas assíncronas): o tique pede um passo por vez e confere no seguinte.
-///   - quem você controla sem party: cria "Grupo <nome>" (nome já usado: "Grupo <char_id>");
+///   - quem você controla sem party: cria "Grupo <nome>" (nome já usado: "Grupo <char_id>"; os dois usados: com um número no fim, #1741);
 ///   - membro em outra party: sai dela; sem party: entra na sua;
 ///   - líder diferente de quem você controla: passa a liderança.
 std::unordered_map<uint32, std::pair<int32, t_tick>> g_party_criar;   // char_id -> (tentativas, quando)
 void cuidar_party(map_session_data& dono, const std::vector<uint32>& membros) {
-	if (dono.party_creating || dono.party_joining)
+	if (dono.party_creating || dono.party_joining || missao_party(dono))
 		return;
 	if (dono.status.party_id == 0) {
 		auto& [tent, quando] = g_party_criar[dono.status.char_id];
 		if (tent >= 3 || (tent > 0 && DIFF_TICK(gettick(), quando) < 10000))
 			return;
 		std::string nome = tent == 0 ? std::string("Grupo ") + dono.status.name : "Grupo " + std::to_string(dono.status.char_id);
+		if (tent >= 2)
+			nome += " " + std::to_string(gettick() % 10000);   // #1741: um nome que não repete, para o grupo nunca ficar sem party
 		char buf[NAME_LENGTH];
 		safestrncpy(buf, nome.c_str(), sizeof(buf));
 		++tent;
@@ -1236,7 +1259,7 @@ void cuidar_party(map_session_data& dono, const std::vector<uint32>& membros) {
 		map_session_data* s = map_charid2sd(cid);
 		if (s == nullptr || s == &dono || s->fd != 0 || !s->state.active || s->prev == nullptr)
 			continue;
-		if (s->status.party_id == dono.status.party_id)
+		if (s->status.party_id == dono.status.party_id || missao_party(*s))   // #1738
 			continue;
 		todos = false;
 		if (s->party_creating || s->party_joining)
@@ -1647,6 +1670,8 @@ void garantir_tique() {
 }  // namespace
 
 map_session_data* grupo_lider_de(const map_session_data& sd) {
+	if (sd.fd == 0 && missao_id(sd) != 0 && grupo_lugar(const_cast<map_session_data&>(sd)) == LUGAR_MISSAO)
+		return seguido(const_cast<map_session_data&>(sd), nullptr);   // #1738: na missão segue o capitão, do grupo ou do lounge
 	const uint32 chave = chave_de(sd);
 	if (chave == 0)
 		return nullptr;
@@ -1668,7 +1693,18 @@ map_session_data* grupo_lider_de(const map_session_data& sd) {
 
 map_session_data* grupo_conexao_de(const map_session_data& sd) {
 	const uint32 chave = chave_de(sd);
-	return chave != 0 ? com_conexao(chave) : nullptr;
+	if (chave != 0)
+		return com_conexao(chave);
+	if (missao_id(sd) != 0 && !visita(sd))   // #1738: morador em missão (Kafra, avisos, mochila cheia)
+		for (map_session_data* s : online_da_principal(conta_de(sd), nullptr))
+			if (s->fd > 0)
+				return s;
+	return nullptr;
+}
+bool grupo_exp_cabe(const party_data& p) {
+	const int64 lim = exp_dif();
+	const auto [menor, maior] = niveis_da_party(p);
+	return lim <= 0 || maior - menor <= lim;
 }
 
 std::vector<map_session_data*> grupo_membros(map_session_data& sd) {   // #1551: só quem está com você
@@ -1775,7 +1811,7 @@ void grupo_tirar_do_jogo(uint32 cid) { tirar_do_jogo(cid); }
 
 bool grupo_visita(const map_session_data& sd) { return visita(sd); }
 bool grupo_cuida(const map_session_data& dono, const map_session_data& s) {
-	return chave_de(s) != 0 && chave_de(s) == grupo_da(dono);
+	return (chave_de(s) != 0 && chave_de(s) == grupo_da(dono)) || (morador_e(s.status.char_id) && conta_de(s) == conta_de(dono));
 }
 /// "Entrar no grupo" (#1604): a visita passa a ser membro, se couber no limite de nível.
 std::string acao_entrar(map_session_data& sd) {
@@ -1805,7 +1841,10 @@ void grupo_test_troca(map_session_data& cur, map_session_data& nxt) {
 
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
-	return ca != 0 && ca == chave_de(b);
+	if (ca != 0 && ca == chave_de(b))
+		return true;
+	const int32 m = missao_id(a);   // #1738
+	return m != 0 && m == missao_id(b);
 }
 
 uint32 conta_principal(uint32 account_id) {
@@ -2122,6 +2161,9 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 			if (map_session_data* s = grupo_achar(*sd, cid); s != nullptr && s != sd && s->fd == 0) {
 				lounge_descansar(*sd, *s);
 				++n;
+			} else if (map_session_data* mor = morador_achar(*sd, cid); mor != nullptr && missao_id(*mor) != 0) {   // #1738
+				lounge_descansar(*sd, *mor);
+				++n;
 			}
 		out = n > 0 ? std::string("ok|") + (n == 1 ? "Foi descansar." : std::to_string(n) + " foram descansar.") : "err|Escolha outro personagem do grupo.";
 	} else if (verbo == "segurar") {   // #1561
@@ -2202,6 +2244,16 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		else
 			out = n > 0 ? "ok|Limite de " + std::to_string(n) + " níveis de diferença para entrar no grupo. Quem já está continua."
 				: "ok|Sem limite de nível para entrar no grupo.";
+	} else if (verbo == "expnivel" && !alvo.empty()) {   // #1737: limite de diferença de nível para dividir a EXP (0 = sem limite)
+		const int64 n = std::clamp<int64>(std::strtoll(alvo.c_str(), nullptr, 10), 0, 1000);
+		const party_data* p = sd->status.party_id ? party_search(sd->status.party_id) : nullptr;
+		if (!set_config_int("grupo", "exp_dif", n, sd->status.name)) {
+			out = "err|Não consegui gravar o limite.";
+		} else {
+			out = n > 0 ? "ok|A EXP divide igual com até " + std::to_string(n) + " níveis de diferença." : "ok|Sem limite de nível para dividir a EXP.";
+			if (const auto [menor, maior] = p != nullptr ? niveis_da_party(*p) : std::pair<int32, int32>{ 0, 0 }; n > 0 && maior - menor > n && p->party.exp)
+				out += " O grupo tem " + std::to_string(maior - menor) + ": a divisão foi desligada.";
+		}
 	} else if (verbo == "revive" && !alvo.empty()) {   // #869: ressuscitar os caídos ao chegar numa zona segura
 		const bool liga = alvo != "0";
 		pc_setaccountreg(sd, add_str("#MG_GRUPO_REVIVE"), liga ? 1 : 0);
@@ -2212,21 +2264,14 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = liga ? "ok|O grupo volta com você ao entrar no jogo." : "ok|O grupo não volta mais sozinho ao entrar.";
 	} else if (verbo == "exp" && !alvo.empty()) {
 		party_data* p = sd->status.party_id ? party_search(sd->status.party_id) : nullptr;
-		// O char-server só divide com a diferença de nível dentro do `party_share_level` (inter_athena.conf, padrão 15) e recusa
-		// calado: o map-server não lê esse valor, então a conta é feita aqui com o padrão, para dizer o motivo.
-		constexpr int32 SHARE_LEVEL = 15;
-		int32 menor = 0, maior = 0;
-		if (p != nullptr)
-			for (const party_member& pm : p->party.member)
-				if (pm.account_id != 0 && pm.online) {
-					menor = menor == 0 ? pm.lv : std::min<int32>(menor, pm.lv);
-					maior = std::max<int32>(maior, pm.lv);
-				}
+		// O char-server recusa calado quando a diferença passa do limite: a conta é feita aqui também, para dizer o motivo.
+		const int64 lim = exp_dif();
+		const auto [menor, maior] = p != nullptr ? niveis_da_party(*p) : std::pair<int32, int32>{ 0, 0 };
 		if (p == nullptr || !party_isleader(sd)) {
 			out = "err|Só quem lidera a party muda a EXP (troque para o líder).";
-		} else if (alvo != "0" && maior - menor > SHARE_LEVEL) {
-			out = "err|Não dá para dividir: a diferença de nível no grupo é " + std::to_string(maior - menor) + " (o limite da party é "
-				+ std::to_string(SHARE_LEVEL) + ", party_share_level no inter_athena.conf).";
+		} else if (alvo != "0" && lim > 0 && maior - menor > lim) {
+			out = "err|Não dá para dividir: a diferença de nível no grupo é " + std::to_string(maior - menor) + " e o limite para dividir é "
+				+ std::to_string(lim) + ". Mude o limite logo abaixo.";
 		} else {
 			party_changeoption(sd, alvo != "0" ? 1 : 0, p->party.item);
 			out = alvo != "0" ? "ok|EXP dividida igual na party." : "ok|Cada um fica com a sua EXP.";
@@ -2239,6 +2284,14 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	}
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+void grupo_exp_limite(bool conectou) {
+	static int64 enviado = -1;
+	const int64 n = exp_dif();
+	if (!conectou && n == enviado)
+		return;
+	enviado = intif_party_sharelvlupdate(n > 0 ? static_cast<uint32>(n) : 1000) != 0 ? n : -1;   // char-server fora: vai quando ele conectar
 }
 
 bool grupo_espera(const map_session_data& sd) { return g_carregando.count(sd.status.char_id) > 0; }

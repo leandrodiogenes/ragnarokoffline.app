@@ -542,8 +542,10 @@ std::string item_maps(map_session_data* sd, std::istringstream& in) {
 	return "ok|[" + list + "]";
 }
 
-std::string suggestions(map_session_data* sd) {
+/// `todos` (#1746): cartas e Bestiário de todos os mapas, na ordem de sempre; o client filtra e mostra os primeiros. Sem ele, só os 8 melhores.
+std::string suggestions(map_session_data* sd, bool todos) {
 	const int32 lv = sd->status.base_level;
+	const size_t max = todos ? SIZE_MAX : 8;
 	const std::vector<s_map_info> maps = catalog(sd);
 	auto near = [lv](const s_map_info& i) { return i.warp && i.kind != 0 && i.lv_avg > 0 && i.lv_avg >= lv - NEAR_BELOW && i.lv_avg <= lv + NEAR_ABOVE; };
 	std::vector<const s_map_info*> level;
@@ -572,13 +574,13 @@ std::string suggestions(map_session_data* sd) {
 				found.push_back({ want.size(), { &i, std::vector<int64>(want.begin(), want.end()) } });
 		}
 		std::sort(found.begin(), found.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-		for (size_t k = 0; k < found.size() && k < 8; ++k)
+		for (size_t k = 0; k < found.size() && k < max; ++k)
 			b += (b.empty() ? "[\"" : ",[\"") + found[k].second.first->name + "\"," + list_json(found[k].second.second) + "]";
 	}
 	// Monstros do mapa perto do próximo rank do Bestiário (os que mais rendem pontos por abate no mapa).
 	std::vector<std::pair<double, std::pair<const s_map_info*, std::string>>> ranks;
 	for (const s_map_info& i : maps) {
-		if (!near(i) || i.tot < 20)
+		if (!(todos ? i.warp && i.kind != 0 && i.lv_avg > 0 : near(i)) || i.tot < 20)
 			continue;
 		double score = 0;
 		std::string list;
@@ -599,7 +601,7 @@ std::string suggestions(map_session_data* sd) {
 	}
 	std::sort(ranks.begin(), ranks.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
 	std::string c;
-	for (size_t k = 0; k < ranks.size() && k < 8; ++k)
+	for (size_t k = 0; k < ranks.size() && k < max; ++k)
 		c += (c.empty() ? "[\"" : ",[\"") + ranks[k].second.first->name + "\",[" + ranks[k].second.second + "]]";
 	return "ok|{\"level\":[" + a + "],\"cards\":[" + b + "],\"rank\":[" + c + "]}";
 }
@@ -742,8 +744,11 @@ std::string handle(const int32 fd, map_session_data* sd, const std::string& req,
 		return cat(sd);
 	if (verb == "data")
 		return data(sd);
-	if (verb == "sugg")
-		return suggestions(sd);
+	if (verb == "sugg") {
+		std::string quais;
+		in >> quais;
+		return suggestions(sd, quais == "todos");
+	}
 	if (verb == "item")
 		return item_maps(sd, in);
 	if (verb == "visit")  // o servidor já grava sozinho ao carregar o mapa (#356); fica para client antigo

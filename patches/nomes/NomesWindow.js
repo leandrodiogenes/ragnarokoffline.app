@@ -60,7 +60,7 @@ function dosMeus() {
 		const l = m[0] === s.me ? 0 : lugarDe(m);
 		poe(m[26], { nv: m[3], nj: m[4], hp: pct(m[5], m[6]), sp: pct(m[7], m[8]), grupo: m !== s.v && m[0] !== s.me, faz: m[0] === s.me ? '' : m[11] ? 'caído' : ['', 'descansando', 'em missão', 'esperando'][l] || m[13] || (MODOS[m[12]]?.[0] || '').toLowerCase(), humor: m[27] || '' });
 	}
-	for (const m of s?.mr || []) if (m[1]) poe(m[1], { nv: m[5], nj: 0, hp: -1, sp: -1, faz: 'no lounge', humor: m[7] || '' });
+	for (const m of s?.mr || []) if (m[1]) poe(m[1], { nv: m[5], nj: 0, hp: -1, sp: -1, faz: (s.mm || []).find(x => x[0] === m[0])?.[23] ? 'em missão' : 'no lounge', humor: m[7] || '' });
 	nomePlayer.meus = v;
 }
 aoMudar(dosMeus);

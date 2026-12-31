@@ -23,6 +23,7 @@
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
+#include "../party.hpp"
 #include "../pc.hpp"
 #include "../status.hpp"
 #include "abates.hpp"
@@ -31,6 +32,7 @@
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
 #include "midgard.hpp"
+#include "morador.hpp"
 #include "prosa.hpp"
 
 namespace midgard {
@@ -76,6 +78,7 @@ struct s_missao {
 	// só na memória
 	std::unordered_map<uint32, t_tick> morto;         // cid -> desde quando
 	t_tick volta = 0, salvo = 0, parado = 0;
+	t_tick party = 0;                                 // próximo pedido de criar a party própria ou de dividir a EXP (#1738)
 	int16 onde = -1;                                  // último mapa de alvo que foi para o relatório
 	bool suja = false;
 };
@@ -363,6 +366,127 @@ size_t em_missao(uint32 principal) {
 	return n;
 }
 
+// ---------------------------------------------------------------- party própria (#1738)
+// Morador na party do grupo derrubaria a EXP dividida dele, e sem party a equipe não se cura, não se protege nem divide a EXP. Então a equipe
+// com algum morador tem a sua. Criar, entrar e sair são pedidos ao char-server: um passo por segundo, conferido no seguinte.
+
+constexpr const char* PARTY_NOME = "Equipe em missao ";   // só letras, números e espaço: o char-server recusa o resto
+std::unordered_map<uint32, int32> g_party_antes;          // cid -> party de antes, para voltar no fim
+
+/// Missão dona da party em que ele está (0 = não é party de missão).
+int32 party_missao(const map_session_data& s) {
+	const party_data* p = s.status.party_id != 0 ? party_search(s.status.party_id) : nullptr;
+	const size_t n = strlen(PARTY_NOME);
+	return p != nullptr && strncmp(p->party.name, PARTY_NOME, n) == 0 ? std::atoi(p->party.name + n) : 0;
+}
+/// A equipe precisa de party própria: dois ou mais, com alguém de fora do grupo.
+bool party_propria(const s_missao& m) {
+	if (m.fim != 0 || m.equipe.size() < 2)
+		return false;
+	bool falta = false, nela = false;
+	for (const s_membro& x : m.equipe) {
+		const map_session_data* s = no_jogo(x);
+		if (s == nullptr || grupo_espera(*s)) {
+			falta = true;   // ainda entrando no jogo: não dá para saber
+			continue;
+		}
+		if (!grupo_tem(*s))
+			return true;
+		nela = nela || party_missao(*s) == m.id;
+	}
+	return falta && nela;
+}
+/// Sai da party em que está. Líder que sai acaba com a party (char-server): antes passa a liderança a alguém que vai ficar nela.
+void larga_party(map_session_data& s) {
+	if (s.party_creating || s.party_joining)
+		return;
+	party_data* p = party_search(s.status.party_id);
+	if (p == nullptr)
+		return;
+	const int32 id = party_missao(s);
+	auto fica = [id](const map_session_data& o) {   // só quem não está de saída também: senão um passaria para o outro sem fim
+		const s_missao* m = missao_de(o.status.char_id);
+		const bool propria = m != nullptr && party_propria(*m);
+		return id != 0 ? propria && m->id == id : !propria;
+	};
+	for (int32 i = 0; i < MAX_PARTY; ++i)
+		if (p->party.member[i].leader && p->data[i].sd == &s)
+			for (int32 k = 0; k < MAX_PARTY; ++k)
+				if (map_session_data* o = p->data[k].sd; o != nullptr && o != &s && fica(*o)) {
+					party_changeleader(nullptr, o, p);
+					return;   // sai no próximo segundo
+				}
+	party_leave(s, false);
+}
+/// Um segundo da party da equipe `aqui`.
+void cuida_party(s_missao& m, const std::vector<map_session_data*>& aqui) {
+	if (!party_propria(m))
+		return;
+	party_data* p = nullptr;
+	for (map_session_data* s : aqui)
+		if (party_missao(*s) == m.id)
+			p = party_search(s->status.party_id);
+	auto sai_da_outra = [](map_session_data& s) {
+		if (party_missao(s) == 0)
+			g_party_antes[s.status.char_id] = s.status.party_id;
+		larga_party(s);
+	};
+	const t_tick agora = gettick();
+	if (p == nullptr) {
+		map_session_data& cap = *aqui.front();
+		if (cap.party_creating || cap.party_joining || DIFF_TICK(m.party, agora) > 0)
+			return;
+		if (cap.status.party_id != 0) {
+			sai_da_outra(cap);
+			return;
+		}
+		char nome[NAME_LENGTH];
+		safesnprintf(nome, sizeof(nome), "%s%d", PARTY_NOME, m.id);
+		m.party = agora + 10000;
+		party_create(cap, nome, 0, 0);
+		return;
+	}
+	bool todos = true;
+	for (map_session_data* s : aqui) {
+		if (s->status.party_id == p->party.party_id)
+			continue;
+		todos = false;
+		if (s->party_creating || s->party_joining)
+			continue;
+		if (s->status.party_id != 0)
+			sai_da_outra(*s);
+		else
+			party_join(*s, p->party.party_id);
+	}
+	if (todos && !p->party.exp && DIFF_TICK(m.party, agora) <= 0 && grupo_exp_cabe(*p)) {
+		m.party = agora + 10000;
+		party_changeoption(aqui.front(), 1, p->party.item);
+	}
+}
+/// Quem saiu da missão (ou ela já não precisa de party) volta para a party de antes.
+void arruma_party(uint32 principal) {
+	for (map_session_data* s : grupo_online(principal)) {
+		if (missao_party(*s)) {
+			const s_missao* m = missao_de(s->status.char_id);
+			if (const int32 id = party_missao(*s); id != 0 && (m == nullptr || m->id != id || !party_propria(*m)))
+				larga_party(*s);
+			continue;
+		}
+		const auto it = g_party_antes.find(s->status.char_id);
+		if (it == g_party_antes.end() || s->party_creating || s->party_joining)
+			continue;
+		if (s->status.party_id == 0 && party_search(it->second) != nullptr)
+			party_join(*s, it->second);
+		g_party_antes.erase(it);
+	}
+}
+
+/// Quem pode ir: do grupo, ou morador do lounge (#1738).
+map_session_data* quem_vai(const map_session_data& sd, uint32 cid) {
+	map_session_data* s = grupo_achar(sd, cid);
+	return s != nullptr ? s : morador_achar(sd, cid);
+}
+
 /// Começa uma missão. "" = começou.
 std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const s_spec& spec) {
 	const uint32 p = conta_de(sd);
@@ -372,9 +496,11 @@ std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const 
 		return "O limite é de " + std::to_string(cfg("missao_max")) + " personagens em missão ao mesmo tempo.";
 	s_missao m;
 	for (const s_membro& x : quem) {
-		map_session_data* s = grupo_achar(sd, x.cid);
+		map_session_data* s = quem_vai(sd, x.cid);
 		if (s == nullptr || s == &sd || s->fd != 0)
-			return s != nullptr ? std::string(s->status.name) + ": você está com este personagem." : "Só quem está no grupo pode ir.";
+			return s != nullptr ? std::string(s->status.name) + ": você está com este personagem." : "Só vai quem está no grupo ou mora no lounge, e já entrou no jogo.";
+		if (!s->state.active || grupo_espera(*s) || grupo_chegando(*s))
+			return std::string(s->status.name) + " ainda está entrando no jogo.";
 		if (missao_de(x.cid) != nullptr)
 			return std::string(s->status.name) + " já está em missão.";
 		if (tempo_de(x.cid, s->status.base_level).saldo <= 0)
@@ -394,7 +520,7 @@ std::string nova(map_session_data& sd, const std::vector<s_membro>& quem, const 
 	s_missao& g = g_missoes[m.id] = m;
 	for (const s_membro& x : g.equipe) {
 		g_de[x.cid] = g.id;
-		if (map_session_data* s = grupo_achar(sd, x.cid); s != nullptr) {
+		if (map_session_data* s = quem_vai(sd, x.cid); s != nullptr) {
 			autocaca_missao_parar(s);
 			lounge_solta(x.cid);
 			if (pc_isdead(s))
@@ -508,10 +634,11 @@ void uma(map_session_data& dono, s_missao& m) {
 	// quem saiu do grupo ou ainda está entrando não conta agora
 	std::vector<map_session_data*> aqui;
 	for (const s_membro& x : m.equipe)
-		if (map_session_data* s = no_jogo(x); s != nullptr && grupo_cuida(dono, *s))
+		if (map_session_data* s = no_jogo(x); s != nullptr && (s == &dono || grupo_cuida(dono, *s)))
 			aqui.push_back(s);
 	if (aqui.empty())
 		return;
+	cuida_party(m, aqui);
 	++m.seg;
 	m.suja = true;
 	for (map_session_data* s : aqui) {
@@ -572,14 +699,22 @@ std::string nome_mob(int32 id) {
 	const std::shared_ptr<s_mob_db> db = id > 0 ? mob_db.find(id) : nullptr;
 	return db != nullptr ? grupo_jesc(db->jname.c_str()) : "";
 }
+/// Centésimos de % até o próximo nível; -1 = nível máximo (#1748).
+int32 exp_pct(uint64 tem, uint64 precisa, bool maximo) {
+	return maximo || precisa == 0 ? -1 : static_cast<int32>(std::min(9999.0, static_cast<double>(tem) * 10000.0 / static_cast<double>(precisa)));
+}
 std::string missao_json(const s_missao& m, bool tudo) {
 	const s_spec& s = m.spec;
 	int32 n_itens = 0;
 	for (const auto& [id, n] : m.itens)
 		n_itens += static_cast<int32>(std::min<int64>(n, 1000000));
 	std::string eq;
-	for (const s_membro& x : m.equipe)
-		eq += (eq.empty() ? "[" : ",[") + std::to_string(x.cid) + "," + std::to_string(x.modo) + "]";
+	for (const s_membro& x : m.equipe) {
+		eq += (eq.empty() ? "[" : ",[") + std::to_string(x.cid) + "," + std::to_string(x.modo);
+		if (const map_session_data* s = no_jogo(x); s != nullptr)
+			eq += "," + std::to_string(exp_pct(s->status.base_exp, pc_nextbaseexp(s), pc_is_maxbaselv(s))) + "," + std::to_string(exp_pct(s->status.job_exp, pc_nextjobexp(s), pc_is_maxjoblv(s)));
+		eq += "]";
+	}
 	int32 mob = 0;
 	std::string onde;
 	if (const map_session_data* cap = m.fim == 0 ? capitao(m) : nullptr; cap != nullptr) {
@@ -702,6 +837,7 @@ int64 tempo_credito(int64 saldo, int64 dias, int32 nivel, int32 niveis, int32 ho
 void missao_init() {
 	g_missoes.clear();
 	g_de.clear();
+	g_party_antes.clear();
 	g_tempo.clear();
 	g_comps.clear();
 	if (SQL_SUCCESS == Sql_QueryStr(mmysql_handle, "SELECT `id`, `principal`, `equipe`, `nomes`, `cids`, `spec`, `inicio`, `fim`, `motivo`, `dados` FROM `midgard_missao` ORDER BY `id`")) {
@@ -786,6 +922,13 @@ uint32 missao_guia(const map_session_data& s, uint32 dele) {
 }
 int64 tempo_saldo(const map_session_data& s) { return ready() ? tempo_de(s.status.char_id, s.status.base_level).saldo : 0; }
 
+bool missao_party(const map_session_data& s) {
+	if (party_missao(s) != 0)
+		return true;
+	const s_missao* m = missao_de(s.status.char_id);
+	return m != nullptr && party_propria(*m);
+}
+
 void missao_tira(map_session_data& s, const std::string& porque) {
 	s_missao* m = missao_de(s.status.char_id);
 	if (m == nullptr)
@@ -815,6 +958,7 @@ void missao_tique(map_session_data& dono) {
 						tempo_grava(cid, t);
 			}
 		}
+	arruma_party(p);
 }
 
 bool missao_mochila(map_session_data& s) {

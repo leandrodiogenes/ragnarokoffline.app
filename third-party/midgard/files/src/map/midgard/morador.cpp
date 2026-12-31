@@ -26,6 +26,7 @@
 #include "grupo_interno.hpp"
 #include "lounge.hpp"
 #include "midgard.hpp"
+#include "missao.hpp"
 #include "prosa.hpp"
 
 namespace midgard {
@@ -80,7 +81,8 @@ void cuidar(s_casa& casa, map_session_data& dono, const std::vector<uint32>& lis
 			continue;
 		}
 		// Quem está na conta de login principal nunca sai enquanto você joga com outro: é por ele que se volta à seleção (#813, #1604).
-		if (!tem(lista, cid) && s->status.account_id != conta_de(*s)) {
+		// Em missão (#1738), só sai quando ela acabar.
+		if (!tem(lista, cid) && s->status.account_id != conta_de(*s) && missao_id(*s) == 0) {
 			lounge_solta(cid);
 			grupo_tirar_do_jogo(cid);
 			it = casa.aqui.erase(it);
@@ -92,8 +94,10 @@ void cuidar(s_casa& casa, map_session_data& dono, const std::vector<uint32>& lis
 			continue;
 		if (!grupo_aparece(*s))   // só agora, com a mochila carregada (#1623)
 			continue;
-		if (s->status.party_id != 0 && s->status.party_id == dono.status.party_id && !s->party_joining)
+		if (s->status.party_id != 0 && s->status.party_id == dono.status.party_id && !s->party_joining && !missao_party(*s))
 			party_leave(*s, false);   // ficou na party de quando era do grupo: contaria na divisão da EXP
+		if (missao_id(*s) != 0)
+			continue;   // #1738: quem manda nele é a missão
 		lounge_cuidar(dono, *s);
 	}
 }
@@ -161,6 +165,8 @@ void morador_tique(bool adianta) {
 		const std::vector<uint32> lista = lista_de(*dono);
 		cuidar(casa, *dono, lista);
 		chamar(casa, *dono, lista, agora);
+		if (!grupo_tem(*dono) && !grupo_visita(*dono))
+			missao_tique(*dono);   // #1738: sem grupo, o tique do grupo não roda
 	}
 }
 
@@ -312,7 +318,9 @@ bool morador_verbo(map_session_data& sd, const std::string& verbo, const std::st
 				lista.push_back(cid);
 			map_session_data* s = sd_de(cid);
 			const bool no_grupo = cid == sd.status.char_id || (s != nullptr && grupo_mesmo(*s, sd));
-			if (liga == 0 && morador_e(cid) && eu->aid == conta_de(sd))
+			if (liga == 0 && morador_e(cid) && s != nullptr && missao_id(*s) != 0)
+				out = "ok|" + eu->nome + " está em missão: sai do lounge quando ela acabar.";
+			else if (liga == 0 && morador_e(cid) && eu->aid == conta_de(sd))
 				out = "ok|" + eu->nome + " não mora mais no lounge, mas fica lá até você sair do jogo: é da conta principal.";
 			else
 				out = "ok|" + eu->nome + (liga == 0 ? (no_grupo ? " não volta mais para o lounge ao sair do grupo." : " saiu do lounge.")

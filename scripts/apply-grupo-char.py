@@ -87,4 +87,53 @@ patch('char_clif.cpp', [
      "\t\treturn true;\n\t}\n\n"
      "\t// Have we changed too often or is it disabled?\n"),
 ])
+# Party (#1741). A conta de um membro muda com a troca de líder: a party em memória acompanha. E uma party sem nenhum personagem no banco
+# não prende o nome: quem cria com o mesmo nome a apaga (elas sobravam da perda acima, e o grupo ficava sem party).
+path = char / 'int_party.cpp'
+text = path.read_text(encoding='utf-8')
+if 'int_party_midgard_conta(' not in text:
+    old = '''//Party setting change request
+int32 mapif_parse_PartyChangeOption('''
+    create = '''	std::shared_ptr<struct party_data> p = search_partyname( name );
+
+	if( p != nullptr ){
+		mapif_party_created('''
+    head = 'int32 mapif_parse_CreateParty(int32 fd, char *name, int32 item, int32 item2, struct party_member *leader)\n{\n'
+    for a in (old, create, head):
+        if text.count(a) != 1:
+            sys.exit(f'apply-grupo-char: âncora não encontrada ou repetida em int_party.cpp: {a!r}')
+    text = text.replace(create, create.replace('\n\n\tif(', '''
+
+	if( p != nullptr && midgard_party_vazia( p->party.party_id ) ){ // Midgard: party sem ninguém não prende o nome (#1741)
+		ShowInfo( "grupo: party vazia %d (%s) apagada: o nome vai para a nova.\\n", p->party.party_id, p->party.name );
+		inter_party_tosql( &p->party, PS_BREAK, 0 );
+		p = nullptr;
+	}
+
+	if(''', 1), 1)
+    text = text.replace(head, '''/// Midgard (#1741): nenhum personagem do banco é desta party. Na dúvida (erro no banco), não.
+static bool midgard_party_vazia( int32 party_id ){
+	bool vazia = false;
+	char* d = nullptr;
+
+	if( SQL_ERROR == Sql_Query( sql_handle, "SELECT COUNT(*) FROM `%s` WHERE `party_id`='%d'", schema_config.char_db, party_id ) )
+		Sql_ShowDebug( sql_handle );
+	else if( SQL_SUCCESS == Sql_NextRow( sql_handle ) ){
+		Sql_GetData( sql_handle, 0, &d, nullptr );
+		vazia = d != nullptr && atoi( d ) == 0;
+	}
+	Sql_FreeResult( sql_handle );
+	return vazia;
+}
+
+/// Midgard (#1741): o personagem mudou de conta de login (grupo_contas.hpp).
+void int_party_midgard_conta( uint32 char_id, uint32 account_id ){
+	for( const auto& pair : party_db )
+		for( struct party_member& m : pair.second->party.member )
+			if( m.account_id != 0 && m.char_id == char_id )
+				m.account_id = account_id;
+}
+
+''' + head, 1)
+    path.write_text(text, encoding='utf-8', newline='\n')
 print('grupo: variaveis # e Kafra das contas ligadas na conta principal; selecao com todos os personagens (char-server)')

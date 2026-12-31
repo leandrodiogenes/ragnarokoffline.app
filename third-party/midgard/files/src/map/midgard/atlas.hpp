@@ -10,7 +10,8 @@
 //                            "drops":[[item,por 100 abates ×1000,[[monstro (0 = drop do mapa),chance em 0,001% com os bônus do personagem]],tipo do item]],"mvp":[[item,chance,monstro]],
 //                            "album":[[carta,cópias,meta]],"hist":{"min","kills","exp","loot","last" (segundos),"days":[minutos por dia, 14 dias]}|null}
 //   item <id>         -> ok|[["mapa",por 100 abates ×1000],...]   todos os mapas que dão o item, do melhor para o pior (com os bônus de drop)
-//   sugg              -> ok|{"level":[["mapa",nível médio,EXP por HP ×100]],"cards":[["mapa",[cartas]]],"rank":[["mapa",[[monstro,rank,faltam]]]]}
+//   sugg [todos]      (todos = cartas e Bestiário de todos os mapas, para o client filtrar; senão os 8 melhores)
+//                     -> ok|{"level":[["mapa",nível médio,EXP por HP ×100]],"cards":[["mapa",[cartas]]],"rank":[["mapa",[[monstro,rank,faltam]]]]}
 //   data              -> ok|{"titles":[["mapa","título","nota"]],"favs":[["mapa",0 conta|1 personagem,grupo,ordem,[alvos]]],"groups":[[id,"nome","#cor"]],
 //                            "recent":[["mapa",segundos atrás]]}
 //   title <mapa> <hex|->              título da conta (até 40 letras; "-" apaga)

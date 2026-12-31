@@ -7,6 +7,8 @@ Um mapa nativo vai para as tabelas base, que o import não apaga:
   - db/re/map_cache.dat   a grade do mapa (.gat, com a água do .rsw), no formato do mapcache.cpp
   - db/map_index.txt      o nome, sem índice (o rAthena continua a numeração)
   - conf/maps_athena.conf "map: <mapa>"
+patches/mapas/cidades_normais.dat (#1750): o chão das cidades sem a decoração de Natal, igual ao do client; gerado por scripts/cidades-normais.py.
+Uma pasta de mapa com o mesmo nome vence.
 patches/mapas/removidos.json (lista de nomes, escrita pela tela Importar mapa, #1054): mapa removido sai das três tabelas; se é um nome
 oficial, volta a grade oficial (vendor/rathena). Precisa ser explícito porque a camada de baixo da imagem pode já ter o mapa.
 Idempotente: rodar de novo troca o mapa pela versão atual. Chamado pelo bake-bounty-image.py.
@@ -83,7 +85,9 @@ def main():
     gone_path = root / 'patches/mapas/removidos.json'
     gone = json.loads(gone_path.read_text(encoding='utf-8')) if gone_path.is_file() else []
     gone = [name for name in gone if not (root / 'patches/mapas' / name / 'mapa.json').is_file()]
-    if not folders and not gone:
+    towns_path = root / 'patches/mapas/cidades_normais.dat'
+    towns = read_cache(towns_path.read_bytes()) if towns_path.is_file() else []
+    if not folders and not gone and not towns:
         print('no native maps')
         return
     cache_path = server / 'db/re/map_cache.dat'
@@ -106,6 +110,10 @@ def main():
                 index = ''.join(line for line in index.splitlines(True) if line.startswith('//') or line.split()[:1] != [name])
                 conf = ''.join(line for line in conf.splitlines(True) if line.split() != ['map:', name])
         print('removed native maps:', ', '.join(gone))
+    if towns:
+        ours = {m[0] for m in towns}
+        maps = [m for m in maps if m[0] not in ours] + towns
+        print('installed towns without seasonal decoration:', ', '.join(sorted(ours)))
     for folder in folders:
         name = json.loads((folder / 'mapa.json').read_text(encoding='utf-8'))['nome']
         if len(name) >= NAME_LEN:

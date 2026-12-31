@@ -28,6 +28,9 @@
 //   nivel_dif  (#864) diferença máxima de nível base no grupo para alguém NOVO entrar (carregar); 0 = sem limite.
 //              Quem já está no grupo continua, mesmo passando, e a volta do grupo no login não confere o limite.
 //              `@grupoui nivel <n>` grava; o estado manda em o.nivel.
+//   exp_dif    (#1737) diferença máxima de nível base, entre quem da party está no jogo, para dividir a EXP igual; padrão 15, 0 = sem limite.
+//              Quem confere é o char-server (`party_share_level`): o valor vai para ele ao mudar e a cada conexão (grupo_exp_limite).
+//              `@grupoui expnivel <n>` grava; o estado manda em o.expnivel.
 
 #ifndef MIDGARD_GRUPO_HPP
 #define MIDGARD_GRUPO_HPP
@@ -78,16 +81,16 @@ void grupo_kafra_chegou(map_session_data& sd);
 /// nullptr fora do grupo, com a conexão ou em outro mapa. Não precisa de party.
 map_session_data* grupo_lider_de(const map_session_data& sd);
 
-/// Os dois estão no mesmo grupo de personagens (#792: o Auto Caça configura um membro pela sua conexão).
+/// Os dois estão no mesmo grupo de personagens, ou na mesma missão (#1738: com moradores do lounge) (#792: o Auto Caça configura um membro pela sua conexão).
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b);
 /// #1604: `dono` cuida do grupo de `s`: é dele, ou joga com um morador do lounge enquanto o grupo descansa (a visita). Para configurar
-/// e tocar as missões; para lutar junto (loot, buffs, caçadas, dungeon) vale o `grupo_mesmo`, que a visita não passa.
+/// e tocar as missões, também dos moradores (#1738); para lutar junto (loot, buffs, caçadas, dungeon) vale o `grupo_mesmo`, que a visita não passa.
 bool grupo_cuida(const map_session_data& dono, const map_session_data& s);
 /// Dungeons próprias (#1415): todos os personagens carregados do grupo, com `sd` primeiro (sozinho = só ele).
 std::vector<map_session_data*> grupo_membros(map_session_data& sd);
 /// Traz para o lado de `sd` os membros sem client, como o Chamar da janela. Quantos vieram.
 int32 grupo_chamar(map_session_data& sd);
-/// Épico 56 (#830): quem do grupo de `sd` tem a conexão agora (você), ou nullptr sem grupo.
+/// Épico 56 (#830): quem do grupo de `sd` tem a conexão agora (você), ou nullptr sem grupo. Vale também para o morador em missão (#1738).
 map_session_data* grupo_conexao_de(const map_session_data& sd);
 
 /// @grupoui <req> desligar <cid> (saída de emergência: volta à conta principal na próxima seleção; também `@grupo desligar <nome>`) |
@@ -117,6 +120,10 @@ std::vector<uint32> grupo_lista_juntar(const std::vector<uint32>& salva, const s
 /// #1548: quem recebe o loot de `md` no lugar de `quem` (o maior dano, ou o MVP): quem você controla, se for do mesmo grupo e
 /// estiver vivo no mapa. nullptr = regra normal. Só MVP; chefões com a opção ligada. Não muda EXP nem crédito de abate.
 map_session_data* grupo_loot(const mob_data& md, map_session_data* quem);
+
+/// #1737: manda ao char-server o limite de nível da EXP dividida (`grupo.exp_dif`), se mudou desde o último envio. O midgard.cpp chama a
+/// cada leitura da config; o chrif_on_ready (`conectou`) manda sempre, porque o char-server volta com o valor do inter_athena.conf.
+void grupo_exp_limite(bool conectou = false);
 
 /// Só o autoteste: a troca na hora, sem o temporizador.
 void grupo_test_troca(map_session_data& cur, map_session_data& nxt);
