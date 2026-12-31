@@ -4,7 +4,7 @@
  *
  * Estado do servidor (@grupoui estado g), um membro por linha:
  *   [cid, nome, job, nv, nvClasse, hp, hpMax, sp, spMax, mapa, _, caído, modo, faz, _, _, segue, zeny, slots, slotsMax, peso, pesoMax,
- *    lugar, missão, tempo de missão (s), pose no lounge, id da entidade no mapa]
+ *    lugar, missão, tempo de missão (s), pose no lounge, id da entidade no mapa, humor, ap, apMax]
  * lugar (#1551): 0 com você, 1 descansando, 2 em missão, 3 esperando (ficou onde estava quando você trocou para alguém longe).
  * O selo do lugar ocupa o espaço do botão de modo: ir descansar ou voltar não muda o tamanho nem a posição de nenhum cartão.
  */
@@ -91,7 +91,7 @@ export function card(m, i, nivel, ctx) {
 	const guia = modo === 0 && m[16] && m[16] !== cid ? ctx.g.find(x => x[0] === m[16]) : null;
 	const k = ctx.tecla(i);
 	const low = hpMax > 0 && hp / hpMax < 0.3;
-	const pp = pct(peso, pesoMax), pc = pp >= 90 ? 'bad' : pp >= 50 ? 'warn' : '';
+	const pp = pct(peso, pesoMax), pc = pp >= 90 ? 'bad' : pp >= 70 ? 'warn' : '';
 	const lug = lugarDe(m), longe = !mine && lug > 0, mi = lug === 2 ? ctx.missao?.(m[23]) : null;
 	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${nivel ? ' sub' : ''}${longe ? ` ${LUGARES[lug][2]}` : ''}`;
 	const act = dead ? `caído${longe ? ` · ${esc(map)}` : ''}` : mi ? `${mine ? 'na missão' : esc(faz || 'a caminho')} · ${esc(mi)}` : longe ? `${lug === 1 ? 'descansando' : 'esperando você'} · ${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
@@ -104,7 +104,7 @@ export function card(m, i, nivel, ctx) {
 			<span class="gw-lb sp">SP</span><span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num sp" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
 		<div class="gw-st"><span title="Nível de base / classe">Nv ${blvl}/${jlvl}</span><span class="z" title="Zeny: ${Number(zeny).toLocaleString('pt-BR')}">◎ ${curto(zeny)}</span>
 			<span title="Mochila: slots usados / total">▣ ${inv}/${invMax}</span>
-			<span class="gw-peso ${pc}" title="Peso: ${peso} / ${pesoMax} (50%: não regenera; 90%: não ataca)"><i style="--v:${pp}%"></i>${pp}%</span></div>
+			<span class="gw-peso ${pc}" title="Peso: ${peso} / ${pesoMax} (70%: não regenera; 90%: não ataca)"><i style="--v:${pp}%"></i>${pp}%</span></div>
 		<div class="gw-act">${act}</div>
 	</div>`;
 }

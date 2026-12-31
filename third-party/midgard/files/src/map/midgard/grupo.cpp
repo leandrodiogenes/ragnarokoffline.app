@@ -1097,7 +1097,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
 			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(missao_modo(*s, modo_de(*s))) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
 			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(missao_guia(*s, segue_cid(*s))) + "," + mochila(*s) + ","
-			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
+			+ std::to_string(grupo_lugar(*s)) + "," + std::to_string(missao_id(*s)) + "," + std::to_string(tempo_saldo(*s)) + "," + std::to_string(lounge_pose(cid)) + "," + std::to_string(s->id) + ",\"" + prosa_humor(cid) + "\"," + std::to_string(st.ap) + "," + std::to_string(st.max_ap) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso; #1752: AP (0 de 0 = a classe não tem)
 	};
 	std::string cm;   // #1749: os seis espaços de comida de cada um ("espaço:item:faltam:ao todo,..."), só de quem tem algo
 	const auto come = [&cm](const map_session_data& s) {

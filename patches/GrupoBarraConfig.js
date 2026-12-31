@@ -7,7 +7,7 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import WindowPlace from 'UI/WindowPlace.js';
 import { config, configura, configuraPadrao } from './GrupoWidget.js';
-import { DESENHOS, OPCOES, ONDE, opcoesDe } from './GrupoDesenhos.js';
+import { DESENHOS, OPCOES, ONDE, PESO, DESTAQUE, LUGAR_BOTOES, QUAIS, opcoesDe } from './GrupoDesenhos.js';
 
 // miniaturas dos desenhos: b = cartão, r = retrato, v = vida, s = SP
 const M = {
@@ -21,7 +21,7 @@ const M = {
 const CORES = [['escura', 'Escura'], ['clara', 'Clara'], ['tema', 'Do tema']];
 
 const CSS = `
-:host{width:470px;--ui-mod:#6f9bd1}
+:host{width:900px;--ui-mod:#6f9bd1}
 .gc-title{touch-action:none}
 .gc-d{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 12px 12px}
 .gc-d button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 4px 6px;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-md);background:var(--ui-tile);color:var(--ui-tx-2);cursor:pointer;font:inherit}
@@ -38,23 +38,37 @@ const CSS = `
 .gc-g .ui-switch:has(:disabled){opacity:.45;cursor:default}
 .gc-pe{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
 .gc-num{width:120px}
+.gc-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.gc-2>div{display:flex;flex-direction:column;gap:10px;min-width:0}
+.gc-q{display:flex;gap:4px}
+.gc-q button{width:30px;height:28px;padding:0;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--ui-tile);color:var(--ui-tx-3);font:14px/1 var(--ui-font);cursor:pointer}
+.gc-q button:hover:enabled{border-color:var(--ui-ac)}
+.gc-q button.on{border-color:var(--ui-ac);background:var(--ui-ac-soft);color:var(--ui-ac)}
+.gc-q button:disabled{opacity:.45;cursor:default}
 `;
 const win = new GUIComponent('GrupoBarraConfig', CSS);
 const seg = (k, v) => `<span class="ui-seg">${v.map(([x, t]) => `<button data-k="${k}" data-v="${x}">${t}</button>`).join('')}</span>`;
 const numero = (k, suf, dica) => `<span class="ui-num gc-num" title="${dica}"><button data-n="${k}" data-d="-1">−</button><input type="text" inputmode="numeric" data-i="${k}"><span class="suf">${suf}</span><button data-n="${k}" data-d="1">+</button></span>`;
 win.render = () => `<div id="GrupoBarraConfig" class="ui-win">
 	<div class="ui-win-title gc-title"><span class="ui-title-text">Configurar a barra do Grupo</span><button class="ui-titlebtn ui-x" data-a="x" title="Fechar (Esc)">×</button></div>
-	<div class="ui-win-body">
+	<div class="ui-win-body"><div class="gc-2"><div>
 		<div class="ui-card"><h3 class="ui-sec">Desenho</h3><div class="gc-d">${Object.entries(DESENHOS).map(([k, d]) => `<button data-k="d" data-v="${k}" title="${d.dica}"><svg viewBox="0 0 92 40">${M[k]}</svg>${d.nome}</button>`).join('')}</div></div>
 		<div class="ui-card"><h3 class="ui-sec">Como fica</h3>
 			<div class="ui-row"><div class="lab">Posição</div>${seg('horiz', [['1', 'Deitada'], ['', 'Em pé']])}</div>
 			<div class="ui-row"><div class="lab">Tamanho</div>${numero('zoom', '%', 'De 70% a 160%')}</div>
 			<div class="ui-row"><div class="lab">Por linha<small>0 = automático</small></div>${numero('cols', '', 'Quantos personagens em cada linha')}</div>
 			<div class="ui-row"><div class="lab">Cor</div>${seg('cor', CORES)}</div></div>
+		</div><div>
 		<div class="ui-card"><h3 class="ui-sec">O que aparece</h3>
 			<div class="gc-g">${Object.entries(OPCOES).map(([k, [t, d]]) => `<label class="ui-switch" title="${d || t}"><input type="checkbox" data-o="${k}"><i></i>${t}</label>`).join('')}</div>
 			<div class="ui-row"><div class="lab" title="Onde ficam os seis espaços de comida nos retratos">Lugar da comida</div>${seg('onde', ONDE)}</div></div>
-	</div>
+		<div class="ui-card"><h3 class="ui-sec">Destaque e peso</h3>
+			<div class="ui-row"><div class="lab">Quem você joga</div>${seg('destaque', DESTAQUE)}</div>
+			<div class="ui-row"><div class="lab" title="Com 70% ele para de regenerar; com 90%, para de atacar">Peso</div>${seg('peso', PESO)}</div></div>
+		<div class="ui-card"><h3 class="ui-sec">Botões</h3>
+			<div class="ui-row"><div class="lab">Lugar</div>${seg('bts', LUGAR_BOTOES)}</div>
+			<div class="ui-row"><div class="lab">Quais aparecem</div><span class="gc-q">${QUAIS.map(([a, ic, t]) => `<button data-q="${a}" title="${t}">${ic}</button>`).join('')}</span></div></div>
+	</div></div></div>
 	<div class="ui-win-foot"><span class="gc-pe"></span><span class="grow"></span><button class="ui-btn ghost" data-a="padrao" title="Volta este desenho ao padrão, nesta tela">Voltar ao padrão</button></div></div>`;
 win.needFocus = true;
 const $$ = s => [...(win.getRoot()?.querySelectorAll(s) || [])];
@@ -64,9 +78,10 @@ function desenha() {
 	const c = config(), op = opcoesDe(c.d, c.op?.[c.d]), velho = c.d === 'classico';
 	for (const b of $$('[data-k]')) {
 		const { k, v } = b.dataset;
-		b.classList.toggle('on', k === 'd' ? c.d === v : k === 'horiz' ? !!c.horiz === !!v : k === 'cor' ? !velho && (c.d === 'c' ? v === 'escura' : c.cor === v) : op.onde === v);
-		b.disabled = k === 'cor' ? velho || c.d === 'c' : k === 'onde' ? op.onde === undefined || !(c.d === 'e' ? op.mini : op.comida) : false;
+		b.classList.toggle('on', k === 'd' ? c.d === v : k === 'horiz' ? !!c.horiz === !!v : k === 'cor' ? !velho && (c.d === 'c' ? v === 'escura' : c.cor === v) : op[k] === v);
+		b.disabled = k === 'cor' ? velho || c.d === 'c' : k === 'onde' ? op.onde === undefined || !(c.d === 'e' ? op.mini : op.comida) : k === 'bts' ? velho || !op.botoes : k === 'destaque' || k === 'peso' ? velho : false;
 	}
+	for (const b of $$('[data-q]')) { b.classList.toggle('on', !velho && op.quais.split(',').includes(b.dataset.q)); b.disabled = velho || !op.botoes; }
 	for (const i of $$('[data-i]')) { if (win.getRoot().activeElement !== i) i.value = String(valor(c, i.dataset.i)); i.disabled = velho; }
 	for (const b of $$('[data-n]')) b.disabled = velho;
 	for (const i of $$('[data-o]')) { i.checked = !!op[i.dataset.o]; i.disabled = op[i.dataset.o] === undefined; }
@@ -80,19 +95,24 @@ function poe(k, v) {
 	desenha();
 }
 win.init = function () {
-	this._host.style.left = `${Math.max(0, (innerWidth - 470) / 2)}px`;
+	this._host.style.left = `${Math.max(0, (innerWidth - 900) / 2)}px`;
 	this._host.style.top = '80px';
 	this.draggable('.gc-title');
 	const r = this.getRoot();
 	r.addEventListener('click', e => {
 		const b = e.target.closest('button');
 		if (!b || b.disabled) return;
-		const { a, k, v, n, d } = b.dataset;
+		const { a, k, v, n, d, q } = b.dataset;
 		if (a === 'x') return this.close();
 		if (a === 'padrao') configuraPadrao();
 		if (k === 'd' || k === 'cor') configura({ [k]: v });
 		if (k === 'horiz') configura({ horiz: !!v });
-		if (k === 'onde') configura({}, ['onde', v]);
+		if (['onde', 'destaque', 'peso', 'bts'].includes(k)) configura({}, [k, v]);
+		if (q) {   // na ordem de sempre
+			const c = config(), tem = new Set(opcoesDe(c.d, c.op?.[c.d]).quais.split(','));
+			if (tem.has(q)) tem.delete(q); else tem.add(q);
+			configura({}, ['quais', QUAIS.map(x => x[0]).filter(x => tem.has(x)).join(',')]);
+		}
 		if (n) return poe(n, valor(config(), n) + Number(d) * LIMITE[n][2]);
 		desenha();
 	});

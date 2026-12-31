@@ -2,12 +2,14 @@
    Só tokens. Prévia: docs/grupo-personagens/alternativas (carrega ESTE arquivo). O HTML é do GrupoDesenhos.js.
    HP e SP usam as cores vivas nos dois temas (--acc-*-d) sobre um trilho sempre escuro: o azul do tema claro sumia no trilho. */
 #GrupoNovo{position:relative;box-sizing:border-box;width:max-content;color:var(--ui-tx);font:var(--ui-fs)/1.25 var(--ui-font);user-select:none;cursor:move;
-  --gn-hp:var(--acc-green-d);--gn-meio:var(--acc-orange-d);--gn-baixo:var(--acc-red-d);--gn-sp:var(--acc-blue-d);--gn-trilho:rgba(0,0,0,.62);--gn-vidro:rgba(var(--ui-glass-rgb),.86)}
+  --gn-hp:var(--acc-green-d);--gn-meio:var(--acc-orange-d);--gn-baixo:var(--acc-red-d);--gn-sp:var(--acc-blue-d);--gn-ap:var(--acc-gold-d);--gn-ouro:var(--acc-gold-d);--gn-trilho:rgba(0,0,0,.62);--gn-vidro:rgba(var(--ui-glass-rgb),.86)}
 #GrupoNovo[hidden]{display:none}
 #GrupoNovo *{box-sizing:border-box}
 #GrupoNovo b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gn{display:flex;gap:6px;width:max-content}
-.gn.pe{flex-direction:column}
+.gn{display:flex;flex-direction:column;gap:6px;width:max-content}
+.gn.bl-lado{flex-direction:row}
+.gn .mio{display:flex;gap:6px;width:max-content}
+.gn.pe .mio{flex-direction:column}
 .gn .lst{display:grid;gap:6px;grid-template-columns:repeat(var(--col),max-content);align-items:start}
 .gn.dt.no-pe .lst{align-items:end}   /* comida em cima: o pé dos cartões fica na mesma linha */
 .gn .gw-m{position:relative;cursor:pointer;border-radius:var(--ui-r-md);background:var(--gn-vidro);border:1px solid var(--ui-line-2)}
@@ -15,13 +17,16 @@
 .gn .gw-m.me{cursor:default;border-color:var(--ui-ac);box-shadow:0 0 0 1px var(--ui-ac)}
 .gn .gw-m.morto{cursor:default}
 /* vida */
-.gn :is(.hp,.sp){position:relative;display:block;overflow:hidden;border-radius:3px;background:var(--gn-trilho)}
-.gn :is(.hp,.sp) i{position:absolute;inset:0 auto 0 0;width:var(--v);transition:width .3s}
+.gn :is(.hp,.sp,.ap){position:relative;display:block;overflow:hidden;border-radius:3px;background:var(--gn-trilho)}
+.gn :is(.hp,.sp,.ap) i{position:absolute;inset:0 auto 0 0;width:var(--v);transition:width .3s}
 .gn .hp i{background:var(--gn-hp)}
 .gn .meio .hp i,.gn .meio.gw-m .hp i,.gn .gr.meio .hp i{background:var(--gn-meio)}
 .gn .baixo .hp i,.gn .gr.baixo .hp i{background:var(--gn-baixo)}
 .gn .sp i{background:var(--gn-sp)}
-.gn .hp .num,.gn .sp .num{position:absolute;inset:0;display:grid;place-items:center;font:600 11px/1 var(--ui-font);color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;
+.gn .ap i{background:var(--gn-ap)}
+.gn .ap.cheio i{background:linear-gradient(var(--ui-spark),var(--gn-ap))}
+.gn .ap.sem{visibility:hidden}   /* a classe não tem AP: guarda o lugar */
+.gn :is(.hp,.sp,.ap) .num{position:absolute;inset:0;display:grid;place-items:center;font:600 11px/1 var(--ui-font);color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;
   text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000,0 0 3px #000}
 /* vida baixa: o cartão inteiro avisa, não só a barra */
 .gn :is(.gw-m,.gr).baixo::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
@@ -68,10 +73,11 @@
 .gn .o-lado{display:flex;gap:4px}
 .gn .o-lado .mesa{width:64px;align-content:center}
 .gn .o-lado .lug{height:21px}
-/* botões do grupo: sempre à vista */
-.gn .bts{display:grid;grid-auto-flow:column;grid-template-rows:repeat(var(--lin,3),24px);gap:3px;align-content:start}
-.gn.dt.no-pe .bts{align-content:end}
-.gn.pe .bts{grid-auto-flow:row;grid-template:24px/repeat(5,26px)}
+/* botões do grupo: sempre à vista. Ao lado: em colunas com uma linha de cartões, numa coluna só com mais de uma */
+.gn .bts{display:grid;grid-auto-flow:column;grid-template-rows:24px;gap:3px;justify-content:start;align-content:start}
+.gn.bl-lado .bts{grid-template-rows:repeat(var(--lin,3),24px)}
+.gn.bl-lado .bts.uma{grid-auto-flow:row;grid-template-rows:none;grid-auto-rows:24px}
+.gn.dt.bl-lado.no-pe .bts{align-content:end}
 .gn .bts button{width:26px;height:24px;padding:0;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--gn-vidro);color:var(--ui-tx-2);font:13px/1 var(--ui-font);cursor:pointer}
 .gn .bts button:hover:enabled{color:var(--ui-tx);border-color:var(--ui-ac)}
 .gn .bts button:disabled{opacity:.45;cursor:default}
@@ -94,11 +100,11 @@
 .gn-a .pc>.bolsa{top:36px}
 .gn-a .pc>b{display:block;margin:2px 0 3px;font-size:12px;line-height:15px;text-align:center}
 .gn-a .hp{height:7px}
-.gn-a .sp{height:5px;margin-top:2px}
+.gn-a :is(.sp,.ap){height:4px;margin-top:2px}
 
 /* B. Barra cheia: o cartão é a própria vida */
 .gn-b .lst{gap:4px}
-.gn-b .gw-m{width:184px;overflow:hidden;border-radius:var(--ui-r-sm)}
+.gn-b .gw-m{width:212px;overflow:hidden;border-radius:var(--ui-r-sm)}
 .gn-b .cor{position:relative;display:flex;align-items:center;gap:5px;height:34px;padding:0 4px}
 .gn-b .cor>.hp{position:absolute;inset:0;border-radius:0;background:none}
 .gn-b .cor>.hp i{opacity:.42}
@@ -109,18 +115,19 @@
 .gn-b .segue-t{display:block;max-width:none;color:var(--ui-tx-2);font-size:10px;line-height:12px}
 .gn-b .cor>.num{min-width:32px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums}
 .gn-b .est{background:none}
-.gn-b .sp{height:5px;border-radius:0}
+.gn-b :is(.sp,.ap){height:4px;border-radius:0}
+.gn-b .ap{margin-top:1px}
 .gn-b .mesa{margin:3px auto}
 .gn-b{--lin:2}
 
 /* C. Sem painel: o tema aqui é sempre o escuro (o GrupoWidget põe no host) */
 .gn-c .lst{gap:8px 18px}
-.gn-c .gw-m{display:flex;gap:7px;width:222px;padding:2px 0;border:0;background:none;box-shadow:none;text-shadow:0 0 3px #000,0 1px 2px #000,0 0 6px #000}
+.gn-c .gw-m{display:flex;gap:7px;width:282px;padding:2px 0;border:0;background:none;box-shadow:none;text-shadow:0 0 3px #000,0 1px 2px #000,0 0 6px #000}
 .gn-c .gw-m.me{box-shadow:none}
 .gn-c .gw-m.baixo::after{inset:-3px -6px}
 .gn-c .cls{margin-top:3px;filter:drop-shadow(0 0 2px #000)}
 .gn-c .dir{flex:1;min-width:0}
-.gn-c .l1{display:flex;align-items:center;gap:5px;height:20px}
+.gn-c .l1{display:flex;align-items:center;gap:5px;height:20px;margin-bottom:4px}
 .gn-c .l1 b{flex:0 1 auto;min-width:0;font-size:13.5px}
 .gn-c .vao{flex:1}
 .gn-c .me b{color:var(--ui-ac)}
@@ -130,31 +137,31 @@
 .gn-c .est svg{filter:drop-shadow(0 0 2px #000)}
 .gn-c .hp{height:8px;box-shadow:0 0 0 1px rgba(0,0,0,.65)}
 .gn-c .hp:has(.num){height:13px}
-.gn-c .sp{height:5px;margin-top:3px;box-shadow:0 0 0 1px rgba(0,0,0,.65)}
-.gn-c :is(.descanso,.missao,.espera) :is(.cls,.hp i,.sp i){opacity:.55}
+.gn-c :is(.sp,.ap){height:4px;margin-top:3px;box-shadow:0 0 0 1px rgba(0,0,0,.65)}
+.gn-c :is(.descanso,.missao,.espera) :is(.cls,.hp i,.sp i,.ap i){opacity:.55}
 .gn-c .mesa{margin-top:5px}
 .gn-c .lug{background:rgba(0,0,0,.45)}
 .gn-c{--lin:2}
 
 /* D. Placas com o retrato saindo da moldura */
-.gn-d{padding-top:16px}
+.gn-d .mio,.gn-d.bl-lado .bts{padding-top:16px}
 .gn-d .lst{gap:18px 8px}
-.gn-d .gw-m{width:252px;padding:5px 7px 6px 72px}
+.gn-d .gw-m{width:252px;padding:4px 7px 5px 72px}
 .gn-d .gw-m>.busto{position:absolute;left:0;bottom:0;width:66px;height:calc(100% + 15px);border-radius:0 0 0 var(--ui-r-md);-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent)}
 .gn-d .busto canvas{position:absolute;left:0;top:0}
 .gn-d .l1{display:flex;align-items:center;gap:5px;height:20px}
 .gn-d .l1 b{flex:1;min-width:0;font-size:13.5px}
 .gn-d .sub{margin:-1px 0 3px}
-.gn-d .hp{height:14px}
-.gn-d .sp{height:5px;margin-top:2px}
-.gn-d .mesa{margin-top:5px;grid-template-columns:repeat(6,1fr);width:100%}
+.gn-d .hp{height:13px}
+.gn-d :is(.sp,.ap){height:4px;margin-top:2px}
+.gn-d .mesa{margin-top:4px;grid-template-columns:repeat(6,1fr);width:100%}
 .gn-d .lug{width:100%}
 .gn-d .falta{min-height:70px}
 
 /* E. Você em destaque */
-.gn-e{padding-top:22px}
-.gn-e.dt{align-items:flex-start}
-.gn-e.dt.no-pe{align-items:flex-end}
+.gn-e .mio,.gn-e.bl-lado .bts{padding-top:22px}
+.gn-e.dt .mio{align-items:flex-start}
+.gn-e.dt.no-pe .mio{align-items:flex-end}
 .gn-e .gr{position:relative;flex:none;width:279px;padding:6px 9px 8px 92px;background:var(--gn-vidro);border:1px solid var(--ui-ac);border-radius:var(--ui-r-md)}
 .gn-e .gr>.busto{position:absolute;left:0;bottom:0;width:90px;height:calc(100% + 21px);border-radius:0 0 0 var(--ui-r-md);-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent)}
 .gn-e .gr>.busto canvas{position:absolute;left:0;top:0}
@@ -162,7 +169,7 @@
 .gn-e .gr .l1 b{flex:1;min-width:0;font-size:15px}
 .gn-e .gr .sub{margin-bottom:4px}
 .gn-e .gr .hp{height:15px}
-.gn-e .gr .sp{height:13px;margin-top:3px}
+.gn-e .gr :is(.sp,.ap){height:11px;margin-top:2px}
 .gn-e .gr .mesa{grid-template-columns:repeat(6,1fr);width:100%;gap:3px;margin-top:6px}
 .gn-e .gr .lug{width:100%;height:32px}
 .gn-e .gr .lug svg{width:16px;height:16px;margin-top:3px}
@@ -179,7 +186,60 @@
 .gn-e .pc>b{display:block;font-size:11px;line-height:14px;text-align:center}
 .gn-e .pc>.tec{display:block;text-align:center;line-height:15px;font-size:9.5px}
 .gn-e .pc .hp{height:7px;margin:0 2px}
-.gn-e .pc .sp{height:5px;margin:2px 2px 0}
+.gn-e .pc :is(.sp,.ap){height:4px;margin:2px 2px 0}
+
+/* peso da mochila (#1752): o ícone enche de baixo para cima; a coluna fica na beira do retrato */
+.gn .kg{position:relative;flex:none;display:block;width:22px;height:22px}
+.gn .kg svg{position:absolute;inset:0;width:100%;height:100%}
+.gn .kg svg path{fill:var(--gn-trilho)}
+.gn .kg svg .ar{fill:none;stroke:#fff;stroke-width:2.2}
+.gn .kg .fu path{fill:rgba(0,0,0,.78);stroke:#fff;stroke-width:1.5;stroke-linejoin:round}
+.gn .kg .fu{overflow:visible;filter:drop-shadow(0 0 1.5px #000)}
+.gn .kg .ch{clip-path:inset(calc((22.3 - 14.3 * var(--p) / 100) / 24 * 100%) 0 0 0);transition:clip-path .3s}
+.gn .kg .ch path{fill:var(--gn-kg,var(--gn-hp))}
+.gn .kg .ch .ar{stroke:none}
+.gn .kg b{position:absolute;left:0;right:0;top:8px;overflow:visible;font:700 9.5px/12px var(--ui-font);text-align:center;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000;font-variant-numeric:tabular-nums}
+.gn .kg u{position:absolute;right:-3px;top:-1px;width:10px;height:10px;border-radius:50%;background:var(--gn-baixo);color:#fff;font:700 8.5px/10px var(--ui-font);text-align:center;text-decoration:none}
+.gn :is(.kg,.kgc).alto{--gn-kg:var(--gn-meio)}
+.gn :is(.kg,.kgc).ruim{--gn-kg:var(--gn-baixo)}
+.gn .kgc{position:relative;flex:none;display:block;width:6px;height:26px;overflow:hidden;border-radius:3px;background:var(--gn-trilho);box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+.gn .kgc i{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p) * 1%);background:var(--gn-kg,var(--gn-hp));transition:height .3s}
+/* no Sem painel o ícone é pequeno e a porcentagem vai ao lado: dentro dele não daria para ler */
+.gn-c .kg{width:42px;height:15px}
+.gn-c .kg svg{inset:0 auto auto 0;width:15px;height:15px}
+.gn-c .kg b{left:18px;right:auto;top:0;font-size:10.5px;line-height:16px}
+.gn-c .kg b::after{content:"%"}
+.gn-c .kg u{left:8px;right:auto;top:-4px}
+.gn-c .kgc{height:18px}
+.gn .pc>.kg{position:absolute;right:0;top:33px}
+.gn-e .pc>.kg{width:20px;height:20px;top:25px}
+.gn-e .pc>.kg b{top:7px;font-size:9px;line-height:11px}
+.gn .pc>.kgc{position:absolute;right:2px;top:24px;height:29px}
+.gn-e .pc>.kgc{top:20px;height:24px}
+.gn-d .gw-m>.kg,.gn-e .gr>.kg{position:absolute;left:3px;bottom:3px;width:24px;height:24px}
+.gn-d .gw-m>.kg b,.gn-e .gr>.kg b{top:9px;font-size:10px}
+.gn-d .gw-m>.kgc,.gn-e .gr>.kgc{position:absolute;left:5px;bottom:5px;height:calc(100% - 26px)}
+.gn-d .gw-m>.bolsa,.gn-e .gr>.bolsa{position:absolute;left:4px;bottom:4px}
+
+/* quem você joga (#1752). d-ouro = o rank S do Legado: borda, brilho por dentro e nome acesos. d-luz = o mesmo, com uma luz correndo pela borda */
+.gn :is(.gw-m.me,.gr):is(.d-ouro,.d-luz){border-color:var(--gn-ouro);background:color-mix(in srgb,var(--gn-ouro) 16%,var(--gn-vidro));
+  box-shadow:0 0 0 1px var(--gn-ouro),0 0 16px 2px color-mix(in srgb,var(--gn-ouro) 60%,transparent),inset 0 0 24px color-mix(in srgb,var(--gn-ouro) 38%,transparent)}
+.gn :is(.gw-m.me,.gr):is(.d-ouro,.d-luz) b:not(.kg b){color:var(--ui-gold);text-shadow:0 0 8px color-mix(in srgb,var(--gn-ouro) 55%,transparent)}
+.gn :is(.gw-m.me,.gr):is(.d-ouro,.d-luz) .est.eu{color:var(--ui-gold)}
+.gn .luz{position:absolute;inset:-3px;padding:4px;overflow:hidden;border-radius:calc(var(--ui-r-md) + 3px);pointer-events:none;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.gn .luz i{position:absolute;left:50%;top:50%;width:400px;height:400px;margin:-200px 0 0 -200px;background:conic-gradient(transparent 0 12%,var(--gn-ouro) 26%,#fff 32%,var(--gn-ouro) 35%,transparent 40% 62%,var(--gn-ouro) 76%,#fff 82%,var(--gn-ouro) 85%,transparent 90%);animation:gn-luz 4s linear infinite;will-change:transform}
+@keyframes gn-luz{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.gn .luz{display:none}}
+.gn-b .luz{inset:0;padding:3px;border-radius:var(--ui-r-sm);z-index:1}
+/* no Sem painel não há moldura: um foco dourado atrás do cartão, e a luz vira um risco embaixo dele */
+.gn-c .gw-m.me:is(.d-ouro,.d-luz){background:linear-gradient(90deg,color-mix(in srgb,var(--gn-ouro) 42%,transparent),transparent 85%);box-shadow:-3px 0 0 var(--gn-ouro)}
+.gn-c .luz{inset:auto 0 -4px 0;height:2px;padding:0;-webkit-mask:none;mask:none}
+.gn-c .luz i{left:0;top:0;width:90px;height:2px;margin:0;background:linear-gradient(90deg,transparent,#fff,var(--gn-ouro),transparent);animation:gn-risco 2.6s ease-in-out infinite alternate}
+@keyframes gn-risco{to{transform:translateX(132px)}}
+/* nos retratos pequenos do Você em destaque quem brilha é o painel grande; aqui basta a borda */
+.gn-e .gw-m .luz{display:none}
+.gn-e .gw-m.me:is(.d-ouro,.d-luz){box-shadow:0 0 0 1px var(--gn-ouro)}
 
 /* aviso de resultado: flutua fora da barra, como no Clássico */
 #GrupoNovo>.gw-foot{position:absolute;z-index:1;left:0;min-width:240px;max-width:420px;top:calc(100% + 4px);padding:5px 9px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx);background:var(--gn-vidro);

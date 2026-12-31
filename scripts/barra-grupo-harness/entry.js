@@ -63,8 +63,8 @@ ui.list.push({ index: 2, ITID: 59950, count: 3, IsIdentified: 1, type: 2 });
 const T = window.T = { log: [], me: 150001, demora: 40, falha: '', f: [], kafra: { 59955: 12, 59801: 7, 59966: 25, 59961: 1, 59952: 4 }, dele: { 150010: { 59950: 2, 59958: 5 } }, comeu: {} };
 const look = (sexo, cab, cor, roupa, corpo = 0) => [sexo, cab, cor, roupa, corpo, 0, 0, 0, 0, 0, 0, ''];
 //      cid, nome, classe, nv, job, hp, hpMax, sp, spMax, mapa, _, caído, modo, faz, aparência, _, segue, zeny, slots, max, peso, max, lugar, missão, saldo, pose, id, humor
-const pessoa = (cid, nome, job, nv, hp, sp, l, x = {}) => Object.assign([cid, nome, job, nv, 60, hp, hp, sp, sp, 'bl_depth2', 0, 0, 0, 'atacando Scorpion', l, 0, 0, 5e6, 112, 600, 1800, 10000, 0, 0, 3600, 0, cid + 7e6, ''], x);
-T.g = [pessoa(150001, 'Dearlord', 4257, 275, 159000, 11000, look(1, 5, 0, 0)), pessoa(150010, 'TiffaCura', 4256, 259, 233000, 25000, look(0, 12, 3, 0)), pessoa(150008, 'Emperor', 4302, 266, 116000, 11000, look(1, 8, 1, 0), { 12: 1 }), pessoa(150006, 'Feiticeira', 4255, 257, 175000, 23000, look(0, 3, 6, 0), { 16: 150008 })];
+const pessoa = (cid, nome, job, nv, hp, sp, l, x = {}) => Object.assign([cid, nome, job, nv, 60, hp, hp, sp, sp, 'bl_depth2', 0, 0, 0, 'atacando Scorpion', l, 0, 0, 5e6, 112, 600, 1800, 10000, 0, 0, 3600, 0, cid + 7e6, '', 120, 200], x);
+T.g = [pessoa(150001, 'Dearlord', 4257, 275, 159000, 11000, look(1, 5, 0, 0)), pessoa(150010, 'TiffaCura', 4256, 259, 233000, 25000, look(0, 12, 3, 0)), pessoa(150008, 'Emperor', 4302, 266, 116000, 11000, look(1, 8, 1, 0), { 12: 1, 28: 200, 20: 7600 }), pessoa(150006, 'Feiticeira', 4255, 257, 175000, 23000, look(0, 3, 6, 0), { 16: 150008 })];
 const EXTRA = [[4253, 'Vendedora'], [4259, 'Chemical'], [4260, 'Bandit'], [4254, 'Sinner'], [4252, 'Runa'], [4258, 'Escudeiro'], [4262, 'Shura'], [4263, 'Bardo']];
 T.doze = () => { T.g.push(...EXTRA.map(([j, n], i) => pessoa(150100 + i, n, j, 240 - i, 1e5, 9000, look(i % 2, i + 2, i % 8, 0), { 12: i % 3 }))); return barra.serverEvent('mudou'); };
 const H1 = 3600000;
@@ -99,15 +99,17 @@ const q = s => barra.getRoot().querySelector(s), qq = s => [...barra.getRoot().q
 Object.assign(T, { barra, cfg, UIManager, WindowPlace, UiTheme, BuffBar, q, qq, c, come, look, pessoa, Client, pinta: () => barra.serverEvent('mudou') });
 import * as CharSprite from 'UI/Components/LegadoWindow/CharSprite.js';
 T.CharSprite = CharSprite;
+/** Põe "Ctrl+N" nas teclas, como no jogo, para conferir a largura dos nomes. teclaTeste */
+T.teclas = () => { for (const e of document.getElementById('folha').children) e.shadowRoot.querySelectorAll('.tec').forEach(x => { x.textContent = `Ctrl+${x.textContent}`; }); };
 /** Folha com um desenho por linha, para conferir tudo de uma vez: cópias da barra (sem clique), cada uma com o retrato pintado. */
-T.folha = async (pe = false, tema = 'dark', opcao = {}) => {
+T.folha = async (pe = false, tema = 'dark', opcao = {}, mais = {}, quais = ['a', 'b', 'c', 'd', 'e']) => {
 	document.getElementById('folha')?.remove();
 	const f = document.createElement('div');
 	f.id = 'folha'; f.style.cssText = `position:absolute;left:20px;top:20px;z-index:40;display:flex;gap:${pe ? '30px' : '18px'};flex-direction:${pe ? 'row' : 'column'};align-items:flex-start`;
 	document.body.append(f);
 	barra._host.style.top = '1000px';
-	for (const d of ['a', 'b', 'c', 'd', 'e']) {
-		(await import('UI/Components/GrupoWidget/GrupoWidget.js')).configura({ d, horiz: !pe, cor: tema === 'dark' ? 'escura' : 'clara', op: { [d]: opcao } });
+	for (const d of quais) {
+		(await import('UI/Components/GrupoWidget/GrupoWidget.js')).configura({ d, horiz: !pe, cor: tema === 'dark' ? 'escura' : 'clara', op: { [d]: opcao }, ...mais });
 		await new Promise(ok => setTimeout(ok, 250));
 		const h = document.createElement('div'), s = h.attachShadow({ mode: 'open' });
 		s.adoptedStyleSheets = [...barra.getRoot().adoptedStyleSheets];

@@ -27,13 +27,15 @@ export const FIGURA = {
 };
 const POUCO = 5 * 60000;   // falta pouco: a cor muda, como na barra de buffs
 
+/** Opções iguais em todos os desenhos (#1752). */
+const COMUM = { ap: true, peso: 'icone', destaque: 'luz', bts: 'auto', quais: 'comps,solo,call,win,cfg' };
 export const DESENHOS = {
 	classico: { nome: 'Clássico', dica: 'Os cartões de antes, com zeny, mochila e peso à vista', op: {} },
-	a: { nome: 'Retratos', dica: 'O rosto de cada um, com a vida embaixo', op: { comida: true, onde: 'baixo', segue: true, nome: true, tecla: true, sp: true, botoes: true } },
-	b: { nome: 'Barra cheia', dica: 'O cartão inteiro é a barra de vida', op: { comida: true, segue: true, tecla: false, sp: true, num: true, botoes: true } },
-	c: { nome: 'Sem painel', dica: 'Texto e barras direto no jogo, sem fundo', op: { comida: true, segue: true, tecla: true, sp: true, num: false, botoes: true } },
-	d: { nome: 'Placas', dica: 'Retrato, números e classe de cada um', op: { comida: true, segue: true, classe: true, tecla: true, sp: true, num: true, botoes: true } },
-	e: { nome: 'Você em destaque', dica: 'Quem você joga fica grande; os outros, em retratos pequenos', op: { comida: true, mini: true, onde: 'baixo', segue: true, classe: true, nome: false, tecla: true, sp: true, num: true, botoes: true } },
+	a: { nome: 'Retratos', dica: 'O rosto de cada um, com a vida embaixo', op: { comida: true, onde: 'baixo', segue: true, nome: true, tecla: true, sp: true, botoes: true, ...COMUM } },
+	b: { nome: 'Barra cheia', dica: 'O cartão inteiro é a barra de vida', op: { comida: true, segue: true, tecla: false, sp: true, num: true, botoes: true, ...COMUM } },
+	c: { nome: 'Sem painel', dica: 'Texto e barras direto no jogo, sem fundo', op: { comida: true, segue: true, tecla: true, sp: true, num: false, botoes: true, ...COMUM } },
+	d: { nome: 'Placas', dica: 'Retrato, números e classe de cada um', op: { comida: true, segue: true, classe: true, tecla: true, sp: true, num: true, botoes: true, ...COMUM } },
+	e: { nome: 'Você em destaque', dica: 'Quem você joga fica grande; os outros, em retratos pequenos', op: { comida: true, mini: true, onde: 'baixo', segue: true, classe: true, nome: false, tecla: true, sp: true, num: true, botoes: true, ...COMUM } },
 };
 export const OPCOES = {
 	comida: ['Espaços de comida', 'Os seis espaços de Cozinha e Alquimia, mesmo vazios. Clique num deles para escolher o que dar ao personagem'],
@@ -43,11 +45,18 @@ export const OPCOES = {
 	classe: ['Classe e nível', ''],
 	num: ['Números', 'HP e SP em número; na Barra cheia, a porcentagem'],
 	sp: ['Barra de SP', ''],
+	ap: ['Barra de AP', 'O recurso da 4ª classe. Quem não tem AP fica com o lugar vazio, e os cartões continuam do mesmo tamanho'],
 	tecla: ['Tecla de atalho', 'Definida em Esc → Atalhos de teclado'],
 	botoes: ['Botões do grupo', 'Composições, ir sozinho, chamar todos, janela do Grupo e configurar'],
 };
 /** Onde os espaços de comida ficam nos retratos. Embaixo e ao lado, os cartões se alinham pelo topo; em cima, pelo pé. */
 export const ONDE = [['baixo', 'Embaixo'], ['cima', 'Em cima'], ['lado', 'Ao lado']];
+/** Como o peso aparece. No servidor, com 70% ele para de regenerar e com 90% para de atacar. */
+export const PESO = [['icone', 'Ícone'], ['coluna', 'Coluna'], ['aviso', 'Só aviso'], ['nao', 'Não']];
+/** Destaque de quem você joga: `ouro` é o do rank S do Legado; `luz` é ele com uma luz correndo pela borda. */
+export const DESTAQUE = [['simples', 'Simples'], ['ouro', 'Dourado'], ['luz', 'Dourado com luz']];
+/** Lugar dos botões. Automático: ao lado com a barra deitada, embaixo com ela em pé. */
+export const LUGAR_BOTOES = [['auto', 'Automático'], ['cima', 'Em cima'], ['baixo', 'Embaixo'], ['lado', 'Ao lado']];
 export const opcoesDe = (d, op) => {
 	const base = DESENHOS[d]?.op || {}, out = { ...base };
 	for (const k of Object.keys(base)) if (op?.[k] !== undefined && typeof op[k] === typeof base[k]) out[k] = op[k];
@@ -79,10 +88,27 @@ const retrato = (cid, w, h, z, y, cls = '') => `<canvas class="rosto ${cls}" dat
 const segueRosto = (m, ctx) => { const q = ctx.op.segue && guiaDe(m, ctx); return q ? `<span class="segue" title="Segue ${esc(q[1])}">${retrato(q[0], 20, 20, .62, .52)}</span>` : ''; };
 const segueTexto = (m, ctx) => { const q = ctx.op.segue && guiaDe(m, ctx); return q ? `<span class="segue-t" title="Segue ${esc(q[1])}">↳ ${esc(q[1])}</span>` : ''; };
 const vida = m => { const p = pct(m[5], m[6]); return m[11] ? 'morto' : p < 30 ? 'baixo' : p < 50 ? 'meio' : ''; };
-const classes = (m, ctx) => `gw-m ${m[0] === ctx.me ? 'me' : ''} ${m[0] !== ctx.me && lugarDe(m) ? LUGAR[lugarDe(m)][1] : ''} ${vida(m)}`;
+const classes = (m, ctx) => `gw-m ${m[0] === ctx.me ? `me d-${ctx.op.destaque}` : ''} ${m[0] !== ctx.me && lugarDe(m) ? LUGAR[lugarDe(m)][1] : ''} ${vida(m)}`;
 const hp = (m, num) => `<span class="hp" style="--v:${pct(m[5], m[6])}%"><i></i>${num ? `<span class="num">${curto(m[5])} / ${curto(m[6])}</span>` : ''}</span>`;
 const sp = (m, ctx, num) => (ctx.op.sp ? `<span class="sp" style="--v:${pct(m[7], m[8])}%"><i></i>${num ? `<span class="num">${curto(m[7])} / ${curto(m[8])}</span>` : ''}</span>` : '');
+/** AP (4ª classe). Com alguém do grupo que tem, os outros guardam o lugar: ninguém fica mais baixo. */
+const ap = (m, ctx, num) => (!ctx.op.ap || !ctx.temAp ? '' : m[29] > 0 ? `<span class="ap${m[28] >= m[29] ? ' cheio' : ''}" style="--v:${pct(m[28], m[29])}%"><i></i>${num ? `<span class="num">${curto(m[28])} / ${curto(m[29])}</span>` : ''}</span>` : '<span class="ap sem"></span>');
+/** A luz que corre pela borda de quem você joga. */
+const luz = (m, ctx) => (m[0] === ctx.me && ctx.op.destaque === 'luz' ? '<span class="luz"><i></i></span>' : '');
 const tecla = (i, ctx) => { const k = ctx.op.tecla ? ctx.tecla(i) : ''; return ctx.op.tecla ? `<span class="tec">${k ? esc(k) : i + 1}</span>` : ''; };
+const KG = '<circle cx="12" cy="5.200" r="3.200" class="ar"/><path d="M6.300 8h11.400a1.600 1.600 0 0 1 1.600 1.300l2.500 11a1.600 1.600 0 0 1-1.600 2H3.800a1.600 1.600 0 0 1-1.600-2l2.500-11A1.600 1.600 0 0 1 6.300 8z"/>';
+/**
+ * O peso da mochila: `icone` = um peso de ferro que enche de baixo para cima, com a porcentagem dentro; `coluna` = um medidor em pé na beira do
+ * retrato; `aviso` = só quando está perto do limite. Sem espaço na mochila, o ícone ganha um "!".
+ */
+function peso(m, ctx) {
+	const modo = ctx.op.peso, p = pct(m[20], m[21]), cheia = m[19] > 0 && m[18] >= m[19], cor = p >= 90 || cheia ? ' ruim' : p >= 70 ? ' alto' : '';
+	if (modo === 'nao') return '';
+	if (modo === 'aviso') return bolsa(m);
+	const dica = `Peso: ${p}%${p >= 90 ? ', não ataca' : p >= 70 ? ', não regenera' : ''} · Mochila: ${m[18]}/${m[19]}${cheia ? ', sem espaço' : ''}`;
+	if (modo === 'coluna') return `<span class="kgc${cor}" style="--p:${p}" title="${dica}"><i></i></span>`;
+	return `<span class="kg${cor}" style="--p:${p}" title="${dica}">${svg(KG, 'fu')}${svg(KG, 'ch')}<b>${p}</b>${cheia ? '<u>!</u>' : ''}</span>`;
+}
 /** Mochila quase no limite: perto de 90% do peso ele para de atacar; sem espaço, não pega mais nada. */
 function bolsa(m) {
 	const p = pct(m[20], m[21]), cheia = m[19] > 0 && m[18] >= m[19];
@@ -108,30 +134,30 @@ function falta(m, d, ctx) {
 const CARTAO = {
 	a(m, i, ctx) {
 		const o = ctx.op.onde, c = ctx.op.comida ? mesa(m, ctx) : '';
-		return `<div class="${classes(m, ctx)} o-${o}" data-cid="${m[0]}">${o === 'cima' ? c : ''}<div class="pc"><span class="busto">${retrato(m[0], 68, 56, 1.15, .52)}</span>${tecla(i, ctx)}${estado(m, ctx)}${segueRosto(m, ctx)}${bolsa(m)}
-			${ctx.op.nome ? `<b>${esc(m[1])}</b>` : ''}${hp(m)}${sp(m, ctx)}</div>${o === 'cima' ? '' : c}</div>`;
+		return `<div class="${classes(m, ctx)} o-${o}" data-cid="${m[0]}">${luz(m, ctx)}${o === 'cima' ? c : ''}<div class="pc"><span class="busto">${retrato(m[0], 68, 56, 1.15, .52)}</span>${tecla(i, ctx)}${estado(m, ctx)}${segueRosto(m, ctx)}${peso(m, ctx)}
+			${ctx.op.nome ? `<b>${esc(m[1])}</b>` : ''}${hp(m)}${sp(m, ctx)}${ap(m, ctx)}</div>${o === 'cima' ? '' : c}</div>`;
 	},
 	b(m, i, ctx) {
-		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}"><div class="cor">${hp(m)}<img class="cls" alt="" draggable="false" src="${esc(ctx.icone(m[2]))}"><span class="qm"><b>${esc(m[1])}</b>${ctx.op.segue ? segueTexto(m, ctx) : ''}</span>${bolsa(m)}${tecla(i, ctx)}${ctx.op.num ? `<span class="num">${m[11] ? 'caído' : `${pct(m[5], m[6])}%`}</span>` : ''}${estado(m, ctx)}</div>${sp(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div>`;
+		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}">${luz(m, ctx)}<div class="cor">${hp(m)}<img class="cls" alt="" draggable="false" src="${esc(ctx.icone(m[2]))}"><span class="qm"><b>${esc(m[1])}</b>${ctx.op.segue ? segueTexto(m, ctx) : ''}</span>${peso(m, ctx)}${tecla(i, ctx)}${ctx.op.num ? `<span class="num">${m[11] ? 'caído' : `${pct(m[5], m[6])}%`}</span>` : ''}${estado(m, ctx)}</div>${sp(m, ctx)}${ap(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div>`;
 	},
 	c(m, i, ctx) {
-		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}"><img class="cls" alt="" draggable="false" src="${esc(ctx.icone(m[2]))}"><div class="dir"><div class="l1"><b>${esc(m[1])}</b>${segueTexto(m, ctx)}<span class="vao"></span>${bolsa(m)}${tecla(i, ctx)}${estado(m, ctx)}</div>${hp(m, ctx.op.num)}${sp(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div></div>`;
+		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}">${luz(m, ctx)}<img class="cls" alt="" draggable="false" src="${esc(ctx.icone(m[2]))}"><div class="dir"><div class="l1"><b>${esc(m[1])}</b>${segueTexto(m, ctx)}<span class="vao"></span>${peso(m, ctx)}${tecla(i, ctx)}${estado(m, ctx)}</div>${hp(m, ctx.op.num)}${sp(m, ctx)}${ap(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div></div>`;
 	},
 	d(m, i, ctx) {
-		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}"><span class="busto">${retrato(m[0], 66, 112, 1.4, .36)}</span><div class="dir"><div class="l1"><b>${esc(m[1])}</b>${bolsa(m)}${tecla(i, ctx)}${estado(m, ctx)}</div>
-			${ctx.op.classe || ctx.op.segue ? `<span class="sub"><span>${ctx.op.classe ? `${esc(ctx.classe(m[2]))} · ${m[3]}` : ''}</span>${segueTexto(m, ctx)}</span>` : ''}${hp(m, ctx.op.num)}${sp(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div></div>`;
+		return `<div class="${classes(m, ctx)}" data-cid="${m[0]}">${luz(m, ctx)}<span class="busto">${retrato(m[0], 66, 120, 1.4, .36)}</span>${peso(m, ctx)}<div class="dir"><div class="l1"><b>${esc(m[1])}</b>${tecla(i, ctx)}${estado(m, ctx)}</div>
+			${ctx.op.classe || ctx.op.segue ? `<span class="sub"><span>${ctx.op.classe ? `${esc(ctx.classe(m[2]))} · ${m[3]}` : ''}</span>${segueTexto(m, ctx)}</span>` : ''}${hp(m, ctx.op.num)}${sp(m, ctx)}${ap(m, ctx)}${ctx.op.comida ? mesa(m, ctx) : ''}</div></div>`;
 	},
 	e(m, i, ctx) {
 		const o = ctx.op.onde, c = ctx.op.mini ? mesa(m, ctx) : '';
-		return `<div class="${classes(m, ctx)} o-${o}" data-cid="${m[0]}">${o === 'cima' ? c : ''}<div class="pc"><span class="busto">${retrato(m[0], 62, 46, 1.05, .56)}</span>${estado(m, ctx)}${segueRosto(m, ctx)}${bolsa(m)}
-			${ctx.op.nome ? `<b>${esc(m[1])}</b>` : ''}${tecla(i, ctx)}${hp(m)}${sp(m, ctx)}</div>${o === 'cima' ? '' : c}</div>`;
+		return `<div class="${classes(m, ctx)} o-${o}" data-cid="${m[0]}">${luz(m, ctx)}${o === 'cima' ? c : ''}<div class="pc"><span class="busto">${retrato(m[0], 62, 46, 1.05, .56)}</span>${estado(m, ctx)}${segueRosto(m, ctx)}${peso(m, ctx)}
+			${ctx.op.nome ? `<b>${esc(m[1])}</b>` : ''}${tecla(i, ctx)}${hp(m)}${sp(m, ctx)}${ap(m, ctx)}</div>${o === 'cima' ? '' : c}</div>`;
 	},
 };
 /** O painel grande do "Você em destaque": sempre no mesmo lugar e do mesmo tamanho, seja quem for. */
 function grande(m, ctx) {
 	const q = guiaDe(m, ctx);
-	return `<div class="gr ${vida(m)}" data-cid="${m[0]}"><span class="busto">${retrato(m[0], 90, 136, 1.7, .36)}</span><div class="l1"><b>${esc(m[1])}</b>${bolsa(m)}</div>
-		${ctx.op.classe ? `<span class="sub"><span>${esc(ctx.classe(m[2]))} · ${m[3]}/${m[4]}</span>${q ? segueTexto(m, ctx) : ''}</span>` : ''}${hp(m, ctx.op.num)}${sp(m, ctx, ctx.op.num)}${ctx.op.comida ? mesa(m, ctx, true) : ''}</div>`;
+	return `<div class="gr d-${ctx.op.destaque} ${vida(m)}" data-cid="${m[0]}">${luz(m, ctx)}<span class="busto">${retrato(m[0], 90, 146, 1.7, .36)}</span>${peso(m, ctx)}<div class="l1"><b>${esc(m[1])}</b></div>
+		${ctx.op.classe ? `<span class="sub"><span>${esc(ctx.classe(m[2]))} · ${m[3]}/${m[4]}</span>${q ? segueTexto(m, ctx) : ''}</span>` : ''}${hp(m, ctx.op.num)}${sp(m, ctx, ctx.op.num)}${ap(m, ctx, ctx.op.num)}${ctx.op.comida ? mesa(m, ctx, true) : ''}</div>`;
 }
 const BOTOES = [['comps', '▤', 'Composições'], ['solo', '☾', 'Ir sozinho: quem está com você vai descansar. Quem está em missão continua.'], ['call', '⤓', 'Chamar todos: quem descansa ou espera vem para o seu lado. Quem está em missão continua.'],
 	['win', '☰', 'Janela do Grupo (Alt+Y)'], ['cfg', '⚙', 'Configurar esta barra']];
@@ -143,11 +169,18 @@ export function colunas(d, ctx) {
 	if (!ctx.pe) return Math.min(n, 6);
 	return d === 'e' ? Math.min(n, ctx.op.onde === 'lado' && ctx.op.mini ? 2 : 4) : Math.ceil(n / 6);
 }
+/** Quais botões podem aparecer: [ação, desenho, nome]. */
+export const QUAIS = BOTOES.map(([a, ic, t]) => [a, ic, a === 'cfg' ? 'Configurar' : t.split(':')[0].replace(' (Alt+Y)', '')]);
+function botoes(ctx, lado, fila) {
+	const v = ctx.op.botoes ? BOTOES.filter(([a]) => ctx.op.quais.split(',').includes(a)) : [];
+	return v.length ? `<div class="bts${lado === 'lado' && !fila ? ' uma' : ''}">${v.map(([a, ic, t]) => `<button data-a="${a}" title="${esc(t)}"${(a === 'solo' && ctx.semSozinho) || (a === 'call' && ctx.semChamar) ? ' disabled' : ''}>${ic}</button>`).join('')}</div>` : '';
+}
 export function barra(d, ctx) {
-	const eu = d === 'e' && ctx.g.find(m => m[0] === ctx.me);
+	ctx.temAp = ctx.g.some(m => m[29] > 0);
+	const eu = d === 'e' && ctx.g.find(m => m[0] === ctx.me), col = colunas(d, ctx), lado = ctx.op.bts === 'auto' ? (ctx.pe ? 'baixo' : 'lado') : ctx.op.bts;
 	const cartoes = ordemComSub(ctx.g).map(([m, i]) => (m.falta ? falta(m, d, ctx) : CARTAO[d](m, i, ctx))).join('');
-	return `<div class="gn gn-${d} ${ctx.pe ? 'pe' : 'dt'}${ctx.op.onde === 'cima' ? ' no-pe' : ''}">${eu ? grande(eu, ctx) : ''}<div class="lst" style="--col:${colunas(d, ctx)}">${cartoes}</div>${
-		ctx.op.botoes ? `<div class="bts">${BOTOES.map(([a, ic, t]) => `<button data-a="${a}" title="${esc(t)}"${(a === 'solo' && ctx.semSozinho) || (a === 'call' && ctx.semChamar) ? ' disabled' : ''}>${ic}</button>`).join('')}</div>` : ''}</div>`;
+	const b = botoes(ctx, lado, !ctx.pe && ctx.g.length <= col);   // com mais de uma linha de cartões, ao lado eles ficam numa coluna só
+	return `<div class="gn gn-${d} ${ctx.pe ? 'pe' : 'dt'} bl-${lado}${ctx.op.onde === 'cima' ? ' no-pe' : ''}">${lado === 'cima' ? b : ''}<div class="mio">${eu ? grande(eu, ctx) : ''}<div class="lst" style="--col:${col}">${cartoes}</div></div>${lado === 'cima' ? '' : b}</div>`;
 }
 
 /**

@@ -137,7 +137,7 @@ dica.addSection({ id: 'agora', order: 10, label: 'Situação', render(id) {
 	const s = el('div', 's'), l = lugarDe(m), q = guiaDe(m, ctx), p = pct(m[20], m[21]);
 	s.append(linha('Agora', m[11] ? 'caído' : cid === ctx.me ? 'jogando' : l === 2 ? ctx.missao(m[23]) : l ? LUGARES[l][1].toLowerCase() : m[13] || MODOS[m[12] || 0][0].toLowerCase(), m[11] ? 'bad' : ''));
 	if (q) s.append(linha('Segue', q[1]));
-	s.append(linha('Mapa', mapa), linha('HP', `${fmt(m[5])} / ${fmt(m[6])}`), linha('SP', `${fmt(m[7])} / ${fmt(m[8])}`), linha('Zeny', fmt(m[17])), linha('Mochila', `${fmt(m[18])} / ${fmt(m[19])}`), linha('Peso', `${p}%`, p >= 85 ? 'bad' : ''));
+	s.append(linha('Mapa', mapa), linha('HP', `${fmt(m[5])} / ${fmt(m[6])}`), linha('SP', `${fmt(m[7])} / ${fmt(m[8])}`), ...(m[29] > 0 ? [linha('AP', `${fmt(m[28])} / ${fmt(m[29])}`)] : []), linha('Zeny', fmt(m[17])), linha('Mochila', `${fmt(m[18])} / ${fmt(m[19])}`), linha('Peso', `${p}%${p >= 90 ? ', não ataca' : p >= 70 ? ', não regenera' : ''}`, p >= 70 ? 'bad' : ''));
 	return s;
 } });
 dica.addSection({ id: 'comida', order: 20, label: 'Comida', render(id) {
