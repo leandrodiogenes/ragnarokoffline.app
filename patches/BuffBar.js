@@ -6,6 +6,7 @@
  *    #1645). O estado vem do CozinhaMesa, não dos ícones; os ícones nossos saem do meio dos outros.
  * 2. Tooltip que explica (#1429): nome, tempo, quanto o efeito muda em você agora (medido pelo servidor, `@statui efeito`) e o que ele faz, na
  *    descrição em português da habilidade e no nível ativo. O efeito ruim tem moldura vermelha.
+ * 3. Efeito que o jogo esconde ganha ícone e texto nossos: a cabeça de orc (#1740).
  *
  * O StatusIcons continua sendo o do jogo: o instalador (scripts/mochila/buffs.py) só lhe dá o `reserved` (altura guardada no alto da primeira
  * coluna) e o número do ícone em cada elemento. Caixa do tooltip: HoverCard. Contas: AtributosConta (as mesmas da comparação de presets).
@@ -29,6 +30,7 @@ import css from './BuffBar.css?raw';
 
 const ORDER = [1, 2, 3, 5, 6, 4], STEP = 36, GAP = 10;
 const FIRST = 22911, LAST = 22916;   // ícones dos espaços no servidor (mesa.cpp)
+const OWN = new Set([22917]);         // cabeça de orc: nome e texto do StatusInfo (buffs.py), não os da habilidade
 const LOW = 5 * 60000;               // falta pouco: a cor muda
 /** Figura do espaço vazio. */
 const DRAW = {
@@ -216,7 +218,7 @@ async function fetchWanted() {
 		try {
 			got.data = JSON.parse(await call('statui', `efeito ${icon}`));
 			got.rows = rowsOf(got.data);
-			skillOf.set(icon, { skill: got.data.skill, lv: got.data.lv });
+			if (!OWN.has(icon)) skillOf.set(icon, { skill: got.data.skill, lv: got.data.lv });
 			bad.set(icon, got.data.deb);
 			mark(icon);
 		} catch (error) { got.error = error.message || 'Sem resposta.'; }

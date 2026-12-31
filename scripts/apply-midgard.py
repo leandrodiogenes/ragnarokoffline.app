@@ -1661,6 +1661,11 @@ for marker, anchor, block in [
     ('midgard::dungeon_golpe(', '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n',
      '\tif (target->type == BL_MOB && hp > 0) // Midgard: dungeons próprias\n\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n'
      '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n'),
+    # Cabeça de orc (#1740): o status não tem ícone no status.yml, e o jogador não via que ainda durava. A faixa 20000-22999 é a nossa (como a da mesa.cpp);
+    # fica fora do StatusRelevantBLTypes, que para número fora da tabela já responde BL_PC.
+    ('static_cast<efst_type>( 22917 )', '\t\tif( status->icon == EFST_BLANK ){\n\t\t\tcontinue;\n',
+     '\t\tif( status->type == SC_ORCISH ){ // Midgard (#1740): icone proprio, o do BuffBar.js\n\t\t\tstatus->icon = static_cast<efst_type>( 22917 );\n\t\t\tcontinue;\n\t\t}\n\n'
+     '\t\tif( status->icon == EFST_BLANK ){\n\t\t\tcontinue;\n'),
     origin(1, '// Parse equipment', 'trace_begin(*sd)'),
     origin(2, 'base_status->def += sd->inventory_data[index]->def;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),
     origin(3, 'sd->bonus.arrow_atk += sd->inventory_data[index]->atk;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),

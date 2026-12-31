@@ -1,6 +1,6 @@
 """Barra de buffs (épico 87, patches/BuffBar.*): espaços fixos de Cozinha e Alquimia e tooltip que explica cada efeito.
 Aplicado depois de atributos.py (StatusIcons.look), tooltips.py (SkillTooltip), alquimia.py e cozinha.py (dados, CozinhaMesa e a ponte).
-Servidor: `@statui efeito` (attributes_edit.cpp)."""
+Servidor: `@statui efeito` (attributes_edit.cpp) e o ícone 22917 da cabeça de orc (#1740, apply-midgard.py, no status.cpp)."""
 from pathlib import Path
 import shutil
 import sys
@@ -55,6 +55,19 @@ RESET_AT = '''/**
  * Reset elements position.
 '''
 
+# Efeitos que o jogo não mostra e nós mostramos: ícone (faixa 20000-22999), figura, nome e texto. A figura vai embutida: o GRF não tem ícone para eles.
+# Cabeça de orc: primeiro quadro do orcface.spr, em 32x32. Ícone novo aqui entra também no OWN do BuffBar.js.
+OWN = [(22917, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAADIUlEQVR42u1XS0sbURT+8liLm0zcDDOWdlHGRVYWWowTSzGgm0Kl+AjFoq5ECXThIhgTXAgqUs1Kgg90U1yIIGqRGmvSRbOqJlkVdIbZODOb/gGdLuLcTmIyj1paCl4ISeaee77vnPPde88A9+MfD5f+4+Dgw18FDodfAwC8ThfOpBc1s/mJoTGXE39ep8AMS9mys0vEaxc4yHMQBdXSIcNSYFifbSJuO+BTyX4CzrA+0w8AiIKKIM+BYSnLkrmtIppK9mN15ZCAW2fgF4nBty8s7d1m0Qd5rgK8oyMAurnJNonVlUMEec40C6YZMNbcCGyHhN3hNoveOKSLS0eOjaUw04LXLHqG9ZFvAPh+cemYyG9rwBiJne1XLwAr4d4iEI3HNFlSkM8WK4BFQa2Inm5uqkusel0+W4QsKYjGY5ppCaLxmNYTCZH/WxsZMGzIUpTVc8aRzxZh9BmNx7SFxLSrrga2NjJobWsBAPREQjg5LkE/CXVQ6eISuUyBEMllCmBYX8X8yXEJoqCgJxIi5PLZorkIFxLTrpn0opbPFgkJhqWQzxbRsO7B5x8lYvtgnCuDrH5CkOdw/r6Ec5TnA40eyG6F+NDB/TR162h217rN/DRlSK0CP01hl7lCoNGD+d52zPe2Izm6TGySo8vkeaDRg13mCn6agigoxKYWuGk/EI3HtNa2FoiCQi4YUVCJ0+pzQi9Vta2eQWPdjf2A5TaUJQWioIBubsLa7Dj6B5+DYalbSmdYCkGew9rs+M0OUSBLyt3OAT39sqQglykgvXdE5tbntm+iVLE+t00Emd47Qi5TgCyV19YSni0CC4lplyyVU6hr4ix1WvdW1J/pNn6aImur0287A8aFDaVrdPV14yx1ClFQMZkaIXaTqRGIgoqz1Cm6+rrRULq23aK5rY/Uch2X9nfQORAgz6o1oNt1DgSwtL9DtHPnlmxiaMyl32QfN79haX8Hj588qinW469f0LXZ7ahBtdWU3jjSwpFhvHn3suLUM17XYlsLwpFh8K+e/bmmtJpEOf0KGMM1bSyBE3DH7wX1HD99eP+G9x+Pn7RdmOO7ACNFAAAAAElFTkSuQmCC',
+        'Cabeça de orc', 'Só muda a aparência: a cabeça vira a de um orc por 20 minutos. O tempo só corre com o personagem no jogo. Para tirar antes, use Cure Free')]
+LOAD = "	Client.loadFile(`data/texture/effect/${iconName}`, data => {\n"
+LOAD_OWN = '''	if (iconName.startsWith('data:')) { // figura embutida (buffs.py, #1740)
+		const own = new Image();
+		own.onload = () => { if (_status[index] && !_status[index].img) addResizedStatusIcon(own, index); };
+		own.src = iconName;
+		return;
+	}
+'''
+
 
 def swap(source, old, new, path):
     if source.count(old) != 1:
@@ -74,6 +87,14 @@ def apply(root: Path, rb: Path):
         source = swap(source, ADD_OLD, ADD_NEW, path)
         source = swap(source, "	state.className = 'state';\n", "	state.className = 'state';\n	state.dataset.icon = index; // BuffBar.js: o tooltip sabe qual é\n", path)
         path.write_text(source, encoding='utf-8', newline='\n')
+    if "startsWith('data:')" not in source:
+        path.write_text(swap(source, LOAD, LOAD_OWN + LOAD, path), encoding='utf-8', newline='\n')
+    path = rb / 'src/DB/Status/StatusInfo.js'
+    source = path.read_text(encoding='utf-8')
+    if '#1740' not in source:
+        block = ''.join(f"StatusInfo[{icon}] = {{ icon: '{art}', haveTimeLimit: 1, posTimeLimitStr: 2, descript: [['{name}', COLOR_TITLE_DEBUFF], ['%s', COLOR_TIME], ['{text}']] }}; // #1740\n"
+                        for icon, art, name, text in OWN)
+        path.write_text(swap(source, 'export default StatusInfo;', block + '\nexport default StatusInfo;', path), encoding='utf-8', newline='\n')
     path = rb / 'src/Engine/MapEngine.js'
     source = path.read_text(encoding='utf-8')
     source = add_after(source, "import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';", "\nimport 'UI/Components/StatusIcons/BuffBar.js'; // barra de buffs (#1428, #1429)", 'StatusIcons/BuffBar.js', path)

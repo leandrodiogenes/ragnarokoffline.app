@@ -2647,6 +2647,14 @@ void midgard_selftest() {
 		ShowInfo("MGT efeito: mede %d igual %d ruim [%s] acabou %d\n", measured, same, bad.c_str(), gone);
 		check("buffs: diz quanto o efeito muda e deixa tudo como estava", measured && same && gone && bad.find("\"deb\":1") != std::string::npos);
 	}
+	{   // Cabeça de orc (#1740): ícone próprio, medida sem linhas e aparência que sai junto com o status
+		status_change_start(sd, sd, SC_ORCISH, 10000, 1, 0, 0, 0, 60000, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF);
+		const bool on = sd->sc.getSCE(SC_ORCISH) != nullptr && (sd->sc.option & OPTION_ORCISH) != 0;
+		stat("299 efeito 22917");
+		const bool told = has("ok|{") && has("\"deb\":1");
+		status_change_end(sd, SC_ORCISH);
+		check("buffs: cabeca de orc tem icone e sai com o status", status_db.find(SC_ORCISH)->icon == 22917 && on && told && (sd->sc.option & OPTION_ORCISH) == 0);
+	}
 	stat("293 bdrop 0 " + bless);
 	check("buffs: remover sem impedir", sd->sc.getSCE(SC_BLESSING) == nullptr && has("\"off\":[]"));
 	sd->status.skill[0].id = WH_GALESTORM;
