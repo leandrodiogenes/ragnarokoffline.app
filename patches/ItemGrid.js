@@ -14,6 +14,7 @@
  *         refresh: () => redesenha a grade,
  *         groupKey: () => `wh:${aba}`,            // memória do agrupar (por aba/página)
  *         items: () => todos os itens da janela,  // contagem de afixos no diálogo
+ *         affixes: false,                         // lista por ID, sem a cópia do item (#1848): Filtros sem a parte de afixos
  *         sortMode: () => ...,                    // só janelas nativas (ordem fica nelas)
  *         sortByKey: true,                        // ordem lembrada por groupKey (aba/depósito), não por janela
  *       });
@@ -541,7 +542,7 @@ export function controls(ctx, bar, { sort = false, tools = true } = {}) {
 	}
 	const group = select('igrid-ctl igrid-group', GROUP_OPTS, groupMode(ctx), 'Dividir a grade em seções (lembrado por aba)');
 	const gear = button('igrid-ctl igrid-gear', '⚙', 'Editar as faixas de nível');
-	const filter = button('igrid-ctl igrid-filter', '', 'Filtros avançados: uso e afixos');
+	const filter = button('igrid-ctl igrid-filter', '', c.affixes === false ? 'Filtros avançados: uso e visuais' : 'Filtros avançados: uso e afixos');
 	filter.append(el('span', '', 'Filtros'), el('em', 'igrid-fcount'));
 	group.addEventListener('change', () => {
 		const key = groupKey(ctx);
@@ -815,7 +816,7 @@ export function openFilters(ctx) {
 	});
 	close.addEventListener('click', closeDialog);
 	foot.append(clear, close);
-	panel.append(viewBox, useBox, lookBox, affBox, foot);
+	panel.append(viewBox, useBox, lookBox, ...(c.affixes === false ? [] : [affBox]), foot);
 }
 
 // ---------------------------------------------------------------------------

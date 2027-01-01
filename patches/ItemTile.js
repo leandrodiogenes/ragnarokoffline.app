@@ -65,7 +65,7 @@ const CSS = `
 .itile > .it-goal { position: absolute; left: 3px; right: 3px; bottom: 1px; height: 3px; border-radius: 2px; overflow: hidden; background: var(--ui-well); pointer-events: none; }
 .itile > .it-goal > i { display: block; height: 100%; background: var(--ui-ac); }
 .itile > .it-goal.done > i { background: var(--ui-ok); }
-.itile:has(> .it-goal) > :is(.it-n, .amount) { bottom: 4px !important; }
+.itile:has(> .it-goal) > :is(.it-n, .it-x, .amount) { bottom: 4px !important; }
 /* estados: só cor, borda e transparência; o tamanho não muda */
 .itile:hover { border-color: var(--ui-ac); }
 .itile.it-gold { border-color: var(--ui-gold); box-shadow: 0 0 6px color-mix(in srgb, var(--ui-gold) 45%, transparent); }

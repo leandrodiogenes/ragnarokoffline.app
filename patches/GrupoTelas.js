@@ -10,6 +10,7 @@ import Preferences from 'Core/Preferences.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import ItemGradeAbas from 'UI/Components/ItemGradeAbas/ItemGradeAbas.js';   // itens da missão (#1848)
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import MobTooltip, { mapPic, mobSprite } from 'UI/Components/Tooltips/MobTooltip.js';
@@ -94,7 +95,9 @@ export const HTML = {
 		<div class="vg-pe"><span class="t"></span><button class="ui-btn" data-g="arrumar" title="Roda agora o Auto Sell, a reciclagem, o Auto Store e o Guardar da Mochila de cada um">Arrumar as mochilas de todos</button></div></div>`,
 	m: `<div class="gwn-tela mi" data-tela-de="m" hidden>
 		<div class="mi-l"><div class="mi-cab"><button class="ui-btn" data-g="nova">＋ Nova missão</button><span class="ui-grow"></span><span class="ui-muted tn mi-n"></span></div><div class="mi-lista"></div></div>
-		<div class="mi-r"><div class="mi-rol"></div><div class="mi-pe"></div></div></div>`,
+		<div class="mi-r"><div class="mi-rol mi-form"></div>
+			<div class="mi-rol mi-det" hidden><div class="md-topo"></div><div class="mi-2"><div class="mi-bloco md-itens"><h4 class="mi-h"></h4></div><div class="md-lado"></div></div></div>
+			<div class="mi-pe"></div></div></div>`,
 	c: `<div class="gwn-tela co" data-tela-de="c" hidden><div class="ui-panel"><div class="ui-list co-l"></div></div>
 		<div class="co-r"><div class="mi-linha"><input type="text" class="ui-input co-nome" maxlength="24" placeholder="Nome da composição"><button class="ui-btn danger" data-g="comp-apaga">Excluir</button><button class="ui-btn pri" data-g="comp-usa">Usar agora</button></div>
 			<div class="ui-panel"><table class="ui-table"><thead><tr><th>Personagem</th><th>Lugar</th><th>O que faz</th></tr></thead><tbody></tbody></table></div>
@@ -193,8 +196,11 @@ function desenharM() {
 	$('.mi-n').textContent = `${emMissao()} de ${op().max || 4} em missão`;
 	poe($('.mi-lista'), `${v.length ? v.map(cartao).join('') : '<div class="ui-empty">Ninguém em missão agora.</div>'}${f.length ? `<div class="gwn-h5">Terminadas</div>${f.map(cartao).join('')}` : ''}`, 'ml');
 	$('[data-g="nova"]').classList.toggle('on', !x);
-	const rol = $('.mi-rol'), de = x ? `m${x.id}` : 'f';
-	if (rol.dataset.de !== de) { rol.dataset.de = de; rol.scrollTop = 0; }
+	const rol = $(x ? '.mi-det' : '.mi-form'), de = x ? `m${x.id}` : 'f', r = $('.mi-r');
+	$('.mi-form').hidden = !!x;
+	$('.mi-det').hidden = !x;
+	if (!x) $('.mi-r > .igrid-over .igrid-x')?.click();   // os Filtros dos itens não ficam por cima do formulário
+	if (r.dataset.de !== de) { r.dataset.de = de; rol.scrollTop = 0; }
 	if (x) { detalhe(x); lerDetalhe(); } else formulario();
 }
 /** #1748: nível e quanto já tem do próximo, em centésimos de % (-1 = máximo). Servidor antigo não manda: fica só o nível. */
@@ -202,22 +208,32 @@ function expDe(nome, nv, v) {
 	const max = v < 0, tx = v === undefined ? '' : max ? 'máximo' : `${(v / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 	return `<span class="tn">${nome} <b>${nv}</b></span><div class="ui-progress exp" style="--v:${max ? 100 : (v || 0) / 100}%"><i></i></div><small class="tn">${tx}</small>`;
 }
+/** Itens da missão em grade (#1848). O elemento é um só e fica: refazê-lo a cada leitura fecharia o seletor aberto e perderia a busca. */
+let loot = null, meta = {};
+function lootDaMissao(x, s, d) {
+	loot ||= ItemGradeAbas.create({ ctx: 'missao', label: 'Itens da missão', host: () => $('.mi-r'), empty: 'Nada ainda.',
+		state: (id, q) => (id === meta.item ? { goal: q / meta.n } : null), note: (id, q) => (id === meta.item ? `Meta da missão: ${n(q)} de ${n(meta.n)}` : `${n(q)} nesta missão`) });
+	const caixa = $('.md-itens');
+	if (loot.el.parentNode !== caixa) caixa.append(loot.el);
+	meta = s.item && s.n ? { item: s.item, n: s.n } : {};
+	loot.set(d ? [...(d.it || [])].sort((a, b) => b[1] - a[1]) : null, x.id);
+}
 function detalhe(x) {
 	const s = lerSpec(x.sp), d = det?.id === x.id ? det : null, cap = x.nm.split(', ')[0];
 	const eq = x.eq.map(([cid, modo, xb, xj], i) => { const m = P(cid); if (!m) return ''; const mine = cid === eu(); return `<div class="mi-m">${pj(cid)}<span><b>${esc(m[1])}</b>${i ? '' : ' <span class="ui-tag ac">♛ capitão</span>'}<small>${mine ? 'você está com este personagem' : esc(m[11] ? 'caído' : m[13] || (i && modo === 0 ? `segue ${P(x.eq[0][0])?.[1] || 'o capitão'}` : MODOS[modo]?.[0] || ''))}</small></span>
 		<span><div class="ui-progress bad" style="--v:${pct(m[5], m[6])}%"><i></i></div><small>HP ${pct(m[5], m[6])}% · peso ${pct(m[20], m[21])}%</small></span><span class="tn" title="Tempo de missão que ainda resta. Não gasta enquanto você joga com ele.">⏳ ${saldoTx(m)}<small>${mine ? 'parado com você' : 'restam'}</small></span>
 		<span class="b"><button class="ui-btn sm" data-g-play="${cid}" ${mine || m[11] ? 'disabled' : ''}>Jogar</button>${mora(cid) || (mine && st()?.v) ? `<button class="ui-btn sm" data-g-volta="${cid}" ${mine ? 'disabled' : ''} title="Só ele volta para o lounge; os outros continuam">☾ Lounge</button>` : `<button class="ui-btn sm" data-g-chama="${cid}" ${mine ? 'disabled' : ''} title="Só ele vem para o seu lado; os outros continuam">⤓ Chamar</button>`}</span>
 		<div class="xp">${expDe('Nv', m[3], xb)}${expDe('Classe', m[4], xj)}</div></div>`; }).join('');
-	const itens = [...(d?.it || [])].sort((a, b) => b[1] - a[1]), sk = '<div class="ui-sk gwn-sk-lg"></div>';
+	const sk = '<div class="ui-sk gwn-sk-lg"></div>';
 	const caidos = (d?.ca || []).slice(-40).reverse().map(([id, tp, seg]) => `<tr><td data-tip-mob="${id}"><span class="junto">${mob(id, 34)}${esc(nomeMob(id))}</span></td><td><span class="ui-tag ${tp === 2 ? 'ac' : ''}">${tp === 2 ? 'MVP' : 'Chefe'}</span></td><td class="r nw">aos ${dura(seg)}</td></tr>`).join('');
 	const chefes = s.tipo > 0 || caidos;
-	poe($('.mi-rol'), `<h4 class="mi-h">${x.fim ? 'Relatório: ' : ''}${esc(nomes(x.nm.split(', ')))} <small>${x.fim ? `${esc(x.mo)} · durou ${dura(x.s)}` : TIPOS[s.tipo][0]}</small></h4>
+	poe($('.md-topo'), `<h4 class="mi-h">${x.fim ? 'Relatório: ' : ''}${esc(nomes(x.nm.split(', ')))} <small>${x.fim ? `${esc(x.mo)} · durou ${dura(x.s)}` : TIPOS[s.tipo][0]}</small></h4>
 		<div class="mi-st"><div class="ui-stat"><span>Tempo</span><b>${dura(x.s)}</b></div><div class="ui-stat"><span>EXP de base</span><b title="${n(x.b)}">+${curto(x.b)}</b></div><div class="ui-stat"><span>EXP de classe</span><b title="${n(x.j)}">+${curto(x.j)}</b></div><div class="ui-stat"><span>Zeny</span><b class="ui-zeny">${curto(x.z)}</b></div><div class="ui-stat"><span>Abates</span><b>${n(x.ab)}</b></div><div class="ui-stat"><span>Quedas</span><b>${x.qd}${s.qd >= 0 ? ` de ${s.qd}` : ''}</b></div></div>
-		${x.fim ? '' : `<div class="mi-alvo"><span class="ui-muted">${s.tipo === 0 ? 'Caçando em' : 'Alvo de agora'}</span>${s.tipo === 0 ? mapa(s.alvo, 44) : x.mob ? mob(x.mob, 44) : ''}<b>${esc(s.tipo === 0 ? nomeMapa(s.alvo) : x.mob ? nomeMob(x.mob) : 'nenhum vivo agora')}</b><span class="ui-muted">${s.tipo && x.mob ? esc(nomeMapa(x.mp)) : ''}</span></div><div class="mi-eq">${eq}</div>`}
-		<div class="mi-2"><div class="mi-bloco">${chefes ? `<h4 class="mi-h">MVPs e chefes que caíram</h4>${d ? `<table class="ui-table"><tbody>${caidos || '<tr><td class="ui-muted">Nenhum ainda.</td></tr>'}</tbody></table>` : sk}` : ''}
-			<h4 class="mi-h">Itens${s.tipo ? ` <small>loot de MVP com ${esc(cap)}</small>` : ''}</h4>${!d ? sk : chefes ? `<div class="its">${itens.map(([i, q]) => item(i, q)).join('') || '<span class="ui-muted">Nada ainda.</span>'}</div>`
-				: `<table class="ui-table"><tbody>${itens.slice(0, 60).map(([i, q]) => `<tr><td><span class="junto">${item(i)}${esc(itemName(i) || `Item #${i}`)}</span></td><td class="r">${n(q)}${s.item === i ? ` de ${n(s.n)}` : ''}</td></tr>`).join('') || '<tr><td class="ui-muted">Nada ainda.</td></tr>'}</tbody></table>`}</div>
-			<div class="mi-bloco"><h4 class="mi-h">O que aconteceu</h4>${d ? `<div class="mi-log">${d.lg.slice(-25).reverse().map(([seg, t]) => `<span><b class="tn">${dura(seg)}</b> ${esc(t)}</span>`).join('')}</div>` : sk}</div></div>`, 'md');
+		${x.fim ? '' : `<div class="mi-alvo"><span class="ui-muted">${s.tipo === 0 ? 'Caçando em' : 'Alvo de agora'}</span>${s.tipo === 0 ? mapa(s.alvo, 44) : x.mob ? mob(x.mob, 44) : ''}<b>${esc(s.tipo === 0 ? nomeMapa(s.alvo) : x.mob ? nomeMob(x.mob) : 'nenhum vivo agora')}</b><span class="ui-muted">${s.tipo && x.mob ? esc(nomeMapa(x.mp)) : ''}</span></div><div class="mi-eq">${eq}</div>`}`, 'md');
+	poe($('.md-itens > .mi-h'), `Itens${s.item && d ? ` <small class="corta">meta: ${esc(itemName(s.item) || `Item #${s.item}`)}, ${n((d.it || []).find(y => y[0] === s.item)?.[1])} de ${n(s.n)}</small>` : s.tipo ? ` <small class="corta">loot de MVP com ${esc(cap)}</small>` : ''}`, 'mdh');
+	poe($('.md-lado'), `${chefes ? `<div class="mi-bloco"><h4 class="mi-h">MVPs e chefes que caíram</h4><div class="ui-panel">${d ? `<table class="ui-table"><tbody>${caidos || '<tr><td class="ui-muted">Nenhum ainda.</td></tr>'}</tbody></table>` : sk}</div></div>` : ''}
+		<div class="mi-bloco"><h4 class="mi-h">O que aconteceu</h4><div class="ui-panel">${d ? `<div class="mi-log">${d.lg.slice(-25).reverse().map(([seg, t]) => `<span><b class="tn">${dura(seg)}</b> ${esc(t)}</span>`).join('')}</div>` : sk}</div></div>`, 'mdl');
+	lootDaMissao(x, s, d);
 	poe($('.mi-pe'), x.fim ? '<span class="t">Os itens estão com cada um, ou na Kafra quando a mochila encheu.</span><button class="ui-btn" data-g="ms-apaga">Apagar relatório</button><button class="ui-btn pri" data-g="ms-denovo">Mandar de novo</button>'
 		: `<span class="t">${esc(quando(s))}</span><button class="ui-btn" data-g="ms-visita" title="Você entra no mapa deles; a equipe continua a missão">➜ Ir até lá</button>${op().para ? '<button class="ui-btn" data-g="ms-para" title="Tempo, quedas ou item que encerram esta missão">Mudar quando para</button>' : ''}<button class="ui-btn danger" data-g="ms-fim" title="A missão acaba e todos vão descansar">Encerrar</button>`, 'mp');
 }
@@ -254,7 +270,7 @@ function formulario() {
 			<div class="pe">${por || (!on ? (cheio ? `trocar com ${esc(P(F.quem[0])?.[1])}` : 'clique para mandar') : !i ? 'Capitão' : `<span class="ui-seg">${['Segue', 'Solo', 'Parado'].map((t, k) => `<button data-g-emodo="${m[0]}" data-v="${k}" class="${(F.modos[m[0]] || 0) === k ? 'on' : ''}">${t}</button>`).join('')}</span>`)}</div></div>`;
 	};
 	const quem = g().filter(m => !m.falta).map(pessoa).join(''), lounge = doLounge(vagas, pessoa);
-	const mudou = poe($('.mi-rol'), `<div class="mi-bloco"><h4 class="mi-h">Quem vai <small class="corta" title="${esc(expDaEquipe())}">${esc(expDaEquipe() || 'um ou vários; o primeiro é o capitão')}</small></h4><div class="mi-quem">${quem}</div>
+	const mudou = poe($('.mi-form'), `<div class="mi-bloco"><h4 class="mi-h">Quem vai <small class="corta" title="${esc(expDaEquipe())}">${esc(expDaEquipe() || 'um ou vários; o primeiro é o capitão')}</small></h4><div class="mi-quem">${quem}</div>
 			${lounge ? `<div class="gwn-h5">☾ Moradores do lounge <small>vão sem entrar no grupo; o limite de nível do grupo não vale</small></div><div class="mi-quem">${lounge}</div>` : ''}</div>
 		<div class="mi-bloco cresce"><h4 class="mi-h">O que faz <span class="ui-seg">${TIPOS.map(([t, d], k) => `<button data-g-tipo="${k}" class="${F.tipo === k ? 'on' : ''}" title="${d}">${t}</button>`).join('')}</span></h4><div class="mi-que">${F.tipo === 0 ? mapas() : chefes()}</div></div>
 		<div class="mi-bloco"><h4 class="mi-h">Quando para <small>além de quando você chamar ou o tempo de missão de cada um acabar</small></h4><div class="mi-para">

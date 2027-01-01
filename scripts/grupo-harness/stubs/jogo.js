@@ -99,7 +99,7 @@ export async function servidor(cmd, line) {
 			setTimeout(() => evento('mudou'), 20);
 			return `ok|${id}`;
 		}
-		if (a === 'ver') return 'ok|' + JSON.stringify({ ...x, it: [[985, 12 + (srv.visto = (srv.visto || 0) + 1)], [932, 4518], [1097, 12345], [4133, 1]], ca: x.nc ? [[20381, 2, 600], [3074, 2, 1800], [1645, 1, 3000]] : [], lg: [[0, 'Saíram para a missão'], [900, 'Feiticeira caiu e voltou'], [3600, '1 hora de caça']] });
+		if (a === 'ver') return 'ok|' + JSON.stringify({ ...x, it: srv.itens ? srv.itens(x) : [[985, 12 + (srv.visto = (srv.visto || 0) + 1)], [932, 4518], [1097, 12345], [4133, 1]], ca: x.nc ? [[20381, 2, 600], [3074, 2, 1800], [1645, 1, 3000]] : [], lg: [[0, 'Saíram para a missão'], [900, 'Feiticeira caiu e voltou'], [3600, '1 hora de caça']] });
 		if (a === 'para') {   // #1819: as mesmas recusas do servidor
 			const p = resto[2].split(';').map(Number);
 			if (p[0] && x.s >= p[0]) return 'err|A missão já dura 1 h 08 min: ponha um tempo maior, contado desde o começo.';

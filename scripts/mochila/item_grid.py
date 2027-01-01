@@ -5,6 +5,8 @@
     desenho das grades nossas. Doc: ro-source/UI-PADROES.md -> "Grade de itens".
   - patches/MarketPrices.js -> src/UI/Components/MarketPrices/: preço base do
     Mercado por item, em lotes de 20 IDs (cabe nos 254 bytes do chat).
+  - patches/ItemGradeAbas.js -> src/UI/Components/ItemGradeAbas/: grade pronta de ID e quantidade, com as
+    abas do inventário, busca e a barra do ItemGrid (#1848, itens da missão).
   - Mochila e Kafra nativas: opções "Mercado" e "Mercado (un.)" no Ordenar.
 
   - #233: Mochila e Kafra desenham também os itens reprovados pelos filtros avançados
@@ -57,7 +59,7 @@ def _patch(path, marker, anchor, new):
 
 
 def apply(root, rb):
-    for name in ("ItemGrid", "MarketPrices"):
+    for name in ("ItemGrid", "MarketPrices", "ItemGradeAbas"):
         dst = rb / "src/UI/Components" / name
         dst.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "patches" / f"{name}.js", dst / f"{name}.js")
@@ -85,4 +87,4 @@ def apply(root, rb):
            "\t\t\tglobalThis.__itemGrid?.mark?.(root.querySelector(`.item[data-index=\"${item.index}\"]`), item, 'inv'); // item-grid #233\n")
     badge = "\t\t\tglobalThis.__itemBadges?.decorate(itemEl, item); // item-badges\n"
     _patch(st_js, "__itemGrid?.mark", badge, badge + "\t\t\tglobalThis.__itemGrid?.mark?.(itemEl, item, 'st'); // item-grid #233\n")
-    print("item grid: ItemGrid + MarketPrices; market sort in Inventory/Storage")
+    print("item grid: ItemGrid + MarketPrices + ItemGradeAbas; market sort in Inventory/Storage")

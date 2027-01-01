@@ -3,7 +3,7 @@ import { MOBS, ITENS, MAPA, GRUPOS } from '../../../../docs/grupo-personagens/lu
 export const RACES = ['Amorfo', 'Morto-vivo', 'Bruto', 'Planta', 'Inseto', 'Peixe', 'Demônio', 'Humanoide', 'Anjo', 'Dragão'];
 export const ELEMENTS = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'], SIZES = ['Pequeno', 'Médio', 'Grande'];
 export const elementWeak = () => [{ name: 'Sagrado', pct: 150 }, { name: 'Fogo', pct: 125 }];
-export const itemName = id => ITENS[id]?.[0] || '', NOMES = new Map(), nomeDoServidor = (id, nome) => { if (nome) NOMES.set(+id, nome); }, mobName = id => MOBS[id]?.[0] || NOMES.get(+id) || `Monstro #${id}`, albumOf = () => null, rankColors = () => ['#555', '#fff'];
+export const itemName = id => ITENS[id?.ITID ?? id]?.[0] || '', NOMES = new Map(), nomeDoServidor = (id, nome) => { if (nome) NOMES.set(+id, nome); }, mobName = id => MOBS[id]?.[0] || NOMES.get(+id) || `Monstro #${id}`, albumOf = () => null, rankColors = () => ['#555', '#fff'];
 export const mapImage = async m => MAPA[m]?.img || null;
 const img = src => { const i = new Image(); i.src = src || ''; return i; };
 export const itemIconImg = (id, cls = '') => { const i = img(ITENS[id]?.[1]); i.className = cls; return i; };

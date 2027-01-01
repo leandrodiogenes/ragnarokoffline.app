@@ -111,7 +111,6 @@
 #GrupoWindow .mi-item .islot{border:0;background:none;width:24px;height:24px}
 #GrupoWindow .gwn-salva{z-index:100}
 #GrupoWindow .vg-sk{display:inline-block;width:44px;height:14px}
-#GrupoWindow .its{display:flex;flex-wrap:wrap;gap:4px}
 #GrupoWindow .junto{display:flex;align-items:center;gap:8px}
 #GrupoWindow .tempo{color:var(--ui-info)!important}
 #GrupoWindow .mi-alvo{display:flex;align-items:center;gap:10px;height:48px}
@@ -215,8 +214,22 @@
 #GrupoWindow .mi-m .b{display:flex;gap:6px}
 #GrupoWindow .mi-m .xp{grid-column:2/-1;display:grid;grid-template-columns:auto minmax(40px,1fr) 52px auto minmax(40px,1fr) 52px;gap:8px;align-items:center;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
 #GrupoWindow .mi-m .xp b{color:var(--ui-tx)}
-#GrupoWindow .mi-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
-#GrupoWindow .mi-log{display:flex;flex-direction:column;gap:3px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
+/* #1848: itens à esquerda, na altura que sobra; MVPs e acontecimentos à direita. Cada um rola no seu quadro, então nada empurra nada */
+#GrupoWindow .mi-rol[hidden]{display:none}
+#GrupoWindow .mi-r{position:relative}
+#GrupoWindow .mi-det{container:missao/inline-size}
+#GrupoWindow .md-topo{flex:none;display:flex;flex-direction:column;gap:12px}
+#GrupoWindow .mi-2{flex:1 0 340px;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr);gap:12px}
+#GrupoWindow .mi-2 .mi-bloco{min-width:0;min-height:0}
+#GrupoWindow .md-lado{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+#GrupoWindow .md-lado .mi-bloco{flex:1 1 0}
+#GrupoWindow .md-lado .ui-panel{flex:1;overflow-y:scroll}
+#GrupoWindow .md-lado .gwn-sk-lg{margin:8px}
+@container missao (max-width:960px){
+  #GrupoWindow .mi-2{flex:none;grid-template-columns:minmax(0,1fr);grid-template-rows:340px auto}
+  #GrupoWindow .md-lado .mi-bloco{flex:none;height:200px}
+}
+#GrupoWindow .mi-log{padding:8px 10px;display:flex;flex-direction:column;gap:3px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
 #GrupoWindow .mi-log b{color:var(--ui-tx-3);font-weight:400;display:inline-block;min-width:52px}
 /* escolher alvos: numa janela estreita quem encolhe é a explicação, nunca os botões */
 #GrupoWindow .mi-topo>*{flex:none}
