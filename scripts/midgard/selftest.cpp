@@ -4657,6 +4657,19 @@ static void laboratorio_loja() {
 			return inventario::lote_pacote(sd, static_cast<int32>(l.size()), l.data());
 		};
 		auto& st = sd->storage.u.items_storage;
+		{  // resposta atrasada do Auto Store não abre a Kafra; o pedido do jogador que vem depois abre
+			auto pagina = std::make_unique<s_storage>();
+			pagina->stor_id = 15;
+			const uint32 aid = sd->status.account_id;
+			const bool antes = autoitens_premium_received(sd, pagina.get());
+			autoitens_late(aid, 16);
+			autoitens_late(aid, 16);
+			pagina->stor_id = 3;
+			const bool outra = autoitens_premium_received(sd, pagina.get());
+			pagina->stor_id = 15;
+			const bool um = autoitens_premium_received(sd, pagina.get()), dois = autoitens_premium_received(sd, pagina.get());
+			check("auto store: pagina atrasada e descartada uma vez por pedido, e a do jogador abre", !antes && !outra && um && dois && !autoitens_premium_received(sd, pagina.get()));
+		}
 		check("lote: pacote comum de venda passa direto", !send({ { 3, 1 }, { 4, 1 } }));
 		send({ { 0xFFFE, 0 }, { 0, 0 }, { 402, 12 }, { 909, 0 } });               // 1º pacote: ainda não executa
 		check("lote: espera o ultimo pacote", st[0].nameid == 0 && !inventario::lote_ocupado(sd->status.account_id));

@@ -48,6 +48,9 @@ int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount);
 /// e salva SEM abrir a janela, e devolve true (o rAthena nao abre). Senao devolve false.
 bool autoitens_premium_received(map_session_data* sd, const s_storage* p);
 
+/// O Auto Store desistiu de esperar esta pagina (1 = principal): se a resposta ainda chegar, o autoitens_premium_received a descarta.
+void autoitens_late(uint32 account_id, int32 page);
+
 /// O Auto Store espera uma página extra do char-server? O lote da Kafra (#240) só começa depois.
 bool autoitens_waiting(uint32 account_id);
 

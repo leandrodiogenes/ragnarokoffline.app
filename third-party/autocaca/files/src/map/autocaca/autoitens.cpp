@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <common/nullpo.hpp>
+#include <common/showmsg.hpp>
 #include <common/sql.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
@@ -820,6 +821,22 @@ struct Task { StoreRule r; std::vector<int32> chain; size_t at; bool store, rest
 struct Job { std::vector<Task> tasks; int32 waiting; t_tick since; int32 stored, restocked; uint32 quem = 0; };   // quem: char_id de quem guarda
 std::map<uint32, Job> g_jobs;  // por account_id do cofre
 
+/// Paginas pedidas de que o Auto Store desistiu (15 s sem resposta) e que ainda podem chegar: conta e pagina -> quantas, desde quando.
+/// Sem isto a resposta atrasada nao tinha dono, e o rAthena abria a janela da Kafra com ela.
+struct Late { int32 n; t_tick since; };
+std::map<std::pair<uint32, int32>, Late> g_late;
+const int32 LATE_MAX = 5 * 60 * 1000;  // o char-server reiniciou e nao vai responder: esquece
+
+bool late_take(uint32 account_id, int32 page) {
+	auto l = g_late.find({ account_id, page });
+	if (l == g_late.end())
+		return false;
+	const bool valid = DIFF_TICK(gettick(), l->second.since) < LATE_MAX;
+	if (!valid || --l->second.n <= 0)
+		g_late.erase(l);
+	return valid;
+}
+
 /// O armazem da pagina, se ja esta em memoria (principal, ou a extra carregada agora).
 s_storage* page_storage(map_session_data* sd, int32 page) {
 	if (page == 1)
@@ -925,12 +942,19 @@ bool autoitens_waiting(uint32 account_id) {
 	return j != g_jobs.end() && DIFF_TICK(gettick(), j->second.since) < 15000;
 }
 
+void autoitens_late(uint32 account_id, int32 page) {
+	Late& l = g_late[{ account_id, page }];
+	l.n++;
+	l.since = gettick();
+	ShowInfo("Auto Store: a pagina %d da conta %u passou de 15 s sem resposta; a que chegar atrasada nao abre a Kafra.\n", page, account_id);
+}
+
 bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
 	if (sd == nullptr || p == nullptr)
 		return false;
 	auto j = g_jobs.find(sd->status.account_id);
 	if (j == g_jobs.end() || j->second.waiting != p->stor_id + 1)
-		return false;  // nao foi o Auto Store que pediu: o rAthena abre normalmente
+		return late_take(sd->status.account_id, p->stor_id + 1);  // true = resposta atrasada, descarta; false = nao foi o Auto Store que pediu: o rAthena abre normalmente
 	Job job = std::move(j->second);
 	g_jobs.erase(j);
 	map_session_data* quem = job.quem == 0 || job.quem == sd->status.char_id ? sd : map_charid2sd(static_cast<int32>(job.quem));
@@ -1002,6 +1026,7 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 			g_mod = MOD;
 			return true;  // esperando uma pagina extra chegar
 		}
+		autoitens_late(cofre->status.account_id, j->second.waiting);
 		g_jobs.erase(j);  // o char-server nao respondeu: recomeca
 	}
 	const std::vector<int32> order = page_order(sd);
