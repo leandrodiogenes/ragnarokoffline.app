@@ -262,7 +262,15 @@ export function fromB64(text) {
 	for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
 	return out;
 }
+/** Imagem do jogo (ícone, arte, ilustração de carta) como ela é, em PNG e com o fundo magenta transparente (#1859): { blob, w, h } ou null se não existe. */
+export async function gamePng(path) {
+	const bytes = await fetchBytes(path);
+	if (!bytes) return null;
+	const img = await loadImage(bytes), w = img.naturalWidth, h = img.naturalHeight;
+	const blob = await new Promise(done => fit(img, { w, h }, { magenta: true }).toBlob(done, 'image/png'));
+	return blob && { blob, w, h };
+}
 /** Canvas → data URL para mostrar na janela. */
 export const preview = canvas => canvas.toDataURL('image/png');
 
-export default { ICON, ART, assetUrl, fetchBytes, loadImage, fit, magentaBack, bmp24, sprFromIcon, b64, fromB64, preview };
+export default { ICON, ART, assetUrl, fetchBytes, loadImage, fit, magentaBack, bmp24, sprFromIcon, b64, fromB64, preview, gamePng };

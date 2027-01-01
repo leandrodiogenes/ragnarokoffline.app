@@ -251,10 +251,21 @@ function copyText(text) {
 	return Promise.resolve(fallback());
 }
 
+/** Copia uma imagem PNG. Promise<boolean>. Aceita a Promise dela: chame direto no clique e deixe carregar, senão o navegador recusa a cópia (#1859). */
+function copyImage(png) {
+	try {
+		return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(() => true, () => false);
+	} catch (_e) {
+		return Promise.resolve(false);   // sem a API (endereço que não é deste PC)
+	}
+}
+
 const UiTheme = {
 	DEFAULTS,
 	/** Copia um texto para a área de transferência: UiTheme.copyText(texto).then(ok => ...). */
 	copyText,
+	/** Copia uma imagem PNG (Blob ou Promise dele): UiTheme.copyImage(png).then(ok => ...). */
+	copyImage,
 	/** Antes de salvar por atalho: entrega o valor do campo que está com o foco (commitField no topo). */
 	commitField,
 	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */

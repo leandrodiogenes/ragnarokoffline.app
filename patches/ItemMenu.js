@@ -36,6 +36,7 @@ import InputBox from 'UI/Components/InputBox/InputBox.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { gamePng } from 'UI/Components/ItemEditor/ItemImage.js';
 
 // ItemType
 const EQUIPABLE = new Set([4, 5, 8, 10, 12]); // armadura, arma, roupa de pet, munição, shadow
@@ -496,6 +497,15 @@ registrar(editorEntries, { lugar: 'fim', ordem: 90 });
 const copy = (text, say = text) => () => UiTheme.copyText(text).then(ok => NotifyCenter.aviso(ok
 	? { icon: '📋', title: 'Copiado', text: say }
 	: { icon: '⚠', title: 'Não deu para copiar', text: say }));
+/** Copia uma imagem do item (#1859). `folder`: 'item' (ícone), 'collection' (arte) ou 'cardbmp' (arte da carta). */
+const copyPic = (what, folder, res, name) => () => {
+	const pic = gamePng(`${DB.INTERFACE_PATH}${folder}/${res}.bmp`).catch(() => null);
+	UiTheme.copyImage(pic.then(p => p?.blob || Promise.reject(new Error('sem imagem')))).then(async ok => {
+		const p = await pic;
+		NotifyCenter.aviso(ok && p ? { icon: '📋', title: `${what} na área de transferência`, text: `${name} · ${p.w}×${p.h}` }
+			: { icon: '⚠', title: 'Não deu para copiar', text: p ? `${what} de ${name}` : `${name}: não achei a imagem no client` });
+	});
+};
 /** Vários marcados (#1693): um ID ou nome por tipo de item; os nomes, um por linha. */
 function copyMany(sel) {
 	const names = sel.ids.map(id => String(DB.getItemInfo(id)?.identifiedDisplayName || '').trim()).filter(Boolean);
@@ -508,6 +518,7 @@ function copyMany(sel) {
 }
 /**
  * "Copiar ▸ Copiar ID / Copiar Nome" em todo menu de item (#1159). O nome é o que o jogador vê, sem refino, cartas nem slots.
+ * Ícone e Arte também, e Arte da carta quando for carta (#1859): as do que o jogador vê (item não identificado copia as dele).
  * No 'slot-inerte' só entra se já houver menu ali (GM): sozinho ele tomaria o lugar do clique direito da janela.
  */
 function copyEntries(item, where) {
@@ -516,10 +527,16 @@ function copyEntries(item, where) {
 	const info = DB.getItemInfo(id) || {};
 	const unknown = typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified;
 	const name = String((unknown && info.unidentifiedDisplayName) || info.identifiedDisplayName || '').trim();
+	const res = (unknown && info.unidentifiedResourceName) || info.identifiedResourceName || '', illust = info.illustResourcesName, shown = name || `Item #${id}`;
+	const pic = (what, folder, file) => ({ label: `Copiar ${what}`, disabled: !file, hint: file ? 'PNG, no tamanho original' : 'Este item não tem essa imagem', action: copyPic(what, folder, file, shown) });
 	return ['-', {
 		label: 'Copiar', icon: '📋', submenu: [
 			{ label: 'Copiar ID', note: String(id), action: copy(String(id)) },
 			{ label: 'Copiar Nome', disabled: !name, hint: name || 'Este item não tem nome', action: copy(name) },
+			'-',
+			pic('Ícone', 'item', res),
+			pic('Arte', 'collection', res),
+			(illust || Number(item?.type) === 6) && pic('Arte da carta', 'cardbmp', illust),
 		],
 	}];
 }
