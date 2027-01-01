@@ -14,6 +14,7 @@
 #define MIDGARD_HPP
 
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 
@@ -57,6 +58,7 @@ struct s_event {
 	std::string map;
 	std::string payload;       ///< JSON ou vazio (o banco recusa JSON inválido)
 	std::string after_sql;     ///< só em value_save: comando rodado depois de salvar o personagem
+	std::vector<std::string> more_sql;   ///< idem, quando são vários
 	std::string created_at;    ///< preenchido pelo núcleo (UTC, ms)
 };
 

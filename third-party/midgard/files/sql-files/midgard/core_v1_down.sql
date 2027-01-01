@@ -73,6 +73,8 @@ DROP TABLE IF EXISTS `midgard_banco_marca`;
 DROP TABLE IF EXISTS `midgard_ferreiro_item`;
 DROP TABLE IF EXISTS `midgard_ferreiro_set`;
 DROP TABLE IF EXISTS `midgard_tecelao_visual`;
+DROP TABLE IF EXISTS `midgard_encantador_peca`;
+DROP TABLE IF EXISTS `midgard_encantador_guardado`;
 DROP TABLE IF EXISTS `midgard_missao`;
 DROP TABLE IF EXISTS `midgard_missao_tempo`;
 DROP TABLE IF EXISTS `midgard_grupo_comp`;

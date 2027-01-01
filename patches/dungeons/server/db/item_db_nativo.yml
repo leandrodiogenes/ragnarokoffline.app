@@ -379,6 +379,36 @@
       NoSell: true
       NoMail: true
       NoAuction: true
+  - Id: 59778
+    AegisName: Dg_Abyssal_Sigil
+    Name: "Abyssal Sigil"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59779
+    AegisName: Dg_Abyssal_Heart
+    Name: "Abyssal Heart"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59780
+    AegisName: Dg_Abyssal_Crown
+    Name: "Abyssal Crown"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
   - Id: 59970
     AegisName: Dg_Umbral_Ifrit_Card
     Name: "Umbral Ifrit Card"

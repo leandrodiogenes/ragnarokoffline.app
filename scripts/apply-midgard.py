@@ -542,6 +542,16 @@ ACMD_FUNC(tecui)
 	return midgard::tecelao_ui(fd, sd, message);
 }
 ''')
+# @encui: Encantador (#1826, encantador.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(encui)', 'ACMD_DEF(encui), // Midgard: Encantador')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_encui', '''
+/* @encui -- Encantador. Marker: atcommand_midgard_encui */
+#include "../map/midgard/encantador.hpp"
+ACMD_FUNC(encui)
+{
+	return midgard::encantador_ui(fd, sd, message);
+}
+''')
 # @armui: Armário de visuais (épico 69, armario.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(armui)', 'ACMD_DEF(armui), // Midgard: Armário de visuais')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_armui', '''
@@ -1668,6 +1678,8 @@ def origin(tabs: int, anchor: str, call: str, after: bool = False) -> tuple:
 for marker, anchor, block in [
     ('#include "midgard/forge.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/forge.hpp" // Midgard\n'),
     ('midgard::forge_bonus(', '\tpc_bonus_script(sd);\n', '\tpc_bonus_script(sd);\n\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n'),
+    ('#include "midgard/encantador.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/encantador.hpp" // Midgard\n'),
+    ('midgard::encantador_cala(', '\t\t\t\tcurrent_equip_card_id= c;\n', '\t\t\t\tif (midgard::encantador_cala(*sd, index, c)) // Midgard: linha repetida do Encantador so conta uma vez\n\t\t\t\t\tcontinue;\n\t\t\t\tcurrent_equip_card_id= c;\n'),
     ('#include "midgard/bestiary.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
     ('midgard::bestiary_bonus(', '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n',
      '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n\tmidgard::bestiary_bonus(*sd); // Midgard: Bestiario\n'),

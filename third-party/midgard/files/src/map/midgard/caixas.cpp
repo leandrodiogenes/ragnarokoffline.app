@@ -65,7 +65,7 @@ bool g_loaded = false;
 /// Item da loja de cash. state: 0 = automático (sai se tem motivo e loja_tirar), 1 = mantido à mão, 2 = tirado à mão.
 struct s_cash {
 	int32 tab = 0, item = 0, price = 1, state = 0;
-	std::string why;  ///< "" | nova | arpg | pacote
+	std::string why;  ///< "" | nova | arpg | pacote | encanta
 	bool added = false;  ///< incluído pela janela (não está na lista padrão)
 };
 std::vector<s_cash> g_cash;
@@ -347,14 +347,17 @@ void load_cash() {
 		set_config_int(MODULE, "seed_loja", 1, "caixas");
 	// Correção de 2026-12-15 (review): equipamento da loja que não estava em caixa nenhuma (Fifth Element, Valkyrie Curse
 	// Bright) foi para o Relicário e ganhou motivo para sair. Uma vez: o motivo da lista padrão vale nas linhas automáticas.
-	if (config_int(MODULE, "fix_loja_why", 0) == 0) {
+	// 2027-01-01 (#1827): os encantamentos saem com a chegada do Encantador. O que o GM manteve ou tirou à mão fica como está.
+	for (const char* fix : { "fix_loja_why", "fix_loja_encanta" }) {
+		if (config_int(MODULE, fix, 0) != 0)
+			continue;
 		for (s_cash& c : g_cash)
 			for (const s_caixas_cash_row& r : CAIXAS_CASH)
 				if (r.tab == c.tab && r.item == c.item && !c.added && c.why != r.why) {
 					c.why = r.why;
 					sql("UPDATE `midgard_caixas_cash` SET `why` = '" + sql_str(c.why) + "' WHERE `tab` = " + std::to_string(c.tab) + " AND `item_id` = " + std::to_string(c.item));
 				}
-		set_config_int(MODULE, "fix_loja_why", 1, "caixas");
+		set_config_int(MODULE, fix, 1, "caixas");
 	}
 	apply_shop();
 	ShowStatus("Midgard caixas: loja de cash com %u itens, %u à venda.\n", static_cast<uint32>(g_cash.size()), static_cast<uint32>(g_cash_shown.size()));
@@ -863,7 +866,7 @@ std::string simulate(std::istringstream& in) {
 }
 
 // "" nova arpg pacote -> 0 1 2 3 (protocolo curto)
-int32 why_code(const std::string& w) { return w == "nova" ? 1 : w == "arpg" ? 2 : w == "pacote" ? 3 : 0; }
+int32 why_code(const std::string& w) { return w == "nova" ? 1 : w == "arpg" ? 2 : w == "pacote" ? 3 : w == "encanta" ? 4 : 0; }
 
 std::string shop_page(int32 tab, size_t page) {
 	std::vector<const s_cash*> rows;

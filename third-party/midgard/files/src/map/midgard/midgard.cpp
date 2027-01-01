@@ -60,6 +60,7 @@
 #include "cozinha.hpp"
 #include "ferreiro.hpp"
 #include "tecelao.hpp"
+#include "encantador.hpp"
 #include "forge.hpp"
 #include "abates.hpp"
 #include "album.hpp"
@@ -1177,6 +1178,18 @@ const std::vector<s_step>& core_steps() {
 			"ALTER TABLE `midgard_armario_conjunto` ADD COLUMN IF NOT EXISTS `efeito` int NOT NULL DEFAULT 0 AFTER `capa`, ADD COLUMN IF NOT EXISTS `pegada` int NOT NULL DEFAULT 0 AFTER `efeito`",
 			"ALTER TABLE `midgard_armario_char` ADD COLUMN IF NOT EXISTS `efeito` int NOT NULL DEFAULT 0 AFTER `capa`, ADD COLUMN IF NOT EXISTS `pegada` int NOT NULL DEFAULT 0 AFTER `efeito`",
 		} },
+		{ 68, "Encantador: pecas encantadas e encantamentos guardados", {   // encantador.hpp (#1826)
+			"CREATE TABLE IF NOT EXISTS `midgard_encantador_peca` ("
+			" `unique_id` bigint unsigned NOT NULL PRIMARY KEY,"
+			" `card` int unsigned NOT NULL, `char_id` int unsigned NOT NULL DEFAULT 0, `at` datetime NOT NULL"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"CREATE TABLE IF NOT EXISTS `midgard_encantador_guardado` ("
+			" `id` int unsigned NOT NULL PRIMARY KEY,"
+			" `account_id` int unsigned NOT NULL, `card` int unsigned NOT NULL, `item_id` int unsigned NOT NULL DEFAULT 0,"
+			" `origem` tinyint unsigned NOT NULL DEFAULT 0, `spot` tinyint NOT NULL DEFAULT -1, `unique_id` bigint unsigned NOT NULL DEFAULT 0, `at` datetime NOT NULL,"
+			" KEY `conta` (`account_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }
@@ -1453,6 +1466,8 @@ void run_save(map_session_data* sd, s_save& s) {
 	for (s_event& e : s.events) {
 		if (!e.after_sql.empty())
 			exec(e.after_sql.c_str());
+		for (const std::string& q : e.more_sql)
+			exec(q.c_str());
 		if (record_event(e) != EVENT_WRITTEN)
 			ShowError("Midgard: evento %s não gravado: %s\n", e.operation_id.c_str(), e.payload.c_str());
 	}
@@ -1531,6 +1546,7 @@ void init() {
 	cozinha_init();  // Cozinha (épico 81): idem
 	ferreiro_init();  // Ferreiro (épico 88): depois das caixas, de onde tira peças, e do Editor de NPCs, onde põe o ferreiro
 	tecelao_init();  // Tecelão (épico 91): depois do Editor de NPCs, onde põe o tecelão, e do de itens
+	encantador_init();  // Encantador (#1826): depois do Editor de NPCs, onde põe o encantador
 	banco_init();  // Banco de itens (épico 82): lê os scripts de NPC num thread
 	missao_init();  // Missões, composições e lounge do Grupo (épico 95): só lê o banco
 	lounge_init();
@@ -1560,6 +1576,7 @@ void final() {
 	cozinha_final();
 	ferreiro_final();
 	tecelao_final();
+	encantador_final();
 	bestiary_final();
 	legacy_final();
 	arsenal_final();
@@ -1768,7 +1785,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "abatesui", "tudoui", "viagui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui", "encui", "abatesui", "tudoui", "viagui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;
@@ -1830,6 +1847,7 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 				+ ", `nameid`, `origin`, `origin_ref`, `detail`, `account_id`, `char_id`, `map`, `event_id`, `created_at` FROM `midgard_item_origin` WHERE `unique_id` = " + old).c_str());
 			exec(("INSERT IGNORE INTO `midgard_item_touched` SELECT " + fresh + ", UTC_TIMESTAMP() FROM `midgard_item_touched` WHERE `unique_id` = " + old).c_str());
 			item_kafra_inherit(g_inherit_old, it.unique_id);
+			encantador_inherit(g_inherit_old, it.unique_id);
 			return;
 		}
 	}

@@ -95,7 +95,7 @@ seed['shadow'] = [(i, 1000) for i in arpg_shadows + prop['shadows'] if i in byid
 
 # ---------------------------------------------------------------- loja de cash (fase 4, #698)
 # Catálogo do mod cash-shop-extended guardado em patches/caixas/item_cash_mod.yml (o mod foi desligado). Cada item ganha o
-# motivo de sair da loja: 'nova' (vai para uma caixa nova), 'arpg' (já vem no ARPG), 'pacote' (traz equipamento/costume) ou ''.
+# motivo de sair da loja: 'nova' (vai para uma caixa nova), 'arpg' (já vem no ARPG), 'pacote' (traz equipamento/costume), 'encanta' (encantamento, #1827) ou ''.
 TABS = {'New': 0, 'Hot': 1, 'Limited': 2, 'Rental': 3, 'Permanent': 4, 'Scrolls': 5, 'Consumables': 6, 'Other': 7}
 groups = {}
 for g in yaml.safe_load(open(DB / 'item_group_db.yml', encoding='utf-8'))['Body']:
@@ -103,6 +103,8 @@ for g in yaml.safe_load(open(DB / 'item_group_db.yml', encoding='utf-8'))['Body'
 box_items = {i for b in ('arsenal', 'relicario', 'cos_comum', 'cos_raro', 'shadow') for i, _ in seed[b]}
 arpg_items = {i for t in tiers for i in tiers[t]}
 EQUIP_T = {'weapon', 'armor', 'shadowgear'}
+# Saem com a chegada do Encantador: pedra de encantamento, os Shards que as fazem, as caixas de pedra de classe e o cupom de slot (só o Universal Enchanter usava). Efeito e pegada (aba New) ficam.
+CAIXA_PEDRA = {100465, 100495, 100496, 100497, 100498, 100499, 100500, 100501, 102333}
 cash = []
 for tab in yaml.safe_load(open(APP / 'patches/caixas/item_cash_mod.yml', encoding='utf-8'))['Body']:
     for row in tab['Items']:
@@ -126,6 +128,8 @@ for tab in yaml.safe_load(open(APP / 'patches/caixas/item_cash_mod.yml', encodin
             inside |= {item_id(d) for d in re.findall(r'getitem\w*\s*"?([A-Za-z0-9_]+)"?', script)}
             if any(x in byid and str(byid[x].get('Type', '')).lower() in EQUIP_T for x in inside if x):
                 why = 'pacote'
+            if i in CAIXA_PEDRA or i == 6188 or 27421 <= i <= 27426 or (tab['Tab'] == 'Other' and byid[i].get('SubType') == 'Enchant'):
+                why = 'encanta'
         cash.append((TABS[tab['Tab']], i, int(row['Price']), why))
 
 # ---------------------------------------------------------------- afixos por tier (cópia do sorteio do ARPG)

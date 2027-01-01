@@ -5,7 +5,7 @@
   "arte": "멈추지않는심장",
   "desc": [
    "Ainda bate, e ninguém sabe por quem.",
-   "Só sai no Pesadelo, com limite por dia. Peças da faixa Apelão, no ^777777Ferreiro^000000.",
+   "Só sai no Pesadelo, com limite por dia. Peças da faixa Apelão, no ^777777Ferreiro^000000. Linhas do nível 4 ao 6, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -15,7 +15,7 @@
   "arte": "프레임하트",
   "desc": [
    "A brasa do trono, que não se apaga.",
-   "Baú da ^0000CCAshen Throne^000000. Peças fortes do ^777777Ferreiro^000000.",
+   "Baú da ^0000CCAshen Throne^000000. Peças fortes do ^777777Ferreiro^000000. Mettle, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -25,7 +25,7 @@
   "arte": "얼음장미",
   "desc": [
    "Uma flor que só abre abaixo de zero.",
-   "Baú da ^0000CCFrozen Requiem^000000. Frostbloom Parfait, na ^777777Cozinha^000000.",
+   "Baú da ^0000CCFrozen Requiem^000000. Frostbloom Parfait, na ^777777Cozinha^000000. Adamantine, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -35,7 +35,7 @@
   "arte": "ClockTower_Gear",
   "desc": [
    "Um pedaço de tempo que ninguém gastou.",
-   "Baú da ^0000CCClockwork Verdict^000000. Borrowed Minute, na ^777777Alquimia^000000.",
+   "Baú da ^0000CCClockwork Verdict^000000. Borrowed Minute, na ^777777Alquimia^000000. Acute, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -45,7 +45,7 @@
   "arte": "실타래",
   "desc": [
    "Metade luz, metade sombra, e não arrebenta.",
-   "Baú da ^0000CCDawn and Dusk^000000. Eclipse Brocade, no ^777777Tecelão^000000.",
+   "Baú da ^0000CCDawn and Dusk^000000. Eclipse Brocade, no ^777777Tecelão^000000. Magic Essence e Spell, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -55,7 +55,7 @@
   "arte": "고목나무진",
   "desc": [
    "Seiva da flor que sobreviveu ao fogo.",
-   "Baú da ^0000CCHeart of the Grove^000000. Bulwark Coat e Wildheart Elixir, na ^777777Alquimia^000000.",
+   "Baú da ^0000CCHeart of the Grove^000000. Bulwark Coat e Wildheart Elixir, na ^777777Alquimia^000000. Affection, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -65,7 +65,7 @@
   "arte": "스켈본",
   "desc": [
    "A peça que decidiu a última partida.",
-   "Baú da ^0000CCBone Gambit^000000. Gaebolg e Dim Glacier, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCBone Gambit^000000. Gaebolg e Dim Glacier, no ^777777Ferreiro^000000. Tenacity, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -75,7 +75,7 @@
   "arte": "Costama_Egg98",
   "desc": [
    "Ovas que brilham no escuro do fundo do mar.",
-   "Baú da ^0000CCThe Drowned Core^000000. Abyssal Feast, na ^777777Cozinha^000000.",
+   "Baú da ^0000CCThe Drowned Core^000000. Abyssal Feast, na ^777777Cozinha^000000. Os Supremos, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -105,7 +105,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não errou o alvo.",
-   "Provação do ^0000CCWindhawk^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCWindhawk^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -115,7 +115,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem seguiu os astros.",
-   "Provação do ^0000CCSky Emperor^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCSky Emperor^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -125,7 +125,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não deixou ninguém para trás.",
-   "Provação do ^0000CCCardinal^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCCardinal^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -135,7 +135,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem leu a página certa.",
-   "Provação do ^0000CCArch Mage^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCArch Mage^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -145,7 +145,7 @@
   "arte": "꿀단지",
   "desc": [
    "Mel que as mariposas da lanterna juntaram.",
-   "Baú da ^0000CCThe Last Lantern^000000. Lamplight Mead, na ^777777Cozinha^000000, e a relíquia Last Light, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Last Lantern^000000. Lamplight Mead, na ^777777Cozinha^000000, e a relíquia Last Light, no ^777777Ferreiro^000000. Affection, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -155,7 +155,7 @@
   "arte": "하얀가면",
   "desc": [
    "Ainda sorri, mesmo partida.",
-   "Baú da ^0000CCNine Masks^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCNine Masks^000000. Relíquias, no ^777777Ferreiro^000000. Tenacity, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -165,7 +165,7 @@
   "arte": "금광석",
   "desc": [
    "Bate uma vez por minuto, se você escutar.",
-   "Baú da ^0000CCThe Hollow Vein^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Hollow Vein^000000. Relíquias, no ^777777Ferreiro^000000. Adamantine, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -175,7 +175,7 @@
   "arte": "마법의호리병",
   "desc": [
    "Não agite.",
-   "Baú da ^0000CCVigil of Storms^000000. Stormglass Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCVigil of Storms^000000. Stormglass Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000. Master Archer, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -185,7 +185,7 @@
   "arte": "줄",
   "desc": [
    "Puxa de volta quando você puxa.",
-   "Baú da ^0000CCThe Final Act^000000. Puppeteer's Draught, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Final Act^000000. Puppeteer's Draught, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000. Acute, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -195,7 +195,7 @@
   "arte": "별의흐느낌",
   "desc": [
    "Poeira de um céu que não existe mais.",
-   "Baú da ^0000CCEdge of the Fallen Star^000000. Stardust Coat, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCEdge of the Fallen Star^000000. Stardust Coat, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000. Master Archer, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -205,7 +205,7 @@
   "arte": "별의가루",
   "desc": [
    "Uma pitada, e o forno esquece que horas são.",
-   "Baú da ^0000CCThe Unspent Hour^000000. Hourglass Honeycake, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Unspent Hour^000000. Hourglass Honeycake, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000. Os Supremos, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -215,7 +215,7 @@
   "arte": "충절의증거",
   "desc": [
    "O brasão foi arrancado. O pano, não.",
-   "Baú da ^0000CCThe Ember Front^000000. Relíquias, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Ember Front^000000. Relíquias, no ^777777Ferreiro^000000. Mettle, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -225,7 +225,7 @@
   "arte": "생선의꼬리",
   "desc": [
    "Pescado de um rio que ninguém atravessa duas vezes.",
-   "Baú da ^0000CCThe Ferryman's Toll^000000. Styx Bouillabaisse, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Ferryman's Toll^000000. Styx Bouillabaisse, na ^777777Cozinha^000000, e uma relíquia, no ^777777Ferreiro^000000. Os Supremos, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -235,7 +235,7 @@
   "arte": "무지갯빛루비",
   "desc": [
    "Quatro cores, uma lasca só.",
-   "Baú da ^0000CCThe Fourfold Crown^000000. Prismatic Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000.",
+   "Baú da ^0000CCThe Fourfold Crown^000000. Prismatic Elixir, na ^777777Alquimia^000000, e uma relíquia, no ^777777Ferreiro^000000. Magic Essence e Spell, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -245,7 +245,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem atirou por último.",
-   "Provação do ^0000CCNight Watch^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCNight Watch^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -255,7 +255,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem derrubou os dois no mesmo passo.",
-   "Provação do ^0000CCShinkiro / Shiranui^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCShinkiro / Shiranui^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -265,7 +265,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não alimentou o jardim.",
-   "Provação do ^0000CCBiolo^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCBiolo^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -275,7 +275,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não perdeu o compasso.",
-   "Provação do ^0000CCTroubadour / Trouvere^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCTroubadour / Trouvere^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -285,7 +285,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem passou entre dois olhares.",
-   "Provação do ^0000CCShadow Cross^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCShadow Cross^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -295,7 +295,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não deu um passo atrás.",
-   "Provação do ^0000CCInquisitor^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCInquisitor^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -305,7 +305,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem esperou a carga de frente.",
-   "Provação do ^0000CCDragon Knight^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCDragon Knight^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -315,7 +315,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não saiu do caminho.",
-   "Provação do ^0000CCImperial Guard^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCImperial Guard^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -325,7 +325,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem desmontou sem manual.",
-   "Provação do ^0000CCMeister^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCMeister^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -335,7 +335,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem não se deixou enganar.",
-   "Provação do ^0000CCAbyss Chaser^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCAbyss Chaser^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -345,7 +345,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem escolheu o terreno.",
-   "Provação do ^0000CCElemental Master^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCElemental Master^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -355,7 +355,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem levou as cem para casa.",
-   "Provação do ^0000CCSoul Ascetic^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCSoul Ascetic^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -365,7 +365,7 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem acordou os velhos com respeito.",
-   "Provação do ^0000CCSpirit Handler^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCSpirit Handler^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },
@@ -375,7 +375,37 @@
   "arte": "골드코인",
   "desc": [
    "Ganha por quem respondeu a todas.",
-   "Provação do ^0000CCHyper Novice^000000. Só vira peça dessa classe, no ^777777Ferreiro^000000.",
+   "Provação do ^0000CCHyper Novice^000000. Vira peça dessa classe, no ^777777Ferreiro^000000. Uma skill da classe, no ^777777Encantador^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59778,
+  "nome": "Abyssal Sigil",
+  "arte": "Bar_D_Co_Rune",
+  "desc": [
+   "A marca de quem desceu e voltou.",
+   "Abismo, do I ao V. Linhas 7 e 8 e os primeiros níveis dos Supremos, no ^777777Encantador^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59779,
+  "nome": "Abyssal Heart",
+  "arte": "Red_Flame_Heart_Gem",
+  "desc": [
+   "Lá embaixo, até a pedra tem pulso.",
+   "Abismo VI e VII. Linhas 9 e 10 e o meio dos Supremos, no ^777777Encantador^000000.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59780,
+  "nome": "Abyssal Crown",
+  "arte": "Crown_Of_Witch",
+  "desc": [
+   "Ninguém a tirou de quem reinava ali. Até agora.",
+   "Abismo, do VIII ao X. As Joias e o último nível dos Supremos, no ^777777Encantador^000000.",
    "^0000CCPeso:^000000 0.1"
   ]
  },

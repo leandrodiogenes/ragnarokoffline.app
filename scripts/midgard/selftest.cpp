@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <chrono>
 #include <map>
 #include <set>
 #include <vector>
@@ -71,6 +72,8 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "ferreiro_dados.hpp"
 #include "tecelao.hpp"
 #include "tecelao_dados.hpp"
+#include "encantador.hpp"
+#include "encantador_dados.hpp"
 #include "cozinha_receitas.hpp"
 #include "craft.hpp"
 #include "efeitos.hpp"
@@ -467,8 +470,284 @@ static void laboratorio(const char* quais) {
 		}
 }
 
+/// Laboratório da ficha (#1825): um personagem do banco (atributos, habilidades, peças vestidas, buffs, a configuração do Auto Caça e os bônus da conta) batendo num chefe de
+/// dungeon parado, uma vez por linha da tabela lab_var. Serve para medir peça, carta e encantamento com o dano de verdade.
+///   MGT_FICHA=arquivo.sql MGT_LAB=ficha MGT_RAPIDO=1 bash scripts/midgard/test-schema.sh
+/// O .sql traz as linhas do personagem e: lab_var (ord, char_id, mob, seg, nome, spec). spec, separada por espaço: "EQI:posição:item" põe na posição 0 a 3 da peça; "EQI:r:refino:grade" muda a peça.
+static void laboratorio_ficha() {
+	long long* rel = static_cast<long long*>(dlsym(RTLD_DEFAULT, "mgt_ms"));
+	if (rel == nullptr) {
+		ShowInfo("MGT ficha: sem o relogio (LD_PRELOAD)\n");
+		return;
+	}
+	*rel = 1;
+	gettick_nocache();
+	const auto linhas = [](const std::string& q) {
+		std::vector<std::vector<std::string>> v;
+		if (SQL_ERROR == Sql_QueryStr(mmysql_handle, q.c_str())) {
+			Sql_ShowDebug(mmysql_handle);
+			return v;
+		}
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			std::vector<std::string> l;
+			for (size_t i = 0; i < Sql_NumColumns(mmysql_handle); ++i) {
+				char* d = nullptr;
+				Sql_GetData(mmysql_handle, i, &d, nullptr);
+				l.push_back(d != nullptr ? d : "");
+			}
+			v.push_back(l);
+		}
+		Sql_FreeResult(mmysql_handle);
+		return v;
+	};
+	const auto num = [](const std::string& s) { return std::atoll(s.c_str()); };
+	const auto vars = linhas("SELECT `char_id`,`mob`,`seg`,`nome`,`spec` FROM `lab_var` ORDER BY `char_id`,`ord`");
+	map_session_data* p = nullptr;
+	std::map<int32, item> orig;   // como a peça veio, para desfazer a variante
+	int16 m = 0;
+	int32 gid = 0;
+	for (const auto& v : vars) {
+		const uint32 cid = static_cast<uint32>(num(v[0]));
+		if (p == nullptr || p->status.char_id != cid) {
+			if (p != nullptr) {   // o anterior sai
+				autocaca_test_end(p);
+				if (p->ud.skilltimer != INVALID_TIMER) unit_skillcastcancel(p, 0);
+				unit_stop_walking(p, USW_NONE);
+				unit_stop_attack(p);
+				skill_clear_unitgroup(p);
+				map_delblock(p);
+				map_deliddb(p);
+				if (mob_data* md = map_id2md(gid); md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				gid = 0;
+				orig.clear();
+			}
+			const auto c = linhas("SELECT `account_id`,`name`,`class`,`base_level`,`job_level`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`pow`,`sta`,`wis`,`spl`,`con`,`crt`,`option` FROM `char` WHERE `char_id`=" + std::to_string(cid));
+			if (c.empty()) {
+				ShowInfo("MGT ficha: sem o personagem %u\n", cid);
+				return;
+			}
+			p = new map_session_data();
+			auto& st = p->status;
+			st.account_id = static_cast<uint32>(num(c[0][0]));
+			st.char_id = cid;
+			safestrncpy(st.name, c[0][1].c_str(), NAME_LENGTH);
+			st.class_ = static_cast<int16>(num(c[0][2]));
+			st.base_level = static_cast<uint32>(num(c[0][3]));
+			st.job_level = static_cast<uint32>(num(c[0][4]));
+			p->class_ = pc_jobid2mapid(st.class_);
+			st.sex = SEX_MALE;
+			p->vars_ok = true;
+			p->group = player_group_db.find(0);
+			p->regs.vars = i64db_alloc(DB_OPT_BASE);
+			p->type = BL_PC;
+			p->id = st.account_id;
+			p->max_weight = 1000000;
+			st.inventory_slots = MAX_INVENTORY;
+			p->vd.look[LOOK_BASE] = st.class_;
+			std::fill(std::begin(p->equip_index), std::end(p->equip_index), static_cast<int16>(-1));
+			unit_dataset(p);
+			p->state.active = p->state.pc_loaded = true;
+			const auto s = [&](int32 i) { return static_cast<uint16>(num(c[0][i])); };
+			st.str = s(5); st.agi = s(6); st.vit = s(7); st.int_ = s(8); st.dex = s(9); st.luk = s(10);
+			st.pow = s(11); st.sta = s(12); st.wis = s(13); st.spl = s(14); st.con = s(15); st.crt = s(16);
+			for (const auto& k : linhas("SELECT `id`,`lv` FROM `skill` WHERE `char_id`=" + std::to_string(cid)))
+				if (const uint16 i = skill_get_index(static_cast<uint16>(num(k[0]))); i != 0) {
+					st.skill[i].id = static_cast<uint16>(num(k[0]));
+					st.skill[i].lv = static_cast<uint8>(num(k[1]));
+					st.skill[i].flag = SKILL_FLAG_PERMANENT;
+				}
+			p->sc.option |= static_cast<uint32>(num(c[0][17]));
+			p->regen.sregen = &p->sregen;
+			p->regen.ssregen = &p->ssregen;
+			p->canlog_tick = gettick();
+			p->rental_timer = p->followtimer = p->invincible_timer = p->npc_timer_id = p->pvp_timer = p->expiration_tid = p->autotrade_tid = p->respawn_tid = p->tid_queue_active = INVALID_TIMER;
+			std::fill(std::begin(p->spirit_timer), std::end(p->spirit_timer), INVALID_TIMER);
+			std::fill(std::begin(p->eventtimer), std::end(p->eventtimer), INVALID_TIMER);
+			p->m = map_mapname2mapid("prontera");
+			p->x = p->y = 150;
+			map_addiddb(p);
+			int32 vaga = 0;
+			std::string veste, falhou;
+			for (const auto& q : linhas("SELECT `nameid`,`equip`,`refine`,`enchantgrade`,`card0`,`card1`,`card2`,`card3`,`option_id0`,`option_val0`,`option_parm0`,`option_id1`,`option_val1`,`option_parm1`,`option_id2`,`option_val2`,`option_parm2`,"
+					"`option_id3`,`option_val3`,`option_parm3`,`option_id4`,`option_val4`,`option_parm4`,`unique_id` FROM `inventory` WHERE `equip`>0 AND `char_id`=" + std::to_string(cid))) {
+				const auto d = item_db.find(static_cast<t_itemid>(num(q[0])));
+				if (d == nullptr) {
+					falhou += " " + q[0] + "(nao existe)";
+					continue;
+				}
+				item& it = p->inventory.u.items_inventory[vaga];
+				it = {};
+				it.id = vaga + 1;
+				it.nameid = d->nameid;
+				it.amount = d->type == IT_AMMO ? 30000 : 1;
+				it.identify = 1;
+				it.refine = static_cast<char>(num(q[2]));
+				it.enchantgrade = static_cast<uint8>(num(q[3]));
+				for (int32 i = 0; i < 4; ++i) it.card[i] = static_cast<t_itemid>(num(q[4 + i]));
+				for (int32 i = 0; i < 5; ++i) {
+					it.option[i].id = static_cast<int16>(num(q[8 + i * 3]));
+					it.option[i].value = static_cast<int16>(num(q[9 + i * 3]));
+					it.option[i].param = static_cast<char>(num(q[10 + i * 3]));
+				}
+				it.unique_id = static_cast<uint64>(num(q[23]));
+				p->inventory_data[vaga] = d.get();
+				if (!pc_equipitem(p, static_cast<int16>(vaga), static_cast<int32>(num(q[1]))))
+					falhou += " " + q[0] + "(nao vestiu)";
+				else
+					veste += " " + q[0];
+				orig[vaga] = it;
+				++vaga;
+			}
+			// o que o Auto Caça gasta: munição das classes, flechas e as comidas da configuração dele
+			for (const uint32 id : { 1750u, 1751u, 1752u, 1754u, 1755u, 1756u, 1766u, 1765u, 1773u, 715u, 716u, 717u, 523u, 12333u, 59807u, 59830u, 59831u, 547u, 607u, 608u })
+				if (item_db.exists(id)) {
+					item& it = p->inventory.u.items_inventory[vaga];
+					it = {};
+					it.id = vaga + 1;
+					it.nameid = id;
+					it.amount = 30000;
+					it.identify = 1;
+					p->inventory_data[vaga++] = item_db.find(id).get();
+				}
+			status_calc_pc(p, static_cast<uint8>(SCO_FIRST | SCO_FORCE));
+			m = map_mapname2mapid("prt_fild08");
+			for (int16 y = 100; y < 300; ++y)
+				for (int16 x = 60; x < 300; ++x) {
+					bool livre = true;
+					for (int16 d = -10; d <= 10 && livre; ++d)
+						for (int16 e = -10; e <= 10 && livre; ++e) livre = map_getcell(m, x + d, y + e, CELL_CHKPASS);
+					if (livre) {
+						p->x = x;
+						p->y = y;
+						y = 300;
+						break;
+					}
+				}
+			p->m = m;
+			map_addblock(p);
+			map_getmapdata(m)->users = 1;
+			std::vector<mob_data*> fora;
+			s_mapiterator* mi = mapit_geteachmob();
+			for (block_list* bl = mapit_first(mi); mapit_exists(mi); bl = mapit_next(mi))
+				if (bl->m == m) fora.push_back(reinterpret_cast<mob_data*>(bl));
+			mapit_free(mi);
+			for (mob_data* x : fora) unit_free(x, CLR_OUTSIGHT);
+			p->battle_status.hp = st.hp = p->battle_status.max_hp;
+			p->battle_status.sp = st.sp = p->battle_status.max_sp;
+			p->weight = 20000;
+			std::string bufs;
+			for (const auto& b : linhas("SELECT `type`,`val1`,`val2`,`val3`,`val4` FROM `sc_data` WHERE `char_id`=" + std::to_string(cid))) {
+				const bool ok = status_change_start(nullptr, p, static_cast<sc_type>(num(b[0])), 10000, static_cast<int32>(num(b[1])), static_cast<int32>(num(b[2])), static_cast<int32>(num(b[3])), static_cast<int32>(num(b[4])), 86400000, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF) != 0;
+				bufs += " " + b[0] + (ok ? "" : "(nao)");
+			}
+			autocaca_test_begin(p, static_cast<int32>(num(v[1])), {}, true);
+			autocaca_test_want(p, { static_cast<int32>(num(v[1])) });
+			ShowInfo("MGT ficha %s nivel %u classe %d vestiu%s | falhou%s | buffs%s | %u habilidades na rotacao\n", st.name, st.base_level, st.class_, veste.c_str(), falhou.c_str(), bufs.c_str(), static_cast<uint32>(autocaca_rotation(p).size()));
+		}
+		// a variante: as peças como vieram, e por cima o que a linha pede
+		for (const auto& [i, it] : orig) {
+			item& x = p->inventory.u.items_inventory[i];
+			const uint32 eq = x.equip;
+			x = it;
+			x.equip = eq;
+		}
+		std::istringstream ss(v[4]);
+		std::string t, erro;
+		while (ss >> t) {
+			int32 eqi = 0, a = 0, b = 0;
+			char r = 0;
+			if (sscanf(t.c_str(), "%d:%c:%d:%d", &eqi, &r, &a, &b) == 4 && r == 'r' && p->equip_index[eqi] >= 0) {
+				p->inventory.u.items_inventory[p->equip_index[eqi]].refine = static_cast<char>(a);
+				p->inventory.u.items_inventory[p->equip_index[eqi]].enchantgrade = static_cast<uint8>(b);
+			} else if (sscanf(t.c_str(), "%d:%d:%d", &eqi, &a, &b) == 3 && p->equip_index[eqi] >= 0 && a >= 0 && a < 4 && (b == 0 || item_db.exists(b)))
+				p->inventory.u.items_inventory[p->equip_index[eqi]].card[a] = b;
+			else
+				erro += " " + t;
+		}
+		status_calc_pc(p, SCO_FORCE);
+		status_data& bs = p->battle_status;
+		mob_data* md = map_id2md(gid);
+		if (md == nullptr || md->mob_id != num(v[1])) {
+			if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
+			gid = mob_once_spawn(nullptr, m, p->x + 4, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
+			md = map_id2md(gid);
+		}
+		if (md == nullptr) {
+			ShowInfo("MGT ficha: o monstro %s nao nasceu\n", v[1].c_str());
+			return;
+		}
+		constexpr uint32 VIDA = 4000000000u;
+		md->status.mode = static_cast<e_mode>(md->status.mode & ~(MD_CANMOVE | MD_CANATTACK | MD_AGGRESSIVE | MD_CASTSENSORIDLE | MD_CASTSENSORCHASE));
+		md->status.max_hp = md->status.hp = VIDA;
+		// Ensaio (#1730): 30 golpes de cada habilidade da rotação por segundo de luta, sem gastar nada. A média pega os buffs, as marcas no alvo e os efeitos de chance
+		// como eles estão na luta, e oscila muito menos que o dano da luta.
+		std::map<uint16, std::pair<int64, int64>> ens;
+		const auto ensaia = [&](mob_data& alvo) {
+			midgard::g_ensaio = true;
+			for (const uint16 id : autocaca_rotation(p)) {
+				const uint16 lv = pc_checkskill(p, id);
+				const int32 tipo = skill_get_type(id);
+				if (lv == 0 || (tipo != BF_WEAPON && tipo != BF_MAGIC && tipo != BF_MISC))
+					continue;
+				for (int32 k = 0; k < 30; ++k) {
+					const Damage d = battle_calc_attack(tipo, p, &alvo, id, lv, 0);
+					ens[id].first += d.damage + d.damage2;
+					++ens[id].second;
+				}
+			}
+			midgard::g_ensaio = false;
+		};
+		int64 tirou = 0, maior = 0;
+		const int32 aquece = 20 * 20, fim = aquece + static_cast<int32>(num(v[2])) * 20;   // 20 s para os buffs e as marcas
+		int32 caiu = 0;
+		for (int32 n = 0; n < fim; ++n) {
+			*rel += 50;
+			do_timer(gettick_nocache());
+			p->special_state.no_castcancel = 1;
+			bs.hp = bs.max_hp;
+			bs.sp = bs.max_sp;
+			md = map_id2md(gid);
+			if (md == nullptr || md->status.hp == 0) {   // mais de 4 bi num passo: conta e nasce outro
+				++caiu;
+				if (n >= aquece) tirou += VIDA;
+				gid = mob_once_spawn(nullptr, m, p->x + 4, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
+				md = map_id2md(gid);
+				if (md == nullptr) break;
+				md->status.mode = static_cast<e_mode>(md->status.mode & ~(MD_CANMOVE | MD_CANATTACK | MD_AGGRESSIVE | MD_CASTSENSORIDLE | MD_CASTSENSORCHASE));
+				md->status.max_hp = VIDA;
+			} else if (n >= aquece) {
+				const int64 d = static_cast<int64>(VIDA) - md->status.hp;
+				tirou += d;
+				maior = std::max(maior, d);
+			}
+			md->status.hp = VIDA;
+			if (n >= aquece && n % 20 == 0) ensaia(*md);
+		}
+		std::string ensaio;
+		for (const auto& [id, e] : ens) ensaio += std::to_string(id) + ":" + std::to_string(e.first / std::max<int64>(1, e.second)) + " ";
+		if (v[3].rfind("base", 0) == 0)   // o que a janela do Encantador diria com esta luta (#1826)
+			for (const int32 e : { EQI_HAND_R, EQI_SHOES })
+				if (p->equip_index[e] >= 0) {
+					const std::string uid = std::to_string(p->inventory.u.items_inventory[p->equip_index[e]].unique_id);
+					for (const int32 f : e == EQI_SHOES ? std::vector<int32>{ -1, 0, 1, 2, 3, 4, 5 } : std::vector<int32>{ -1, 8, 9, 12, 14, 16, 17 }) {
+						const auto ini = std::chrono::steady_clock::now();
+						midgard::encantador_ui(0, p, ("1 golpe " + uid + " " + std::to_string(f)).c_str());
+						ShowInfo("MGT ficha golpe|%s|%s|%d|%s|%d us\n", p->status.name, e == EQI_SHOES ? "botas" : "arma", f, midgard::ui_last_reply.c_str(), static_cast<int32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ini).count()));
+					}
+				}
+		ShowInfo("MGT ficha linha|%s|%s|%.1f|%.1f|caiu %d|atk %d/%d patk %d crate %d cri %d hit %d aspd %d matk %d smatk %d hp %u|erro%s|%s|%s\n", p->status.name, v[3].c_str(), tirou / static_cast<double>(num(v[2])) / 1e6, maior / 1e6, caiu,
+			bs.batk, bs.rhw.atk2, bs.patk, bs.crate, bs.cri, bs.hit, bs.amotion, bs.matk_max, bs.smatk, bs.max_hp, erro.c_str(), ensaio.c_str(), autocaca_test_diag(p).substr(0, 600).c_str());
+	}
+	ShowInfo("MGT ficha fim\n");
+}
+
 void midgard_selftest() {
+	setvbuf(stdout, nullptr, _IOLBF, 0);   // se o teste cair ou travar, o log mostra até onde foi
 	if (const char* l = std::getenv("MGT_LAB"); l != nullptr && *l != 0) {
+		if (strcmp(l, "ficha") == 0) {
+			laboratorio_ficha();
+			return;
+		}
 		laboratorio(l);
 		return;
 	}
@@ -2467,6 +2746,156 @@ void midgard_selftest() {
 			tc("extra", 50);
 			tc("extra_nv", 2);
 			pc_setaccountreg(sd, reg("#MG_DUST"), dust_was);
+			sd->status.zeny = zeny_was;
+			sd->group = group_was;
+		}
+		{   // ---- Encantador (#1826): um Supremo na arma, uma linha por peça, falha que soma e troca que guarda
+			auto en = [](const std::string& x) { midgard::encantador_ui(0, sd, x.c_str()); };
+			auto ec = [](const char* key, int64 n) { midgard::set_config_int("encantador", key, n, "teste"); };
+			auto reg = [](const std::string& name) { return reference_uid(add_str(name.c_str()), 0); };
+			auto conta = [](const std::string& sql) { int32 n = -1; if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql.c_str()) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) { char* d = nullptr; Sql_GetData(mmysql_handle, 0, &d, nullptr); n = d != nullptr ? atoi(d) : -1; } Sql_FreeResult(mmysql_handle); return n; };
+			auto it_of = [](uint64 uid) -> item& { for (item& x : sd->inventory.u.items_inventory) if (x.nameid != 0 && x.unique_id == uid) return x; static item none; return none = {}; };
+			auto eq = [&](uint64 uid) { const item& x = it_of(uid); std::string s = std::to_string(uid) + " " + std::to_string(x.nameid); for (int32 k = 0; k < 4; ++k) s += (k ? "." : " ") + std::to_string(x.card[k]); return s; };
+			auto tem = [&](uint64 uid, uint32 card) { const item& x = it_of(uid); int32 n = 0; for (int32 k = 0; k < 4; ++k) n += x.card[k] == card; return n == 1; };   // por índice: o item é packed, e um ponteiro para card sai desalinhado
+			auto guardado = [&](uint32 card) { midgard::ui_last_reply.clear(); midgard::encantador_ui(0, sd, "699 estado 0"); const std::string& r = midgard::ui_last_reply; const size_t g = r.find("\"g\":["), at = r.find("," + std::to_string(card) + ",", g); if (g == std::string::npos || at == std::string::npos) return std::string("0"); const size_t ini = r.rfind('[', at); return r.substr(ini + 1, at - ini - 1); };
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			const int64 dust_was = pc_readaccountreg(sd, reg("#MG_DUST"));
+			sd->group = player_group_db.find(0);
+			ec("npc", 0);
+			const int32 save_was = static_cast<int32>(midgard::config_int("core", "save_ms", 2000));
+			midgard::set_config_int("core", "save_ms", 0, "teste");   // grava na hora: com outro char_id, porque o deste já tem gravação agendada
+			const uint32 char_was = sd->status.char_id;
+			sd->status.char_id = 150777;
+			check("encantador: todo nivel existe no item_db e as 18 classes tem skill", [] {
+				std::set<int32> cls;
+				for (const auto& f : midgard::ENC_FAMS) {
+					if (f.teto > static_cast<int32>(f.ids.size())) return false;
+					for (const uint32 id : f.ids) { const auto d = item_db.find(id); if (d == nullptr || d->type != IT_CARD || d->script == nullptr) return false; }
+					if (f.classe >= 0) cls.insert(f.classe);
+				}
+				for (const uint32 id : { midgard::ENC_SIGIL, midgard::ENC_HEART, midgard::ENC_CROWN, midgard::ENC_CORACAO }) if (!item_db.exists(id)) return false;
+				return cls.size() == 18;
+			}());
+			fill({ { 59871, 20 }, { 59707, 20 }, { 59876, 20 }, { 59701, 20 }, { 59870, 9 }, { 59877, 20 }, { 59706, 20 }, { 59708, 20 } });
+			put(20, 480504, 1, 88001);   // capa, 1 slot de carta
+			put(21, 470214, 1, 88002);   // botas
+			put(22, 450270, 1, 88003);   // armadura cheia: 1 de carta, 2 da Forja e o Selo
+			put(23, 700024, 1, 88004);   // arco
+			put(24, 490669, 1, 88005);   // acessório: o Encantador não mexe
+			it_of(88003).card[1] = 29062; it_of(88003).card[2] = 29063; it_of(88003).card[3] = 59904;
+			pc_setaccountreg(sd, reg("#MG_DUST"), 1000);
+			sd->status.zeny = 50000000;
+			en("700 tentar " + eq(88001) + " 0 1 99 -1 0 a1");
+			const bool mudou = has("err|O item mudou") && bag(59871) == 20;
+			en("701 tentar " + eq(88001) + " 0 1 100 -1 0 a2");
+			const bool entrou = has("ok|{\"hit\":1") && tem(88001, 29061) && bag(59871) == 19 && bag(59707) == 19 && pc_readaccountreg(sd, reg("#MG_DUST")) == 900 && sd->status.zeny == 49000000;
+			en("702 tentar " + eq(88001) + " 0 1 100 -1 0 a2");
+			const bool uma = has("ok|{\"hit\":1") && bag(59871) == 19;
+			ShowInfo("MGT encantador tentar: mudou %d entrou %d uma vez %d | %s\n", mudou, entrou, uma, eq(88001).c_str());
+			check("encantador: encanta, gasta o certo e nao repete a senha", mudou && entrou && uma);
+			// falha: nada sai da peça, e a próxima tem mais chance
+			ec("ch2", 1);
+			ec("so2", 99);
+			int32 tent = 0;
+			for (; tent < 5; ++tent) {
+				en("71" + std::to_string(tent) + " tentar " + eq(88001) + " 0 2 1 -1 0 b" + std::to_string(tent));
+				if (has("\"hit\":0")) break;
+				it_of(88001).card[midgard::encantador_spot(it_of(88001))] = 29061;   // deu certo no 1%: volta e tenta de novo
+			}
+			const bool falhou = has("ok|{\"hit\":0,\"chance\":100}") && tem(88001, 29061) && !tem(88001, 29062);
+			en("715 tentar " + eq(88001) + " 0 2 100 -1 0 b9");
+			const bool subiu = has("\"hit\":1") && tem(88001, 29062) && !tem(88001, 29061) && pc_readaccountreg(sd, reg("#ENC_F0_2")) == 0 && guardado(29061) == "0";
+			ShowInfo("MGT encantador falha: falhou %d subiu %d | %s\n", falhou, subiu, midgard::ui_last_reply.c_str());
+			check("encantador: falha nao baixa o nivel e soma chance; subir nao deixa o nivel velho em Guardados", falhou && subiu);
+			// sem repetir a linha, cada uma no lugar dela
+			en("720 tentar " + eq(88002) + " 0 1 100 -1 0 c1");
+			const bool repete = has("traga para esta pe");
+			en("721 tentar " + eq(88002) + " 8 1 40 -1 0 c2");
+			const bool lugar = has("vai nesta pe");
+			en("722 tentar " + eq(88005) + " 0 1 100 -1 0 c3");
+			const bool acess = has("err|");
+			en("723 tentar " + eq(88004) + " 18 1 40 -1 0 c4");
+			const bool outra = has("de outra classe");
+			pc_setaccountreg(sd, reg("#MG_DUST"), 5000);
+			en("724 tentar " + eq(88004) + " 8 1 40 -1 0 c5");
+			const bool abismo = has("err|Falta Abyssal Sigil") && bag(59877) == 20;
+			ShowInfo("MGT encantador recusas: %d %d %d %d %d | %s\n", repete, lugar, acess, outra, abismo, midgard::ui_last_reply.c_str());
+			check("encantador: linha nao repete, Supremo so na arma, skill da classe, e sem o material do Abismo nada sai", repete && lugar && acess && outra && abismo);
+			// trocar guarda; trazer leva de uma peça a outra; guardado volta de graça
+			en("730 tentar " + eq(88001) + " 1 1 100 -1 0 d1");
+			const std::string g1 = guardado(29062);
+			const bool trocou = tem(88001, 29706) && !tem(88001, 29062) && g1 != "0" && conta("SELECT COUNT(*) FROM `midgard_encantador_guardado` WHERE `card` = 29062") == 1;
+			en("731 trazer " + eq(88002) + " g" + g1 + " -1 d2");
+			const bool trouxe = has("ok|") && tem(88002, 29062) && guardado(29062) == "0";
+			en("732 trazer " + eq(88001) + " p88002 -1 d3");
+			const bool levou = has("ok|") && tem(88001, 29062) && !tem(88002, 29062) && guardado(29706) != "0" && conta("SELECT `card` FROM `midgard_encantador_peca` WHERE `unique_id` = 88001") == 29062 && conta("SELECT COUNT(*) FROM `midgard_encantador_peca` WHERE `unique_id` = 88002") == 0;
+			en("733 trazer " + eq(88004) + " g" + guardado(29706) + " -1 d4");
+			const bool arma = has("err|Linha vai");
+			ShowInfo("MGT encantador troca: trocou %d trouxe %d levou %d arma %d | %s\n", trocou, trouxe, levou, arma, midgard::ui_last_reply.c_str());
+			check("encantador: trocar guarda o antigo no nivel, e ele volta ou muda de peca de graca", trocou && trouxe && levou && arma);
+			// peça cheia: o jogador diz o que sai, e o da Forja volta só para o lugar dele
+			en("740 trazer " + eq(88003) + " g" + guardado(29706) + " -1 e1");
+			const bool cheia = has("err|Os quatro") && !tem(88003, 29706);
+			en("741 trazer " + eq(88003) + " g" + guardado(29706) + " 1 e2");
+			const std::string gf = guardado(29062);   // o da Forja que saiu é um Mettle 2 comum
+			const bool tirou = tem(88003, 29706) && !tem(88003, 29062) && gf != "0" && midgard::encantador_spot(it_of(88003)) == 1;
+			en("742 voltar " + gf + " e3");
+			const bool semlugar = has("err|Essa pe");
+			en("743 trazer " + eq(88002) + " p88003 -1 e4");
+			en("744 voltar " + gf + " e5");
+			const bool voltou = has("ok|") && it_of(88003).card[1] == 29062 && tem(88002, 29706) && midgard::encantador_spot(it_of(88003)) == -1;
+			ShowInfo("MGT encantador cheia: %d %d %d %d | %s\n", cheia, tirou, semlugar, voltou, eq(88003).c_str());
+			check("encantador: peca cheia pergunta o que sai; o da Forja volta ao lugar dele", cheia && tirou && semlugar && voltou);
+			// encantamento apagado por outro caminho volta para Guardados; item recriado leva o dele; reler o banco dá no mesmo
+			it_of(88001).card[midgard::encantador_spot(it_of(88001))] = 0;
+			const std::string achado = guardado(29062);
+			midgard::encantador_inherit(88002, 88012);
+			it_of(88002).unique_id = 88012;
+			midgard::encantador_final();
+			midgard::encantador_init();
+			const bool persiste = achado != "0" && guardado(29062) == achado && midgard::encantador_spot(it_of(88012)) > 0 && tem(88012, 29706);
+			check("encantador: nada se perde se outro NPC limpar a peca, se ela for recriada ou se o servidor reiniciar", persiste);
+			// duas peças com a mesma linha: só a mais forte conta
+			{
+				const auto was = std::vector<int16>(std::begin(sd->equip_index), std::end(sd->equip_index));
+				std::fill(std::begin(sd->equip_index), std::end(sd->equip_index), static_cast<int16>(-1));
+				sd->group = player_group_db.find(99);
+				en("750 dar 1 3");
+				en("751 trazer " + eq(88001) + " g" + guardado(29708) + " -1 f1");
+				sd->equip_index[EQI_GARMENT] = 20;
+				sd->equip_index[EQI_SHOES] = 21;
+				const bool forte = !midgard::encantador_cala(*sd, 20, 29708) && midgard::encantador_cala(*sd, 21, 29706) && !midgard::encantador_cala(*sd, 22, 29063);
+				std::copy(was.begin(), was.end(), std::begin(sd->equip_index));
+				check("encantador: a mesma linha em duas pecas conta uma vez so, a mais forte", forte);
+			}
+			{   // #1827: a loja de cash sem encantamentos; o que o GM manteve à mão continua, e efeito e consumível ficam
+				Sql_QueryStr(mmysql_handle, "UPDATE `midgard_caixas_cash` SET `why` = '', `state` = `item_id` = 29069 WHERE `why` = 'encanta'");
+				midgard::set_config_int("caixas", "fix_loja_encanta", 0, "teste");
+				midgard::caixas_init();
+				const bool sairam = !midgard::caixas_cash_has(29070) && !midgard::caixas_cash_has(311453) && !midgard::caixas_cash_has(100465) && !midgard::caixas_cash_has(27421) && !midgard::caixas_cash_has(6188);
+				const bool ficaram = midgard::caixas_cash_has(29069) && midgard::caixas_cash_has(29040) && midgard::caixas_cash_has(313067) && midgard::caixas_cash_has(6919);
+				ShowInfo("MGT encantador loja: sairam %d ficaram %d marcados %d\n", sairam, ficaram, conta("SELECT COUNT(*) FROM `midgard_caixas_cash` WHERE `why` = 'encanta'"));
+				check("encantador: a loja de cash nao vende mais encantamento, e o resto continua", sairam && ficaram && conta("SELECT COUNT(*) FROM `midgard_caixas_cash` WHERE `why` = 'encanta'") == 72);
+			}
+			en("760 cfgset ch1=90,teto3=10");
+			const bool cfg = has("ok|1");
+			en("761 catalogo");
+			const bool cat = has("\"ch1\":[90,100,1,100]") && has("\"teto3\":[10,5,1,13]");
+			en("762 cfgset ch1=0");
+			const bool lim = has("err|Use de 1 a 100");
+			en("763 cfgset ch1=100,teto3=5");
+			sd->group = player_group_db.find(0);
+			en("764 cfgset ch1=90");
+			const bool gm = has("administradores");
+			ec("npc", 1);
+			en("765 tentar " + eq(88001) + " 1 4 60 -1 0 g1");
+			const bool perto = has("err|") && has("encantador");
+			ShowInfo("MGT encantador admin: %d %d %d %d perto %d | %s\n", cfg, cat, lim, gm, perto, midgard::ui_last_reply.c_str());
+			check("encantador: o admin regula custos e tetos, so GM, e so encanta perto do NPC", cfg && cat && lim && gm && perto);
+			pc_setaccountreg(sd, reg("#MG_DUST"), dust_was);
+			midgard::set_config_int("core", "save_ms", save_was, "teste");
+			sd->status.char_id = char_was;
 			sd->status.zeny = zeny_was;
 			sd->group = group_was;
 		}

@@ -1,0 +1,12 @@
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { V, cena, servidorEnc } from './stubs/encantador.js';
+import T from 'PATCHES/encantador/Encantador.js';
+import win, { encantadorIcon } from 'PATCHES/encantador/EncantadorWindow.js';
+import { cssSlot } from './stubs/jogo.js';
+win._css = cssSlot + win._css;
+win.setTransport(servidorEnc);
+encantadorIcon.prepare();
+document.body.append(encantadorIcon._host);
+window.__dungeons = { open: id => window.LOG.push(`dungeon ${id}`) };
+window.H = { win, UiTheme, T, V, cena, icon: encantadorIcon };
+win.open();

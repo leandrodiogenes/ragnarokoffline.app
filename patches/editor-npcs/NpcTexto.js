@@ -43,6 +43,7 @@ export const OFICIOS = [
 	{ key: 'cozinha', nome: 'Cozinheiro', janela: 'Cozinha', faz: 'cozinhar' },
 	{ key: 'ferreiro', nome: 'Ferreiro', janela: 'Ferreiro', faz: 'usar a fornalha e fazer peças' },
 	{ key: 'tecelao', nome: 'Tecelão', janela: 'Tecelao', faz: 'tecer e fazer visuais' },
+	{ key: 'encantador', nome: 'Encantador', janela: 'Encantador', faz: 'encantar e trocar encantamentos' },
 ];
 /** Ele abre esta janela, direto, pela conversa ou pelo script? */
 export const opens = (n, janela) => (n.kind === 'janela' ? n.window === janela : n.kind === 'conversa' ? n.pages.some(p => (p.opts.length ? p.opts.map(o => o.go) : [p.go]).some(g => g.t === 'w' && g.window === janela) || p.acts.some(a => a.k === 'janela' && a.v[0] === janela))

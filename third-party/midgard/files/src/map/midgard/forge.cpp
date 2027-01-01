@@ -1,6 +1,8 @@
 // Midgard -- Forja: refino (DEC-13), grade (DEC-14), bônus de grade do equipamento comum (DEC-15) e encantamento (DEC-17). Ver forge.hpp.
 
 #include "forge.hpp"
+
+#include "encantador.hpp"
 #include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <algorithm>
@@ -566,7 +568,7 @@ bool belongs(const s_item_enchant_slot& s, t_itemid card) {
 /// Último encantamento na ordem do grupo; -1 = nenhum, ou é pedra de outra origem.
 int32 last_spot(const s_item_enchant& g, const item& it, const item_data& id) {
 	for (auto k = g.order.rbegin(); k != g.order.rend(); ++k)
-		if (*k < MAX_SLOTS && *k >= id.slots && it.card[*k] != 0 && !is_seal(it.card[*k])) {
+		if (*k < MAX_SLOTS && *k >= id.slots && it.card[*k] != 0 && !is_seal(it.card[*k]) && *k != encantador_spot(it)) {   // o do Encantador não é da Forja (#1826)
 			const auto s = g.slots.find(*k);
 			return s != g.slots.end() && belongs(*s->second, it.card[*k]) ? *k : -1;
 		}
@@ -715,6 +717,8 @@ std::string official(map_session_data* sd, std::istringstream& in, bool remove) 
 			return "err|" + need + " Nada foi gasto.";
 		if (!official_step(*g, it, id, op, arg, o) || (pay != 'd' && pay != 'm'))
 			return CHANGED;
+		if (o.spot == encantador_spot(it))
+			return "err|Esse encantamento é do Encantador: mexa nele por lá. Nada foi gasto.";
 	}
 	const bool with_dust = !remove && pay == 'd';
 	const int64 price = with_dust ? o.dust_zeny : o.zeny, balance = pc_readaccountreg(sd, dust_reg()), spent = with_dust ? o.dust : 0;

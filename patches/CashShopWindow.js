@@ -863,9 +863,9 @@ const admRow = new Map();       // id -> <tr>
 const sel = new Set();
 const ADM_ORDER = [];           // ids na ordem da lista (nome)
 let cfgSaved = null, cfgCur = null, cfgLo = {}, cfgHi = {}, cfgDef = {};
-const WHY = ['', 'nova', 'arpg', 'pacote'];
-const MOT = { nova: 'vem numa caixa nova', arpg: 'já vem no ARPG', pacote: 'pacote com equipamento' };
-const CURTO = { nova: 'caixa nova', arpg: 'ARPG', pacote: 'pacote' };
+const WHY = ['', 'nova', 'arpg', 'pacote', 'encanta'];
+const MOT = { nova: 'vem numa caixa nova', arpg: 'já vem no ARPG', pacote: 'pacote com equipamento', encanta: 'encantamento: agora é no Encantador' };
+const CURTO = { nova: 'caixa nova', arpg: 'ARPG', pacote: 'pacote', encanta: 'Encantador' };
 const CFG_KEY = k => (k.startsWith('loja_') && k !== 'loja_tirar') || k.startsWith('gacha_');
 const isSold = a => a.p >= 1 && (a.state === 1 || (a.state === 0 && !(tirar && a.why)));
 
@@ -976,7 +976,7 @@ function drawPanel() {
 	el.innerHTML = `<div><h4>Catálogo</h4>
 		<div class="kv"><span>Itens</span><b>${fmt(all.length)}</b></div><div class="kv"><span>À venda</span><b>${fmt(all.length - fora.length)}</b></div><div class="kv"><span>Fora</span><b>${fmt(fora.length)}</b></div>
 		<div class="kv ui-muted"><span>· vêm em caixa nova</span><span>${por('nova')}</span></div><div class="kv ui-muted"><span>· já vêm no ARPG</span><span>${por('arpg')}</span></div>
-		<div class="kv ui-muted"><span>· pacote com equipamento</span><span>${por('pacote')}</span></div><div class="kv ui-muted"><span>· tirados à mão</span><span>${fora.filter(a => a.state === 2).length}</span></div></div>
+		<div class="kv ui-muted"><span>· pacote com equipamento</span><span>${por('pacote')}</span></div><div class="kv ui-muted"><span>· encantamentos</span><span>${por('encanta')}</span></div><div class="kv ui-muted"><span>· tirados à mão</span><span>${fora.filter(a => a.state === 2).length}</span></div></div>
 		<div class="bulk"><h4>Selecionados (${sel.size})</h4>${sel.size ? `
 			<div class="rowb"><span class="ui-select"><select class="b-cat"><option value="-">Mudar aba…</option>${cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}<option value="0">Sem aba</option></select></span></div>
 			<div class="rowb"><input class="ui-input b-price" placeholder="Preço" inputmode="numeric"><button class="ui-btn sm b-pricego">Aplicar preço</button></div>

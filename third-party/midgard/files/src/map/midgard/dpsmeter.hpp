@@ -18,6 +18,8 @@
 // de monstro (raça/tamanho), guardado por personagem.
 #pragma once
 
+#include <map>
+
 #include <common/cbasetypes.hpp>
 #include <string>
 
@@ -59,5 +61,7 @@ extern bool g_ensaio;
 int64 dps_measured(uint32 char_id, uint16 skill_id, int32 race, int32 size, int32* uses = nullptr);
 /// #605: raça e tamanho do último monstro em que o personagem bateu (o tipo que o Sugerir usa). false = nenhum ainda.
 bool dps_last_target(uint32 char_id, int32& race, int32& size);
+/// Todo o dano já medido do personagem, por skill usada (o ataque normal não entra).
+std::map<uint16, int64> dps_uso(uint32 char_id);
 
 }  // namespace midgard

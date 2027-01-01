@@ -312,6 +312,8 @@ for f in "${extra[@]}"; do
   n="mgtx_$(basename "$f")"
   slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n && echo 'npc: npc/test/$n' >> /rathena/conf/import/map_conf.txt" < "$f"
 done
+# MGT_FICHA=arquivo.sql: personagens de verdade e a tabela lab_var, para MGT_LAB=ficha (laboratorio_ficha, no selftest)
+[ -n "${MGT_FICHA:-}" ] && { slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf --default-character-set=utf8mb4 ragnarok < "$MGT_FICHA" || { echo "FALHA: a ficha nao entrou"; exit 1; }; }
 # MGT_LUTAS="90008,91005": só estas lutas das dungeons próprias; o resto do autoteste roda igual
 # MGT_LAB="91005.0,91005.4": só o laboratório das Provações (a classe e o Auto Caça de verdade), com o relógio adiantado do relogio.c
 PRE=""

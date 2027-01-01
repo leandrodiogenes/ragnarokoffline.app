@@ -1,0 +1,20 @@
+<div id="EncantadorWindow" class="ui-win">
+	<div class="ui-win-title en-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Encantador</span><button class="ui-titlebtn en-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x en-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="ui-tabs en-tabs"><button data-t="enc">Encantar</button><button data-t="todos">Todos os encantamentos</button><button data-t="gua">Guardados <span class="c num en-gc">0</span></button><button data-t="mat">Materiais</button></div>
+		<div class="fe-pane p-enc" data-p="enc" hidden>
+			<div class="fe-scroll en-pcs"></div>
+			<div class="fe-col"><div class="en-hd"><h3 class="en-lt"></h3><span class="ui-muted en-ls"></span><span class="grow"></span><span class="ui-muted">Seu golpe no nível máximo</span></div><div class="ui-panel fe-scroll en-lista"></div></div>
+			<div class="en-lado"></div>
+		</div>
+		<div class="fe-pane p-todos" data-p="todos" hidden>
+			<div class="ui-panel fe-scroll en-cat"></div>
+			<div class="fe-col"><div class="en-hd en-th"></div><div class="en-nt cut"></div><div class="ui-panel fe-scroll en-tab"></div></div>
+		</div>
+		<div class="fe-pane" data-p="gua" hidden><div class="ui-panel fe-scroll en-gua"></div></div>
+		<div class="fe-pane" data-p="mat" hidden><div class="ui-panel fe-scroll en-mat"></div></div>
+		<div class="fe-pane p-adm" data-p="adm" hidden><div class="fe-scroll en-adm"></div></div>
+	</div>
+	<div class="ui-win-foot"><span class="fe-keys">Atalho: <button class="en-key"></button><button class="en-key-clear">Limpar</button></span><span class="ui-muted">Falhar não quebra nem baixa o nível. Trocar guarda o antigo.</span><span class="grow"></span><button class="ui-btn sm en-near" disabled></button><button class="ui-btn sm en-goadm" title="Só administradores" disabled>Administrar</button><label class="ui-switch" title="Conta e usa o que está nas páginas da Kafra, sem retirar antes"><input type="checkbox" class="en-kafra"><i></i>Usar a Kafra</label></div>
+	<div class="ui-dialog en-dlg" hidden><div class="box"></div></div>
+</div>

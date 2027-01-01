@@ -22,7 +22,7 @@ struct s_oficio {
 	const char* quem;     ///< como o jogador o chama
 	const char* janela;   ///< registro do JanelaHub: o NPC que abre esta janela já nasce com o ofício
 };
-constexpr s_oficio OFICIOS[] = { { "alquimia", "alquimista", "Alquimia" }, { "cozinha", "cozinheiro", "Cozinha" }, { "ferreiro", "ferreiro", "Ferreiro" }, { "tecelao", "tecelão", "Tecelao" } };
+constexpr s_oficio OFICIOS[] = { { "alquimia", "alquimista", "Alquimia" }, { "cozinha", "cozinheiro", "Cozinha" }, { "ferreiro", "ferreiro", "Ferreiro" }, { "tecelao", "tecelão", "Tecelao" }, { "encantador", "encantador", "Encantador" } };
 constexpr int32 OFICIO_PERTO = 15;   ///< células entre o personagem e o NPC
 
 const s_oficio* oficio_of(const std::string& key);

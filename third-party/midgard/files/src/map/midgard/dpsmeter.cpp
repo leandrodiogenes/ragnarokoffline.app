@@ -343,6 +343,12 @@ void dps_cast(map_session_data& sd, uint16 skill_id, int32 sp, int32 ap) {
 	}
 }
 
+std::map<uint16, int64> dps_uso(uint32 char_id) {
+	std::map<uint16, int64> out;
+	for (const auto& [k, v] : meas_of(char_id).m)
+		out[std::get<0>(k)] += v.dmg;
+	return out;
+}
 bool dps_last_target(uint32 char_id, int32& race, int32& size) {
 	const Meas& m = meas_of(char_id);
 	race = m.race;

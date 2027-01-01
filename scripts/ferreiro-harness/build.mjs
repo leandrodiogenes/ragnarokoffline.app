@@ -1,4 +1,4 @@
-// Páginas de teste do Ferreiro (index.html) e do Tecelão (tecelao.html): as janelas e os admins de verdade, com o jogo e o servidor de mentira (stubs/jogo.js). Uso: node scripts/ferreiro-harness/build.mjs
+// Páginas de teste do Ferreiro (index.html) e do Tecelão (tecelao.html) e do Encantador (encantador.html): as janelas e os admins de verdade, com o jogo e o servidor de mentira (stubs/jogo.js). Uso: node scripts/ferreiro-harness/build.mjs
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -20,7 +20,8 @@ const C = 'UI/Components/', m = { 'UI/GUIComponent.js': S('GUIComponent.js'), 'U
 	[`${C}Tooltips/WorldData.js`]: S('m_WorldData.js'), [`${C}Tooltips/MobTooltip.js`]: S('m_Mob.js'), [`${C}ItemTooltip/ItemTooltip.js`]: S('m_Tip.js'), [`${C}CozinhaWindow/CozinhaMesa.js`]: S('m_Mesa.js'), 'Plugins/Ragnarok/HotkeyControl.mjs': S('m_Hotkeys.js'), 'Plugins/Ragnarok/HotkeyHub.mjs': S('m_Hotkeys.js'),
 	[`${C}PopupMenu/PopupMenu.js`]: path.join(APP, 'patches/PopupMenu.js'), 'UI/GUI/MouseMode.js': S('m_MouseMode.js'),
 	[`${C}CraftKit/CraftKit.js`]: path.join(APP, 'patches/CraftKit.js'), [`${C}CraftKit/OficioKit.js`]: path.join(APP, 'patches/OficioKit.js'), [`${C}CraftKit/OficioTela.js`]: path.join(APP, 'patches/OficioTela.js'), [`${C}CraftKit/OficioTela.css?raw`]: path.join(APP, 'patches/OficioTela.css') + '?raw', [`${C}CacadasWindow/CacadasShared.js`]: S('m_Mob.js') };
-for (const [file, out] of [['entry.js', 'harness.js'], ['tecelao.js', 'tecelao.js']]) await build({ configFile: false, logLevel: 'warn', root: H,
-	resolve: { alias: [...Object.entries(m).map(([find, replacement]) => ({ find, replacement })), { find: /^UI\/Components\/UiTheme\//, replacement: T('').replace(/\\/g, '/') + '/' }, { find: 'PATCHES', replacement: path.join(APP, 'patches') }, { find: 'DOCS', replacement: path.join(APP, '../docs') }] },
+const enc = { [`${C}ItemSlot/ItemSlot.js`]: S('m_EncSlot.js'), [`${C}ItemTile/ItemTile.js`]: S('m_EncSlot.js'), [`${C}ItemTooltip/ItemTooltip.js`]: S('m_EncSlot.js'), [`${C}Equipment/Equipment.js`]: S('vazio.js') };   // a página do Encantador usa os ícones da prévia dela
+for (const [file, out, mais] of [['entry.js', 'harness.js'], ['tecelao.js', 'tecelao.js'], ['encantador.js', 'encantador.js', enc]]) await build({ configFile: false, logLevel: 'warn', root: H,
+	resolve: { alias: [...Object.entries({ ...m, ...mais }).map(([find, replacement]) => ({ find, replacement })), { find: /^UI\/Components\/UiTheme\//, replacement: T('').replace(/\\/g, '/') + '/' }, { find: 'PATCHES', replacement: path.join(APP, 'patches') }, { find: 'DOCS', replacement: path.join(APP, '../docs') }] },
 	build: { outDir: path.join(H, 'dist'), emptyOutDir: file === 'entry.js', minify: false, lib: { entry: path.join(H, file), formats: ['iife'], name: 'FH', fileName: () => out } } });
 console.log('built');
