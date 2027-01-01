@@ -10,6 +10,9 @@
  * - Trocar o desenho (#1086, #1301): pedido com `item` = o número de um rascunho ou de um item que já existe. Rascunho: troca na hora
  *   (`rasc <id> sp=`). Item que já existe: nada é gravado; o desenho vai para a ficha do Editor de itens (`__itemEditor.offer`) e
  *   espera o Salvar do GM. O launcher só entrega esses pedidos a quem diz `tipos=item` na espera.
+ * - Só o ícone e a arte (#1838): pedido com `item` e `imagens`. Confere o nome do item e grava na hora (campo `i`, com histórico); os que chegam
+ *   juntos dão um aviso só, com Desfazer. Fica na ficha, esperando o Salvar, se veio de um site (sem `direto`) ou se a imagem de agora não
+ *   foi a ponte que pôs (`anterior.icones`).
  * - Outro tipo de rascunho (monstro, #1090) se registra aqui; quem cria é a janela dele. O launcher só entrega os tipos registrados:
  *     Ponte.register('monstro', { create(pedido, passo, zip, pronto) → { rascunho, avisos, desenho }, open(id), next: 'o que falta fazer' })
  *   Com `swaps: true`, ele também recebe os pedidos com `alvo` (#1302): pôr o desenho de volta no monstro de onde ele saiu.
@@ -37,6 +40,7 @@ const kinds = new Map();
 export const register = (tipo, handler) => { kinds.set(tipo, handler); };
 const ITEM = { create: (...args) => create(...args), open: id => globalThis.__itemEditor?.open(id, 'visual'), next: 'Só entra no jogo em Criar item…' };
 const SWAP = 'item';   // o que este client diz ao launcher que sabe fazer além dos tipos: trocar o desenho de um item (#1086)
+const PICS = 'imagens';   // só o ícone e a arte, em qualquer item (#1838)
 const GEAR = ['arma', 'escudo'];   // e em que itens ele põe um desenho de volta além de cabeça e capa (#1360)
 const call = async line => JSON.parse(await ItemEditLive.call(line, 20000));
 
@@ -157,7 +161,50 @@ async function swap(order, step) {
 	};
 }
 
+/** Nome sem acento, maiúscula, pontuação nem "[1]" do fim: o que se compara. */
+const plain = s => String(s || '').replace(/\s*\[\d+\]\s*$/, '').normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+const iconOf = ficha => ItemEditLive.unpack(ficha.ed?.i || '');
+/** Pedido com `imagens` (#1838): só o ícone e a arte (e o sprite no chão, que sai do ícone). Nome, descrição e dados não mudam. */
+async function pictures(order, step) {
+	const id = Number(order.item);
+	let ficha;
+	try { ficha = await call(`get ${id}`); } catch (error) {
+		if (/não existe/i.test(error.message || '')) throw new No(`O item #${id} ainda não existe no jogo.`, 'item');
+		throw new Later(error.message);
+	}
+	if (ficha.novo?.st === 3) throw new No(`O item #${id} foi excluído do jogo.`, 'item');
+	// o número trocado já pôs arte de minério em lingote: o nome tem de bater com um dos que o item tem
+	const names = [ficha.nome, ItemEditLive.original(id)?.name, ItemEditLive.unpack(ficha.ed?.n || '')].filter(Boolean);
+	if (!plain(order.nome) || !names.some(n => plain(n) === plain(order.nome))) throw new No(`O item #${id} é ${names.at(-1) || 'outro'}, e não ${order.nome}.`, 'nome');
+
+	await step('Conferindo o pacote', id);
+	const { pics } = await readPack(await (await api(`pedidos/${order.id}/zip`)).blob(), { ...order, dados: { l: 0 } }, true);
+	if (!pics?.icon || !pics.art) throw new No('Não consegui ler o ícone e a arte do pacote.', 'desenho');
+	await step('Gravando as imagens', id);
+	const before = iconOf(ficha), icone = await ItemUpload.pics(id, pics);
+	if (before === icone) return { rascunho: id, aplicado: true, avisos: ['O item já estava com estas imagens.'], icone, trocado: { id, nome: order.nome } };
+	if (!order.direto || (before && !order.anterior?.icones?.includes(before))) {
+		if (!globalThis.__itemEditor?.offer) throw new Later('O Editor de itens ainda não carregou.');
+		globalThis.__itemEditor.offer(id, { set: null, pics });
+		return {
+			rascunho: id, aplicado: false, avisos: ['As imagens novas estão na ficha do Editor de itens: só valem no jogo depois do Salvar.'],
+			titulo: `Ícone e arte novos para ${order.nome}`, botao: 'Ver e salvar',
+			texto: before ? 'A imagem de agora é sua: nada mudou ainda. Confira e salve.' : `#${id}, enviado por ${order.origem}. Nada mudou ainda: confira e salve.`,
+		};
+	}
+	const verb = ficha.novo?.st === 0 ? 'rasc' : 'set';
+	try {
+		ficha = await call(`${verb} ${id} i=${ItemEditLive.pack(icone)}`);
+	} catch (error) {   // recusou, ou gravou e a resposta se perdeu?
+		try { ficha = await call(`get ${id}`); } catch { throw new Later(error.message); }
+		if (iconOf(ficha) !== icone) throw new Later(error.message);
+	}
+	ItemEditLive.applyFicha(ficha);
+	return { rascunho: id, aplicado: true, avisos: [], icone, trocado: { id, nome: order.nome, verb, before, icone } };
+}
+
 async function create(order, step) {
+	if (order.imagens) return pictures(order, step);
 	if (order.item) return swap(order, step);
 	const rows = await drafts(), was = order.anterior;
 	// pedido que voltou para a fila: o rascunho sem a marca já estava completo, só faltou dizer
@@ -207,16 +254,60 @@ function show(title, text, draft, cls, open, label = 'Abrir rascunho') {
 	NotifyCenter.aviso({ icon: draft ? '✎' : '⚠', title, text, cls, secs: draft ? 25 : 15, ...(draft ? { button: label, action: () => open(draft) } : {}) });
 }
 
+// Imagens trocadas (#1838): os pedidos que chegam em seguida dão um aviso só. O servidor já gravou cada um.
+const QUIET = 4000, UNDO_SECS = 60;
+let changed = [], quiet = 0, serving = false;
+function collect(x) {
+	changed.push(x);
+	clearTimeout(quiet);
+	quiet = setTimeout(announce, QUIET);
+}
+function announce() {
+	if (serving) { quiet = setTimeout(announce, QUIET); return; }
+	const list = changed, done = list.filter(x => x.icone), names = list.slice(0, 3).map(x => x.nome).join(', ');
+	changed = [];
+	NotifyCenter.aviso({
+		icon: '✎', cls: 'rank', secs: done.length ? UNDO_SECS : 15,
+		title: !done.length ? 'As imagens já estavam no jogo' : done.length === 1 ? 'Ícone e arte novos no jogo' : `${done.length} itens com ícone e arte novos`,
+		text: `${names}${list.length > 3 ? ` e mais ${list.length - 3}` : ''}.`,
+		...(done.length ? { button: 'Desfazer', action: () => undoPictures(done) } : {}),
+	});
+}
+/** Volta só o campo da imagem, e só em quem ainda está com a que a ponte pôs: o que foi mudado depois fica. */
+export async function undoPictures(list) {
+	let back = 0, kept = 0, bad = 0;
+	for (const x of [...list].reverse()) {   // o mesmo item duas vezes: volta uma de cada vez
+		try {
+			if (iconOf(await call(`get ${x.id}`)) !== x.icone) { kept++; continue; }
+			ItemEditLive.applyFicha(await call(`${x.verb} ${x.id} ${x.before ? `i=${ItemEditLive.pack(x.before)}` : '-i'}`));
+			back++;
+		} catch (error) {
+			bad++;
+			console.warn('[ponte] desfazer', x.id, error);
+		}
+	}
+	NotifyCenter.aviso({
+		icon: bad ? '⚠' : '↶', cls: bad ? '' : 'rank', title: back === 1 ? 'Imagem de antes de volta' : back ? `${back} itens com a imagem de antes` : 'Nenhuma imagem voltou',
+		text: [kept && (kept === 1 ? 'Um item já tinha mudado de novo e ficou como está.' : `${kept} itens já tinham mudado de novo e ficaram como estão.`),
+			bad && `${bad === 1 ? 'Um item não voltou' : `${bad} itens não voltaram`}: use Desfazer no Editor de itens.`].filter(Boolean).join(' ') || 'O desenho enviado continua no Histórico do item.',
+	});
+}
+
 async function serve(order) {
+	serving = true;
+	try { await serveOne(order); } finally { serving = false; }
+}
+async function serveOne(order) {
 	const kind = kinds.get(order.tipo) || ITEM;
 	let passo = '', draft = 0;
 	try { await tell(order.id, { estado: 'criando' }); } catch { await wait(1000); return; }   // outro client pegou, ou foi cancelado
 	const beat = setInterval(() => tell(order.id, { estado: 'criando', passo, rascunho: draft }).catch(() => {}), RENEW);
 	const step = (text, id = 0) => { passo = text; draft = id; return tell(order.id, { estado: 'criando', passo, rascunho: draft }); };
 	try {
-		const { titulo, texto, botao, abrir, ...r } = await kind.create(order, step, async () => (await api(`pedidos/${order.id}/zip`)).blob(), ready);
+		const { titulo, texto, botao, abrir, trocado, ...r } = await kind.create(order, step, async () => (await api(`pedidos/${order.id}/zip`)).blob(), ready);
 		clearInterval(beat);
 		await finish(order.id, { estado: 'pronto', ...r });
+		if (trocado) { collect(trocado); return; }
 		show(titulo || `Rascunho criado: ${order.nome}`, texto || `#${r.rascunho}, enviado por ${order.origem}. ${r.avisos.length ? `${r.avisos.length} aviso(s): ${r.avisos[0]}` : kind.next}`, r.rascunho, 'rank', abrir || kind.open, botao);
 	} catch (error) {
 		clearInterval(beat);
@@ -227,7 +318,7 @@ async function serve(order) {
 		}
 		const text = String(error.message || error).slice(0, 480);
 		await finish(order.id, { estado: 'recusado', motivo: text, codigo: error.code || 'falha', rascunho: error.draft || 0 });
-		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : order.item || order.alvo ? `Não troquei o desenho de ${order.nome}` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '', kind.open);
+		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : order.imagens ? `Não troquei as imagens de ${order.nome}` : order.item || order.alvo ? `Não troquei o desenho de ${order.nome}` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '', kind.open);
 	}
 }
 
@@ -242,7 +333,7 @@ export async function start() {
 			const quit = new AbortController(), look = setInterval(() => { if (ready() !== gm) quit.abort(); }, 1000);   // virou (ou deixou de ser) GM: pergunta de novo
 			let order;
 			try {
-				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP].join(',')}&trocas=${[...[...kinds].filter(([, k]) => k.swaps).map(([t]) => t), ...GEAR].join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
+				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP, PICS].join(',')}&trocas=${[...[...kinds].filter(([, k]) => k.swaps).map(([t]) => t), ...GEAR].join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
 			} finally { clearInterval(look); }
 			if (order && ready()) await serve(order);
 			else if (order) await wait(1000);
@@ -252,4 +343,4 @@ export async function start() {
 	}
 }
 
-export default { start, register };
+export default { start, register, undoPictures };

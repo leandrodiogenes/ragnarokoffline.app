@@ -192,6 +192,47 @@ check('só o desenho e a arte vão ao jogo', zipfile.ZipFile(io.BytesIO(call('GE
 call('POST', f"pedidos/{r['id']}/cancelar")
 fila().clients.clear()
 
+# só o ícone e a arte (#1838)
+import struct  # noqa: E402
+png = lambda w, h: b'\x89PNG\r\n\x1a\n' + struct.pack('>I4sII', 13, b'IHDR', w, h) + b'0' * 30
+bmp = lambda w, h: b'BM' + b'0' * 16 + struct.pack('<ii', w, h) + b'0' * 30
+PICS = {'icone.png': png(24, 24), 'arte.png': png(75, 100)}
+pic = lambda files=None, **kw: pack(files or PICS, **{'tipo': 'etc', 'chave': 'ia:1', 'nome': 'Raydric Ingot', 'descricao': '', 'dados': {}, 'item': 59852, 'imagens': True, **kw})
+prog = {'headers': {'X-RO-Ponte': '1'}, 'origin': None}
+refused('imagens: sem o número do item', pic(item=None), 'pede "item"')
+refused('imagens: valor que não é sim ou não', pic(imagens='sim'), 'true ou false')
+refused('imagens: com alvo de monstro', pic(tipo='monstro', item=None, alvo=1002), 'pede "item"')
+refused('imagens: falta a arte', pic({'icone.png': png(24, 24)}), 'leva duas')
+refused('imagens: tamanho errado', pic({**PICS, 'arte.png': png(384, 512)}), '75x100')
+refused('imagens: arquivo que não é imagem', pic({**PICS, 'arte.png': b'x' * 60}), 'leva duas')
+check('imagens: o launcher diz que aceita', 'imagens' in call('GET', 'estado')[1]['aceita'])
+s, one = call('POST', 'pedidos', pic({**PICS, 'a.spr': b'SP' + b'0' * 50, 'a.act': b'AC' + b'0' * 50}), **prog)
+check('imagens: na fila, sem o desenho vestido', s == 200 and '.spr e .act' in one['avisos'][0], one)
+check('imagens: client de antes não recebe', call('GET', f'espera?cliente={A}&gm=1&tipos=monstro,npc,item&trocas=arma,escudo')[1] == {})
+check('imagens: client de antes, jogo antigo', call('GET', 'estado?tipo=imagens')[1]['jogo'] == 'antigo')
+take = lambda: call('GET', f'espera?cliente={A}&gm=1&tipos=monstro,npc,item,imagens')[1]['pedido']
+r = take()
+check('imagens: client novo recebe; programa do PC grava direto', (r['item'], r['imagens'], r['direto'], r['anterior']) == (59852, True, True, {'icones': []}), r)
+check('imagens: só as duas vão ao jogo', zipfile.ZipFile(io.BytesIO(call('GET', f"pedidos/{r['id']}/zip")[1])).namelist() == [*PICS])
+fim = lambda pid, **b: [call('POST', f'pedidos/{pid}/resultado', {'cliente': A, **x}) for x in ({'estado': 'criando'}, {'estado': 'pronto', 'rascunho': 59852, **b})]
+fim(r['id'], aplicado=True, icone='ro_59852_00000001')
+v = call('GET', f"pedidos/{r['id']}")[1]
+check('imagens: pronto e aplicado', v['estado'] == 'pronto' and v['aplicado'] is True, v)
+check('imagens: não mexe nas chaves dos rascunhos', 'ia:1' not in fila().keys)
+ponte._queues.clear()
+call('POST', 'pedidos', pic({'i.bmp': bmp(24, 24), 'a.bmp': bmp(75, -100)}, chave='outra', direto=True))
+r = take()
+check('imagens: lembra o que já pôs, mesmo com o launcher reaberto e outra chave', r['anterior'] == {'icones': ['ro_59852_00000001']}, r)
+check('imagens: página não grava direto, nem pedindo', r['direto'] is False, r)
+fim(r['id'], aplicado=False, icone='ro_59852_00000002')
+check('imagens: a que ficou na ficha não conta', fila().pics == {'59852': ['ro_59852_00000001']}, fila().pics)
+ids = [call('POST', 'pedidos', pic(chave=f'ia:{i}', item=59000 + i), **prog)[0] for i in range(ponte.MAX_QUEUE + 5)]
+check('imagens: um ofício inteiro cabe na fila', set(ids) == {200}, ids)
+check('imagens: não tomam a vaga dos outros pedidos', call('POST', 'pedidos', pack(chave='normal'))[0] == 200)
+for x in [x for x in fila().items.values() if x['estado'] == 'na_fila']:
+    fila().cancel(x['id'])
+fila().clients.clear()
+
 # sons próprios de monstro (#1217)
 import base64  # noqa: E402
 import os  # noqa: E402

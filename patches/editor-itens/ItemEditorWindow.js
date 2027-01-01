@@ -1426,7 +1426,7 @@ function dataChanged() {
 	if (partSeen?.cape && !was?.cape) toast(`O desenho deste item é de capa e não serve na cabeça. Ele continua no rascunho: ${capeFix()}.`, 'warn');
 }
 let enviar = null;
-/** Desenho que a ponte trouxe para um item que já existe (#1301): espera a ficha do item abrir. id → { set, pics }. */
+/** Desenho que a ponte trouxe para um item que já existe (#1301): espera a ficha do item abrir. id → { set, pics }; sem `set`, só as imagens (#1838). */
 const incoming = new Map();
 /** A ponte entrega: nada é gravado; o desenho entra no rascunho da ficha quando ela estiver aberta. */
 function offer(id, pack) {
@@ -1438,12 +1438,26 @@ function takeIncoming() {
 	const p = act && ficha?.id === sel ? incoming.get(sel) : null;
 	if (!p) return;
 	incoming.delete(sel);
+	if (!p.set) {   // só o ícone e a arte (#1838)
+		files = files || { originais: [] };
+		files.originais ||= [];
+		putPics(p.pics);
+		paintFicha();
+		setTab('visual');
+		toast('Ícone e arte novos no rascunho: confira e Salve para valer.', 'ok');
+		return;
+	}
 	const view = Number(draft.w) || 0, own = ownOf(view);
 	const prev = SpritePreview.mount({ kind: p.set.kind, read: k => p.set.read(k) });
 	// só este item usa o View próprio: troca o arquivo dele; senão ganha um View novo (o desenho do jogo nunca é tocado)
 	useSprite({ set: p.set, prev, replace: own && own.n <= 1 && own.k === p.set.kind ? view : 0, pics: p.pics });
 	setTab('visual');
 	toast('Desenho novo do Sprite Studio no rascunho: confira a prévia e Salve para valer.', 'ok');
+}
+/** Ícone, arte e sprite no chão enviados entram no rascunho, com os originais. */
+function putPics(pics) {
+	for (const k of ['icon', 'art', 'ground']) if (pics[k]) files[k] = pics[k];
+	files.originais.push(...pics.originais);
 }
 /** "Usar este desenho": entra no rascunho; nada vai para o jogo até Salvar. */
 function useSprite({ set, prev, replace, pics }) {
@@ -1452,10 +1466,7 @@ function useSprite({ set, prev, replace, pics }) {
 	files.originais ||= [];
 	files.sprite = { set, prev, replace };
 	if (!replace) viewChanged();   // trocar o arquivo mantém o View
-	if (pics) {
-		for (const k of ['icon', 'art', 'ground']) if (pics[k]) files[k] = pics[k];
-		files.originais.push(...pics.originais);
-	}
+	if (pics) putPics(pics);
 	if (act) act.temp = false;
 	paintFicha();
 	showVisual();

@@ -349,7 +349,7 @@ check('"rascunho" continua recusado, e a recusa manda usar "item"', '"item"' in 
 ponte.HOLD = 0.3
 q = ponte.queue(Path(tmp.name))
 never = lambda: False
-check('estado: o launcher diz o que aceita de volta', q.state()['aceita'] == ['item', 'monstro', 'npc', 'arma', 'escudo'])
+check('estado: o launcher diz o que aceita de volta', q.state()['aceita'] == ['item', 'imagens', 'monstro', 'npc', 'arma', 'escudo'])
 pid = q.add(back_pack(item=2208))['pedido']
 check('client de antes (sem tipos=item) não recebe o pedido, e o jogo aparece como antigo',
       q.wait(OLD, True, never, 'monstro,npc') == {} and q.view(pid)['jogo'] == 'antigo' and q.state('item')['jogo'] == 'antigo' and q.state()['jogo'] == 'pronto')
@@ -435,7 +435,7 @@ check('a ida sobrevive ao launcher reabrir', ponte.Queue(q.folder).gone == q.gon
 box = studio.Outbox()
 box.target = lambda: (URL, CODE)
 box.fetch_once()
-check('caixa de saída: a espera diz ao Studio o que se aceita de volta', fake.asked and fake.asked[-1].get('aceita') == ['item,monstro,npc,arma,escudo'], fake.asked)
+check('caixa de saída: a espera diz ao Studio o que se aceita de volta', fake.asked and fake.asked[-1].get('aceita') == ['item,imagens,monstro,npc,arma,escudo'], fake.asked)
 
 for s in (server, server2, web):
     s.shutdown()
