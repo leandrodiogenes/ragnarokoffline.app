@@ -27,9 +27,10 @@ if [ "${1:-}" = "--full" ] || [ "$NOVO" = 1 ] || ! slim exec midgard-build test 
   slim exec midgard-build bash -c "exec </dev/null; cd /src/rathena && export $FLAGS && ./configure --enable-packetver=20221005 >/tmp/configure.log 2>&1" \
     || { slim exec midgard-build tail -20 /tmp/configure.log; exit 1; }
 else
-  echo "== enviando só o Midgard e o map.cpp"
+  echo "== enviando o que mudou em src"
+  # A pasta inteira, sem lista de arquivos: a lista esqueceu map.hpp, pc.hpp, trade.cpp e mail.cpp e o teste rodava código velho (#1824).
   # Só troca o arquivo cujo conteúdo mudou: o make não recompila o resto.
-  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/itemdb.cpp rathena/src/map/itemdb.hpp rathena/src/map/status.cpp rathena/src/map/pc.cpp rathena/src/map/party.cpp rathena/src/map/skill.cpp rathena/src/map/battle.cpp rathena/src/map/quest.cpp rathena/src/map/mob.cpp rathena/src/map/npc.cpp rathena/src/map/unit.cpp rathena/src/map/log.cpp rathena/src/map/atcommand.cpp rathena/src/map/clif.cpp rathena/src/map/chrif.cpp rathena/src/map/clif_packetdb.hpp rathena/src/map/intif.cpp rathena/src/map/storage.cpp rathena/src/map/mod_store.cpp rathena/src/map/autocaca rathena/src/map/inventario rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'mkdir -p /tmp/in && rm -rf /tmp/in/rathena && tar -x -C /tmp/in && cd /tmp/in && find rathena -type f | while read -r f; do cmp -s "$f" "/src/$f" || { mkdir -p "/src/$(dirname "$f")" && cp "$f" "/src/$f"; }; done'
+  (cd "$S" && tar -cf - rathena/src rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'mkdir -p /tmp/in && rm -rf /tmp/in/rathena && tar -x -C /tmp/in && cd /tmp/in && find rathena -type f | while read -r f; do cmp -s "$f" "/src/$f" || { mkdir -p "/src/$(dirname "$f")" && cp "$f" "/src/$f"; }; done'
 fi
 echo "== make map ($(date +%T))"
 compila midgard-build map 3

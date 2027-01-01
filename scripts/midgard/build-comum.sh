@@ -8,6 +8,8 @@
 # rAthena manda recompilar tudo quando qualquer .hpp muda; com o cache isso custa segundos. Container novo usa o
 # volume `ragnarok-ccache`, que sobrevive se ele for recriado; o criado antes disso guarda o cache dentro dele mesmo.
 # Um só aproveita o do outro se os pacotes e os fontes forem iguais (o ccache confere). Sem ccache, compila do jeito antigo.
+# CCACHE_NODIRECT é obrigatório: o modo direto não enxerga `__has_include("selftest.cpp")` (treino.cpp) e trocaria o objeto do
+# build de teste pelo do jogo, e vice-versa (#1824). Sem ele o ccache compara o código já preprocessado; custa segundos.
 CCACHE_VOL=ragnarok-ccache
 PACOTES='bash git make cmake gcc g++ zlib-dev mariadb-dev linux-headers "libunwind-dev~1.8.1" binutils'
 
@@ -37,7 +39,7 @@ compila() {
     # conexao com a VM piscar. Se o app fechar no meio, rode de novo (o make continua de onde parou).
     # nice: com o jogo aberto, o servidor passa na frente. 4 de cada vez: até ~0,9 GB por arquivo.
     slim exec "$nome" sh -c 'rm -f /tmp/make.rc'
-    slim exec "$nome" bash -c "exec </dev/null; cd /src/rathena && export $FLAGS && export PATH=/usr/lib/ccache/bin:\$PATH CCACHE_DIR=/ccache CCACHE_MAXSIZE=1G CCACHE_COMPILERCHECK=content && { ccache -z >/dev/null 2>&1 || true; } && nohup nice -n 19 bash -c 'make -j4 $alvos >/tmp/make.log 2>&1; echo \$? >/tmp/make.rc' >/dev/null 2>&1 &"
+    slim exec "$nome" bash -c "exec </dev/null; cd /src/rathena && export $FLAGS && export PATH=/usr/lib/ccache/bin:\$PATH CCACHE_DIR=/ccache CCACHE_MAXSIZE=1G CCACHE_COMPILERCHECK=content CCACHE_NODIRECT=1 && { ccache -z >/dev/null 2>&1 || true; } && nohup nice -n 19 bash -c 'make -j4 $alvos >/tmp/make.log 2>&1; echo \$? >/tmp/make.rc' >/dev/null 2>&1 &"
     RC=""
     while [ -z "$RC" ]; do
         sleep "$espera"
