@@ -8,6 +8,8 @@
   desenhada) ganha o TouchScroll; antes nenhuma lista rolava com o dedo (#399, Álbum).
 - UI/GUIComponent.js: janela que se arrasta pelo corpo não começa a andar com um toque
   dentro de uma lista que rola.
+- UI/Components/MobileUI: a interface de toque do roBrowser (botões e "Mobile UI guide") só
+  abre no layout de celular do mod mobile-ui; com o mod desligado, o primeiro toque a abria.
 
 Regras: ro-source/UI-PADROES.md, seção "Toque". Idempotente: cada troca confere se já foi
 feita e falha alto se o trecho do roBrowser mudar.
@@ -59,5 +61,21 @@ def apply(root, rb):
              "\t\t// Toque numa lista que rola é rolagem, não arrastar a janela (#399).\n"
              "\t\tif (event.type === 'touchstart' && TouchScroll.owns(event)) return;\n",
              marker="TouchScroll.owns(event)")
+
+    # O patch-client-controls.py só segura o MobileUI com o mod mobile-ui ligado. Desligado, o
+    # primeiro toque abria o guia e os botões. phoneLayout já é falso sem o mod.
+    mobile = rb / 'src/UI/Components/MobileUI/MobileUI.js'
+    _replace(mobile,
+             "\tif (mobileModAvailable ? phoneLayout : Session.isTouchDevice) {\n",
+             "\tif (phoneLayout) {\n",
+             marker="\tif (phoneLayout) {\n")
+    _replace(mobile,
+             "\tif (mobileModAvailable && !phoneLayout) return;\n",
+             "\tif (!phoneLayout) return false;\n",
+             marker="\tif (!phoneLayout) return false;\n")
+    _replace(mobile,
+             "import { phoneLayout, mobileModAvailable } from",
+             "import { phoneLayout } from",
+             marker="import { phoneLayout } from")
 
     print('touch: rolagem com o dedo (Scrollbar/GUIComponent) e [data-ui-touch] no Mobile.js')
