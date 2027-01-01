@@ -35,6 +35,14 @@ export const GERAIS = [
 	['vida_pct', 'Vida dos chefes', 'multiplica a de cada dungeon; vale na próxima luta', '%'],
 	['dano_pct', 'Dano dos golpes', 'multiplica o de cada dungeon; vale na hora', '%'],
 	['bot_ms', 'Atraso do Auto Caça', 'quanto ele demora para sair de uma área; vale na hora', 'ms'],
+	['ab_vida', 'Abismo I: vida', 'sobre a do Pesadelo de cada dungeon', '%'],
+	['ab_sobe', 'Abismo: vida a mais por nível', 'em cima da do nível anterior', '%'],
+	['ab_tempo', 'Abismo: tempo da luta', 'sobre o do Pesadelo', '%'],
+	['ab_reviver', 'Abismo: até que nível alguém levanta', 'daí em diante, quem cai não levanta', 'nível'],
+	['ab_cica', 'Abismo: cicatriz', 'da vida máxima, por erro, até o fim da luta; 0 desliga', '%'],
+	['ab_dupla', 'Abismo: duas mecânicas juntas', 'a partir deste nível; 11 desliga', 'nível'],
+	['ab_arcano', 'Abismo: Arcanos', 'a carta de Tarô que muda a luta sai a partir deste nível; 11 desliga', 'nível'],
+	['ab_bot', 'Abismo: atraso do Auto Caça', 'somado ao de cima, por nível; vale na hora', 'ms'],
 ];
 const NUM = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, useGrouping: false });
 /** Número do servidor -> texto do campo. */

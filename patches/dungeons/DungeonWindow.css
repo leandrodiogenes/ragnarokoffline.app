@@ -70,10 +70,43 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 
 /* dificuldade das nossas */
 .dg-difs { display: grid; gap: 6px; }
-.dg-dif { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 10px; align-items: center; text-align: left; height: 58px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx-2); font: inherit; cursor: pointer; }
+.dg-dif { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 10px; align-items: center; text-align: left; height: 48px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx-2); font: inherit; cursor: pointer; }
 .dg-dif b { grid-row: 1 / 3; color: var(--ui-tx); }
 .dg-dif:hover { background: var(--ui-tile-h); }
 .dg-dif.on { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+
+/* o Abismo (#1828): embaixo das três dificuldades; tudo com lugar fixo */
+.dg-ab { display: grid; gap: 8px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx-2); cursor: pointer; }
+.dg-ab.on { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+.dg-ab-h { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; } .dg-ab-h b { color: var(--ui-tx); }
+.dg-ab-n { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
+.dg-ab-n button { height: 28px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); background: var(--ui-well); color: var(--ui-tx); font: 600 12px/1 var(--ui-font); cursor: pointer; }
+.dg-ab-n button:hover { background: var(--ui-tile-h); } .dg-ab-n .ok { color: var(--ui-ok); } .dg-ab-n .off { color: var(--ui-tx-3); opacity: .6; }
+.dg-ab-n .on { border-color: var(--ui-ac); box-shadow: inset 0 0 0 1px var(--ui-ac); opacity: 1; }
+.dg-arc-t { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); margin-bottom: -6px; } .dg-oque { padding: 0; border: 0; background: none; color: var(--ui-ac); font: inherit; font-weight: 400; font-size: calc(var(--ui-fs) - 1px); text-decoration: underline; cursor: pointer; }
+.dg-arc .ui-btn { min-width: 78px; justify-content: center; }
+.dg-arc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 52px; } .dg-arc .tx b, .dg-arc .tx small { display: block; } .dg-arc .tx b { color: var(--ui-tx); } .dg-arc .tx small { height: 32px; overflow: hidden; line-height: 16px; }
+.dg-ab ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; } .dg-ab li { min-height: 18px; } .dg-ab li:first-child { min-height: 36px; } .dg-ab em { font-style: normal; color: var(--ui-warn); }
+.dg-ab-p { display: flex; gap: 6px; align-items: center; min-height: 40px; } .dg-ab-p > span:first-child { margin-right: 4px; }
+.dg-cf-t.dg-pcf-ab { table-layout: fixed; } .dg-cf-t.dg-pcf-ab th:first-child { width: 190px; } .dg-cf-t.dg-pcf-ab th:not(:first-child), .dg-cf-t.dg-pcf-ab td:not(:first-child) { width: auto; padding: 4px 3px; text-align: center; } .dg-cf-t.dg-pcf-ab .ui-input { width: 100%; }
+
+/* prêmio achado pela busca */
+.dg-row.dg-achado { grid-template-columns: 48px minmax(0, 1fr); } .dg-achado .dg-slot { justify-self: center; }
+
+/* Baralho do Abismo (#1831) */
+.dgp-rar .tx > b, .dgp-rar .tx > .sm { display: block; }
+.dg-mesa .box { width: min(720px, calc(100% - 32px)); margin: auto; display: grid; gap: 10px; } .dg-mesa-m, .dg-mesa-q { margin: 0 14px; } .dg-mesa-h { padding-right: 14px; } .dg-mesa-h { display: flex; align-items: baseline; justify-content: space-between; } .dg-mesa h3, .dg-mesa p { margin: 0; }
+.dg-mesa-m { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; height: 348px; perspective: 1200px; }
+.dg-mesa-c { --r: var(--ui-line-2); position: relative; padding: 0; border: 0; background: none; color: var(--ui-tx); font: inherit; cursor: pointer; transform-style: preserve-3d; animation: dg-vira .5s ease-out both; animation-delay: calc(var(--i) * 180ms + 250ms); }
+.dg-mesa-c.r2 { --r: var(--ui-info); } .dg-mesa-c.r3 { --r: var(--ui-warn); } .dg-mesa-c.r4 { --r: var(--ui-bad); } .dg-mesa-c.r4 small { color: var(--ui-bad); }
+.dg-mesa-c > span { position: absolute; inset: 0; backface-visibility: hidden; border: 2px solid var(--r); border-radius: min(10px, var(--ui-r-max, 99px)); background: var(--ui-tile); }
+.dg-mesa-c .costas { transform: rotateY(180deg); background: repeating-linear-gradient(45deg, var(--ui-well) 0 8px, var(--ui-tile) 8px 16px); }
+.dg-mesa-c .frente { display: grid; grid-template-rows: minmax(0, 1fr) 36px 18px; gap: 4px; padding: 10px; text-align: center; }
+.dg-mesa-c .arte { background: center / contain no-repeat; } .dg-mesa-c b { overflow: hidden; line-height: 18px; align-self: center; } .dg-mesa-c small { color: var(--ui-tx-2); }
+.dg-mesa-c:hover .frente { background: var(--ui-tile-h); } .dg-mesa-c.on .frente { background: var(--ui-sel); box-shadow: 0 0 0 2px var(--ui-ac); }
+.dg-mesa-q { color: var(--ui-tx-2); font-variant-numeric: tabular-nums; min-height: 18px; }
+@keyframes dg-vira { from { transform: rotateY(180deg); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dg-mesa-c { animation: none; } }
 
 /* chefes em cartão */
 .dg-foes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
@@ -147,7 +180,7 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 .dg-keyrow { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; }
 .dg-keyrow .lab { flex: 1; }
 .dg-keyrow .dg-key { min-width: 150px; justify-content: center; }
-.dg-helpbox .box { width: 560px; }
+.dg-tecla { min-height: 44px; } .ui-guide .dg-cor { display: inline-block; width: 14px; height: 14px; margin: 0 7px 0 0; border-radius: 50%; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 45%, transparent); vertical-align: -3px; }
 
 /* Configurar (GM): tamanho fixo; trocar de dungeon não move nada */
 .dg-config > .box { width: 980px; height: min(752px, 96%); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
@@ -177,8 +210,8 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 .dg-cf-msg.bad { color: var(--ui-bad); }
 
 /* prêmios das nossas (DungeonPremios.js) */
-.dg-lados { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.dg-lado { justify-content: center; height: 34px; font-variant-numeric: tabular-nums; }
+.dg-lados { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1.1fr); gap: 6px; }
+.dg-lado { justify-content: center; height: 34px; font-variant-numeric: tabular-nums; } .dg-lado { padding: 0 6px; white-space: nowrap; } .dg-lado.pronto { border-color: var(--ui-ok); color: var(--ui-ok); font-weight: 600; }
 .dg-cab { height: 28px; display: flex; align-items: center; padding: 0 10px; background: var(--ui-tile); border-bottom: 1px solid var(--ui-line); color: var(--ui-tx-2); font-weight: 600; font-size: calc(var(--ui-fs) - 1px); }
 .dim { opacity: .42; }
 .dgp-days { display: flex; gap: 3px; margin-top: 3px; }

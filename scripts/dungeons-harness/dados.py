@@ -19,14 +19,14 @@ P={"hoje":1,"vira":3000,"seg":500000,"gm":1,"c":C,"seals":146,"passes":1,"coraca
  "d":[[b[0],b[1],[i%3,2],[i%4,4],rec[min(i%5,3)],0,b[2]] for i,b in enumerate(B)],"uso":US,
  "p":[[p[0],p[1],p[2],[0,1],[0,4],2 if i==4 else 0,[95000,130000,0,0,0] if i==4 else [0]*5,[0]*5,int(i==4),0,p[3]] for i,p in enumerate(PR)],
  "sem":{"v":[90001,90002,90008],"n":4,"pego":0},"loja":{"eq":1,"mat":2},"vit":VI[:5],"of":[B[7][2]['eq'][2][0],B[1][2]['eq'][1][0],B[9][2]['eq'][0][0]],
- "ut":[[u[0],u[1],u[2],u[3],1 if i==0 else u[3] if i==4 else 0] for i,u in enumerate(UT)],"arm":B[0][2]['vis'][:3]+B[8][2]['vis'][:1]+VI[1:2],"tem":{"490466":1,"59871":12,"59700":7}}
+ "ut":[[u[0],u[1],u[2],u[3],1 if i==0 else u[3] if i==4 else 0] for i,u in enumerate(UT)],"bar":{"f":[[[4495,1],[300571,2],[300358,4]],[[27002,1],[4059,1],[300193,2]]],"q":[[12,221],[3,86],[0,26],[1,5]]},"arm":B[0][2]['vis'][:3]+B[8][2]['vis'][:1]+VI[1:2],"tem":{"490466":1,"59871":12,"59700":7}}
 pc={"c":C,"p":C,"v":[[p[0],p[1],100] for p in PR],"l":L,"d":[[b[0],b[1],2,4,b[1]] for b in B],"it":{str(b[0]):b[2] for b in B},"ip":{str(b[0]):b[2] for b in B}}
 ids=set()
 def anda(x):
     if isinstance(x,dict): [anda(v) for v in x.values()]
     elif isinstance(x,list): [anda(v) for v in x]
     elif isinstance(x,int) and x>4000: ids.add(x)
-anda([P['d'],P['p'],UT,VI,US,59878,59879])
+anda([P["d"],P["p"],UT,VI,US,59878,59879,59778,59779,59780,300288,27367,27136,27130,27132,27135,27138,27139,4495,300571,300358,27002,4059,300193])
 nome={}
 import sys; sys.path.insert(0,A+'scripts')
 from pathlib import Path

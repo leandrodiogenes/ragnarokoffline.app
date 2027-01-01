@@ -6,10 +6,13 @@
  *   linha(id), prova(id)          a linha de uma dungeon ou de uma Provação
  *   aberta(id), quando(id), restam(id)      dias da semana e baús que sobram
  *   pagina(d, dif, prefs), pecas(d), graus(d, prefs), loja(prefs), semana(prefs)    HTML; depois de pôr na tela, desenha(caixa)
+ *   procura(serve)               prêmios cujo nome serve: [{ id, onde, dg: dungeon ou 0, k: dificuldade 0 a 3, ab: nível do Abismo }]
  *   Tudo tem lugar fixo: trocar de dificuldade ou marcar o filtro não move o que está em volta.
  */
 import DB from 'DB/DBManager.js';
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
+import { ARCANOS, DIFS as NIVEIS, ROMANOS } from './DungeonNossas.js';
+import BARALHO from './DungeonBaralhoDados.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 
 export let pr = null;
@@ -54,17 +57,46 @@ function visual(id, texto, { raro = false, apagado = false } = {}) {
 const filtro = (prefs, n, total) => `<button class="ui-chip dgp-falta ${prefs.falta ? 'on' : ''}" title="Mostra só os visuais que ainda não estão no seu Armário">Só os que não tenho</button><small class="num">${n} de ${total} no Armário</small>`;
 
 // ---------------------------------------------------------------- aba Prêmios
-export function pagina(d, k, prefs) {
+/** O que o Abismo soma ao baú do Pesadelo, para o Encantador: [item, quantos]. n: 1 a 10. */
+export const doAbismo = n => (pr?.c.ab_sigil ? [[59778, 'ab_sigil'], [59779, 'ab_heart'], [59780, 'ab_crown']].map(([id, c]) => [id, pr.c[c][n - 1]]).filter(x => x[1]) : []);
+export function pagina(d, dif, prefs) {
+	const k = Math.min(dif, 2), abismo = dif > 2 ? doAbismo(prefs.ab) : [];
 	const l = linha(d.id);
 	if (!l) return '<div class="ui-empty dg-fill">Os prêmios chegam quando o servidor for reiniciado.</div>';
 	const c = pr.c, b = l[6], up = t => (t > k ? 'dim' : ''), so = t => `só no ${DIFS[t]}`, eq = t => c[`eq${t}`][k], vis = [...b.vis, ...(b.raro ? [b.raro] : [])];
 	const ordem = vis.filter(id => !prefs.falta || !noArmario(id)), cv = k === 2 && b.raro ? c.vis[2] * (1 - c.rara[0] / 1000) : c.vis[k];
-	return `<div class="dgp-pane"><div class="dgp-bar"><span class="ui-seg">${DIFS.map((n, i) => `<button data-dif="${i}" class="${i === k ? 'on' : ''}">${n}</button>`).join('')}</span><span class="dgp-pcs"><span>Equipamento <b>${pc(eq(0) + eq(1) + eq(2))}</b></span><span>Visual <b>${pc(c.vis[k])}</b></span><span>Carta <b>${pc(c.carta1[k] + c.carta2[k] + c.propria[k])}</b></span></span></div>
-	<div class="scroll"><h4>Certo em toda vitória com baú</h4><div class="dgp-g4">${linhaItem(b.mat, `para ${oficio(d.id)}`, '', '', c.mat[k])}${linhaItem(SEAL, 'a moeda da loja', '', '', c.seal[k])}<div class="dgp-it"><span class="dg-slot dgp-qq">${c.uso[k]}</span><span class="tx"><b class="cut">${c.uso[k] === 1 ? 'Consumível' : 'Consumíveis'}</b><span class="cut sm">da lista no fim</span></span></div>${linhaItem(CORACAO, `no Pesadelo, ${pr.coracao[1]} por dia`, '', up(2))}${d.id >= 90008 && c.estrela ? linhaItem(ESTRELA, 'para o Ferreiro', '', '', c.estrela[k]) : ''}</div>
+	return `<div class="dgp-pane"><div class="dgp-bar"><span class="ui-seg">${DIFS.map((n, i) => `<button data-dif="${i}" class="${i === dif ? 'on' : ''}">${n}</button>`).join('')}<button data-dif="3" class="${dif > 2 ? 'on' : ''}">Abismo ${ROMANOS[prefs.ab - 1]}</button></span><span class="dgp-pcs"><span>Equipamento <b>${pc(eq(0) + eq(1) + eq(2))}</b></span><span>Visual <b>${pc(c.vis[k])}</b></span><span>Carta <b>${pc(c.carta1[k] + c.carta2[k] + c.propria[k])}</b></span></span></div>
+	<div class="scroll"><h4>Certo em toda vitória com baú</h4><div class="dgp-g4">${linhaItem(b.mat, `para ${oficio(d.id)}`, '', '', c.mat[k])}${linhaItem(SEAL, 'a moeda da loja', '', '', c.seal[k])}<div class="dgp-it"><span class="dg-slot dgp-qq">${c.uso[k]}</span><span class="tx"><b class="cut">${c.uso[k] === 1 ? 'Consumível' : 'Consumíveis'}</b><span class="cut sm">da lista no fim</span></span></div>${linhaItem(CORACAO, `no Pesadelo, ${pr.coracao[1]} por dia`, '', up(2))}${d.id >= 90008 && c.estrela ? linhaItem(ESTRELA, 'para o Ferreiro', '', '', c.estrela[k]) : ''}${abismo.map(([id, n]) => linhaItem(id, 'do Abismo, para o Encantador', '', '', n)).join('')}</div>
 	<h4 class="gap">Equipamento <small>${c.afixo[0] ? `vem com afixos, como na caixa T${c.afixo[0]}` : 'vem sem afixos'}</small></h4><div class="dgp-g3">${b.eq.map((ids, t) => `<div class="dgp-col ${up(t)}"><div class="h"><b>Peça ${DIFS[t]}</b><span>${t > k ? so(t) : pc(eq(t))}</span></div>${ids.map(id => linhaItem(id, tenho(id) || 'ainda não tem')).join('')}</div>`).join('')}</div>
 	<h4 class="gap">Cartas <small>não saem no Normal</small></h4><div class="dgp-g2">${b.ca.flatMap((ids, t) => ids.map(id => linhaItem(id, tenho(id) || 'ainda não tem', t + 1 > k ? so(t + 1) : pc(c[`carta${t + 1}`][k] / ids.length), up(t + 1)))).join('')}${linhaItem(b.carta, tenho(b.carta) || 'carta do chefe', k < 2 ? so(2) : pc(c.propria[2]), up(2))}</div>
+	${abismo.length && pr.bar ? `<h4 class="gap">Baralho do Abismo <small>três cartas na mesa em cada vitória com baú; você fica com uma</small></h4><div class="dgp-g2">${[['Comuns', 'desde o Abismo I', 1], ['Raras', 'desde o IV', 4], ['Lendárias', 'desde o VIII', 8], ['Proibidas', `só no X, ${pc(pr.c.ab_rara[2] || 0)} por carta`, 10]].slice(0, pr.bar.q.length).map(([n, t, de], i) => `<div class="dgp-it dgp-rar ${prefs.ab < de ? 'dim' : ''}"><span class="tx"><b>${n}</b><span class="sm">${t}</span></span><span class="pc num">${pr.bar.q[i].join(' de ')}</span></div>`).join('')}</div>` : ''}
 	<h4 class="gap">Visuais ${filtro(prefs, vis.filter(noArmario).length, vis.length)}</h4><div class="dgp-vg" style="--linhas:${Math.ceil(vis.length / 6)}">${ordem.map(id => { const r = id === b.raro; return visual(id, r ? (k < 2 ? so(2) : `raro, ${pc(c.vis[2] * c.rara[0] / 1000)}`) : pc(cv / Math.max(1, b.vis.length)), { raro: r, apagado: r && k < 2 }); }).join('') || '<div class="ui-empty">Você já tem todos os visuais daqui.</div>'}</div>
 	<h4 class="gap">Consumíveis <small>${c.uso[k]} por baú</small></h4><div class="dgp-g3">${pr.uso.map(([id, n, , t]) => linhaItem(id === 59901 ? 59901 : id, id === 59901 ? 'Selo de uma das seis partes' : t > k ? so(t) : `${n} de uma vez`, '', up(t), n)).join('')}</div></div></div>`;
+}
+
+/** Para a busca da janela: tudo o que sai em baú, nas Provações, no Abismo, no Baralho e com os Arcanos. */
+export function procura(serve, nomes) {
+	const l = [], poe = (id, onde, dg, k = 0, ab = 0) => { if (id && serve(nome(id))) l.push({ id, onde, dg, k, ab }); };
+	for (const d of pr?.d || []) {
+		const b = d[6], n = nomes(d[0]);
+		b.eq.forEach((ids, t) => ids.forEach(id => poe(id, `${n}, ${NIVEIS[t]}`, d[0], t)));
+		b.ca.forEach((ids, t) => ids.forEach(id => poe(id, `${n}, ${NIVEIS[t + 1]}`, d[0], t + 1)));
+		poe(b.carta, `${n}, Pesadelo`, d[0], 2);
+		b.vis.forEach(id => poe(id, n, d[0]));
+		poe(b.raro, `${n}, Pesadelo`, d[0], 2);
+		poe(b.mat, n, d[0]);
+	}
+	for (const p of pr?.p || []) {
+		poe(p[2], `Provação de ${p[1]}`, p[0]);
+		for (const [id] of p[10]) poe(id, `Provação de ${p[1]}, no Ferreiro`, p[0]);
+		poe(p[11], `Provação de ${p[1]}, graus IV e V`, p[0]);
+	}
+	if (pr?.c.ab_sigil) for (const [c, id] of [['ab_sigil', 59778], ['ab_heart', 59779], ['ab_crown', 59780]]) { const n = pr.c[c].findIndex(Boolean) + 1; poe(id, `Abismo, do ${ROMANOS[n - 1]} em diante`, 0, 3, n); }
+	if (pr?.bar) {
+		for (const [id] of ARCANOS) poe(id, 'Vencer o Abismo com este Arcano', 0, 3);
+		BARALHO.forEach((ids, r) => { const n = [1, 4, 8, 10][r]; for (const id of ids) poe(id, r === 3 ? 'Baralho, só no Abismo X' : `Baralho, do Abismo ${ROMANOS[n - 1]} em diante`, 0, 3, n); });
+	}
+	return l;
 }
 
 // ---------------------------------------------------------------- Provações
@@ -81,7 +113,7 @@ export function pecas(d) {
 	if (!p) return '<div class="ui-empty dg-fill">Os prêmios chegam quando o servidor for reiniciado.</div>';
 	const [, classe, m, , , , bot, mao] = p, n = pr.tem[m] || 0, t = ms => (ms ? `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}` : '-');
 	return `<div class="dg-cols" style="grid-template-columns:minmax(0,1fr) 336px"><div class="scroll"><h4>Peças de ${esc(classe)} <small>feitas no Ferreiro, na faixa Provações</small></h4><div class="dgp-pecas">${p[10].map(([id, q]) => `<div class="dgp-it dgp-peca">${slot(id)}<span class="tx"><b class="cut">${esc(nome(id))}</b><span class="cut sm">${tenho(id) || 'ainda não tem'}</span><span class="dgp-prog"><i style="width:${Math.min(100, n / q * 100)}%"></i></span></span><span class="pc num">${Math.min(n, q)} de ${q}</span></div>`).join('')}</div>
-		<h4 class="gap">O baú</h4><div class="dgp-g2">${linhaItem(m, `você tem ${n}`)}${linhaItem(SEAL, 'a moeda da loja')}${linhaItem(607, '5 por baú', '', '', 5)}</div></div>
+		<h4 class="gap">O baú</h4><div class="dgp-g2">${linhaItem(m, `você tem ${n}`)}${linhaItem(SEAL, 'a moeda da loja')}${linhaItem(607, '5 por baú', '', '', 5)}${p[11] && pr.c.p_carta ? linhaItem(p[11], tenho(p[11]) || `a carta da classe: grau IV ${pc(pr.c.p_carta[3])}, V ${pc(pr.c.p_carta[4])}`) : ''}</div></div>
 		<div class="scroll"><h4>Regras</h4><ul class="dgp-rules"><li>Só ${esc(classe)} entra, sozinho. O grupo espera do lado de fora.</li><li>O baú é de cada personagem: ${pr.c.p_dia[0]} por dia e ${pr.c.p_sem[0]} por semana.</li><li>A Marca só vira peça desta classe: um personagem forte não caça para outro.</li><li>Efeitos de habilidade saem na entrada. Comida e poção ficam, e você refaz os seus.</li></ul>
 		<h4 class="gap">Recordes</h4><table class="ui-table"><tr><th>Grau</th><th class="r">Com o bot</th><th class="r">Na mão</th></tr>${GRAUS.map((g, i) => `<tr><td>${g}</td><td class="r">${t(bot[i])}</td><td class="r">${t(mao[i])}</td></tr>`).join('')}</table></div></div>`;
 }

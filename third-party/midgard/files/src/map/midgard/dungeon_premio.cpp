@@ -2,6 +2,7 @@
 #include "dungeon_premio.hpp"
 
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <map>
 #include <set>
@@ -21,6 +22,7 @@
 #include "caixas.hpp"
 #include "craft.hpp"
 #include "dungeon_motor.hpp"
+#include "dungeon_baralho_dados.hpp"
 #include "dungeon_premio_dados.hpp"
 #include "efeitos.hpp"
 #include "ferreiro_dados.hpp"
@@ -33,7 +35,7 @@ namespace midgard {
 namespace {
 
 constexpr const char* MODULE = "dungeon";
-constexpr int32 GM = 99, DIFS = 3, GRAUS = 5;
+constexpr int32 GM = 99, DIFS = 3, GRAUS = 5, ABISMOS = 10;
 using t_nums = std::vector<int32>;
 
 /// Tudo o que a tela Configurar muda, além dos dias, dos limites e do que vem em cada baú.
@@ -45,6 +47,10 @@ const std::vector<s_numero> NUMEROS = {
 	{ "eq0", { 120, 100, 70 }, 0, 1000 }, { "eq1", { 0, 80, 80 }, 0, 1000 }, { "eq2", { 0, 0, 100 }, 0, 1000 },   // a peça de cada nível, por dificuldade
 	{ "carta1", { 0, 20, 20 }, 0, 1000 }, { "carta2", { 0, 0, 20 }, 0, 1000 }, { "propria", { 0, 0, 20 }, 0, 1000 },
 	{ "coracao", { 2 }, 0, 99 }, { "afixo", { 6 }, 0, 6 },
+	// Abismo I a X (#1828): para o Encantador; cada nível dá também os de baixo
+	{ "ab_sigil", { 1, 1, 2, 2, 3, 3, 3, 3, 3, 3 }, 0, 99 }, { "ab_heart", { 0, 0, 0, 0, 0, 2, 3, 3, 3, 3 }, 0, 99 }, { "ab_crown", { 0, 0, 0, 0, 0, 0, 0, 1, 2, 3 }, 0, 99 },
+	{ "ab_rara", { 300, 50, 10 }, 0, 1000 },     // Baralho (#1831): chance de cada uma das três ser rara (do IV em diante), lendária (do VIII) e proibida (só no X)
+	{ "p_carta", { 0, 0, 0, 100, 200 }, 0, 1000 },   // Provações (#1832): a carta da classe, por grau
 	{ "preco", { 30, 60, 160 }, 1, 9999 }, { "preco_vis", { 25, 75 }, 1, 9999 }, { "preco_mat", { 10 }, 1, 9999 }, { "preco_passe", { 40 }, 1, 9999 },
 	{ "preco_vit", { 60 }, 1, 9999 }, { "oferta", { 30 }, 0, 90 },   // oferta: % de desconto nas três peças da semana
 	{ "loja_eq", { 2 }, 0, 99 }, { "loja_mat", { 5 }, 0, 99 }, { "semana", { 4 }, 1, 7 }, { "semana_mat", { 5 }, 1, 99 },
@@ -118,6 +124,13 @@ const s_bau_padrao* padrao_de(int32 id) {
 const s_prova* prova_de(int32 id) {
 	const auto it = std::find_if(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return p.id == id; });
 	return it != PROVAS.end() ? &*it : nullptr;
+}
+/// A carta da 4ª classe de cada Provação (#1832): Tris, Tan, Nadoyo...
+uint32 prova_carta(int32 id) {
+	static const std::map<int32, uint32> C = { { 91001, 300595 }, { 91002, 300597 }, { 91003, 300588 }, { 91004, 300593 }, { 91005, 300598 }, { 91006, 300599 }, { 91007, 300590 }, { 91008, 300596 }, { 91009, 300591 }, { 91010, 300587 },
+		{ 91011, 300585 }, { 91012, 300586 }, { 91013, 300589 }, { 91014, 300592 }, { 91015, 300594 }, { 91016, 300600 }, { 91017, 300602 }, { 91018, 300601 } };
+	const auto it = C.find(id);
+	return it != C.end() ? it->second : 0;
 }
 int32 lugar(int32 id) { return id - 90000; }   ///< número curto da dungeon nos registros da conta
 bool existe(uint32 id) { return item_db.find(id) != nullptr && !itemedit_off(id); }
@@ -245,9 +258,9 @@ std::pair<int32, int32> usou_prova(const map_session_data& sd) {
 }
 std::string reg_bau(int32 id) { return prova_de(id) != nullptr ? "DGP_B$" : "#DG_B" + std::to_string(lugar(id)) + "$"; }
 std::string reg_rec(int32 id) { return prova_de(id) != nullptr ? "DGP_R$" : "#DG_R" + std::to_string(lugar(id)) + "$"; }
-/// Recordes em ms, 0 = nunca venceu. Dungeon: um por dificuldade. Provação: 5 com o bot e 5 sem.
+/// Recordes em ms, 0 = nunca venceu. Dungeon: um por dificuldade e, depois, um por nível do Abismo. Provação: 5 com o bot e 5 sem.
 std::vector<int64> recordes(const map_session_data& sd, int32 id) {
-	std::vector<int64> v(prova_de(id) != nullptr ? GRAUS * 2 : DIFS, 0);
+	std::vector<int64> v(prova_de(id) != nullptr ? GRAUS * 2 : DIFS + ABISMOS, 0);
 	std::istringstream in(texto(sd, reg_rec(id)));
 	for (int64& x : v)
 		if (!(in >> x)) {
@@ -338,11 +351,13 @@ t_loot sorteia(const map_session_data& sd, const s_bau_padrao& b, int32 dif, s_c
 /// 0 comum, 1 bom, 2 raro: o brilho do cartão na tela.
 int32 brilho(const s_bau_padrao* b, uint32 id) {
 	if (b == nullptr)   // Provação: a Marca é o prêmio
-		return std::any_of(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return p.marca == id; }) ? 1 : 0;
+		return std::any_of(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return prova_carta(p.id) == id; }) ? 2 : std::any_of(PROVAS.begin(), PROVAS.end(), [id](const s_prova& p) { return p.marca == id; }) ? 1 : 0;
 	const auto tem = [id](const std::vector<uint32>& l) { return std::find(l.begin(), l.end(), id) != l.end(); };
 	if (id == b->carta || id == b->raro || tem(b->eq[2]) || tem(b->cartas[0]) || tem(b->cartas[1]))
 		return 2;
-	return id == DG_CORACAO || tem(b->eq[0]) || tem(b->eq[1]) || tem(b->visuais) ? 1 : 0;
+	if (id == ABISMO_CROWN || std::find(std::begin(ARCANOS), std::end(ARCANOS), id) != std::end(ARCANOS))
+		return 2;
+	return id == DG_CORACAO || id == ABISMO_SIGIL || id == ABISMO_HEART || tem(b->eq[0]) || tem(b->eq[1]) || tem(b->visuais) ? 1 : 0;
 }
 bool da(map_session_data& sd, uint32 id, int32 n, bool afixos, bool& reg) {
 	const std::shared_ptr<item_data> d = item_db.find(id);
@@ -533,6 +548,7 @@ std::string json_nums(bool padrao) {
 		o += (o.empty() ? "\"" : ",\"") + std::string(n.chave) + "\":[" + junta(padrao ? n.padrao : nums(n.chave)) + "]";
 	return "{" + o + "}";
 }
+std::string baralho_json(const map_session_data& sd);
 std::string premios(map_session_data& sd) {
 	const s_conta c = conta_de(sd);
 	const int32 hoje = dia(), wd = dia_da_semana(hoje);
@@ -584,7 +600,7 @@ std::string premios(map_session_data& sd) {
 			if (existe(i))
 				pecas += (pecas.empty() ? "" : ",") + par(static_cast<int32>(i), n);
 		p += (p.empty() ? "[" : ",[") + std::to_string(x.id) + ",\"" + x.classe + "\"," + std::to_string(x.marca) + "," + par(u.first, um("p_dia")) + "," + par(u.second, um("p_sem")) + "," + std::to_string(eu ? premio_grau(sd) : 0) + ","
-			+ lista(std::vector<int64>(r.begin(), r.begin() + GRAUS)) + "," + lista(std::vector<int64>(r.begin() + GRAUS, r.end())) + "," + (eu ? "1" : "0") + "," + (eu && !guardado(sd, x.id).empty() ? "1" : "0") + ",[" + pecas + "]]";
+			+ lista(std::vector<int64>(r.begin(), r.begin() + GRAUS)) + "," + lista(std::vector<int64>(r.begin() + GRAUS, r.end())) + "," + (eu ? "1" : "0") + "," + (eu && !guardado(sd, x.id).empty() ? "1" : "0") + ",[" + pecas + "]," + std::to_string(prova_carta(x.id)) + "]";
 	}
 	const auto vit = vitrine();
 	for (const uint32 i : vit)
@@ -598,7 +614,7 @@ std::string premios(map_session_data& sd) {
 	const auto quanto = [&stock](uint32 i) { return std::to_string(stock[i].bag + stock[i].kafra()); };
 	return "ok|{\"hoje\":" + std::to_string(wd) + ",\"vira\":" + std::to_string(ate_meia_noite()) + ",\"seg\":" + std::to_string(ate_meia_noite() + (6 - wd) * 86400) + ",\"gm\":" + (pc_get_group_level(&sd) >= GM ? "1" : "0") + ",\"c\":" + json_nums(false)
 		+ ",\"seals\":" + quanto(DG_SEAL) + ",\"passes\":" + quanto(DG_PASSE) + ",\"coracao\":" + par(c.coracao, um("coracao")) + ",\"d\":[" + d + "],\"uso\":[" + uso + "],\"p\":[" + p + "],\"sem\":{\"v\":[" + v + "],\"n\":" + std::to_string(um("semana"))
-		+ ",\"pego\":" + std::to_string(c.pego) + "},\"loja\":{\"eq\":" + std::to_string(c.eq) + ",\"mat\":" + std::to_string(c.mat) + "},\"vit\":" + lista(vit) + ",\"of\":" + lista(em_oferta()) + ",\"ut\":[" + ut + "],\"arm\":[" + arm + "],\"tem\":{" + tem + "}}";
+		+ ",\"pego\":" + std::to_string(c.pego) + "},\"loja\":{\"eq\":" + std::to_string(c.eq) + ",\"mat\":" + std::to_string(c.mat) + "},\"vit\":" + lista(vit) + ",\"of\":" + lista(em_oferta()) + ",\"ut\":[" + ut + "],\"bar\":" + baralho_json(sd) + ",\"arm\":[" + arm + "],\"tem\":{" + tem + "}}";
 }
 std::string pcfg() {
 	std::string l, d, it, pad;
@@ -700,9 +716,159 @@ bool premio_passe(map_session_data& sd) {
 }
 int32 premio_grau(const map_session_data& sd) { return static_cast<int32>(std::clamp<int64>(pc_readregistry(&sd, reference_uid(add_str("DGP_G"), 0)), 0, GRAUS)); }
 
-std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova, bool mao, int64 ms) {
+int32 premio_abismo(const map_session_data& sd) { return static_cast<int32>(std::clamp<int64>(pc_readaccountreg(&sd, reference_uid(add_str("#DG_ABISMO"), 0)), 0, ABISMOS)); }
+bool premio_pesadelo(const map_session_data& sd, int32 id) { return vencida(sd, id) >= 2; }
+
+namespace {
+constexpr int32 N_ARCANOS = static_cast<int32>(std::size(ARCANOS));
+int64 conta_reg(const map_session_data& sd, const char* k) { return pc_readaccountreg(&sd, reference_uid(add_str(k), 0)); }
+void conta_poe(map_session_data& sd, const char* k, int64 v) { pc_setaccountreg(&sd, reference_uid(add_str(k), 0), v); }
+int32 sorteia_arcano(map_session_data& sd) {
+	const int32 era = static_cast<int32>(conta_reg(sd, "#DG_ARC")), tem = premio_arcanos(sd);
+	std::vector<int32> l;
+	for (int32 i = 1; i <= N_ARCANOS; ++i)
+		if (i != era && ((tem >> (i - 1)) & 1) == 0)
+			l.push_back(i);
+	for (int32 i = 1; l.empty() && i <= N_ARCANOS; ++i)   // ganhou todos (ou só falta o que acabou de sair): qualquer outro
+		if (i != era)
+			l.push_back(i);
+	const int32 novo = l[rnd_value<size_t>(0, l.size() - 1)];
+	conta_poe(sd, "#DG_ARC", novo);
+	return novo;
+}
+}  // namespace
+int32 premio_arcanos(const map_session_data& sd) { return static_cast<int32>(conta_reg(sd, "#DG_ARCM")); }
+int32 premio_arcano(map_session_data& sd) {
+	const int32 a = static_cast<int32>(conta_reg(sd, "#DG_ARC"));
+	return a >= 1 && a <= N_ARCANOS ? a : sorteia_arcano(sd);
+}
+bool premio_pode_virar(const map_session_data& sd) { return conta_reg(sd, "#DG_ARCD") != dia(); }
+std::string premio_virar(map_session_data& sd) {
+	if (!premio_pode_virar(sd))
+		return "err|Você já trocou o Arcano hoje. Dá para trocar de novo depois da meia-noite, ou vencer com este.";
+	conta_poe(sd, "#DG_ARCD", dia());
+	return "ok|" + std::to_string(sorteia_arcano(sd));
+}
+
+// ------------------------------------------------------------------ Baralho do Abismo (#1831)
+
+namespace {
+constexpr size_t N_BARALHO = std::size(BARALHO), BARALHO_FILA = 8;   // vitórias esperando escolha (o registro tem 254 letras)
+/// As que a conta já pegou, em hexadecimal: quatro posições do BARALHO por letra.
+std::vector<bool> baralho_tem(const map_session_data& sd) {
+	std::vector<bool> v(N_BARALHO, false);
+	const std::string t = texto(sd, "#DG_BARM$");
+	for (size_t i = 0; i < N_BARALHO && i / 4 < t.size(); ++i) {
+		const char c = t[i / 4];
+		v[i] = ((c >= 'a' ? c - 'a' + 10 : c >= '0' ? c - '0' : 0) >> (i % 4)) & 1;
+	}
+	return v;
+}
+void baralho_marca(map_session_data& sd, size_t k) {
+	auto v = baralho_tem(sd);
+	v[k] = true;
+	std::string t;
+	for (size_t i = 0; i < N_BARALHO; i += 4) {
+		int32 n = 0;
+		for (size_t j = i; j < std::min(N_BARALHO, i + 4); ++j)
+			n |= v[j] ? 1 << (j - i) : 0;
+		t += "0123456789abcdef"[n];
+	}
+	grava(sd, "#DG_BARM$", t);
+}
+/// As vitórias que ainda esperam escolha: três posições do BARALHO em cada.
+std::vector<std::array<int32, 3>> baralho_fila(const map_session_data& sd) {
+	std::vector<std::array<int32, 3>> v;
+	std::istringstream in(texto(sd, "#DG_BAR$"));
+	for (std::array<int32, 3> a{}; in >> a[0] >> a[1] >> a[2];)
+		if (std::all_of(a.begin(), a.end(), [](int32 i) { return i >= 0 && i < static_cast<int32>(N_BARALHO); }))
+			v.push_back(a);
+	return v;
+}
+void baralho_grava(map_session_data& sd, const std::vector<std::array<int32, 3>>& v) {
+	std::string t;
+	for (const auto& a : v)
+		for (const int32 i : a)
+			t += (t.empty() ? "" : " ") + std::to_string(i);
+	grava(sd, "#DG_BAR$", t);
+}
+/// Três cartas diferentes. Uma que a conta já pegou só volta quando acabam as novas. A proibida só sai no próprio sorteio: nunca entra no lugar de outra que acabou.
+bool baralho_sorteia(const map_session_data& sd, int32 abismo, std::array<int32, 3>& out) {
+	const auto tem = baralho_tem(sd);
+	std::set<int32> usadas;
+	for (const auto& a : baralho_fila(sd))   // não oferece de novo o que já está na mesa
+		usadas.insert(a.begin(), a.end());
+	const int32 teto = abismo >= 8 ? 3 : abismo >= 4 ? 2 : 1, proibida = abismo >= 10 ? um("ab_rara", 2) : 0;
+	for (int32& x : out) {
+		const int32 dado = rnd_value<int32>(0, 999);
+		const int32 lend = proibida + (teto >= 3 ? um("ab_rara", 1) : 0), rara = lend + (teto >= 2 ? um("ab_rara") : 0);
+		const int32 r = dado < proibida ? 4 : dado < lend ? 3 : dado < rara ? 2 : 1;
+		std::vector<int32> l;
+		const auto junta = [&](int32 rar, bool repete) {
+			for (size_t i = 0; i < N_BARALHO; ++i)
+				if (BARALHO[i].raridade == rar && (repete || !tem[i]) && usadas.count(static_cast<int32>(i)) == 0 && existe(BARALHO[i].item))
+					l.push_back(static_cast<int32>(i));
+		};
+		if (r == 4)
+			junta(4, false);
+		for (const bool repete : { false, true })
+			for (int32 k = 0; k < teto && l.empty(); ++k)   // a raridade sorteada; se acabou, as outras que este nível abre
+				junta((std::min(r, teto) - 1 + teto - k) % teto + 1, repete);
+		if (l.empty())
+			return false;
+		x = l[rnd_value<size_t>(0, l.size() - 1)];
+		usadas.insert(x);
+	}
+	return true;
+}
+std::string baralho_json(const map_session_data& sd) {
+	const auto tem = baralho_tem(sd);
+	std::string f, q;
+	for (const auto& a : baralho_fila(sd)) {
+		f += f.empty() ? "[" : ",[";
+		for (size_t k = 0; k < 3; ++k)
+			f += (k > 0 ? "," : "") + par(static_cast<int32>(BARALHO[a[k]].item), BARALHO[a[k]].raridade);
+		f += "]";
+	}
+	for (int32 r = 1; r <= 4; ++r) {
+		int32 n = 0, todas = 0;
+		for (size_t i = 0; i < N_BARALHO; ++i)
+			if (BARALHO[i].raridade == r) {
+				++todas;
+				n += tem[i] ? 1 : 0;
+			}
+		q += (q.empty() ? "" : ",") + par(n, todas);
+	}
+	return "{\"f\":[" + f + "],\"q\":[" + q + "]}";
+}
+/// Escolhe uma das três da primeira vitória da fila. As outras duas voltam ao baralho.
+std::string baralho_escolhe(map_session_data& sd, uint32 item) {
+	auto f = baralho_fila(sd);
+	if (f.empty())
+		return "err|Não há carta para escolher.";
+	const auto a = std::find_if(f[0].begin(), f[0].end(), [item](int32 i) { return BARALHO[i].item == item; });
+	if (a == f[0].end())
+		return "err|Essa carta não está na mesa.";
+	const int32 k = *a;
+	bool reg = false;
+	if (!da(sd, item, 1, false, reg))
+		return "err|Sem espaço ou peso livre na mochila. As cartas continuam na mesa.";
+	f.erase(f.begin());
+	baralho_grava(sd, f);
+	baralho_marca(sd, static_cast<size_t>(k));
+	return "ok|{\"item\":" + std::to_string(item) + ",\"n\":1,\"bar\":" + baralho_json(sd) + "}";
+}
+}  // namespace
+
+std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova, bool mao, int64 ms, int32 arcano) {
+	const int32 abismo = !prova && dif > 10 ? std::min(ABISMOS, dif - 10) : 0;
+	if (abismo != 0) {
+		dif = 2;
+		if (abismo > premio_abismo(sd))
+			pc_setaccountreg(&sd, reference_uid(add_str("#DG_ABISMO"), 0), abismo);
+	}
 	auto rec = recordes(sd, id);
-	const size_t k = static_cast<size_t>(dif + (prova && mao ? GRAUS : 0));
+	const size_t k = static_cast<size_t>(abismo != 0 ? DIFS + abismo - 1 : dif + (prova && mao ? GRAUS : 0));
 	const int64 antes = k < rec.size() ? rec[k] : 0;
 	const bool novo = k < rec.size() && (antes == 0 || ms < antes);
 	if (novo) {
@@ -712,7 +878,7 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 			t += (t.empty() ? "" : " ") + std::to_string(x);
 		grava(sd, reg_rec(id), t);
 	}
-	bool bau = false;
+	bool bau = false, cartas = false;
 	t_loot l = guardado(sd, id);
 	if (l.size() >= 12) {   // o registro tem tamanho certo: entrega o que couber antes de guardar outro
 		abre_bau(sd, id);
@@ -729,6 +895,8 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 			l.emplace_back(p->marca, dado);
 			l.emplace_back(DG_SEAL, 1);
 			l.emplace_back(607, 5);
+			if (const uint32 carta = prova_carta(id); carta != 0 && existe(carta) && sai(um("p_carta", dif)))
+				l.emplace_back(carta, 1);
 			grava(sd, "DGP_S$", std::to_string(dia()) + " " + std::to_string(semana_de(dia())) + " " + std::to_string(u.first + 1) + " " + std::to_string(u.second + 1));
 		}
 	} else if (const s_bau_padrao* p = padrao_de(id); p != nullptr) {
@@ -742,12 +910,29 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 			++u.second;
 			for (const auto& x : sorteia(sd, bau_de(*p), dif, c))
 				l.push_back(x);
+			if (abismo != 0)
+				for (const auto& [item, chave] : { std::pair<uint32, const char*>{ ABISMO_SIGIL, "ab_sigil" }, { ABISMO_HEART, "ab_heart" }, { ABISMO_CROWN, "ab_crown" } })
+					if (const int32 n = um(chave, abismo - 1); n > 0 && existe(item))
+						l.emplace_back(item, n);
+			if (abismo != 0 && arcano >= 1 && arcano <= N_ARCANOS) {   // quem vence fica com a carta, e sai outra
+				if (existe(ARCANOS[arcano - 1]))
+					l.emplace_back(ARCANOS[arcano - 1], 1);
+				conta_poe(sd, "#DG_ARCM", premio_arcanos(sd) | 1 << (arcano - 1));
+				if (premio_arcano(sd) == arcano)
+					sorteia_arcano(sd);
+			}
+			if (std::array<int32, 3> tres{}; abismo != 0)   // três cartas na mesa, para escolher uma
+				if (auto f = baralho_fila(sd); f.size() < BARALHO_FILA && baralho_sorteia(sd, abismo, tres)) {
+					f.push_back(tres);
+					baralho_grava(sd, f);
+					cartas = true;
+				}
 		}
 		grava_conta(sd, c);
 	}
 	if (bau)
 		guarda(sd, id, l);
-	return "{\"bau\":" + std::string(l.empty() ? "0" : "1") + ",\"novo\":" + (bau ? "1" : "0") + ",\"rec\":" + (novo ? "1" : "0") + ",\"antes\":" + std::to_string(antes) + "}";
+	return "{\"bau\":" + std::string(l.empty() ? "0" : "1") + ",\"novo\":" + (bau ? "1" : "0") + ",\"rec\":" + (novo ? "1" : "0") + ",\"antes\":" + std::to_string(antes) + ",\"cartas\":" + (cartas ? "1" : "0") + "}";
 }
 
 std::vector<std::pair<uint32, std::string>> premio_origens() {
@@ -775,6 +960,16 @@ std::vector<std::pair<uint32, std::string>> premio_origens() {
 		o.emplace_back(i, "Vitrine da loja de Dungeon Seals");
 	for (const uint32 i : { DG_CORACAO, DG_SEAL, DG_PASSE })
 		o.emplace_back(i, "Baú das dungeons");
+	for (const uint32 i : ARCANOS)
+		o.emplace_back(i, "Abismo: vencer com este Arcano");
+	for (const auto& [i, de] : { std::pair<uint32, const char*>{ ABISMO_SIGIL, "Abismo I em diante" }, { ABISMO_HEART, "Abismo VI em diante" }, { ABISMO_CROWN, "Abismo VIII em diante" } })
+		o.emplace_back(i, std::string("Dungeons: ") + de);
+	for (const s_baralho& b : BARALHO)
+		if (b.raridade != 0)
+			o.emplace_back(b.item, b.raridade == 1 ? "Baralho do Abismo" : b.raridade == 2 ? "Baralho do Abismo, do IV em diante" : b.raridade == 3 ? "Baralho do Abismo, do VIII em diante" : "Baralho do Abismo, só no X");
+	for (const s_prova& p : PROVAS)
+		if (prova_carta(p.id) != 0)
+			o.emplace_back(prova_carta(p.id), "Provação: " + std::string(p.classe) + ", graus IV e V");
 	for (const s_prova& p : PROVAS)
 		o.emplace_back(p.marca, "Provação: " + std::string(p.classe));
 	return o;
@@ -786,7 +981,7 @@ bool premio_ui(int32 fd, map_session_data& sd, const std::string& req, const std
 		out = premios(sd);
 	else if (verbo == "pcfg" || verbo == "pcfgset")
 		out = pc_get_group_level(&sd) < GM ? "err|Só para administradores." : verbo == "pcfg" ? pcfg() : pcfgset(sd, resto);
-	else if (verbo == "bau" || verbo == "compra" || verbo == "semana") {
+	else if (verbo == "bau" || verbo == "compra" || verbo == "semana" || verbo == "carta") {
 		uint32 id = 0;
 		std::string senha;
 		in >> id >> senha;
@@ -799,7 +994,7 @@ bool premio_ui(int32 fd, map_session_data& sd, const std::string& req, const std
 		else if (pc_cant_act(&sd) || pc_isdead(&sd))
 			out = "err|Feche loja, troca ou conversa com NPC antes.";
 		else {
-			out = verbo == "bau" ? abre_bau(sd, static_cast<int32>(id)) : verbo == "compra" ? compra(sd, id) : semana(sd, id);
+			out = verbo == "bau" ? abre_bau(sd, static_cast<int32>(id)) : verbo == "compra" ? compra(sd, id) : verbo == "carta" ? baralho_escolhe(sd, id) : semana(sd, id);
 			if (!senha.empty() && out.rfind("ok", 0) == 0)
 				last = { key, out };
 		}

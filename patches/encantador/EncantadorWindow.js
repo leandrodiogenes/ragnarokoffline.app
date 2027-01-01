@@ -122,7 +122,7 @@ function porque(p, k) {
 	if (k.mover) return `${la}, ${noN(f, n)}. Vem de graça e sem chance de falha.${sai}`;
 	if (k.longe) return `Você está vendo ${oN(f, ver)}. ${k.cheio ? 'Este encantamento está completo.' : `O próximo passo é ${oN(f, prox)}.`}`;
 	if (k.cheio) return !T.sup(f) && mx < FAMS[f].ids.length ? `Na peça, ${nomeF(f)} para no ${mx}.${PARA[f] || ''}` : 'Este encantamento está completo.';
-	if (k.falta.length) return `Falta ${k.falta.length > 2 ? `${k.falta.slice(0, 2).join(', ')} e mais ${k.falta.length - 2}` : k.falta.join(' e ')}.${k.c.mats.some(([m, q]) => T.abismo(m) && T.have(m) < q) ? ' O Abismo ainda não abriu.' : ''}`;
+	if (k.falta.length) return `Falta ${k.falta.length > 2 ? `${k.falta.slice(0, 2).join(', ')} e mais ${k.falta.length - 2}` : k.falta.join(' e ')}.`;
 	if (T.longe()) return 'Só dá para encantar perto do encantador.';
 	return sai.trim() || (T.cheia(p) ? 'Os quatro espaços estão ocupados: você escolhe o que sai, e fica guardado.' : 'Falhar não quebra nem baixa o nível.');
 }
@@ -187,7 +187,7 @@ function drawGua() {
 function drawMat() {
 	const usa = m => (m === CORACAO ? 'Linhas do nível 4 ao 6' : m === SIGIL ? 'Linhas 7 e 8 e começo dos Supremos' : m === HEART ? 'Linhas 9 e 10 e meio dos Supremos' : m === CROWN ? 'Joias e fim dos Supremos' : SUPREMO.includes(m) ? 'Supremos da arma' : FAMS.slice(0, LINHAS).filter(f => f.m.includes(m)).map(f => f.n).join(' e ') || 'Supremo da sua skill');
 	const ids = [...new Set([...(T.st.classe >= 0 ? [CLASSES[T.st.classe][1]] : []), CORACAO, ...FAMS.slice(0, LINHAS).flatMap(f => f.m), ...SUPREMO, SIGIL, HEART, CROWN])];
-	setHTML($('.en-mat'), '<div class="en-mt cab"><span></span><span>Material</span><span class="q">Você tem</span><span>Serve para</span><span>De onde vem</span></div>' + ids.map(m => `<div class="en-mt" ${ONDE[m] ? `data-where="${m}" title="Abrir a dungeon"` : ''}>${slot(m)}<b class="cut">${esc(T.nome(m))}</b><span class="q num">${fmt(T.have(m))}</span><span class="cut">${esc(usa(m))}</span><span class="cut ui-muted">${esc(T.origem(m))}${T.abismo(m) ? ' (ainda não abriu)' : ''}</span></div>`).join(''));
+	setHTML($('.en-mat'), '<div class="en-mt cab"><span></span><span>Material</span><span class="q">Você tem</span><span>Serve para</span><span>De onde vem</span></div>' + ids.map(m => `<div class="en-mt" ${ONDE[m] || T.abismo(m) ? `data-where="${m}" title="Abrir a dungeon"` : ''}>${slot(m)}<b class="cut">${esc(T.nome(m))}</b><span class="q num">${fmt(T.have(m))}</span><span class="cut">${esc(usa(m))}</span><span class="cut ui-muted">${esc(T.origem(m))}</span></div>`).join(''));
 }
 
 // ---------------------------------------------------------------- Administrar (só GM)
@@ -321,7 +321,7 @@ function onClick(event) {
 	else if ((x = t('[data-c]'))) { S.cat = x.dataset.c === 'k' ? 'k' : +x.dataset.c; drawTodos(); }
 	else if ((x = t('[data-g]'))) guardado(+x.dataset.g);
 	else if ((x = t('[data-solta]'))) { const p = T.soltas().find(y => y.uid === x.dataset.solta); if (p) abre(T.de(p).f); }
-	else if ((x = t('[data-where]')) && !t('.islot')) { const o = ONDE[+x.dataset.where]; if (o) globalThis.__dungeons?.open(o[0]); else if (!T.abismo(+x.dataset.where)) Banco.open(+x.dataset.where); }
+	else if ((x = t('[data-where]')) && !t('.islot')) { const o = ONDE[+x.dataset.where]; if (o) globalThis.__dungeons?.open(o[0]); else if (T.abismo(+x.dataset.where)) globalThis.__dungeons?.abismo?.(T.abismo(+x.dataset.where)); else Banco.open(+x.dataset.where); }
 	else if ((x = t('button[data-r]'))) regra(x.dataset.r, T.v(x.dataset.r) + +x.dataset.d);
 	else if (t('.en-dar')) act(async () => { const f = +$('.en-df').value, n = lido($('.en-dn').value); await T.ask(`dar ${f} ${n}`); say(`${nomeFN(f, n)} em Guardados.`); });
 }

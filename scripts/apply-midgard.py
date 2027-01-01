@@ -1722,6 +1722,14 @@ for marker, anchor, block in [
     ('midgard::dungeon_golpe(', '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n',
      '\tif (target->type == BL_MOB && hp > 0) // Midgard: dungeons próprias\n\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n'
      '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n'),
+    # Abismo (#1828): o golpe acima de 2.147.483.647 chega inteiro ao motor das nossas dungeons. Entrada própria: o vendor já tem a linha de cima.
+    (', hp, hp == INT_MAX ? dhp : 0); // Midgard: inteiro', '\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n',
+     '\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp, hp == INT_MAX ? dhp : 0); // Midgard: inteiro\n'),
+    # Abismo (#1828): a cicatriz tira vida máxima, depois do teto do jogo. São dois lugares: o cálculo inteiro e o refeito por um buff.
+    ('midgard::dungeon_cicatriz(*sd) / 100; // Midgard: base', '// ----- SP MAX CALCULATION -----\n',
+     '\tbase_status->max_hp -= static_cast<uint64>(base_status->max_hp) * midgard::dungeon_cicatriz(*sd) / 100; // Midgard: base\n\n// ----- SP MAX CALCULATION -----\n'),
+    ('midgard::dungeon_cicatriz(*sd) / 100; // Midgard: buff', '\t\t\t\tstatus->max_hp = umin(status->max_hp,(uint32)battle_config.max_hp);\n',
+     '\t\t\t\tstatus->max_hp = umin(status->max_hp,(uint32)battle_config.max_hp);\n\t\t\tstatus->max_hp -= static_cast<uint64>(status->max_hp) * midgard::dungeon_cicatriz(*sd) / 100; // Midgard: buff\n'),
     # Cabeça de orc (#1740): o status não tem ícone no status.yml, e o jogador não via que ainda durava. A faixa 20000-22999 é a nossa (como a da mesa.cpp);
     # fica fora do StatusRelevantBLTypes, que para número fora da tabela já responde BL_PC.
     ('static_cast<efst_type>( 22917 )', '\t\tif( status->icon == EFST_BLANK ){\n\t\t\tcontinue;\n',

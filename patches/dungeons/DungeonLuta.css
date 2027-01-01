@@ -25,7 +25,7 @@
 .alert.bad, .alert.info, .alert.warn { background: color-mix(in srgb, var(--t) 24%, var(--ui-panel)); color: var(--ui-tx); font-weight: 700; font-size: calc(var(--ui-fs) + 2px); }
 .who { flex: 1; display: flex; gap: 6px; min-width: 0; }
 .who span { position: relative; width: 92px; height: 24px; padding: 0 24px 0 7px; line-height: 22px; border-radius: min(5px, var(--ui-r-max, 99px)); border: 1px solid var(--ui-line-2); background: var(--ui-tile); font-size: calc(var(--ui-fs) - 1px); }
-.who span::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--v, 100%); background: var(--ui-ok); }
+.who span::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; --a: calc(var(--v, 100%) * (1 - var(--ci, 0) / 100)); --b: calc(100% - var(--ci, 0) * 1%); background: linear-gradient(90deg, var(--ui-ok) var(--a), transparent var(--a) var(--b), var(--ui-bad) var(--b)); }   /* vida; no fim, em vermelho, o que as cicatrizes do Abismo tiraram */
 .who span::before { content: attr(data-tag); position: absolute; right: 0; top: 0; bottom: 0; width: 22px; text-align: center; font-weight: 700; color: var(--k, transparent); font-variant-numeric: tabular-nums; }   /* frio, Sol, Lua ou bomba: o lugar é sempre dele */
 .who span[data-k=cold] { --k: var(--ui-info); } .who span[data-k=hot] { --k: var(--ui-bad); } .who span[data-k=sun] { --k: var(--ui-gold); } .who span[data-k=moon] { --k: var(--ui-mod); }
 .who span.dead { color: var(--ui-tx-3); text-decoration: line-through; }
@@ -49,6 +49,7 @@
 .bau { margin-top: 16px; border-top: 1px solid var(--ui-line); padding-top: 12px; }
 .bh { display: flex; justify-content: space-between; height: 22px; } .bh .rec { color: var(--ui-gold); font-weight: 600; font-variant-numeric: tabular-nums; }
 .bi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.bi.muitos { grid-template-columns: repeat(3, minmax(0, 1fr)); } .bi.muitos .bx { gap: 6px; padding-right: 5px; }
 .bx { height: 48px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 5px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); min-width: 0; }
 .bx.vazio { border-style: dashed; background: none; }
 .bx .tx { flex: 1; min-width: 0; } .bx b { font-weight: 600; } .bx small { color: var(--ui-tx-3); height: 1.25em; }

@@ -4,12 +4,15 @@
  *   const r = montar({ call, prefs, save, redesenha, dungeons, recorde })     prefs.rank = { aba, d, k, o }; recorde(id) = recordes antigos da conta, em ms
  *   r.html()      a página, no lugar da ficha (lado = 'rank')      r.clique(alvo) -> true se era daqui      r.muda(alvo)      r.solta()   relê na próxima vez
  *
+ * O Abismo é a dificuldade 11 a 20. tempoAbismo(dungeon) = minutos da luta nele.
  * Lista à esquerda e detalhe à direita, os dois com lugar fixo: escolher uma linha não empurra as outras. A nota e as medalhas são contas daqui.
  */
 import { jobName } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const DIFS = ['Normal', 'Difícil', 'Pesadelo'], GRAUS = ['I', 'II', 'III', 'IV', 'V'];
+import { DIFS, ROMANOS } from './DungeonNossas.js';
+
+const GRAUS = ['I', 'II', 'III', 'IV', 'V'];
 export const mmss = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 export const grande = n => (n >= 1e12 ? `${(n / 1e12).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} tri` : n >= 1e9 ? `${(n / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi` : Math.round(n).toLocaleString('pt-BR'));
 const quando = s => { const d = new Date(s * 1000); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
@@ -19,6 +22,8 @@ const ORDENS = [['tempo', 'Melhor tempo'], ['dps', 'Mais dano por segundo'], ['d
 const PESSOA = [['Vitórias', 4, String, 'Quantas dungeons venceu'], ['Solo', 5, String, 'Vitórias sozinho, com as Provações'], ['Destaque', 6, String, 'Vezes em que fez mais dano que o resto do grupo'], ['Dano', 7, grande, 'Somado em todas as vitórias'],
 	['DPS', 8, grande, 'O maior dano por segundo numa luta'], ['Golpe', 9, grande, 'O golpe mais forte contra um monstro de dungeon'], ['Mortes', 10, String, 'Em todas as vitórias'], ['Sem cair', 11, String, 'Vitórias sem morrer nenhuma vez']];
 
+/** Pelo número do servidor: 0 a 2, e o Abismo de 11 a 20 (os do meio não existem; o map pula). */
+const NIVEIS = Object.assign([...DIFS], Object.fromEntries(ROMANOS.map((r, i) => [11 + i, `Abismo ${r}`])));
 /** Uma vitória da lista, com nomes nos campos. */
 const V = ([id, d, k, prova, mao, gente, ms, dano, mortes, maior, sofreu, at, g]) => ({ id, d, k, prova, mao, gente, ms, dano, mortes, maior, sofreu, at, g });
 /** Medalhas de uma vitória: [sinal, nome, o que quer dizer]. `limite` = tempo da luta, em ms. */
@@ -36,11 +41,11 @@ export function nota(v, limite) {
 	return n >= 7 ? 'S' : n >= 5 ? 'A' : n >= 3 ? 'B' : 'C';
 }
 
-export function montar({ call, prefs, save, redesenha, dungeons, recorde }) {
+export function montar({ call, prefs, save, redesenha, dungeons, recorde, tempoAbismo = () => 10 }) {
 	const P = prefs.rank, dados = new Map(), pedindo = new Set(), por = new Map(dungeons.map(d => [d.id, d]));
 	let sel = 0, erro = '', ordemPj = 4;
 	const chave = () => (P.aba === 'q' ? 'quadro' : P.aba === 'p' ? 'pessoas' : `lista ${P.aba} ${P.d} ${P.k} ${P.o}`);
-	const niveis = d => (d?.prova ? GRAUS.map(g => `Grau ${g}`) : DIFS), limite = v => (por.get(v.d)?.tempo[v.k] || 15) * 60000;
+	const niveis = d => (d?.prova ? GRAUS.map(g => `Grau ${g}`) : NIVEIS), limite = v => (v.k > 10 ? (por.has(v.d) ? tempoAbismo(por.get(v.d)) : 10) : por.get(v.d)?.tempo[v.k] || 15) * 60000;
 	function busca() {
 		const k = chave();
 		if (dados.has(k) || pedindo.has(k)) return;
@@ -55,14 +60,14 @@ export function montar({ call, prefs, save, redesenha, dungeons, recorde }) {
 	function quadro(r) {
 		const q = new Map(r.q.map(x => [`${x[0]}.${x[1]}`, x]));
 		const celula = (d, k) => {
-			const x = q.get(`${d.id}.${k}`), velho = recorde(d.id)[k];
+			const x = q.get(`${d.id}.${k}`), velho = recorde(d.id)[k > 10 ? k - 8 : k];
 			const [n, ms, quem, aba] = !x ? [0, 0, '', 'g'] : d.prova || !x[2] ? [x[5], x[6], x[7], 's'] : [x[2], x[3], x[4], 'g'];
 			if (!n) return `<td><span class="dgr-cel vazia" title="${velho ? 'Recorde de antes do ranking: não guardou o grupo nem o dano' : 'Ninguém venceu ainda'}"><b class="num">${velho ? mmss(velho) : '-'}</b><small>${velho ? 'antigo' : 'livre'}</small></span></td>`;
 			return `<td><button class="dgr-cel" data-rank-ir="${d.id}.${k}.${aba}" title="${esc(quem)}. ${n} ${n > 1 ? 'vitórias' : 'vitória'}${!d.prova && x[5] ? `; sozinho: ${mmss(x[6])}, ${x[7]}` : ''}"><b class="num">${mmss(ms)}</b><small class="cut">${esc(quem)}</small></button></td>`;
 		};
-		const tabela = (l, cab, titulo) => `<table class="ui-table dgr-quadro"><tr><th>${titulo}</th>${cab.map(c => `<th>${c}</th>`).join('')}</tr>${l.map(d => `<tr><td><b class="cut">${esc(d.n)}</b>${d.prova ? `<small class="cut">${esc(d.prova)}</small>` : ''}</td>${cab.map((_c, k) => celula(d, k)).join('')}</tr>`).join('')}</table>`;
+		const tabela = (l, cab, titulo, base = 0) => `<table class="ui-table dgr-quadro"><tr><th>${titulo}</th>${cab.map(c => `<th>${c}</th>`).join('')}</tr>${l.map(d => `<tr><td><b class="cut">${esc(d.n)}</b>${d.prova ? `<small class="cut">${esc(d.prova)}</small>` : ''}</td>${cab.map((_c, k) => celula(d, base + k)).join('')}</tr>`).join('')}</table>`;
 		return `<div class="scroll"><p class="sm dgr-nota">${r.n ? `${r.n.toLocaleString('pt-BR')} ${r.n > 1 ? 'vitórias guardadas' : 'vitória guardada'}. Clique num tempo para ver quem foi.` : 'O ranking começa a contar agora: a próxima vitória já entra, com o grupo e o dano de cada um.'}</p>
-			${tabela(dungeons.filter(d => !d.prova), DIFS, 'Em grupo')}${tabela(dungeons.filter(d => d.prova), GRAUS.map(g => `Grau ${g}`), 'Provações')}</div>`;
+			${tabela(dungeons.filter(d => !d.prova), DIFS, 'Em grupo')}${tabela(dungeons.filter(d => !d.prova), ROMANOS, 'Abismo', 11)}${tabela(dungeons.filter(d => d.prova), GRAUS.map(g => `Grau ${g}`), 'Provações')}</div>`;
 	}
 	function lista(r) {
 		const l = r.l.map(V), v = l.find(x => x.id === sel) || l[0], valor = { tempo: x => mmss(x.ms), dps: x => `${grande(x.dano * 1000 / x.ms)}/s`, dano: x => grande(x.dano), golpe: x => grande(x.maior), nova: x => quando(x.at) }[P.o];
@@ -85,7 +90,7 @@ export function montar({ call, prefs, save, redesenha, dungeons, recorde }) {
 	return {
 		html() {
 			busca();
-			const r = dados.get(chave()), lst = P.aba === 'g' || P.aba === 's', d = por.get(P.d), off = lst ? '' : 'disabled', nv = P.d ? niveis(d) : P.aba === 's' ? [] : DIFS;
+			const r = dados.get(chave()), lst = P.aba === 'g' || P.aba === 's', d = por.get(P.d), off = lst ? '' : 'disabled', nv = P.d ? niveis(d) : P.aba === 's' ? [] : NIVEIS;
 			const opcoes = dungeons.filter(x => P.aba !== 'g' || !x.prova);
 			return `<div class="dgp-pane dgr"><div class="dgp-bar"><h4>Ranking</h4><span class="ui-seg">${ABAS.map(([k, n]) => `<button data-rank-aba="${k}" class="${k === P.aba ? 'on' : ''}">${n}</button>`).join('')}</span></div>
 				<div class="dgr-filtro"><span class="ui-select"><select data-rank="d" ${off}><option value="0">Todas as dungeons</option>${opcoes.map(x => `<option value="${x.id}" ${x.id === P.d ? 'selected' : ''}>${esc(x.n)}</option>`).join('')}</select></span>

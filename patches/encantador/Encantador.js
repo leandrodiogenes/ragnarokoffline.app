@@ -77,8 +77,9 @@ export function custo(f, n) {
 }
 export const have = id => stock?.have(id) || 0;
 export const falta = c => [...c.mats.filter(([id, n]) => have(id) < n).map(([id]) => nome(id)), ...((st?.dust || 0) < c.dust ? ['Dust'] : []), ...((st?.zeny || 0) < c.zeny ? ['zeny'] : [])];
-const ABISMO = { [SIGIL]: 'Abismo I a V', [HEART]: 'Abismo VI e VII', [CROWN]: 'Abismo VIII a X' };
-export const abismo = id => !!ABISMO[id];
+const ABISMO = { [SIGIL]: 'Abismo, do I em diante', [HEART]: 'Abismo, do VI em diante', [CROWN]: 'Abismo, do VIII em diante' };
+/** O primeiro nível do Abismo que dá este material (0 = não é de lá). */
+export const abismo = id => ({ [SIGIL]: 1, [HEART]: 6, [CROWN]: 8 })[id] || 0;
 export const origem = id => ABISMO[id] || (id === CORACAO ? 'Pesadelo, qualquer dungeon' : ONDE[id]?.[1] || '');
 
 // ---------------------------------------------------------------- peças e guardados

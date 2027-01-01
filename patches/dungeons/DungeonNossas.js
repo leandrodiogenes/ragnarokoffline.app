@@ -4,6 +4,9 @@
  * vida (bilhões), reviver e tempo (minutos) por dificuldade também são os do servidor, para a ficha abrir antes de ele responder.
  */
 export const DIFS = ['Normal', 'Difícil', 'Pesadelo'];
+/** O Abismo (#1828): a dificuldade 11 a 20 do servidor. */
+export const ROMANOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+export const nomeDif = k => (k > 10 ? `Abismo ${ROMANOS[k - 11]}` : DIFS[k] || '');
 export const NOSSAS = [
 	{ id: 90001, n: 'Ashen Throne', k: 'n', lv: 250, e: ['demonspace', 76, 53, ''], t: 1500, maps: ['demonspace'], vida: [110, 180, 260], reviver: [3, 3, 1], tempo: [15, 20, 25],
 		b: [[30901, 'Umbral Ifrit', 260, 110e9, 100, 7, 4, 6, 2, 0], [30902, 'Ember Guardian', 255, 3.3e9, 100, 3, 3, 0, 2, 0], [30903, 'Frost Guardian', 255, 3.3e9, 100, 1, 3, 0, 2, 0],
@@ -86,7 +89,21 @@ export const NOSSAS = [
  */
 const PECAS = ['', 'Torre: a linha e a coluna', 'Bispo: as diagonais', 'Cavalo: as casas em L', 'Dama: linha, coluna e diagonais'];
 const ESCUDO = ['Water', 'Earth', 'Fire', 'Wind'], CONTRA = ['Wind', 'Fire', 'Water', 'Earth'], ASTROS = ['Sol', 'Lua', 'Estrela'];
+/** Os Arcanos do Abismo (#1829), na ordem do servidor (1 a 8): [carta, nome, a regra, o que fazer]. Quem vence fica com a carta. */
+export const ARCANOS = [
+	[300288, 'The Tower', 'O chão cai aos poucos e não volta.', 'Cada buraco tira lugar de desviar: vença antes que falte chão.'],
+	[27367, 'The World', 'Outro chefe empresta um golpe a cada etapa.', 'Leia o aviso no alto: pode vir ponteiro, grade, muralha, lados, meteoro, bomba ou redemoinho.'],
+	[27136, 'The Moon', 'O chefe vira cinco, e cada lua queima em volta de si.', 'Só o marcado é o verdadeiro. Golpe em área nas cópias volta para quem bateu.'],
+	[27130, 'The Star', 'Chovem estrelas a luta inteira.', 'Não fique parado, e guarde o espaço para as outras mecânicas.'],
+	[27132, 'The Chariot', 'O chefe investe de parede a parede.', 'Saia da faixa no chão e vá atrás dele: o dano para enquanto ele corre.'],
+	[27135, 'The Emperor', 'Com um guarda de pé, o chefe só sofre 30% do dano.', 'Derrube os guardas primeiro, sempre.'],
+	[27138, 'The Hierophant', 'Três sacerdotes curam o chefe enquanto estiverem de pé.', 'Derrube os sacerdotes assim que aparecerem.'],
+	[27139, 'The Devil', 'O grupo bate 30% mais e recebe 50% mais dos golpes.', 'Um erro quase mata, e dois matam.'],
+];
 export const AVISOS = {
+	guardas: n => ['bad', n > 1 ? `Derrube os ${n} guardas: o chefe só sofre 30% do dano` : 'Derrube o último guarda: o chefe só sofre 30% do dano'],
+	sacerdotes: n => ['bad', n > 1 ? `${n} sacerdotes curam o chefe: derrube-os` : 'O último sacerdote cura o chefe: derrube-o'],
+	dupla: (_n, sec) => ['bad', `Duas mecânicas juntas! Saia das marcas: ${sec} s`],
 	hora: (n, s) => ['bad', `${n === 1 ? 'É 1 hora' : `São ${n} horas`}: corra para o círculo ${n === 1 ? 'da 1' : `das ${n}`}! ${s} s`],
 	salvos: (n, s, q, x) => ['bad', `${x.salvos || 'Corra para um lugar claro'}: ${s} s`],
 	ponteiro: n => ['bad', `Ponteiros em sentido ${n > 0 ? 'anti-horário' : 'horário'}: fique logo atrás de um deles`],
@@ -116,7 +133,7 @@ export const AVISOS = {
 	voltou: () => ['bad', 'O tempo voltou, e a ferida dele também'],
 	copias: () => ['warn', 'Olhe bem qual está marcado: só ele é de verdade'],
 	investida: () => ['bad', 'Ele vai investir: saia da faixa!'],
-	aberto: (n, s) => ['info', `Bateu na parede! Dano em dobro por ${s} s`],
+	aberto: (n, s) => ['info', n ? 'Ele parou na parede: alcance-o' : `Bateu na parede! Dano em dobro por ${s} s`],
 	cobrir: (n, s) => ['bad', `Fique na faixa azul e segure o golpe no lugar do portão! ${s} s`],
 	perto: () => ['info', 'Só vale golpe de dentro do círculo azul, colado nele'],
 	alma: () => ['warn', 'Almas no chão: passe por cima antes que voltem para ele'],

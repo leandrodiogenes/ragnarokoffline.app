@@ -315,6 +315,7 @@ done
 # MGT_FICHA=arquivo.sql: personagens de verdade e a tabela lab_var, para MGT_LAB=ficha (laboratorio_ficha, no selftest)
 [ -n "${MGT_FICHA:-}" ] && { slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf --default-character-set=utf8mb4 ragnarok < "$MGT_FICHA" || { echo "FALHA: a ficha nao entrou"; exit 1; }; }
 # MGT_LUTAS="90008,91005": só estas lutas das dungeons próprias; o resto do autoteste roda igual
+# MGT_ABISMO="1,6,10": em que níveis do Abismo o Auto Caça joga as dungeons (sem ela, só o VI); MGT_ARCANO="1,8": com estes Arcanos
 # MGT_LAB="91005.0,91005.4": só o laboratório das Provações (a classe e o Auto Caça de verdade), com o relógio adiantado do relogio.c
 PRE=""
 if [ -n "${MGT_LAB:-}" ]; then
@@ -325,7 +326,7 @@ if [ -n "${MGT_LAB:-}" ]; then
   rm -f "$SO"
   PRE="LD_PRELOAD=/tmp/relogio.so MGT_LAB='$MGT_LAB'"
 fi
-slim exec "$MAPC" sh -c "cd /rathena && MGT_LUTAS='${MGT_LUTAS:-}' $PRE timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo \"rc=\$?\"" | tail -1
+slim exec "$MAPC" sh -c "cd /rathena && MGT_LUTAS='${MGT_LUTAS:-}' MGT_ABISMO='${MGT_ABISMO:-}' MGT_ARCANO='${MGT_ARCANO:-}' $PRE timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo \"rc=\$?\"" | tail -1
 # O log inteiro vem para o PC e tudo é lido da cópia: o exec às vezes volta vazio, e vazio passava por "sem erros" (#1282).
 LOG="$(mktemp)"; RAW="$(mktemp)"
 pull /tmp/map.log "$RAW" && sed 's/\x1b\[[0-9;]*m//g' "$RAW" > "$LOG"; rm -f "$RAW"

@@ -18,7 +18,7 @@ export const topics = T => [
 	{ id: 'materiais', icon: '💎', name: 'Materiais', html: () => G.lead('Cada linha pede o material de duas dungeons. O Supremo pede o de três.')
 		+ G.table(['Linha', 'Materiais'], FAMS.slice(0, LINHAS).map(f => [esc(f.n), f.m.map(m => G.item(m, T.nome(m))).join(' ')]))
 		+ G.table(['Níveis', 'Pede também', 'De onde vem'], [['1 a 3', 'nada', 'qualquer dificuldade'], ['4 a 6', G.item(CORACAO, T.nome(CORACAO)), T.origem(CORACAO)], ['7 e 8', G.item(SIGIL, T.nome(SIGIL)), T.origem(SIGIL)], ['9 e 10', G.item(HEART, T.nome(HEART)), T.origem(HEART)], ['Joias', G.item(CROWN, T.nome(CROWN)), T.origem(CROWN)]])
-		+ G.note('O <b>Abismo</b> ainda não abriu: por enquanto as linhas vão até o nível 6, e o único Supremo possível é o de skill, pago com a Marca da Provação.', 'warn') + G.go('mat', 'Ver os materiais') },
+		+ G.note('O <b>Abismo</b> fica na janela Dungeons, embaixo do Pesadelo: vença uma dungeon no Pesadelo para abri-lo nela. Cada nível vencido abre o próximo em todas.') + G.go('mat', 'Ver os materiais') },
 	{ id: 'custo', icon: '🎲', name: 'Custos e chances', html: () => G.lead('O custo cresce com o nível. O Supremo começa no custo do nível 7 e termina no da última Joia.')
 		+ (T.cat ? G.table(['Nível', 'Cada material', 'Especial', 'Dust', 'Zeny', 'Chance', 'Cada falha soma'], Array.from({ length: 13 }, (_x, i) => i + 1).map(p => [p > 10 ? `Joia ${p - 3}` : p, fmt(T.v(`mat${p}`)), T.v(`esp${p}`) ? fmt(T.v(`esp${p}`)) : '–', fmt(T.v(`dust${p}`)), zen(T.v(`zeny${p}`) * 1000), `${T.v(`ch${p}`)}%`, T.v(`so${p}`) ? `${T.v(`so${p}`)}%` : '–'])) : '') },
 	{ id: 'golpe', icon: '⚔', name: 'O que é "seu golpe"', html: () => G.lead('É quanto cada golpe seu aumenta: x1,20 quer dizer 20% mais dano.')

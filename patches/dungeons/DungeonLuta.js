@@ -11,7 +11,7 @@ import EntityManager from 'Renderer/EntityManager.js';
 import { sayCard } from 'UI/Components/EventKit/EventKit.js';
 import DungeonAreas from './DungeonAreas.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
-import { AVISOS, DIFS, GUIAS, NOSSAS } from './DungeonNossas.js';
+import { ARCANOS, AVISOS, GUIAS, NOSSAS, nomeDif } from './DungeonNossas.js';
 import { GRAUS, nome } from './DungeonPremios.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import css from './DungeonLuta.css?raw';
@@ -19,7 +19,7 @@ import css from './DungeonLuta.css?raw';
 const prefs = Preferences.get('DungeonLuta', { x: null, y: 96 }, 1.0);
 const mmss = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const big = n => (n >= 1e9 ? `${(n / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mi` : Math.round(n).toLocaleString('pt-BR'));
-const nivelDe = (m, d) => (d?.prova ? `Grau ${GRAUS[m.d]}${m.mao ? ', na mão' : ''}` : DIFS[m.d] || '');
+const nivelDe = (m, d) => (d?.prova ? `Grau ${GRAUS[m.d]}${m.mao ? ', na mão' : ''}` : nomeDif(m.d));
 let call = null, last = null, at = 0, ring = 0;
 
 const panel = new GUIComponent('DungeonLuta', css);
@@ -54,7 +54,9 @@ function draw() {
 	if (!panel.__active || !last) return;
 	const m = last, d = NOSSAS.find(x => x.id === m.id), guide = GUIAS[m.id], e = guide?.etapas[m.e];
 	text('.name', d?.n || 'Dungeon');
-	text('.dif', nivelDe(m, d));
+	const arc = ARCANOS[m.arc - 1];
+	text('.dif', `${nivelDe(m, d)}${arc ? `, ${arc[1]}` : ''}`);
+	$('.dif').title = arc ? `${arc[2]} ${arc[3]}` : '';
 	text('.time', m.st === 2 ? mmss(m.lim) : '');
 	text('.st', guide ? `${m.e + 1}/${guide.etapas.length}` : '');
 	text('.goal', e?.fazer || e?.t || '');
@@ -79,14 +81,15 @@ function draw() {
 	const who = $('.who');
 	while (who.children.length > m.g.length) who.lastChild.remove();
 	while (who.children.length < m.g.length) who.append(Object.assign(document.createElement('span'), { className: 'cut' }));
-	m.g.forEach(([name, hp, dead, tag = 0], i) => {
+	m.g.forEach(([name, hp, dead, tag = 0, cica = 0], i) => {
 		const c = who.children[i];
 		if (c.textContent !== name) c.textContent = name;
 		c.title = dead ? `${name}: caído` : `${name}: ${hp}% de vida`;
 		const [mark, tone, why] = dead || !tag ? ['', '', ''] : tag <= 10 ? [String(tag), tag >= 7 ? 'hot' : 'cold', `, frio ${tag} de 10`] : tag === 11 ? ['☀', 'sun', ', lado do Sol'] : tag === 12 ? ['☾', 'moon', ', lado da Lua'] : tag === 14 ? ['◆', 'sun', ', leva um minério'] : tag === 15 ? ['ϟ', 'sun', ', leva o raio'] : ['!', 'hot', ', carrega a marca'];
 		c.dataset.tag = mark;
 		c.dataset.k = tone;
-		c.title += why;
+		c.title += why + (cica ? `, cicatriz: -${cica}% de vida máxima até o fim da luta` : '');
+		c.style.setProperty('--ci', cica);   // Abismo: o pedaço da barra que não volta
 		c.classList.toggle('dead', !!dead);
 		c.style.setProperty('--v', `${hp}%`);
 	});
@@ -129,20 +132,24 @@ const result = new GUIComponent('DungeonFim', css);
 result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Maior golpe</th><th>Mortes</th></tr></thead><tbody></tbody></table>
 	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div></div>
-	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
+	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn cartas" disabled title="Cada vitória no Abismo com baú põe três cartas na mesa">Escolher carta</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
 let end = null, bau = null, aberto = null, avisar = () => {};   // bau: o que o servidor disse do baú; aberto: os itens que saíram
-const LUGARES = 10;
+/** Lugares do baú: o do Abismo traz mais coisas, em três colunas. */
+const lugares = () => (end?.d > 10 ? 18 : 10);
 /** O baú no resultado: lugares do tamanho final; abrir só preenche. */
 function drawBau() {
 	const r = result.getRoot(), box = r.querySelector('.bau');
 	if (!end) return;
 	box.hidden = !end.ok;   // derrota: a janela nasce sem ele
 	r.querySelector('.abre').style.visibility = end.ok ? 'visible' : 'hidden';
+	r.querySelector('.cartas').style.visibility = end.ok && end.d > 10 ? 'visible' : 'hidden';   // Baralho do Abismo
+	r.querySelector('.cartas').disabled = !bau?.cartas;
 	r.querySelector('.abre').disabled = !bau?.bau || !!aberto;
 	put(r, '.bt', aberto ? 'O que veio no baú' : !bau ? 'Baú' : bau.bau ? 'Um baú espera por você' : 'Treino: os baús acabaram por agora');
 	put(r, '.rec', bau?.rec ? (bau.antes ? `Recorde! Antes: ${mmss(bau.antes / 1000)}` : 'Primeira vitória aqui') : bau?.antes ? `Recorde: ${mmss(bau.antes / 1000)}` : '');
 	const list = r.querySelector('.bi');
-	list.replaceChildren(...Array.from({ length: LUGARES }, (_x, i) => {
+	list.classList.toggle('muitos', lugares() > 10);
+	list.replaceChildren(...Array.from({ length: lugares() }, (_x, i) => {
 		const x = aberto?.it[i], el = document.createElement('div');
 		el.className = x ? `bx r${x[2]}` : 'bx vazio';
 		if (x) {
@@ -173,6 +180,7 @@ result.init = function () {
 	this.draggable('.ft');
 	r.querySelector('.cl').addEventListener('click', () => this.remove());
 	r.querySelector('.abre').addEventListener('click', abreBau);
+	r.querySelector('.cartas').addEventListener('click', () => { if (bau) bau.cartas = 0; drawBau(); globalThis.__dungeons?.cartas?.(); });
 	for (const [s, verb] of [['.go', 'sair'], ['.again', 'repetir']]) r.querySelector(s).addEventListener('click', async () => { const why = await ask(verb); if (why) globalThis.__dungeons?.fail(why); else if (result.__active) result.remove(); });
 };
 result.onAppend = function () {
@@ -187,7 +195,7 @@ result.onAppend = function () {
 		return tr;
 	}));
 	this._host.style.left = `${Math.max(0, (innerWidth - 560) / 2)}px`;
-	this._host.style.top = `${Math.max(0, (innerHeight - (end.ok ? 560 : 230) - n * 34) / 2)}px`;
+	this._host.style.top = `${Math.max(0, (innerHeight - (end.ok ? (lugares() > 10 ? 610 : 560) : 230) - n * 34) / 2)}px`;
 	drawBau();
 	this.focus?.();
 };
@@ -200,6 +208,7 @@ export function event(json) {
 		const news = !last || last.st !== m.st;
 		last = m; at = performance.now();
 		if (!panel.__active) panel.append();
+		if (news && m.st === 1 && ARCANOS[m.arc - 1]) { const [, n, regra, dica] = ARCANOS[m.arc - 1]; sayCard({ who: n, text: `${regra} ${dica}`, tone: '#c98af0' }, 8); }   // tema: dado (cor da fala)
 		if (m.st < 3 && result.__active) result.remove();
 		draw();
 		follow();

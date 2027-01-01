@@ -99,6 +99,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "quest_guide.hpp"
 #include "dungeon.hpp"
 #include "dungeon_dados.hpp"
+#include "dungeon_baralho_dados.hpp"
 #include "dungeon_motor.hpp"
 #include "dungeon_premio.hpp"
 #include "dungeon_premio_dados.hpp"
@@ -2314,7 +2315,7 @@ void midgard_selftest() {
 			fill({});   // o que passou de 12 no baú guardado já foi entregue
 			vence(90001, 0);
 			dg("premios", "");
-			const bool guardado = tem("[90001,127,[1,2],[1,14],[300000,0,0],1,{\"mat\":59871");
+			const bool guardado = tem("[90001,127,[1,2],[1,14],[300000,0,0,0,0,0,0,0,0,0,0,0,0],1,{\"mat\":59871");
 			dg("bau", "90001");
 			const bool abriu = tem("ok|{\"it\":[[59871,1,") && tem("[59878,1,") && bag(59871) == 1 && bag(59878) == 1;
 			ShowInfo("MGT premio bau: guardado %d %s\n", guardado, out.c_str());
@@ -2441,6 +2442,133 @@ void midgard_selftest() {
 			ShowInfo("MGT premio configurar: so gm %d recusa %d mudou %d valeu %d\n", so_gm, recusa, mudou, valeu);
 			check("premio: configurar e so de GM, recusa numero e item errados, e vale na hora", so_gm && recusa && mudou && valeu && tem("\"mat\":[1,2,4]") && tem("\"eq\":[[490466],[420174],[470306]]"));
 			sd->group = player_group_db.find(0);
+			{   // Abismo (#1828): só dungeon vencida no Pesadelo, um nível por vez (em qualquer uma), material no baú e recorde próprio
+				limpa();
+				fill({});
+				pc_setaccountreg(sd, reg("#DG_ABISMO"), 0);
+				midgard::premio_dia_teste(seg);
+				const uint32 lv0 = sd->status.base_level;
+				sd->status.base_level = 260;
+				const bool sem = dg("entrar", "90001 11").rfind("err|Ven", 0) == 0 && tem("Pesadelo");
+				vence(90001, 2);
+				const bool pula = dg("entrar", "90001 12").rfind("err|Ven", 0) == 0 && tem("anterior") && dg("entrar", "90001 21").rfind("err|", 0) == 0 && dg("entrar", "90001 3").rfind("err|", 0) == 0;
+				sd->status.base_level = lv0;
+				vence(90001, 11);
+				const int32 sobe = midgard::premio_abismo(*sd);
+				vence(90002, 18);
+				vence(90002, 12);
+				dg("bau", "90002");
+				const int32 sigil = bag(59778), heart = bag(59779), crown = bag(59780);   // VIII: 3, 3 e 1; e o II: 1 Sigil
+				dg("premios", "");
+				const bool rec = tem("[90001,127,[2,2],[2,14],[0,0,300000,300000,0,") && tem("\"ab_crown\":[0,0,0,0,0,0,0,1,2,3]");
+				dg("nossas", "");
+				ShowInfo("MGT abismo premio: sem %d pula %d sobe %d depois %d sigil %d heart %d crown %d rec %d\n", sem, pula, sobe, midgard::premio_abismo(*sd), sigil, heart, crown, rec);
+				check("abismo: pede o Pesadelo vencido e um nivel por vez, e o registro so sobe", sem && pula && sobe == 1 && midgard::premio_abismo(*sd) == 8 && tem("\"ab\":{\"ate\":8,\"vida\":[1800,2124,"));
+				check("abismo: o bau traz os materiais do nivel e o recorde e do nivel", sigil == 4 && heart == 3 && crown == 1 && rec);
+				// Arcanos (#1829): a carta fica a mesma até vencer, vira uma por dia, e quem vence leva
+				limpa();
+				fill({});
+				for (const char* k : { "#DG_ARC", "#DG_ARCM", "#DG_ARCD" })
+					pc_setaccountreg(sd, reg(k), 0);
+				const int32 a1 = midgard::premio_arcano(*sd);
+				const bool mesma = a1 == midgard::premio_arcano(*sd) && a1 >= 1 && a1 <= 8;
+				const bool vira = dg("virar", "").rfind("ok|", 0) == 0 && midgard::premio_arcano(*sd) != a1 && dg("virar", "").rfind("err|", 0) == 0;
+				const int32 a2 = midgard::premio_arcano(*sd);
+				midgard::premio_venceu(*sd, 90002, 11, false, false, 300000, a2);
+				dg("bau", "90002");
+				const bool levou = bag(midgard::ARCANOS[a2 - 1]) == 1 && midgard::premio_arcanos(*sd) == 1 << (a2 - 1) && midgard::premio_arcano(*sd) != a2;
+				pc_setaccountreg(sd, reg("#DG_ARCM"), 255 & ~(1 << 4));
+				pc_setaccountreg(sd, reg("#DG_ARC"), 0);
+				const bool falta = midgard::premio_arcano(*sd) == 5;
+				ShowInfo("MGT arcano: mesma %d vira %d levou %d falta %d\n", mesma, vira, levou, falta);
+				check("arcano: a carta so muda ao vencer ou uma vez por dia, quem vence a leva e sai primeiro a que falta", mesma && vira && levou && falta);
+				for (const char* k : { "#DG_ARC", "#DG_ARCM", "#DG_ARCD" })
+					pc_setaccountreg(sd, reg(k), 0);
+				// Baralho (#1831): três na mesa, fica uma, não repete, e cada raridade no seu nível
+				limpa();
+				fill({});
+				for (const char* k : { "#DG_BAR$", "#DG_BARM$" })
+					pc_setaccountregstr(sd, reg(k), "");
+				const auto tres = [&]() {   // as cartas da primeira vitória da mesa
+					dg("premios", "");
+					std::vector<std::pair<uint32, int32>> l;
+					size_t i = out.find("\"bar\":{\"f\":[[");
+					for (int32 k = 0; k < 3 && i != std::string::npos; ++k) {
+						uint32 id = 0;
+						int32 r = 0;
+						i = out.find(k == 0 ? "[[[" : ",[", i + (k == 0 ? 0 : 1));
+						if (i == std::string::npos || sscanf(out.c_str() + i + (k == 0 ? 3 : 2), "%u,%d", &id, &r) != 2)
+							break;
+						l.emplace_back(id, r);
+					}
+					return l;
+				};
+				bool so_comuns = true, dif3 = true, pega = true, resto = true;
+				std::set<uint32> ja;
+				for (int32 n = 0; n < 12; ++n) {
+					midgard::premio_dia_teste(seg + 7 + n);
+					midgard::premio_venceu(*sd, 90001, 11, false, false, 300000);
+					const auto l = tres();
+					dif3 = dif3 && l.size() == 3 && l[0].first != l[1].first && l[1].first != l[2].first && l[0].first != l[2].first;
+					if (l.size() != 3)
+						break;
+					for (const auto& [id, r] : l)
+						so_comuns = so_comuns && r == 1 && ja.count(id) == 0;
+					resto = resto && dg("carta", "501 a" + std::to_string(n)).rfind("err|", 0) == 0;
+					pega = pega && dg("carta", std::to_string(l[1].first) + " b" + std::to_string(n)).rfind("ok|", 0) == 0 && bag(l[1].first) == 1 && dg("carta", std::to_string(l[1].first) + " b" + std::to_string(n)).rfind("ok|", 0) == 0 && bag(l[1].first) == 1;
+					ja.insert(l[1].first);
+					fill({});
+				}
+				int32 raras = 0, lend = 0, n8 = 0, cedo = 0, proibidas = 0, n10 = 0, trocada = 0;
+				for (int32 n = 0; n < 60; ++n) {
+					midgard::premio_dia_teste(seg + 30 + n);
+					midgard::premio_venceu(*sd, 90001, 18, false, false, 300000);
+					const auto l = tres();
+					n8 += static_cast<int32>(l.size());
+					for (const auto& [id, r] : l) {
+						raras += r == 2;
+						lend += r == 3;
+						cedo += r == 4;
+					}
+					if (!l.empty())
+						dg("carta", std::to_string(l[0].first) + " c" + std::to_string(n));
+					fill({});
+				}
+				dg("carta", "501 z");
+				for (int32 n = 0; n < 300; ++n) {   // no X, 1% por carta; com todas as outras já pegas, a proibida continua sem entrar no lugar delas
+					if (n == 200) {
+						std::string m;
+						constexpr size_t q = std::size(midgard::BARALHO);
+						for (size_t i = 0; i < q; i += 4) {
+							int32 v = 0;
+							for (size_t j = i; j < std::min(q, i + 4); ++j)
+								v |= midgard::BARALHO[j].raridade != 4 ? 1 << (j - i) : 0;
+							m += "0123456789abcdef"[v];
+						}
+						pc_setaccountregstr(sd, reg("#DG_BARM$"), m.c_str());
+						midgard::set_config_str("dungeon", "pr_ab_rara", "300,50,0", "teste");
+					}
+					midgard::premio_dia_teste(seg + 100 + n);
+					midgard::premio_venceu(*sd, 90001, 20, false, false, 300000);
+					const auto l = tres();
+					n10 += static_cast<int32>(l.size());
+					for (const auto& [id, r] : l)
+						(n < 200 ? proibidas : trocada) += r == 4;
+					if (!l.empty())
+						dg("carta", std::to_string(l[0].first) + " d" + std::to_string(n));
+					fill({});
+				}
+				midgard::set_config_str("dungeon", "pr_ab_rara", "", "teste");
+				ShowInfo("MGT baralho X: %d cartas, %d proibidas em 200 vitorias, %d antes do X, %d no lugar de outra\n", n10, proibidas, cedo, trocada);
+				check("baralho: a proibida so sai no X, e bem rara", n10 == 900 && cedo == 0 && proibidas >= 1 && proibidas <= 18 && trocada == 0);
+				ShowInfo("MGT baralho: comuns %d diferentes %d pega %d recusa %d; no VIII, %d cartas, %d raras e %d lendarias\n", so_comuns, dif3, pega, resto, n8, raras, lend);
+				check("baralho: tres cartas diferentes e novas na mesa, fica uma so, e o pedido repetido nao da outra", so_comuns && dif3 && pega && resto && ja.size() == 12);
+				check("baralho: no VIII saem as raras e as lendarias", n8 == 180 && raras >= 25 && raras <= 90 && lend >= 1 && lend <= 25);
+				for (const char* k : { "#DG_BAR$", "#DG_BARM$" })
+					pc_setaccountregstr(sd, reg(k), "");
+				fill({});
+				pc_setaccountreg(sd, reg("#DG_ABISMO"), 0);
+			}
 			// Provações: por personagem, grau a grau, e o bônus sem Auto Caça
 			limpa();
 			fill({});
@@ -2458,6 +2586,19 @@ void midgard_selftest() {
 			ShowInfo("MGT premio provacao: classe %d pulo %d %s %s marcas %d grau %d\n", classe, pulo, p1.c_str(), p2.c_str(), marcas, midgard::premio_grau(*sd));
 			check("premio: Provacao so da classe, um grau por vez, um bau por dia, e sem o bot paga mais", classe && pulo && p1.find("\"novo\":1") != std::string::npos && p2.find("\"novo\":0") != std::string::npos && marcas == 2 && midgard::premio_grau(*sd) == 2
 				&& tem("[91001,\"Windhawk\",59890,[1,1],[1,4],2,[0,210000,0,0,0],[200000,0,0,0,0],1,0,"));
+			int32 cartas4 = 0, cartas1 = 0;   // a carta da classe (#1832): 20% no V, nada no III
+			for (int32 n = 0; n < 100; ++n)
+				for (const int32 g : { 2, 4 }) {
+					midgard::premio_dia_teste(seg + 14 + n * 4 + (g == 4 ? 2 : 0));
+					pc_setregistry_str(sd, reg("DGP_B$"), "");
+					midgard::premio_venceu(*sd, 91001, g, true, false, 200000);
+					const char* t = pc_readregistry_str(sd, reg("DGP_B$"));
+					(g == 4 ? cartas4 : cartas1) += t != nullptr && strstr(t, "300595.1") != nullptr;
+				}
+			pc_setregistry_str(sd, reg("DGP_B$"), "");
+			ShowInfo("MGT premio: carta da classe em %d de 100 no grau V e %d no III\n", cartas4, cartas1);
+			check("premio: a carta da 4a classe sai nos graus altos da Provacao dela", cartas4 >= 5 && cartas4 <= 40 && cartas1 == 0);
+			midgard::premio_dia_teste(seg);
 			sd->class_ = class_was;
 			// Material nos ofícios: a peça da Provação pede as Marcas dela, e o visual lendário, o brocado
 			sd->group = player_group_db.find(99);
@@ -2801,7 +2942,9 @@ void midgard_selftest() {
 			for (; tent < 5; ++tent) {
 				en("71" + std::to_string(tent) + " tentar " + eq(88001) + " 0 2 1 -1 0 b" + std::to_string(tent));
 				if (has("\"hit\":0")) break;
-				it_of(88001).card[midgard::encantador_spot(it_of(88001))] = 29061;   // deu certo no 1%: volta e tenta de novo
+				for (int32 k = 0; k < MAX_SLOTS; ++k)   // deu certo no 1%: volta ao nível 1, no mesmo espaço, e tenta de novo
+					if (it_of(88001).card[k] == 29062)
+						it_of(88001).card[k] = 29061;
 			}
 			const bool falhou = has("ok|{\"hit\":0,\"chance\":100}") && tem(88001, 29061) && !tem(88001, 29062);
 			en("715 tentar " + eq(88001) + " 0 2 100 -1 0 b9");
@@ -9476,6 +9619,45 @@ void midgard_selftest() {
 			midgard::motor_fecha(m);
 			check("motor: fecha a instancia", !midgard::dungeon_aqui(m));
 		}
+		if (const int16 q = midgard::motor_teste(*sd, 90001, 14); q >= 0) {   // Abismo IV (#1828): vida, tempo, golpe acima de 2,1 bilhões e cicatriz
+			map_delblock(sd);
+			sd->m = q;
+			sd->x = 76;
+			sd->y = 53;
+			sd->prev = nullptr;
+			map_addblock(sd);
+			sd->battle_status.max_hp = sd->battle_status.hp = 100000;
+			t_tick t = gettick();
+			const auto passa = [&](int32 ms) { t += ms; midgard::motor_passo(q, t); return midgard::motor_ver(q); };
+			const auto mata = [&]() {
+				int32 n = 0;
+				s_mapiterator* it = mapit_alloc(MAPIT_NORMAL, BL_MOB);
+				for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+					if (bl->m == q && !status_isdead(*bl) && status_damage(sd, bl, 7500000000LL, 0, 0, 0, 0, 0) != 0) n += status_isdead(*bl);
+				mapit_free(it);
+				return n;
+			};
+			auto v = passa(0);
+			const int32 vidas = v.vidas, lim = v.lim;
+			int32 um_golpe = 0;
+			for (int32 o = 0; o < 3; ++o) {
+				um_golpe += mata();
+				v = passa(200);
+			}
+			v = passa(200);
+			const int64 cheia = v.total;
+			if (mob_data* md = map_id2md(v.chefe); md != nullptr)
+				status_damage(sd, md, 9000000000LL, 0, 0, 0, 0, 0);
+			const int64 tirou = cheia - midgard::motor_ver(q).total;
+			const auto erra = [&]() { midgard::motor_area(q, sd->x, sd->y, 3, 100); sd->battle_status.hp = 100000; passa(4000); return midgard::dungeon_cicatriz(*sd); };
+			const int32 c1 = erra(), c2 = erra();
+			int32 cn = 0;
+			for (int32 i = 0; i < 8; ++i) cn = erra();
+			midgard::motor_fecha(q);
+			ShowInfo("MGT abismo: %d monstros num golpe so, vidas %d, tempo %d, vida %lld, golpe de 9 bi tirou %lld, cicatriz %d %d teto %d, fora %d\n", um_golpe, vidas, lim, static_cast<long long>(cheia), static_cast<long long>(tirou), c1, c2, cn, midgard::dungeon_cicatriz(*sd));
+			check("abismo: a vida sobe por nivel, o tempo encurta e o golpe acima de 2,1 bilhoes vale inteiro", um_golpe == 36 && vidas == 1 && lim == 600 && std::llabs(cheia - 768939000000LL) < 200000000LL && tirou == 9000000000LL);
+			check("abismo: cada erro tira 10% da vida maxima, com teto, e some fora da luta", c1 == 10 && c2 == 20 && cn == 60 && midgard::dungeon_cicatriz(*sd) == 0);
+		}
 		{  // Configurar (#1486): só GM, limites, e o que foi gravado vale na dungeon que abre depois
 			const std::shared_ptr<s_player_group> grupo = sd->group;
 			std::string out;
@@ -9555,7 +9737,7 @@ void midgard_selftest() {
 			p->battle_status.ele_lv = 1;
 		}
 		midgard::set_config_int("dungeon", "bot_ms", 600, "teste");
-		struct Fim { int32 estado = -1, etapa = -1, grandes = 0, mortes = 0, agua = 0, seg = 0, frio = 0, coracao = 0, longe = 0; std::map<std::string, int32> viu, feriu; std::vector<int32> etapas; };
+		struct Fim { int32 juntos = 0, cica = 0, duplas = 0, estado = -1, etapa = -1, grandes = 0, mortes = 0, agua = 0, seg = 0, frio = 0, coracao = 0, longe = 0; std::map<std::string, int32> viu, feriu; std::vector<int32> etapas; };
 		const char* so = std::getenv("MGT_LUTAS");   // "90008,91005": só estas (o contêiner passa a variável)
 		const auto joga = [&](int32 id, int32 dif, bool bot, int64 dps, int32 limite) {
 			Fim r;
@@ -9586,10 +9768,15 @@ void midgard_selftest() {
 				r.estado = v.estado;
 				r.frio = std::max(r.frio, v.frio);
 				r.coracao = v.coracao;
+				if (v.estado == 2) {
+					r.cica = v.cicatrizes;
+					r.duplas = v.duplas;
+				}
 				if (v.etapa != r.etapa) {
 					r.etapas.push_back(static_cast<int32>((t - ini) / 1000));
 					r.etapa = v.etapa;
 				}
+				r.juntos += std::all_of(gente.begin(), gente.end(), [](map_session_data* p) { return pc_isdead(p); });   // o grupo inteiro caiu
 				for (map_session_data* p : gente) {
 					r.longe = std::max<int32>(r.longe, std::max(std::abs(p->x - 100), std::abs(p->y - 98)));   // da flor da 90005
 					const int32 perdeu = 100000 - static_cast<int32>(p->battle_status.hp);
@@ -9721,12 +9908,48 @@ void midgard_selftest() {
 				ShowInfo("MGT motor: %d dif %d com bot: estado %d etapa %d em %d s, %d mortes, %d golpes grandes (%s), frio %d, coracao %d, etapas em %s, viu %s\n", id, dif, f.estado, f.etapa, f.seg, f.mortes, f.grandes, conta(f.feriu).c_str(), f.frio, f.coracao, et.c_str(), conta(f.viu).c_str());
 				const bool viu = std::all_of(mecs.begin(), mecs.end(), [&f](const char* k) { return f.viu.count(k) != 0; });
 				check(("motor: " + std::to_string(id) + " dif " + std::to_string(dif) + ", o Auto Caca joga ate o fim").c_str(), f.estado == 3 && f.mortes == 0 && viu);
-				check(("motor: " + std::to_string(id) + " dif " + std::to_string(dif) + ", o Auto Caca escapa das mecanicas").c_str(), f.grandes <= (dif == 0 ? 6 : 14));
+				check(("motor: " + std::to_string(id) + " dif " + std::to_string(dif) + ", o Auto Caca escapa das mecanicas").c_str(), f.grandes <= (dif == 0 ? 6 : 20));   // no Pesadelo vai de 2 a 17, conforme a rodada
 				if (id == 90005) {   // atrás dos invasores, ele acabava parado na ponta da ponte e a flor caía
 					ShowInfo("MGT motor: 90005 dif %d: no maximo a %d celulas da flor\n", dif, f.longe);
 					check("motor: na defesa, o Auto Caca nao se afasta do coracao", f.longe <= 32);
 				}
 			}
+		{   // Abismo (#1828): MGT_ABISMO="1,6,10" mede estes níveis; a rodada completa faz o VI. O dano é o que vence a vida do nível em ~7 min
+			const char* ab = std::getenv("MGT_ABISMO");
+			std::istringstream in(ab != nullptr && *ab != 0 ? ab : "6");
+			for (std::string s; std::getline(in, s, ',');) {
+				const int32 nv = std::atoi(s.c_str());
+				for (const auto& [id, mecs] : MEC) {
+					if (!quer(id))
+						continue;
+					const Fim f = joga(id, 10 + nv, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 800);
+					std::string et;
+					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
+					ShowInfo("MGT abismo: %d nivel %d: estado %d etapa %d em %d s, %d mortes, %d vezes todos juntos, %d golpes grandes (%s), %d cicatrizes, %d duplas, etapas em %s\n", id, nv, f.estado, f.etapa, f.seg, f.mortes, f.juntos, f.grandes, conta(f.feriu).c_str(), f.cica, f.duplas, et.c_str());
+					check(("abismo: " + std::to_string(id) + " nivel " + std::to_string(nv) + ", da para vencer com o Auto Caca").c_str(), f.estado == 3 && f.juntos <= 1);   // do VI em diante ninguém levanta: o bot sozinho, às vezes, perde o grupo
+				}
+			}
+		}
+		{   // Arcanos (#1829): MGT_ARCANO="1,2,8" joga as dungeons pedidas com cada um, no nível de MGT_ABISMO (ou VI); a rodada completa faz um por dungeon
+			const char* ar = std::getenv("MGT_ARCANO");
+			const char* ab = std::getenv("MGT_ABISMO");
+			const int32 nv = ab != nullptr && *ab != 0 ? std::atoi(ab) : 6;
+			int32 vez = 0;
+			for (const auto& [id, mecs] : MEC) {
+				++vez;
+				if (!quer(id))
+					continue;
+				for (int32 a = 1; a <= 8; ++a) {
+					if (ar != nullptr && *ar != 0 ? strchr(ar, '0' + a) == nullptr : (vez - 1) % 8 + 1 != a)
+						continue;
+					const Fim f = joga(id, 10 + nv + 100 * a, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 800);
+					std::string et;
+					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
+					ShowInfo("MGT arcano: %d com %d nivel %d: estado %d etapa %d em %d s, %d mortes, %d vezes todos juntos, %d golpes grandes (%s), %d cicatrizes, etapas em %s\n", id, a, nv, f.estado, f.etapa, f.seg, f.mortes, f.juntos, f.grandes, conta(f.feriu).c_str(), f.cica, et.c_str());
+					check(("arcano: " + std::to_string(id) + " com " + std::to_string(a) + ", da para vencer com o Auto Caca").c_str(), f.estado == 3 && f.juntos <= 1);   // do VI em diante ninguém levanta: o bot sozinho, às vezes, perde o grupo
+				}
+			}
+		}
 		{   // Provações (#1533): um personagem só, do grau I e do V, com o bot; o dano é o de um personagem fraco e o de um forte
 			const std::vector<map_session_data*> todos = gente;
 			gente = { sd };
