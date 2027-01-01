@@ -16,9 +16,9 @@ export const BUFFS = [['bless', 'Blessing 10'], ['agi', 'Increase AGI 10'], ['ky
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = n => Number(n || 0).toLocaleString('pt-BR');
 const slotItem = id => ({ ITID: id, IsIdentified: 1 });
-/** O preço de venda no NPC é metade do de compra; abaixo de 1,24 vezes ele (Overcharge) dá lucro revender. */
+/** O preço de venda no NPC é metade do de compra. Dá lucro revender quando o preço com o maior desconto (25%) fica abaixo da venda com Overcharge (+24%). */
 const sells = id => ItemMeta.sellPrice(slotItem(id)) || 0;
-const cheap = x => x.price > 0 && x.price < sells(x.id) * 1.24;
+const cheap = x => x.price > 0 && x.price * 0.75 < sells(x.id) * 1.24;
 
 export const COMMANDS = [['mes', 'mes "texto";', 'uma linha na caixa de conversa'], ['next', 'next;', 'botão para continuar'], ['close', 'close;', 'fecha e termina'], ['close2', 'close2;', 'fecha e continua o script'], ['select', 'select("Sim","Não")', 'pergunta; devolve 1, 2...'],
 	['getitem', 'getitem 501,1;', 'dá um item'], ['delitem', 'delitem 501,1;', 'tira um item'], ['countitem', 'countitem(501)', 'quantos ele tem'], ['checkweight', 'checkweight(501,1)', 'cabe na mochila?'], ['warp', 'warp "prontera",156,180;', 'leva para um mapa'],

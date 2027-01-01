@@ -6854,7 +6854,7 @@ static void laboratorio_loja() {
 						const std::string mid = nid();
 						const auto save = [&](const std::string& t) { ne("551 lista"); ne("552 salvar " + mid + " " + nrev(mid) + " " + t); return has("ok|{"); };
 						const auto shop = [&]() { return npc_name2id(("midgard_shop_" + mid).c_str()); };
-						const bool m_shop = has("ok|{") && has("lucro") && shop() != nullptr && shop()->subtype == NPCTYPE_SHOP && shop()->u.shop.count == 2 && shop()->u.shop.shop_item[0].nameid == 501 && shop()->u.shop.shop_item[0].value == 50 && !shop()->u.shop.discount;
+						const bool m_shop = has("ok|{") && has("lucro") && shop() != nullptr && shop()->subtype == NPCTYPE_SHOP && shop()->u.shop.count == 2 && shop()->u.shop.shop_item[0].nameid == 501 && shop()->u.shop.shop_item[0].value == 50 && npc_shop_discount(shop());
 						const bool m_go = save(base + "f=teleporte;g=500.prontera.156.180.Prontera,0.prontera.150.150.Pra%C3%A7a%20%22norte%22") && shop() == nullptr && nd_of(mid) != nullptr;
 						const bool m_heal = save(base + "f=curandeiro;t=Pronto;h=1500.1.10,bless,agi,kyrie,magni,gloria,impo,angelus,assum,aspd") && save(base + "f=curandeiro;h=0.1.5,bless");
 						const bool m_sign = save(base + "f=placa;t=N%C3%A3o%20pise%20na%20grama");

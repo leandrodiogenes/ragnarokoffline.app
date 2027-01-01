@@ -876,7 +876,7 @@ bool put_in(int32 id, int32 k, const s_npc& o, const std::string& text) {
 		drop_shop(id);
 	else if (g_shops[id] != text || npc_name2id(shop_of(id).c_str()) == nullptr) {   // uma loja só, para todos os lugares
 		drop_shop(id);
-		std::string s1 = "-", s2 = "shop", s3 = shop_of(id), s4 = "-1,no";
+		std::string s1 = "-", s2 = "shop", s3 = shop_of(id), s4 = "-1,yes";   // "yes" = aceita o Discount, como as lojas do jogo (#1867)
 		for (const auto& [item, price] : o.shop)
 			s4 += "," + std::to_string(item) + ":" + std::to_string(price);
 		const std::string line = s1 + "\t" + s2 + "\t" + s3 + "\t" + s4 + "\n";
@@ -981,12 +981,12 @@ std::string check_model(const s_npc& o) {
 			return "Não dá para chegar em " + g.name + ": " + g.map + " " + std::to_string(g.x) + ", " + std::to_string(g.y) + ".";
 	return "";
 }
-/// Loja que dá lucro a quem compra e vende de volta (com o Overcharge no máximo). "" = nenhuma. Em encodeURIComponent.
+/// Loja que dá lucro a quem compra e vende de volta (com o maior desconto, 25%, e o Overcharge no máximo; a mesma conta do npc_parse_shop). "" = nenhuma. Em encodeURIComponent.
 std::string shop_warn(const s_npc& o) {
 	std::string s;
 	int32 n = 0;
 	for (const auto& [id, price] : o.shop)
-		if (const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id)); it != nullptr && price < it->value_sell * 1.24 && ++n <= 3)
+		if (const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id)); it != nullptr && price * 0.75 < it->value_sell * 1.24 && ++n <= 3)
 			s += (s.empty() ? "" : ", ") + it->ename;
 	return n == 0 ? "" : pct("Salvo, mas dá para comprar e vender de volta com lucro: " + s + (n > 3 ? " e outros " + std::to_string(n - 3) : "") + ".");
 }
