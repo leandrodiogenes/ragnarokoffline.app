@@ -5,7 +5,7 @@
     py -3 scripts/midgard/ficha.py le <x.log>...
 
 variantes.tsv, uma por linha: char_id <tab> monstro <tab> segundos <tab> nome <tab> mudança. A mudança, separada por espaço: "EQI:posição:item" (posição 0 a 3; EQI do pc.hpp: 2 botas, 3 capa, 6 topo, 7 armadura, 9 arma)
-ou "EQI:r:refino:grade". Comece cada arquivo com uma ou duas linhas de nome "base" e mudança vazia: tudo é comparado com elas.
+ou "EQI:r:refino:grade"; "bando:N" põe mais N monstros em volta (o dano é a soma), "perto:N" nasce o monstro a N células, "carro:P" enche o carrinho (#1850). Nome com "sugere": o log mostra o que o Sugerir montaria. Comece cada arquivo com uma ou duas linhas de nome "base" e mudança vazia: tudo é comparado com elas.
 - Use 280 segundos: com os 20 de aquecimento dá o ciclo inteiro das recargas de 5 min (Unlimited). Até 10 variantes por arquivo; depois de uns 30 min simulados o bot pode parar.
 - "golpe" vem do ensaio (30 golpes de cada habilidade por segundo de luta) e é o número confiável, com uns 5% de margem. "luta" é o dano que entrou, com a velocidade junto, e para no teto de 2.147.483.647 por golpe.
 - O .sql tem dados da conta: fica fora do Git. A conta entra inteira (Álbum, Legado, Bestiário, configuração do Auto Caça); o resto do grupo, não."""

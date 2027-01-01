@@ -42,6 +42,7 @@ extern ParseFunc default_func_parse;   // socket.cpp: o clif_parse do map-server
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../autocaca/autocaca.hpp"
+#include "../autocaca/autocaca_nav.hpp"
 #include "../autocaca/autoitens.hpp"
 #include "../inventario/casas.hpp"
 #include "tudo.hpp"
@@ -475,6 +476,7 @@ static void laboratorio(const char* quais) {
 /// dungeon parado, uma vez por linha da tabela lab_var. Serve para medir peça, carta e encantamento com o dano de verdade.
 ///   MGT_FICHA=arquivo.sql MGT_LAB=ficha MGT_RAPIDO=1 bash scripts/midgard/test-schema.sh
 /// O .sql traz as linhas do personagem e: lab_var (ord, char_id, mob, seg, nome, spec). spec, separada por espaço: "EQI:posição:item" põe na posição 0 a 3 da peça; "EQI:r:refino:grade" muda a peça.
+/// "bando:N" põe mais N monstros iguais em volta do primeiro (o dano é a soma; "bando:0" tira); "perto:N" nasce o monstro a N células; "carro:P" enche o carrinho com P de peso (#1850).
 static void laboratorio_ficha() {
 	long long* rel = static_cast<long long*>(dlsym(RTLD_DEFAULT, "mgt_ms"));
 	if (rel == nullptr) {
@@ -506,7 +508,8 @@ static void laboratorio_ficha() {
 	map_session_data* p = nullptr;
 	std::map<int32, item> orig;   // como a peça veio, para desfazer a variante
 	int16 m = 0;
-	int32 gid = 0;
+	int32 gid = 0, dist = 4;
+	std::vector<int32> bando;   // os outros monstros do "bando:N"
 	for (const auto& v : vars) {
 		const uint32 cid = static_cast<uint32>(num(v[0]));
 		if (p == nullptr || p->status.char_id != cid) {
@@ -519,6 +522,10 @@ static void laboratorio_ficha() {
 				map_delblock(p);
 				map_deliddb(p);
 				if (mob_data* md = map_id2md(gid); md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				for (const int32 g : bando)
+					if (mob_data* md = map_id2md(g); md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				bando.clear();
+				dist = 4;
 				gid = 0;
 				orig.clear();
 			}
@@ -600,7 +607,8 @@ static void laboratorio_ficha() {
 				++vaga;
 			}
 			// o que o Auto Caça gasta: munição das classes, flechas e as comidas da configuração dele
-			for (const uint32 id : { 1750u, 1751u, 1752u, 1754u, 1755u, 1756u, 1766u, 1765u, 1773u, 715u, 716u, 717u, 523u, 12333u, 59807u, 59830u, 59831u, 547u, 607u, 608u })
+			for (const uint32 id : { 1750u, 1751u, 1752u, 1754u, 1755u, 1756u, 1766u, 1765u, 1773u, 715u, 716u, 717u, 523u, 12333u, 59807u, 59830u, 59831u, 547u, 607u, 608u,
+					18000u, 18001u, 18002u, 18003u, 18004u, 18005u, 18006u, 18007u, 18008u, 7135u, 7136u, 7137u, 7138u, 7139u, 6210u, 6212u, 6217u, 970u, 1000276u, 1000277u, 1000278u, 1000279u, 1000280u, 1000281u })   // linha do Alchemist (#1850)
 				if (item_db.exists(id)) {
 					item& it = p->inventory.u.items_inventory[vaga];
 					it = {};
@@ -641,6 +649,9 @@ static void laboratorio_ficha() {
 				const bool ok = status_change_start(nullptr, p, static_cast<sc_type>(num(b[0])), 10000, static_cast<int32>(num(b[1])), static_cast<int32>(num(b[2])), static_cast<int32>(num(b[3])), static_cast<int32>(num(b[4])), 86400000, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF) != 0;
 				bufs += " " + b[0] + (ok ? "" : "(nao)");
 			}
+			for (int32 i = 0; i < vaga; ++i)   // bola de canhão só entra com o carrinho, que é um dos efeitos acima (#1850)
+				if (const item& it = p->inventory.u.items_inventory[i]; it.equip == 0 && p->inventory_data[i]->type == IT_AMMO && orig.count(i) != 0 && pc_equipitem(p, static_cast<int16>(i), p->inventory_data[i]->equip))
+					veste += " " + std::to_string(it.nameid);
 			autocaca_test_begin(p, static_cast<int32>(num(v[1])), {}, true);
 			autocaca_test_want(p, { static_cast<int32>(num(v[1])) });
 			ShowInfo("MGT ficha %s nivel %u classe %d vestiu%s | falhou%s | buffs%s | %u habilidades na rotacao\n", st.name, st.base_level, st.class_, veste.c_str(), falhou.c_str(), bufs.c_str(), static_cast<uint32>(autocaca_rotation(p).size()));
@@ -661,9 +672,13 @@ static void laboratorio_ficha() {
 		}
 		std::istringstream ss(v[4]);
 		std::string t, erro;
+		int32 querbando = 0;
 		while (ss >> t) {
 			int32 eqi = 0, a = 0, b = 0;
 			char r = 0;
+			if (sscanf(t.c_str(), "bando:%d", &a) == 1) { querbando = a; continue; }
+			if (sscanf(t.c_str(), "perto:%d", &a) == 1) { dist = a; continue; }
+			if (sscanf(t.c_str(), "carro:%d", &a) == 1) { p->cart_weight = a; continue; }
 			if (sscanf(t.c_str(), "%d:%c:%d:%d", &eqi, &r, &a, &b) == 4 && r == 'r' && p->equip_index[eqi] >= 0) {
 				p->inventory.u.items_inventory[p->equip_index[eqi]].refine = static_cast<char>(a);
 				p->inventory.u.items_inventory[p->equip_index[eqi]].enchantgrade = static_cast<uint8>(b);
@@ -677,7 +692,7 @@ static void laboratorio_ficha() {
 		mob_data* md = map_id2md(gid);
 		if (md == nullptr || md->mob_id != num(v[1])) {
 			if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
-			gid = mob_once_spawn(nullptr, m, p->x + 4, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
+			gid = mob_once_spawn(nullptr, m, p->x + dist, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
 			md = map_id2md(gid);
 		}
 		if (md == nullptr) {
@@ -687,6 +702,20 @@ static void laboratorio_ficha() {
 		constexpr uint32 VIDA = 4000000000u;
 		md->status.mode = static_cast<e_mode>(md->status.mode & ~(MD_CANMOVE | MD_CANATTACK | MD_AGGRESSIVE | MD_CASTSENSORIDLE | MD_CASTSENSORCHASE));
 		md->status.max_hp = md->status.hp = VIDA;
+		while (static_cast<int32>(bando.size()) > querbando) {
+			if (mob_data* x = map_id2md(bando.back()); x != nullptr) unit_free(x, CLR_OUTSIGHT);
+			bando.pop_back();
+		}
+		static const int8 VOLTA[][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { -1, 0 } };   // em volta do primeiro
+		while (static_cast<int32>(bando.size()) < std::min<int32>(querbando, 8)) {
+			const auto& d = VOLTA[bando.size()];
+			const int32 g = mob_once_spawn(nullptr, m, md->x + d[0], md->y + d[1], "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
+			mob_data* x = map_id2md(g);
+			if (x == nullptr) break;
+			x->status.mode = md->status.mode;
+			x->status.max_hp = x->status.hp = VIDA;
+			bando.push_back(g);
+		}
 		// Ensaio (#1730): 30 golpes de cada habilidade da rotação por segundo de luta, sem gastar nada. A média pega os buffs, as marcas no alvo e os efeitos de chance
 		// como eles estão na luta, e oscila muito menos que o dano da luta.
 		std::map<uint16, std::pair<int64, int64>> ens;
@@ -731,7 +760,7 @@ static void laboratorio_ficha() {
 			if (md == nullptr || md->status.hp == 0) {   // mais de 4 bi num passo: conta e nasce outro
 				++caiu;
 				if (n >= aquece) tirou += VIDA;
-				gid = mob_once_spawn(nullptr, m, p->x + 4, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
+				gid = mob_once_spawn(nullptr, m, p->x + dist, p->y, "--ja--", static_cast<int32>(num(v[1])), 1, "", SZ_SMALL, AI_NONE);
 				md = map_id2md(gid);
 				if (md == nullptr) break;
 				md->status.mode = static_cast<e_mode>(md->status.mode & ~(MD_CANMOVE | MD_CANATTACK | MD_AGGRESSIVE | MD_CASTSENSORIDLE | MD_CASTSENSORCHASE));
@@ -742,8 +771,15 @@ static void laboratorio_ficha() {
 				maior = std::max(maior, d);
 			}
 			md->status.hp = VIDA;
+			for (const int32 g : bando)
+				if (mob_data* x = map_id2md(g); x != nullptr) {
+					if (n >= aquece) tirou += static_cast<int64>(VIDA) - x->status.hp;
+					x->status.hp = VIDA;
+				}
 			if (n >= aquece && n % 20 == 0) ensaia(*md);
 		}
+		if (v[3].find("sugere") != std::string::npos)   // o que o Sugerir pela classe monta para esta ficha, e quanto o bot acha que cada uma vale (#1850)
+			ShowInfo("MGT ficha sugere|%s|%s|pesos %s\n", v[3].c_str(), autocaca_test_sugerir(p, false, false).c_str(), autocaca_test_peso(p).c_str());
 		std::string ensaio;
 		for (const auto& [id, e] : ens) ensaio += std::to_string(id) + ":" + std::to_string(e.first / std::max<int64>(1, e.second)) + " ";
 		if (v[3].rfind("base", 0) == 0)   // o que a janela do Encantador diria com esta luta (#1826)
@@ -758,48 +794,12 @@ static void laboratorio_ficha() {
 				}
 		if (v[3].rfind("base", 0) == 0)   // a conta da janela não pode deixar ligado o efeito de um Achado que não está na peça
 			ShowInfo("MGT ficha sobra %s: %u efeitos, atk %d matk %d cri %d\n", p->status.name, static_cast<uint32>(p->autobonus.size()), bs.batk, bs.matk_max, bs.cri);
-		ShowInfo("MGT ficha linha|%s|%s|%.1f|%.1f|caiu %d|atk %d/%d patk %d crate %d cri %d hit %d aspd %d matk %d smatk %d hp %u|erro%s|%s|%s\n", p->status.name, v[3].c_str(), tirou / static_cast<double>(num(v[2])) / 1e6, maior / 1e6, caiu,
+		ShowInfo("MGT ficha linha|%s|%s|%.3f|%.3f|caiu %d|atk %d/%d patk %d crate %d cri %d hit %d aspd %d matk %d smatk %d hp %u|erro%s|%s|%s\n", p->status.name, v[3].c_str(), tirou / static_cast<double>(num(v[2])) / 1e6, maior / 1e6, caiu,
 			bs.batk, bs.rhw.atk2, bs.patk, bs.crate, bs.cri, bs.hit, bs.amotion, bs.matk_max, bs.smatk, bs.max_hp, erro.c_str(), ensaio.c_str(), autocaca_test_diag(p).substr(0, 600).c_str());
 	}
 	ShowInfo("MGT ficha fim\n");
 }
 
-void midgard_selftest() {
-	setvbuf(stdout, nullptr, _IOLBF, 0);   // se o teste cair ou travar, o log mostra até onde foi
-	if (const char* l = std::getenv("MGT_LAB"); l != nullptr && *l != 0) {
-		if (strcmp(l, "ficha") == 0) {
-			laboratorio_ficha();
-			return;
-		}
-		laboratorio(l);
-		return;
-	}
-	sd = new map_session_data();
-	sd->status.account_id = 2000001;
-	sd->status.char_id = 150999;
-	sd->vars_ok = true;
-	sd->status.base_level = 242;
-	sd->group = player_group_db.find(0);
-	sd->regs.vars = i64db_alloc(DB_OPT_BASE);
-	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
-		" (901,1201,'mob_drop',1002,'',NOW()),(902,1201,'npc_shop',0,'',NOW()),(903,1201,'script',55003,'item',NOW()),"
-		"(904,1201,'script',0,'mercado_ctrl',NOW()),(905,1201,'script',0,'AffixForge_Drops',NOW())");
-	for (int32 i = 0; i < 5; ++i)
-		put(i, 1201, 1, 901 + i);          // drop, loja, chest, Mercado, Affix Forge
-	put(5, 1201, 1, 999);                  // origem desconhecida
-	put(6, 1201, 1, 998); sd->inventory.u.items_inventory[6].favorite = 1;
-	put(7, 1201, 1, 997); sd->inventory.u.items_inventory[7].refine = 7;
-	put(8, 1201, 1, 996); sd->inventory.u.items_inventory[8].card[0] = 4001;
-	put(9, 4001, 12, 0);
-	put(10, 4147, 1, 0);  // Baphomet: carta de MVP no Álbum nativo
-	put(11, 501, 50, 0);                   // poção: ignorada
-	sd->inventory.u.items_inventory[0].option[0].id = 1;
-	sd->inventory.u.items_inventory[0].option[0].value = 5;
-	const int32 all = left();
-
-	auto fresh = []() { cmd("1 list"); return token(); };
-	std::string t = fresh();
-	cmd("2 sel " + t + " 1");
 /// Tirar da loja e devolver (#1855): a caixa perde o item e guarda o resto na mesma proporção; devolver volta ao texto do jogo; a caixa que ficaria vazia sai no lugar dele.
 static void teste_fora() {
 	const auto ok = [](const char* o, bool certo, const std::string& viu = "") { ShowInfo("MGT loja %s: %s%s%s\n", o, certo ? "OK" : "FALHA", certo ? "" : " | ", certo ? "" : viu.substr(0, 300).c_str()); };
@@ -900,9 +900,9 @@ static void laboratorio_loja() {
 	ShowInfo("MGT loja: %d itens à venda; com a loja vazia ficaram %u\n", n, static_cast<uint32>(midgard::caixas_cash_view().size()));
 }
 
-	cmd("3 go " + t + " 1 1 0");
-	check("item de loja recusado", left() == all);
-	cmd("19 list");
+void midgard_selftest() {
+	setvbuf(stdout, nullptr, _IOLBF, 0);   // se o teste cair ou travar, o log mostra até onde foi
+	if (const char* l = std::getenv("MGT_LAB"); l != nullptr && *l != 0) {
 		if (strcmp(l, "fora") == 0) {   // só o de tirar da loja e devolver (#1855)
 			sd = new map_session_data();
 			sd->status.account_id = 2000001;
@@ -917,6 +917,42 @@ static void laboratorio_loja() {
 			laboratorio_loja();
 			return;
 		}
+		if (strcmp(l, "ficha") == 0) {
+			laboratorio_ficha();
+			return;
+		}
+		laboratorio(l);
+		return;
+	}
+	sd = new map_session_data();
+	sd->status.account_id = 2000001;
+	sd->status.char_id = 150999;
+	sd->vars_ok = true;
+	sd->status.base_level = 242;
+	sd->group = player_group_db.find(0);
+	sd->regs.vars = i64db_alloc(DB_OPT_BASE);
+	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
+		" (901,1201,'mob_drop',1002,'',NOW()),(902,1201,'npc_shop',0,'',NOW()),(903,1201,'script',55003,'item',NOW()),"
+		"(904,1201,'script',0,'mercado_ctrl',NOW()),(905,1201,'script',0,'AffixForge_Drops',NOW())");
+	for (int32 i = 0; i < 5; ++i)
+		put(i, 1201, 1, 901 + i);          // drop, loja, chest, Mercado, Affix Forge
+	put(5, 1201, 1, 999);                  // origem desconhecida
+	put(6, 1201, 1, 998); sd->inventory.u.items_inventory[6].favorite = 1;
+	put(7, 1201, 1, 997); sd->inventory.u.items_inventory[7].refine = 7;
+	put(8, 1201, 1, 996); sd->inventory.u.items_inventory[8].card[0] = 4001;
+	put(9, 4001, 12, 0);
+	put(10, 4147, 1, 0);  // Baphomet: carta de MVP no Álbum nativo
+	put(11, 501, 50, 0);                   // poção: ignorada
+	sd->inventory.u.items_inventory[0].option[0].id = 1;
+	sd->inventory.u.items_inventory[0].option[0].value = 5;
+	const int32 all = left();
+
+	auto fresh = []() { cmd("1 list"); return token(); };
+	std::string t = fresh();
+	cmd("2 sel " + t + " 1");
+	cmd("3 go " + t + " 1 1 0");
+	check("item de loja recusado", left() == all);
+	cmd("19 list");
 	check("carta na lista mostra o combo do Album que ainda a pede", midgard::ui_last_reply.find("Caçadores de MVP") != std::string::npos);
 	t = fresh();
 	cmd("4 sel " + t + " 9:13");
@@ -1969,6 +2005,29 @@ static void laboratorio_loja() {
 			sd->group = who;
 			ShowInfo("MGT nivel do Biolo: melhor=%d padrao=%d %d%d%d%d\n", best, first, above, same, rank, own);
 			check("alquimia: nivel do Biolo configuravel, na Alquimia e no Legado", first == 200 && above && same && rank && own);
+			// DEC-106: longe do NPC, a linha do Alchemist faz sempre; os outros, só com o Biolo no nível "longe"
+			const auto classe = sd->class_;
+			const auto livre = [&](const char* senha) { alq(std::string("299 list 0")); const bool tela = has("\"npc\":{\"on\":0"); alq("299 make " + red + " 1 0 0 " + senha); return std::make_pair(tela, !has("Fale com um alquimista")); };
+			gm("nivel", 1);
+			gm("npc", 1);
+			midgard::oficio_clear();
+			sd->class_ = MAPID_KNIGHT;
+			gm("longe", best + 1);
+			const auto antes = livre("l1");
+			gm("longe", best);
+			const auto depois = livre("l2");
+			gm("longe", best + 1);
+			sd->class_ = pc_jobid2mapid(JOB_GENETIC_T);
+			const auto ela = livre("l3");
+			sd->class_ = pc_jobid2mapid(JOB_BIOLO);
+			const auto biolo = livre("l4");
+			sd->class_ = classe;
+			ShowInfo("MGT alquimia longe: outro antes %d%d, depois %d%d, Genetic %d%d, Biolo %d%d\n", antes.first, antes.second, depois.first, depois.second, ela.first, ela.second, biolo.first, biolo.second);
+			check("alquimia: longe do NPC, o Alchemist sempre; os outros, so no nivel do Biolo", !antes.first && !antes.second && depois.first && depois.second && ela.first && ela.second && biolo.first && biolo.second);
+			gm("npc", 0);
+			gm("longe", 260);
+			gm("nivel", 100);
+			fill({ { 507, 30 }, { 1093, 30 } });
 		}
 		midgard::set_config_int("legacy", "pwon_bi_alchemy", 0, "teste");
 		alq("292 make " + red + " 5 0 0 a7");
@@ -6255,6 +6314,7 @@ static void laboratorio_loja() {
 						static_cast<uint32>(all.size()), v_ms, v_ms2, v_ms3, static_cast<uint32>(caixas_jogo_lista().size()), static_cast<uint32>(caixas_jogo_alcance({}).size()));
 					check("caixas do jogo: grupo, script, edição, dá para conseguir, tudo de uma vez", v_script && v_group && v_none && v_reach && v_edit && v_comment && v_undo && v_all);
 					// administrar caixa do jogo (#1163): sorteio por script, por grupo, um item só, recusas, voltar ao original
+					cx("649 volta 400287,460050,19272,490206,420093");   // o que a semente tirou deste pacote (#1855)
 					cx("650 jogo");
 					const std::string gl = ui_last_reply;
 					int32 g_all = 0, g_ok = 0, g_cash = 0, g_cash_ok = 0;
@@ -6304,7 +6364,6 @@ static void laboratorio_loja() {
 					const bool j_editor = !itemedit_is_box(102778);
 					cx("663 assumir 101892");   // dá um item garantido antes do sorteio
 					const bool j_token = has("err|") && !itemedit_is_box(101892);
-					cx("649 volta 400287,460050,19272,490206,420093");   // o que a semente tirou deste pacote (#1855)
 					cx("664 assumir 616");   // Old Card Album: por grupo
 					bool j_group = has("ok|") && itemedit_is_box(616);
 					{
@@ -6330,6 +6389,7 @@ static void laboratorio_loja() {
 						j_token, j_group, j_copy, j_mine, g_all, g_ok, g_cash, g_cash_ok);
 					check("caixas do jogo: assumir com as chances do jogo, abrir, lista de candidatas", j_list && j_take && j_rows && j_cfg && j_twice && j_open);
 					check("caixas do jogo: voltar ao original, recusas, grupo, cópia", j_reset && j_back && j_gone && j_clean && j_editor && j_token && j_group && j_copy && j_mine);
+					cx("669 fora 400287,460050,19272,490206,420093");
 					it("632 excluir " + box);
 					cx("633 pool " + box + " 0");
 					const bool x_del = has("err|") && !itemedit_is_box(bid);
@@ -6379,7 +6439,6 @@ static void laboratorio_loja() {
 					ShowInfo("MGT rascunho: %d%d%d%d%d%d%d%d%d%d\n", d_new, d_no, d_set, d_call, d_used, d_gone, d_clean, d_boot, d_pub, d_keep);
 					check("mobnovo: rascunho, publicar e descartar", d_new && d_no && d_set && d_call && d_used && d_gone && d_clean && d_boot && d_pub && d_keep);
 				}
-					cx("669 fora 400287,460050,19272,490206,420093");
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;
 				me("350 lista");
@@ -6747,6 +6806,7 @@ static void laboratorio_loja() {
 							sd->y = static_cast<int16>(cy);
 							midgard::set_config_int("alquimia", "npc", 1, "teste");
 							midgard::set_config_int("cozinha", "npc", 1, "teste");
+							midgard::set_config_int("alquimia", "longe", 275, "teste");   // o Biolo 260 daqui dispensaria o NPC (DEC-106)
 							int32 turn = 0;
 							auto shut = [&](const std::string& mod) {   // o make recusa por estar longe do NPC?
 								sd->npc_id = 0;
@@ -6792,6 +6852,7 @@ static void laboratorio_loja() {
 								o_hand = !shut("cozinha") && shut("alquimia");
 							}
 							midgard::oficio_clear();
+							midgard::set_config_int("alquimia", "longe", 260, "teste");
 							midgard::set_config_int("alquimia", "npc", 0, "teste");
 							midgard::set_config_int("cozinha", "npc", 0, "teste");
 							sd->m = m0;
@@ -10842,6 +10903,134 @@ static void laboratorio_loja() {
 			check("bot 1610: sem Clearance (apaga os buffs), Oratio, Ruwach e Safety Wall; limpezas sem repetir", sup(com, AB_CLEARANCE) < 0 && sup(com, AB_ORATIO) < 0 && sup(com, AL_RUWACH) < 0 && sup(com, MG_SAFETYWALL) < 0
 				&& sup(com, PR_STRECOVERY) > 0 && sup(com, AL_CURE) > 0 && sup(com, AB_LAUDAAGNUS) > 0 && sup(com, AB_LAUDARAMUS) < 0);
 			check("bot 1610: tres curas, sem a que gasta gema, e sem Offertorium com o Magnificat", sup(com, AB_HIGHNESSHEAL) > 0 && sup(com, CD_DILECTIO_HEAL) > 0 && sup(com, AL_HEAL) > 0 && sup(com, AB_CHEAL) < 0 && sup(com, PR_SANCTUARY) < 0 && sup(com, AB_OFFERTORIUM) < 0);
+			{  // #1850: linha do Alchemist: bola de canhão pelo elemento, escolha pelo dano físico e o Sugerir. Fica por último: vestir a bola recalcula este personagem inteiro
+				const auto cls = p->status.class_;
+				const auto mapid = p->class_;
+				const int16 arma = p->status.weapon, bala = p->equip_index[EQI_AMMO];
+				const uint32 nivel = p->status.base_level;
+				p->m = m;   // o teste do Sugerir o tirou do mapa
+				p->x = x0;
+				p->y = y0;
+				map_addblock(p);
+				p->status.class_ = JOB_GENETIC_T;
+				p->class_ = pc_jobid2mapid(JOB_GENETIC_T);
+				p->status.base_level = 200;
+				p->status.weapon = W_1HSWORD;
+				p->sc.createSCE(SC_PUSH_CART)->val1 = 1;
+				const status_data luta = p->battle_status, base = p->base_status;   // vestir a bola recalcula os atributos: voltam no fim
+				const mmo_charstatus ficha = p->status;
+				p->status.str = p->status.int_ = p->status.dex = 120;
+				p->status.vit = 50;
+				p->status.job_level = 50;   // com 0, a conta dos bônus de classe lê fora da lista
+				p->regen.sregen = &p->sregen;   // o login faz isto
+				p->regen.ssregen = &p->ssregen;
+				std::vector<int32> vagas;
+				for (const uint32 id : { 18008u, 18003u, 18006u, 7135u, 7136u, 7137u })
+					for (int32 i = 0; i < MAX_INVENTORY; ++i)
+						if (item& x = p->inventory.u.items_inventory[i]; x.nameid == 0 && p->inventory_data[i] == nullptr) {
+							x = {};
+							x.id = 900000 + i;
+							x.nameid = id;
+							x.amount = 500;
+							x.identify = 1;
+							p->inventory_data[i] = item_db.find(id).get();
+							vagas.push_back(i);
+							break;
+						}
+				const auto arvore = [&](int32 job) {   // a árvore inteira: com menos pontos gastos, recalcular tira as de 3ª
+					if (const auto arv = skill_tree_db.find(static_cast<uint16>(job)); arv != nullptr)
+						for (const auto& [id, e] : arv->skills) learn(id, static_cast<uint8>(e->max_lv));
+				};
+				arvore(JOB_GENETIC_T);
+				const auto balas = [&](const char* v) {   // municao automatica, e a escolha pelo dano
+					int32 r = 0;
+					do autocaca_ui_atcommand(0, p, ("1 set " + std::to_string(r) + " mun=" + v + ";dano=" + (v[0] == '1' ? "1" : "0")).c_str());
+					while (++r <= 60);
+				};
+				if (vagas.size() == 6) {
+					const bool pos = pc_equipitem(p, static_cast<int16>(vagas[0]), EQP_AMMO);
+					balas("1:0:0");
+					std::vector<mob_data*> fora;
+					s_mapiterator* mi = mapit_geteachmob();
+					for (block_list* bl = mapit_first(mi); mapit_exists(mi); bl = mapit_next(mi))
+						if (bl->m == m && distance_xy(bl->x, bl->y, x0, y0) <= 30) fora.push_back(reinterpret_cast<mob_data*>(bl));
+					mapit_free(mi);
+					for (mob_data* v : fora) unit_free(v, CLR_OUTSIGHT);
+					mob_data* md = nasce(1063, 4);
+					const auto bola = [&](uint8 ele, int32 lv, const std::vector<uint16>& sk, uint32 hp) {   // a bola que ele põe e a habilidade que ele usa
+						volta();
+						autocaca_test_end(p);
+						md->status.def_ele = ele;
+						md->status.ele_lv = static_cast<uint8>(lv);
+						md->status.hp = md->status.max_hp = hp;
+						autocaca_test_begin(p, 1063, sk, false);
+						autocaca_test_want(p, { 1063 });
+						p->ud.skill_id = 0;
+						turnos(4);
+						const std::pair<uint32, uint16> r{ p->equip_index[EQI_AMMO] >= 0 ? static_cast<uint32>(p->inventory.u.items_inventory[p->equip_index[EQI_AMMO]].nameid) : 0u, p->ud.skill_id };
+						ShowInfo("MGT bot 1850: elemento %d: bola %u, habilidade %d, pesos %s\n", ele, r.first, r.second, autocaca_test_peso(p).c_str());
+						para();
+						return r;
+					};
+					const auto fan = bola(ELE_GHOST, 3, { GN_CARTCANNON }, 1000000000), agua = bola(ELE_WATER, 3, { GN_CARTCANNON }, 1000000000), planta = bola(ELE_EARTH, 2, { GN_CARTCANNON }, 1000000000);
+					check("bot 1850: cenario montado", pos && md != nullptr);
+					check("bot 1850: a bola de canhao acompanha o elemento do monstro", fan.first == 18003 && agua.first == 18006 && planta.first == 18008);
+					check("bot 1850: com a bola certa na mochila, o Fantasma e alvo", fan.second == GN_CARTCANNON);
+					const auto forte = bola(ELE_NEUTRAL, 1, { GN_CARTCANNON, CR_ACIDDEMONSTRATION }, 1000000000), fraco = bola(ELE_NEUTRAL, 1, { CR_ACIDDEMONSTRATION, GN_CARTCANNON }, 1);
+					check("bot 1850: um alvo forte leva o Acid Demonstration; o que morre num golpe, o Cart Cannon", forte.second == CR_ACIDDEMONSTRATION && fraco.second == GN_CARTCANNON);
+					{   // a dungeon fechou com o bot ainda nela: o mapa fica sem as células
+						struct map_data* mapa = map_getmapdata(m);
+						struct mapcell* celulas = mapa->cell;
+						const bool antes = autocaca::nav_grid(m) != nullptr;
+						mapa->cell = nullptr;
+						const bool fechado = autocaca::nav_grid(m) == nullptr;
+						mapa->cell = celulas;
+						check("bot 1850: mapa de dungeon fechada nao derruba o servidor, e reaberto volta a valer", antes && fechado && autocaca::nav_grid(m) != nullptr);
+					}
+					md->sc.createSCE(SC_MAXPAIN)->val2 = -7;   // com ele, um golpe de verdade grava aqui o dano que levou (battle_do_reflect)
+					md->sc.createSCE(SC_KYOMU);
+					bola(ELE_NEUTRAL, 1, { GN_CARTCANNON, CR_ACIDDEMONSTRATION }, 1000000000);
+					check("bot 1850: o ensaio do golpe fisico nao reflete nem mexe no alvo", md->sc.getSCE(SC_MAXPAIN)->val2 == -7 && md->status.hp == 1000000000);
+					md->sc.deleteSCE(SC_MAXPAIN);
+					md->sc.deleteSCE(SC_KYOMU);
+					const std::string gen = autocaca_test_sugerir(p, false, false);
+					ShowInfo("MGT bot 1850: %s\n", gen.c_str());
+					check("bot 1850: o Sugerir da Genetic poe Cart Cannon e Acid Demonstration, pelo dano, e o Hell's Plant no Suporte", gen.find("\"dano\":1") != std::string::npos && gen.find("[2477,0,1,-1,-1,-1,-1") != std::string::npos
+						&& gen.find("[490,0,1") != std::string::npos && gen.find("[2490,0,1,0") != std::string::npos);
+					check("bot 1850: sem Summon Flora (gasta a garrafa da Hell's Plant) nem Acid Terror", gen.find("[232,") == std::string::npos && gen.find("[230,") == std::string::npos);
+					p->status.class_ = JOB_BIOLO;
+					p->class_ = pc_jobid2mapid(JOB_BIOLO);
+					learn(BO_EXPLOSIVE_POWDER, 5);   // as de 4ª entram uma a uma
+					const std::string cedo = autocaca_test_sugerir(p, false, false);
+					for (const auto& [id, lv] : std::vector<std::pair<uint16, uint8>>{ { BO_MYSTERY_POWDER, 5 }, { BO_DUST_EXPLOSION, 5 }, { BO_RESEARCHREPORT, 1 }, { BO_MAYHEMIC_THORNS, 10 }, { BO_ACIDIFIED_ZONE_WATER, 5 }, { BO_ACIDIFIED_ZONE_GROUND, 5 },
+						{ BO_ACIDIFIED_ZONE_WIND, 5 }, { BO_ACIDIFIED_ZONE_FIRE, 5 } }) learn(id, lv);
+					const std::string bio = autocaca_test_sugerir(p, false, false);
+					ShowInfo("MGT bot 1850: cedo %s | %s\n", cedo.c_str(), bio.c_str());
+					check("bot 1850: o Biolo no comeco continua com o Cart Cannon; com a Dust Explosion, so as de 4a", cedo.find("[2477,") != std::string::npos && bio.find("[2477,") == std::string::npos && bio.find("[490,") == std::string::npos
+						&& bio.find("[6510,") != std::string::npos && bio.find("[6509,") != std::string::npos);
+					check("bot 1850: a skill sem o consumivel entra na lista, depois das que ja podem sair, e com o item que falta", bio.find("[6005,0,") != std::string::npos && bio.find("[6006,0,") != std::string::npos && bio.find("[5343,0,") != std::string::npos
+						&& bio.find("[6006,0,") < bio.find("[5343,0,") && bio.find("[5343,1000276,2,0]") != std::string::npos && gen.find("[2481,0,") != std::string::npos && gen.find("[2481,6212,1,0]") != std::string::npos);
+					check("bot 1850: o Research Report vale em qualquer alvo", bio.find("[5347,0,1,0,60,0]") != std::string::npos);
+					balas("0:0:0");
+					autocaca_test_end(p);
+					if (md != nullptr) unit_free(md, CLR_OUTSIGHT);
+				}
+				p->equip_index[EQI_AMMO] = bala;
+				for (const int32 i : vagas) {
+					p->inventory.u.items_inventory[i] = {};
+					p->inventory_data[i] = nullptr;
+				}
+				p->sc.deleteSCE(SC_PUSH_CART);
+				p->status = ficha;
+				p->battle_status = luta;
+				p->base_status = base;
+				p->status.class_ = cls;
+				p->class_ = mapid;
+				p->status.base_level = nivel;
+				p->status.weapon = arma;
+				para();
+				map_delblock(p);
+			}
 		} else
 			map_delblock(p);
 		map_deliddb(p);
@@ -10923,9 +11112,9 @@ static void laboratorio_loja() {
 		const std::string got = midgard::banco_ler("prontera,1,2,3\tscript\tFenda#x\t100,{\n\tmakeitem 2022,1,\"this\",10,10;\n\tmakeitem2 15066,1,\"this\",10,10,1,0,0,0,0,0,0;\n}\n");
 		check("banco le NPC: makeitem e makeitem2", got == "da:15066,2022;");
 	}
+	teste_fora();
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;
 	ShowInfo("MGT itens com grade nativa: %d\n", count);
 }
-	teste_fora();

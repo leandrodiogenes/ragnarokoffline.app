@@ -98,6 +98,9 @@ int32 alchemy_level() {
 			fallback = legacy_rank_level(r);
 	return static_cast<int32>(std::clamp<int64>(config_int("alquimia", "nivel", fallback), 1, MAX_LEVEL + 1));
 }
+int32 alchemy_far_level() {
+	return static_cast<int32>(std::clamp<int64>(config_int("alquimia", "longe", 260), 1, MAX_LEVEL));
+}
 const std::array<s_power, POWERS>& powers() {
 	if (g_config_seen != config_version()) {
 		g_config_seen = config_version();
@@ -107,8 +110,10 @@ const std::array<s_power, POWERS>& powers() {
 				g_powers[i].value[r] = static_cast<int32>(std::clamp<int64>(config_int(MODULE, key_of(i, r).c_str(), d.value[r]), d.low, d.high));
 			g_powers[i].on = config_int(MODULE, (std::string("pwon_") + d.key).c_str(), 1) != 0;
 		}
-		for (int32 r = 0; r < RANKS; ++r)   // o Legado mostra os ranks que já passam do nível
-			g_powers[ALCHEMY].value[r] = legacy_rank_level(r) >= alchemy_level() ? 1 : 0;
+		for (int32 r = 0; r < RANKS; ++r) {   // o Legado mostra os ranks que já passam do nível; 2 = também sem o NPC por perto (DEC-106)
+			const int32 lv = legacy_rank_level(r);
+			g_powers[ALCHEMY].value[r] = lv < alchemy_level() ? 0 : lv >= alchemy_far_level() ? 2 : 1;
+		}
 	}
 	return g_powers;
 }
@@ -260,6 +265,10 @@ int32 power_skill(const map_session_data* sd, uint16 skill_id) {
 
 bool power_alchemy(const map_session_data& sd) {
 	return powers()[ALCHEMY].on && legacy_level(sd, DEFAULTS[ALCHEMY].path) >= alchemy_level();
+}
+
+bool power_alchemy_far(const map_session_data& sd) {
+	return power_alchemy(sd) && legacy_level(sd, DEFAULTS[ALCHEMY].path) >= alchemy_far_level();
 }
 
 int32 power_alchemy_level() {

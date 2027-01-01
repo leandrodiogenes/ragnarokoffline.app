@@ -663,7 +663,10 @@ async function suggest(part) {
 			: ' Nenhuma skill com 5 usos medidos contra esse tipo: ordem pela fórmula.';
 		const oneText = part !== 'sup' && d.hp1 ? ` Os monstros daqui (${Number(d.hp1).toLocaleString('pt-BR')} de HP) morrem num uso: primeiro as mais rápidas.` : '';
 		const npcText = part !== 'atk' && d.npc ? ' Os buffs que o NPC do preparo já dá ficaram de fora.' : '';
-		message(`Sugestão montada (${where}).${oneText || medText}${npcText} Confira e clique em Salvar.`
+		// #1850: a skill entra mesmo sem o consumível; aqui diz o que fazer ou comprar para ela sair
+		const itens = [...new Set((d.falta || []).filter(f => part === 'sup' ? f[3] === 1 : part === 'atk' ? f[3] === 0 : true).map(f => f[1]))].map(itemName);
+		const faltaText = itens.length ? ` Falta na mochila: ${itens.slice(0, 5).join(', ')}${itens.length > 5 ? ` e mais ${itens.length - 5}` : ''}. Sem isso, o bot pula essas skills.` : '';
+		message(`Sugestão montada (${where}).${faltaText}${oneText || medText}${npcText} Confira e clique em Salvar.`
 			+ (perig.length ? ` Perigosas que ficaram de fora: ${perig.slice(0, 4).join(', ')}${perig.length > 4 ? '...' : ''}.` : ''), 'ok');
 	} catch (e) {
 		message(`Não foi possível sugerir: ${e.message}`, 'error');

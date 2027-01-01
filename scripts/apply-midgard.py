@@ -1473,6 +1473,13 @@ for name, edits in {
         # Ensaio de dano do Auto Caça (#1730): sem mexer nos status do alvo.
         ('midgard::g_ensaio', '\tif( !damage )\n\t\treturn 0;\n\tif( battle_config.ksprotection && mob_ksprotected(src, bl) )\n',
          '\tif( !damage )\n\t\treturn 0;\n\tif( midgard::g_ensaio ) // Midgard: ensaio do Auto Caca (#1730)\n\t\treturn damage;\n\tif( battle_config.ksprotection && mob_ksprotected(src, bl) )\n'),
+        # O golpe físico ensaiado (#1850) devolvia dano refletido e tirava HP/SP do alvo de verdade: o ensaio sai antes de qualquer efeito.
+        ('ensaio (#1850): nada de refletir', 'void battle_do_reflect(int32 attack_type, struct Damage *wd, block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv)\n{\n',
+         'void battle_do_reflect(int32 attack_type, struct Damage *wd, block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv)\n{\n'
+         '\tif (midgard::g_ensaio) // Midgard: ensaio (#1850): nada de refletir\n\t\treturn;\n'),
+        ('ensaio (#1850): so a conta', '\tskill_lua_damage(attack_type, bl, target, skill_id, skill_lv, d, flag);\n',
+         '\tskill_lua_damage(attack_type, bl, target, skill_id, skill_lv, d, flag);\n'
+         '\tif (midgard::g_ensaio) { // Midgard: ensaio (#1850): so a conta\n\t\tmidgard::efeito_golpe(bl, target, d);\n\t\treturn d;\n\t}\n'),
         ('#include "midgard/efeitos.hpp"', '#include "battle.hpp"\n', '#include "battle.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
         ('midgard::efeito_golpe(', '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n',
          '\tmidgard::efeito_golpe(bl, target, d); // Midgard: mais dano em monstro com pouca vida (#1490)\n'

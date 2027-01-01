@@ -148,6 +148,11 @@ inline std::unordered_map<uint16, ClassRule> build() {
 	add(WZ_SIGHTRASHER, ROLE_COMBO).gen = MG_SIGHT;                 // Sight Rasher pede Sight ativo
 	add(GC_CROSSRIPPERSLASHER, ROLE_COMBO).gen = GC_ROLLINGCUTTER;  // pede as pilhas do Rolling Cutter
 	{
+		ClassRule& r = add(BO_DUST_EXPLOSION, ROLE_COMBO);        // #1850: Biolo: so com o Mystery Powder em voce (60 s), que sai batendo no alvo
+		r.gen = BO_MYSTERY_POWDER;
+		r.gen_on_target = true;
+	}
+	{
 		ClassRule& r = add(RL_HAMMER_OF_GOD, ROLE_COMBO);         // Hammer of God: no alvo marcado pelo Crimson Marker
 		r.tgt_sc = SC_C_MARKER;
 		r.gen = RL_C_MARKER;

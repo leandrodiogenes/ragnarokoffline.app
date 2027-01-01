@@ -33,6 +33,8 @@ std::string power_ui(map_session_data* sd, const std::string& verb, const std::s
 int32 power_skill(const map_session_data* sd, uint16 skill_id);
 /// Alquimia liberada para a conta, com as skills no máximo (alquimia.hpp, #900)?
 bool power_alchemy(const map_session_data& sd);
+/// O caminho do Biolo da conta chegou ao nível que dispensa o NPC alquimista ("longe" do módulo alquimia, padrão 260, DEC-106)?
+bool power_alchemy_far(const map_session_data& sd);
 /// Nível do Biolo que libera (#1196): "nivel" do módulo alquimia; sem ele, o do rank marcado no Legado (padrão B, 200).
 int32 power_alchemy_level();
 /// % de velocidade do Sky Emperor e da comida de movimento (efeitos.hpp), somada à maior aceleração ativa (Increase Agility, botas...).

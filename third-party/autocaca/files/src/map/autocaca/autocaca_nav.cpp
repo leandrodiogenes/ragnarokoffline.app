@@ -128,7 +128,14 @@ const NavGrid* nav_grid(int16 m) {
 	if (m < 0)
 		return nullptr;
 	auto it = g_grids.find(m);
-	const int32 inst = map_getmapdata(m) != nullptr ? map_getmapdata(m)->instance_id : 0;
+	const struct map_data* md = map_getmapdata(m);
+	// A instancia que fechou fica com o tamanho, mas sem as celulas (map_delinstancemap): ler as paredes dela derrubava o map-server (#1850).
+	if (md != nullptr && md->cell == nullptr) {
+		if (it != g_grids.end())
+			g_grids.erase(it);
+		return nullptr;
+	}
+	const int32 inst = md != nullptr ? md->instance_id : 0;
 	if (it != g_grids.end() && it->second.inst != inst)   // #1570: o numero do mapa de uma instancia volta a ser usado por outra, com outras paredes
 		g_grids.erase(it), it = g_grids.end();
 	if (it == g_grids.end()) {

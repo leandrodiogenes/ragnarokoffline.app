@@ -426,6 +426,7 @@ int32 inv_find(map_session_data* sd, int32 nameid);
 bool same_party(map_session_data* a, map_session_data* b);
 bool attacks_ally(map_session_data* sd, const mob_data* md);
 int32 best_ammo(map_session_data* sd, const Bot& b, mob_data* md);
+int32 ammo_element(const item_data* id);
 void ammo_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now);
 bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now);
 void load_cfg(map_session_data* sd, Bot& b);
@@ -1176,6 +1177,22 @@ bool target_fits(uint16 id, mob_data* md) {
 	return true;
 }
 
+/// #1850: linha do Alchemist (Alchemist, Creator, Genetic, Biolo). As habilidades dela sao fisicas e o dano sai do ensaio, sem precisar do Medidor.
+bool alchemist_line(const map_session_data* sd) {
+	return (sd->class_ & MAPID_SECONDMASK) == MAPID_ALCHEMIST;
+}
+
+/// #1850: o elemento do Cart Cannon e do Arm Cannon e o da bola de canhao, nao o da arma. Com a municao no automatico, o da bola que o bot vai por:
+/// sem isto ele largava um Fantasma que a Soul Cannon Ball da mochila feria.
+int32 ball_element(map_session_data* sd, mob_data* md) {
+	int32 idx = sd->equip_index[EQI_AMMO];
+	const auto it = g_bots.find(sd->status.char_id);
+	if (it != g_bots.end() && it->second.mun_on && it->second.ammo_manual == 0)
+		if (const int32 want = best_ammo(sd, it->second, md); want >= 0)
+			idx = want;
+	return idx >= 0 ? ammo_element(sd->inventory_data[idx]) : ELE_NEUTRAL;
+}
+
 /// Eficacia do elemento da habilidade contra o alvo, em % (100 = normal, 0 = nao fere, negativo = cura). #129
 int32 skill_eff(map_session_data* sd, uint16 id, uint16 lv, mob_data* md) {
 	const ClassRule* r = class_rule(id);
@@ -1183,7 +1200,9 @@ int32 skill_eff(map_session_data* sd, uint16 id, uint16 lv, mob_data* md) {
 	if (!heal_atk && (!skill_damages(id) || skill_get_nk(id, NK_IGNOREELEMENT)))
 		return 100;
 	int32 ele = heal_atk ? ELE_HOLY : skill_get_ele(id, lv);  // #481: a cura fere como Sagrado
-	if (ele == ELE_WEAPON || ele == ELE_ENDOWED)
+	if (skill_get_ammotype(id) & (1 << AMMO_CANNONBALL))
+		ele = ball_element(sd, md);
+	else if (ele == ELE_WEAPON || ele == ELE_ENDOWED)
 		ele = attack_element(sd);
 	else if (ele < ELE_NEUTRAL || ele >= ELE_ALL)
 		return 100;  // aleatorio
@@ -1385,9 +1404,21 @@ t_tick cooldown_left(const map_session_data* sd, const Bot& b, uint16 id, t_tick
 
 /// #1730: um golpe da magia neste alvo, com o equipamento, os buffs, o elemento e a MDEF de agora. E um ensaio: com g_ensaio ligado, o
 /// battle_calc_damage volta antes de mexer nos status do alvo (Lex Aeterna, sono, Kyrie), e o Medidor de DPS nao conta.
+/// Fisica (#1850): a media de tres golpes, porque ela erra e tem dano variavel.
 int64 rehearse(map_session_data* sd, mob_data* md, uint16 id, uint16 lv, int32 targets) {
 	const auto arrow = sd->state.arrow_atk;
 	midgard::g_ensaio = true;
+	if (skill_get_type(id) == BF_WEAPON) {
+		int64 sum = 0;
+		for (int32 k = 0; k < 3; ++k) {
+			sd->state.arrow_atk = skill_get_ammotype(id) != 0;   // a conta zera depois de cada golpe
+			const Damage d = battle_calc_attack(BF_WEAPON, sd, md, id, lv, std::max(1, targets));
+			sum += std::max<int64>(0, d.damage + d.damage2);
+		}
+		midgard::g_ensaio = false;
+		sd->state.arrow_atk = arrow;
+		return sum / 3;
+	}
 	const Damage d = battle_calc_magic_attack(sd, md, id, lv, std::max(1, targets));
 	midgard::g_ensaio = false;
 	sd->state.arrow_atk = arrow;
@@ -1441,7 +1472,10 @@ void weigh(map_session_data* sd, const Bot& b, mob_data* md, size_t n, Worth* w)
 		for (const Near& o : near)
 			hits += (kind == 2 ? o.me : o.at) <= area;
 		int32 lasts = 0;
-		if (skill_get_type(sl.id) != BF_MAGIC) {
+		if (skill_get_type(sl.id) == BF_WEAPON && alchemist_line(sd)) {   // #1850
+			x.dmg = rehearse(sd, md, sl.id, lv, hits);
+			x.busy = std::max<int32>(x.busy, sd->battle_status.amotion) + WORTH_TICK_MS;   // o golpe prende pela velocidade de ataque, e o bot so repara no passo seguinte
+		} else if (skill_get_type(sl.id) != BF_MAGIC) {
 			x.dmg = midgard::dps_measured(sd->status.char_id, sl.id, md->status.race, md->status.size);
 			if (x.dmg <= 0)
 				continue;
@@ -3519,9 +3553,6 @@ bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
 
 // ---------------------------------------------------------------- municao (F7)
 
-/// Elemento da municao pelo nome (o elemento vem do script do item, nao de um campo).
-int32 ammo_element(const item_data* id);
-
 bool ammo_fits(map_session_data* sd, const item_data* id) {
 	if (id == nullptr || id->type != IT_AMMO)
 		return false;
@@ -3534,6 +3565,10 @@ bool ammo_fits(map_session_data* sd, const item_data* id) {
 			// Ninja: shuriken/kunai, a familia da que esta equipada.
 			const int16 idx = sd->equip_index[EQI_AMMO];
 			const item_data* cur = idx >= 0 ? sd->inventory_data[idx] : nullptr;
+			// #1850: bola de canhao (Genetic com carrinho, Mechanic de Madogear), com qualquer arma.
+			if (id->subtype == AMMO_CANNONBALL)
+				return (cur == nullptr || cur->subtype == AMMO_CANNONBALL)
+					&& ((pc_checkskill(sd, GN_CARTCANNON) > 0 && pc_iscarton(sd)) || (pc_checkskill(sd, NC_ARMSCANNON) > 0 && pc_ismadogear(sd)));
 			const bool throwing = cur != nullptr && (cur->subtype == AMMO_SHURIKEN || cur->subtype == AMMO_KUNAI);
 			return throwing && (id->subtype == AMMO_SHURIKEN || id->subtype == AMMO_KUNAI);
 		}
@@ -3545,6 +3580,11 @@ int32 ammo_score(map_session_data* sd, const item_data* id, mob_data* md) {
 	const status_data* ts = status_get_status_data(*md);
 	const status_data* st = status_get_status_data(*sd);
 	int32 ele = ammo_element(id);
+	// #1850: bola de canhao: o elemento e sempre o dela, e o ataque dela pesa pouco (a Iron, de 250, rendeu 6% a mais que as de 120).
+	if (id->subtype == AMMO_CANNONBALL) {
+		const int64 a = ts ? battle_attr_fix(sd, md, 100, ele, ts->def_ele, ts->ele_lv) : 100;
+		return a <= 0 ? 0 : static_cast<int32>(a * (2000 + static_cast<int64>(id->atk)) / 100);
+	}
 	if (ele == ELE_NEUTRAL && st != nullptr) {
 		// Com arco, a flecha elemental equipada altera rhw.ele. Nao atribua esse
 		// elemento a uma candidata neutra: a pontuacao mudaria a cada troca.
@@ -3626,13 +3666,13 @@ void ammo_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 
 int32 ammo_element(const item_data* id) {
 	if (named(id, { "fire", "flare", "flame" })) return ELE_FIRE;
-	if (named(id, { "crystal", "frozen", "freezing", "icicle", "ice_arrow" })) return ELE_WATER;
+	if (named(id, { "crystal", "frozen", "freezing", "icicle", "ice_arrow", "ice_cannon" })) return ELE_WATER;
 	if (named(id, { "wind", "lighting", "lightning", "thunder" })) return ELE_WIND;
 	if (named(id, { "stone", "black_soil", "earth" })) return ELE_EARTH;
 	if (named(id, { "poison", "rusty", "venom" })) return ELE_POISON;
 	if (named(id, { "silver", "holy", "counter_evil", "sacred" })) return ELE_HOLY;
 	if (named(id, { "shadow", "blind_sphere", "cursed", "dark" })) return ELE_DARK;
-	if (named(id, { "immaterial", "ghost" })) return ELE_GHOST;
+	if (named(id, { "immaterial", "ghost", "soul_cannon" })) return ELE_GHOST;
 	return ELE_NEUTRAL;
 }
 
@@ -6281,6 +6321,11 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	std::vector<C> combos, debuffs, single, area, amp, heal;
 	std::vector<uint16> risky;
 	const bool magic_line = (sd->class_ & MAPID_FIRSTMASK) == MAPID_MAGE;   // #1730: linha do Mage: tudo e magia, a escolha pelo dano vale
+	// #1850: linha do Alchemist: tambem escolhe pelo dano, entao a lista leva as de alvo unico e as de area sem condicao de quantidade. Com a Dust
+	// Explosion ou a Mayhemic Thorns, as de 3a ficam fora: o Cart Cannon alcanca 11 celulas e prendia o Biolo longe do alvo, sem usar a Dust (3) nem a
+	// Explosive Powder (em volta). So com a Explosive Powder, nao: no comeco do Biolo o Cart Cannon ainda rende quase o dobro num bando.
+	const bool alch = alchemist_line(sd);
+	const bool biolo = alch && (pc_checkskill(sd, BO_DUST_EXPLOSION) > 0 || pc_checkskill(sd, BO_MAYHEMIC_THORNS) > 0);
 	bool magic = false;
 	for (int32 i = 0; i < MAX_SKILL; ++i) {
 		const uint16 id = sd->status.skill[i].id;
@@ -6424,6 +6469,10 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		if (strongest - dmg.begin() > 4)
 			std::rotate(dmg.begin() + 4, strongest, strongest + 1);
 	}
+	// #1850: a falta do consumivel nao tira a skill da sugestao (a janela diz o que falta), mas quem ja pode sair fica na frente: as quatro
+	// Acidified Zone sem garrafa tiravam a Explosive Powder e a Mayhemic da lista do Biolo.
+	if (alch)
+		std::stable_partition(dmg.begin(), dmg.end(), [&](const C& c) { return slot_gear(sd, c.id, c.lv) != SkillWhy::Item; });
 	std::vector<SkillSlot> sk;
 	auto put = [&](const std::vector<C>& v, size_t max, int16 emin) {
 		for (size_t k = 0; k < v.size() && k < max && sk.size() < MAX_ATK_SKILLS; ++k) {
@@ -6449,8 +6498,18 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	const size_t first_dmg = sk.size();
 	size_t taken = 0, weak_area = 0;
 	for (const C& c : dmg) {
-		if (sk.size() >= MAX_ATK_SKILLS || taken >= (one_hit ? 5u : 4u))
+		if (sk.size() >= MAX_ATK_SKILLS || taken >= (alch ? 7u : one_hit ? 5u : 4u))
 			break;
+		if (alch) {
+			if (c.pow * (is_area(c) ? 20 : 10) < top || (biolo && c.id < BO_BIONIC_PHARMACY)
+				|| (c.id == AM_ACIDTERROR && pc_checkskill(sd, CR_ACIDDEMONSTRATION) > 0))   // a Acid Demonstration faz o mesmo, vinte vezes mais forte
+				continue;
+			SkillSlot s;
+			s.id = c.id;
+			sk.push_back(s);
+			++taken;
+			continue;
+		}
 		if (top > 0 && c.pow * 10 < top && !c.kills)
 			continue;
 		const bool strong = c.kills || !is_area(c) || c.pow * 4 >= top_single * 3;  // area com 75% ou mais da melhor de alvo unico
@@ -6556,14 +6615,16 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 			risky.push_back(id);
 			continue;
 		}
-		if (slot_gear(sd, id, lv) != SkillWhy::None)
-			continue;  // falta o item (gema...) ou a arma: nao sugere
+		if (const SkillWhy gear = slot_gear(sd, id, lv); gear != SkillWhy::None && gear != SkillWhy::Item)
+			continue;  // arma ou montaria errada: nao sugere. Falta so o consumivel: entra, e a janela diz o que falta (#1850)
 		if (cat != 4 && cat != 5 && buff_trava(skill_get_sc(id)))
 			continue;  // #1570: esconder-se ou ficar preso no lugar prende o bot (Hiding, Hide do Doram, Gospel...)
 		if (npc_gives(skill_get_sc(id)))
 			continue;
 		if (id == AB_OFFERTORIUM && magnificat)
 			continue;  // um desliga o outro
+		if (id == AM_CANNIBALIZE && pc_checkskill(sd, GN_HELLS_PLANT) > 0)
+			continue;  // #1850: gasta a mesma Plant Bottle da Hell's Plant, e as plantas quase nao ferem nesse nivel
 		if (modo == 2 && id == AB_DUPLELIGHT)
 			continue;  // so sai no ataque basico
 		// Ruwach e Sight o bot ja usa sozinho quando ha escondido por perto (#1607): na lista, sairiam a cada 10 s. O efeito do Oratio fica
@@ -6599,7 +6660,8 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				// #634: o Enchanting Sky (120 AP) e o centro do Sky Emperor: vale sempre, nao so em chefe.
 				// #1745: a Climax (125 AP, 5 min) dobra o dano da Arch Mage: junta AP para ela, contra qualquer alvo.
 				s.fill = id == AG_CLIMAX;
-				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY && !s.fill;
+				// #1850: o Research Report do Biolo (100 AP) se paga: as proprias habilidades enchem o AP em meio minuto, e ele dura 2 min e meio.
+				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY && id != BO_RESEARCHREPORT && !s.fill;
 				break;
 			}
 			case 2: s.dest = !self ? 1 : 0; cleans.push_back(s); continue;
@@ -6635,17 +6697,35 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 		sup.emplace_back(4, *best);
 	}
 	std::stable_sort(sup.begin(), sup.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	if (sup.size() > MAX_SUP_SKILLS)   // nao cabe tudo: sai primeiro o que esta sem o consumivel
+		std::stable_partition(sup.begin(), sup.end(), [&](const auto& p) { return slot_gear(sd, p.second.id, pc_checkskill(sd, p.second.id)) != SkillWhy::Item; });
 	std::vector<SupSlot> sups;
 	for (const auto& p : sup)
 		if (sups.size() < MAX_SUP_SKILLS)
 			sups.push_back(p.second);
+	// #1850: o que falta na mochila para a lista inteira sair: [habilidade, item, quantos por uso, 0 ataque ou 1 suporte]
+	std::string falta;
+	auto falta_de = [&](uint16 id, int32 onde) {
+		const s_skill_condition need = skill_get_requirement(sd, id, pc_checkskill(sd, id));
+		for (int32 k = 0; k < MAX_SKILL_ITEM_REQUIRE; ++k) {
+			if (need.itemid[k] == 0)
+				continue;
+			const int32 idx = pc_search_inventory(sd, need.itemid[k]);
+			if (idx < 0 || sd->inventory.u.items_inventory[idx].amount < need.amount[k])
+				falta += (falta.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(need.itemid[k]) + "," + std::to_string(need.amount[k]) + "," + std::to_string(onde) + "]";
+		}
+	};
+	for (const SkillSlot& s : sk)
+		falta_de(s.id, 0);
+	for (const SupSlot& s : sups)
+		falta_de(s.id, 1);
 	std::sort(risky.begin(), risky.end());
 	risky.erase(std::unique(risky.begin(), risky.end()), risky.end());
 	std::string rk;
 	for (uint16 id : risky)
 		rk += (rk.empty() ? "" : ",") + std::to_string(id);
-	return "{\"modo\":" + std::to_string(modo) + ",\"dano\":" + (magic_line ? "1" : "0") + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
-		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_) + ",\"hp1\":" + std::to_string(one_hit ? mob_hp : 0)
+	return "{\"modo\":" + std::to_string(modo) + ",\"dano\":" + (magic_line || alch ? "1" : "0") + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
+		+ "],\"falta\":[" + falta + "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_) + ",\"hp1\":" + std::to_string(one_hit ? mob_hp : 0)
 		+ ",\"npc\":" + std::to_string(given.size())
 		+ (measured ? ",\"med\":{\"race\":" + std::to_string(mrace) + ",\"size\":" + std::to_string(msize) + ",\"sk\":[" + med + "]}" : std::string()) + "}";
 }
