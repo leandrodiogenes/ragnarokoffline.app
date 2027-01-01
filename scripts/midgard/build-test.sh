@@ -6,6 +6,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP="$(cd "$HERE/../.." && pwd)"
 S="$(cd "$APP/.." && pwd)/backup/midgard-buildsrc"
+# Um build por vez, e nunca com o código de outra sessão pela metade (#1834). Espera aqui.
+FILA="$APP/../tools/fila.sh"; [ -f "$FILA" ] || FILA="/j/Games/Ragnarok Offline/ro-source/tools/fila.sh"; . "$FILA"
+fila_entra teste
 mkdir -p "$S"
 echo "== copiando vendor/rathena e aplicando o Midgard em $S"
 rm -rf "$S/rathena"
@@ -33,6 +36,7 @@ else
   (cd "$S" && tar -cf - rathena/src rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'mkdir -p /tmp/in && rm -rf /tmp/in/rathena && tar -x -C /tmp/in && cd /tmp/in && find rathena -type f | while read -r f; do cmp -s "$f" "/src/$f" || { mkdir -p "/src/$(dirname "$f")" && cp "$f" "/src/$f"; }; done'
 fi
 echo "== make map ($(date +%T))"
+fila_lido
 compila midgard-build map 3
 echo "== make terminou rc=$RC ($(date +%T))"
 slim exec midgard-build sh -c 'grep -nE "midgard" /tmp/make.log | grep -iE "warning|error" | head -30' || true

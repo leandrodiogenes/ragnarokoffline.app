@@ -31,6 +31,14 @@ container_de_build() {
     fi
     slim exec "$nome" sh -c 'mkdir -p /ccache; [ -x /usr/bin/ccache ] || apk add --no-cache ccache >/tmp/apk-ccache.log 2>&1; [ -x /usr/bin/ccache ]' \
         || echo "    (sem ccache: vai compilar tudo do jeito antigo)"
+    # Script morto no meio deixa o make rodando no container: mandar fontes por cima misturaria os dois builds (#1834).
+    local t0=$SECONDS avisou=0
+    while slim exec "$nome" pgrep -x make </dev/null >/dev/null 2>&1; do
+        [ "$avisou" = 1 ] || echo "==> um make antigo ainda roda no $nome: esperando ele acabar"
+        avisou=1
+        [ $((SECONDS - t0)) -lt 1200 ] || { echo "o make antigo do $nome não acaba: veja /tmp/make.log lá dentro" >&2; exit 1; }
+        sleep 3
+    done
 }
 
 compila() {
