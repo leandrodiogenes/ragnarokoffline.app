@@ -10,6 +10,7 @@ export default {
 	resolve: { alias: [
 		{ find: 'UI/Components/DungeonWindow/DungeonWindow.js', replacement: `${P}/dungeons/DungeonWindow.js` },
 		{ find: 'UI/Components/DungeonWindow/DungeonDados.js', replacement: `${P}/dungeons/DungeonDados.js` },
+		{ find: 'UI/Components/EncantadorWindow/EncantadorDados.js', replacement: `${P}/encantador/EncantadorDados.js` },
 		{ find: 'UI/Components/GuiaQuestsWindow/GuiaQuestsDados.js', replacement: `${P}/GuiaQuestsDados.js` },
 		{ find: 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js', replacement: `${P}/GuiaQuestsWindow.js` },
 		{ find: 'UI/Components/CacadasWindow/CacadasShared.js', replacement: `${P}/CacadasShared.js` },

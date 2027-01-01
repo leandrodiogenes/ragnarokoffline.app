@@ -55,17 +55,21 @@ export function forget() { st = null; stock = null; pecas = []; golpes.clear(); 
 // ---------------------------------------------------------------- famílias
 const NIVEL = new Map(FAMS.flatMap((f, i) => f.ids.map((id, n) => [id, { f: i, n: n + 1 }])));
 export const nivelDe = id => NIVEL.get(id) || null;
-export const sup = f => f >= LINHAS, skill = f => f >= SKILLS;
+/** achado(f): 0, 1 = de arma, 2 = de peça (#1833; cai pronto no Abismo). sup(f) = vai na arma. unico(f) = não tem níveis. */
+export const achado = f => FAMS[f].a || 0, sup = f => f >= LINHAS && achado(f) !== 2, skill = f => f >= SKILLS && !achado(f), unico = f => f >= SKILLS;
+export const ACHADOS = FAMS.map((_f, i) => i).filter(achado);
+/** A conta já achou este alguma vez? O bit é a ordem entre os Achados. */
+export const jaAchou = f => Math.floor((st?.ach || 0) / 2 ** ACHADOS.indexOf(f)) % 2 === 1;
 export const v = k => cat?.cfg[k]?.[0] ?? 0;
-export const teto = f => (sup(f) ? FAMS[f].t : v(`teto${f}`));
+export const teto = f => (f >= LINHAS ? FAMS[f].t : v(`teto${f}`));
 /** "nível 3" ou "Joia 8" (as linhas, do 11 ao 13). */
-export const nomeN = (f, n) => (skill(f) ? 'na arma' : !sup(f) && n > 10 ? `Joia ${n - 3}` : `nível ${n}`);
+export const nomeN = (f, n) => (skill(f) ? 'na arma' : achado(f) ? 'Achado' : !sup(f) && n > 10 ? `Joia ${n - 3}` : `nível ${n}`);
 export const curto = (f, n) => (!sup(f) && n > 10 ? n - 3 : n);
 /** O mesmo passo do servidor: a linha usa o próprio nível; o Supremo começa no 7 e termina no 13. */
 export const passo = (f, n) => (sup(f) ? Math.min(13, 7 + Math.round((n - 1) * 6 / Math.max(1, teto(f) - 1))) : Math.min(n, 13));
 export const especial = p => (p >= 11 ? CROWN : p >= 9 ? HEART : p >= 7 ? SIGIL : CORACAO);
-/** As famílias que esta peça aceita, com as skills da classe do personagem. */
-export const aceita = lugar => FAMS.map((_f, i) => i).filter(i => (lugar === 0) === sup(i) && (!skill(i) || FAMS[i].c === st?.classe));
+/** As famílias que esta peça aceita: com as skills da classe do personagem e só os Achados que a conta tem à mão. */
+export const aceita = lugar => FAMS.map((_f, i) => i).filter(i => (lugar === 0) === sup(i) && (!skill(i) || FAMS[i].c === st?.classe) && (!achado(i) || !!fora(i)));
 
 export const nome = id => itemName({ ITID: id, IsIdentified: 1 });
 export function custo(f, n) {
@@ -154,6 +158,7 @@ export function avalia(script, ctx) {
 	return out;
 }
 export function efeitos(f, n, { r = 0, g = 0 } = {}) {
+	if (achado(f)) return [];   // é texto: FAMS[f].e
 	const soma = new Map(), skills = new Map();
 	for (const [k, alvo, val] of avalia(FAMS[f].s[n - 1], { r, g, trait: st?.trait || [] })) {
 		if (k === 'bSkillAtk') skills.set(alvo, (skills.get(alvo) || 0) + val);   // a skill e os golpes internos dela têm o mesmo nome: vale uma linha só
@@ -166,6 +171,6 @@ export const longe = () => !!st?.npc.on && !st.npc.ok;
 
 const T = {
 	get cat() { return cat; }, get st() { return st; }, get rev() { return rev; },
-	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, teto, sup, skill, nomeN, curto, passo, especial, aceita, nome, custo, have, falta, abismo, origem, vestidas, soltas, de, espacos, livre, saem, cheia, guardados, tem, eq, golpe, avalia, efeitos, longe, nivelDe,
+	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, teto, sup, skill, achado, unico, ACHADOS, jaAchou, nomeN, curto, passo, especial, aceita, nome, custo, have, falta, abismo, origem, vestidas, soltas, de, espacos, livre, saem, cheia, guardados, tem, eq, golpe, avalia, efeitos, longe, nivelDe,
 };
 export default T;

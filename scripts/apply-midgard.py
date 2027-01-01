@@ -1489,6 +1489,12 @@ for name, edits in {
         ('midgard::dps_attr(', '\tratio = elemental_attribute_db.getAttribute(def_lv, atk_elem, def_type);\n',
          '\tratio = elemental_attribute_db.getAttribute(def_lv, atk_elem, def_type);\n\tmidgard::dps_attr(src, atk_elem, ratio); // Midgard: Medidor de DPS\n'),
     ],
+    'skill.cpp#arcano': [   # The Hermit (#1830): cura e buff de outro jogador não pegam
+        ('#include "midgard/dungeon_motor.hpp"', '#include "skill.hpp"\n', '#include "skill.hpp"\n#include "midgard/dungeon_motor.hpp" // Midgard\n'),
+        ('midgard::dungeon_isolado(', '\tdstsd = BL_CAST(BL_PC, bl);\n\tdstmd = BL_CAST(BL_MOB, bl);\n\n\tif(bl->prev == nullptr)\n\t\treturn 1;\n\tif(status_isdead(*src))\n\t\treturn 1;\n',
+         '\tdstsd = BL_CAST(BL_PC, bl);\n\tdstmd = BL_CAST(BL_MOB, bl);\n\n\tif(bl->prev == nullptr)\n\t\treturn 1;\n\tif(status_isdead(*src))\n\t\treturn 1;\n'
+         '\tif (sd != nullptr && dstsd != nullptr && midgard::dungeon_isolado(*sd, *dstsd, skill_id)) // Midgard: The Hermit (#1830)\n\t\treturn 0;\n'),
+    ],
     'skill.cpp': [
         (dps_inc, '#include "skill.hpp"\n', '#include "skill.hpp"\n' + dps_inc),
         ('midgard::dps_cast(', '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n',
@@ -1723,8 +1729,11 @@ for marker, anchor, block in [
      '\tif (target->type == BL_MOB && hp > 0) // Midgard: dungeons próprias\n\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n'
      '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n'),
     # Abismo (#1828): o golpe acima de 2.147.483.647 chega inteiro ao motor das nossas dungeons. Entrada própria: o vendor já tem a linha de cima.
-    (', hp, hp == INT_MAX ? dhp : 0); // Midgard: inteiro', '\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n',
+    (', hp, hp == INT_MAX ? dhp : 0', '\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp);\n',
      '\t\thp = midgard::dungeon_golpe(src, *BL_CAST(BL_MOB, target), hp, hp == INT_MAX ? dhp : 0); // Midgard: inteiro\n'),
+    # Arcanos (#1830): o tipo do golpe (The High Priestess) e a cura (The Temperance, The Hanged Man, The Hermit).
+    ('dhp : 0, skill_id); // Midgard: inteiro', 'hp, hp == INT_MAX ? dhp : 0); // Midgard: inteiro\n', 'hp, hp == INT_MAX ? dhp : 0, skill_id); // Midgard: inteiro\n'),
+    ('midgard::dungeon_cura(', '\tint32 hp = (int32)cap_value(hhp,INT_MIN,INT_MAX);\n', '\thhp = midgard::dungeon_cura(*bl, hhp); // Midgard: Arcanos do Abismo\n\tint32 hp = (int32)cap_value(hhp,INT_MIN,INT_MAX);\n'),
     # Abismo (#1828): a cicatriz tira vida máxima, depois do teto do jogo. São dois lugares: o cálculo inteiro e o refeito por um buff.
     ('midgard::dungeon_cicatriz(*sd) / 100; // Midgard: base', '// ----- SP MAX CALCULATION -----\n',
      '\tbase_status->max_hp -= static_cast<uint64>(base_status->max_hp) * midgard::dungeon_cicatriz(*sd) / 100; // Midgard: base\n\n// ----- SP MAX CALCULATION -----\n'),

@@ -26,7 +26,10 @@ def anda(x):
     if isinstance(x,dict): [anda(v) for v in x.values()]
     elif isinstance(x,list): [anda(v) for v in x]
     elif isinstance(x,int) and x>4000: ids.add(x)
-anda([P["d"],P["p"],UT,VI,US,59878,59879,59778,59779,59780,300288,27367,27136,27130,27132,27135,27138,27139,4495,300571,300358,27002,4059,300193])
+ach=[int(x) for x in re.findall(r'^\s*\[\d, (\d+),',open(A+'../docs/encantamentos/achados.json',encoding='utf-8').read(),re.M)]
+hp=open(A+'third-party/midgard/files/src/map/midgard/dungeon_premio.hpp',encoding='utf-8').read()
+arc=[int(x) for l in re.findall(r'ARCANOS(?:_INV)?\[\] = \{ (.*?) \}',hp) for x in l.split(',')]
+anda([ach,arc,P["d"],P["p"],UT,VI,US,59878,59879,59778,59779,59780,4495,300571,300358,27002,4059,300193])
 nome={}
 import sys; sys.path.insert(0,A+'scripts')
 from pathlib import Path

@@ -13,9 +13,13 @@ import DB from 'DB/DBManager.js';
 import Armario from 'UI/Components/ArmarioWindow/Armario.js';
 import { ARCANOS, DIFS as NIVEIS, ROMANOS } from './DungeonNossas.js';
 import BARALHO from './DungeonBaralhoDados.js';
+import { ACHADO_ARMA, FAMS } from 'UI/Components/EncantadorWindow/EncantadorDados.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 
 export let pr = null;
+export { ACHADO_ARMA };
+/** Achados do Encantador (#1833): [id, nível do Abismo em que começa, o efeito em texto]. */
+export const ACHADOS = FAMS.filter(f => f.a).map(f => [f.ids[0], f.a === 1 ? ACHADO_ARMA : 1, f.e]);
 export const DIFS = ['Normal', 'Difícil', 'Pesadelo'], GRAUS = ['I', 'II', 'III', 'IV', 'V'], DIAS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const SEAL = 59878, PASSE = 59879, CORACAO = 59870, MINUTO = 59881, ESTRELA = 59991;
 const OFICIO = { 59871: 'Ferreiro', 59872: 'Cozinha', 59873: 'Alquimia', 59874: 'Tecelão', 59875: 'Alquimia', 59876: 'Ferreiro', 59877: 'Cozinha',
@@ -70,6 +74,7 @@ export function pagina(d, dif, prefs) {
 	<h4 class="gap">Equipamento <small>${c.afixo[0] ? `vem com afixos, como na caixa T${c.afixo[0]}` : 'vem sem afixos'}</small></h4><div class="dgp-g3">${b.eq.map((ids, t) => `<div class="dgp-col ${up(t)}"><div class="h"><b>Peça ${DIFS[t]}</b><span>${t > k ? so(t) : pc(eq(t))}</span></div>${ids.map(id => linhaItem(id, tenho(id) || 'ainda não tem')).join('')}</div>`).join('')}</div>
 	<h4 class="gap">Cartas <small>não saem no Normal</small></h4><div class="dgp-g2">${b.ca.flatMap((ids, t) => ids.map(id => linhaItem(id, tenho(id) || 'ainda não tem', t + 1 > k ? so(t + 1) : pc(c[`carta${t + 1}`][k] / ids.length), up(t + 1)))).join('')}${linhaItem(b.carta, tenho(b.carta) || 'carta do chefe', k < 2 ? so(2) : pc(c.propria[2]), up(2))}</div>
 	${abismo.length && pr.bar ? `<h4 class="gap">Baralho do Abismo <small>três cartas na mesa em cada vitória com baú; você fica com uma</small></h4><div class="dgp-g2">${[['Comuns', 'desde o Abismo I', 1], ['Raras', 'desde o IV', 4], ['Lendárias', 'desde o VIII', 8], ['Proibidas', `só no X, ${pc(pr.c.ab_rara[2] || 0)} por carta`, 10]].slice(0, pr.bar.q.length).map(([n, t, de], i) => `<div class="dgp-it dgp-rar ${prefs.ab < de ? 'dim' : ''}"><span class="tx"><b>${n}</b><span class="sm">${t}</span></span><span class="pc num">${pr.bar.q[i].join(' de ')}</span></div>`).join('')}</div>` : ''}
+	${abismo.length && c.ab_achado ? `<h4 class="gap">Achados do Encantador <small>${pc(c.ab_achado[prefs.ab - 1])} por vitória com baú, direto em Guardados; os de arma, do ${ROMANOS[ACHADO_ARMA - 1]} em diante</small></h4><div class="dgp-ach">${ACHADOS.map(([id, de, e]) => `<span class="dg-slot ${prefs.ab < de ? 'dim' : ''}" data-slot="${id}" title="${esc(e.join('\n'))}"></span>`).join('')}</div>` : ''}
 	<h4 class="gap">Visuais ${filtro(prefs, vis.filter(noArmario).length, vis.length)}</h4><div class="dgp-vg" style="--linhas:${Math.ceil(vis.length / 6)}">${ordem.map(id => { const r = id === b.raro; return visual(id, r ? (k < 2 ? so(2) : `raro, ${pc(c.vis[2] * c.rara[0] / 1000)}`) : pc(cv / Math.max(1, b.vis.length)), { raro: r, apagado: r && k < 2 }); }).join('') || '<div class="ui-empty">Você já tem todos os visuais daqui.</div>'}</div>
 	<h4 class="gap">Consumíveis <small>${c.uso[k]} por baú</small></h4><div class="dgp-g3">${pr.uso.map(([id, n, , t]) => linhaItem(id === 59901 ? 59901 : id, id === 59901 ? 'Selo de uma das seis partes' : t > k ? so(t) : `${n} de uma vez`, '', up(t), n)).join('')}</div></div></div>`;
 }
@@ -92,8 +97,9 @@ export function procura(serve, nomes) {
 		poe(p[11], `Provação de ${p[1]}, graus IV e V`, p[0]);
 	}
 	if (pr?.c.ab_sigil) for (const [c, id] of [['ab_sigil', 59778], ['ab_heart', 59779], ['ab_crown', 59780]]) { const n = pr.c[c].findIndex(Boolean) + 1; poe(id, `Abismo, do ${ROMANOS[n - 1]} em diante`, 0, 3, n); }
+	if (pr?.c.ab_achado) for (const [id, de] of ACHADOS) poe(id, de > 1 ? `Achado do Encantador, do Abismo ${ROMANOS[de - 1]} em diante` : 'Achado do Encantador, no Abismo', 0, 3, de);
 	if (pr?.bar) {
-		for (const [id] of ARCANOS) poe(id, 'Vencer o Abismo com este Arcano', 0, 3);
+		for (const [id, , , , inv] of ARCANOS) { poe(id, 'Arcano, do Abismo I ao V', 0, 3); poe(inv, 'Arcano invertido, do Abismo VI em diante', 0, 3, 6); }
 		BARALHO.forEach((ids, r) => { const n = [1, 4, 8, 10][r]; for (const id of ids) poe(id, r === 3 ? 'Baralho, só no Abismo X' : `Baralho, do Abismo ${ROMANOS[n - 1]} em diante`, 0, 3, n); });
 	}
 	return l;

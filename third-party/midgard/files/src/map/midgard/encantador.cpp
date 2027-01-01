@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 
@@ -100,6 +101,9 @@ s_nivel nivel_of(uint32 card) {
 	const auto it = todos.find(card);
 	return it != todos.end() ? it->second : s_nivel{};
 }
+/// Achado (#1833): cai pronto no Abismo; 1 vai na arma, no lugar do Supremo; 2 vai numa peça, no lugar da linha.
+int32 achado(int32 fam) { return fam >= 0 ? ENC_FAMS[fam].achado : 0; }
+bool na_arma(int32 fam) { return fam >= ENC_LINHAS && achado(fam) != 2; }
 int32 teto(int32 fam) { return fam < ENC_LINHAS ? cfg("teto" + std::to_string(fam)) : ENC_FAMS[fam].teto; }
 /// Em que passo de custo cai um nível: a linha usa o próprio nível; o Supremo começa no 7 e termina no 13.
 int32 peso(int32 fam, int32 lv) {
@@ -114,7 +118,7 @@ int32 lugar_of(const item_data& d) {
 	return d.equip & EQP_ARMOR ? 1 : d.equip & EQP_GARMENT ? 2 : d.equip & EQP_SHOES ? 3 : d.equip & EQP_HEAD_TOP ? 4 : -1;
 }
 const char* const LUGAR[LUGARES] = { "na arma", "na armadura", "na capa", "nas botas", "no topo da cabeça" };
-bool cabe(int32 fam, int32 lugar) { return fam >= 0 && fam < static_cast<int32>(ENC_FAMS.size()) && lugar >= 0 && (fam >= ENC_LINHAS) == (lugar == 0); }
+bool cabe(int32 fam, int32 lugar) { return fam >= 0 && fam < static_cast<int32>(ENC_FAMS.size()) && lugar >= 0 && na_arma(fam) == (lugar == 0); }
 int32 first_spot(const item_data& d) { return std::max<int32>(1, d.slots); }   // a posição 0 marca itens forjados
 bool selo(uint32 card) { return card >= 59901 && card <= 59906; }
 
@@ -297,7 +301,7 @@ int32 classe_de(const map_session_data& sd) {
 				return static_cast<int32>(i);
 	return -1;
 }
-std::string nome_de(int32 fam, int32 lv) { return std::string(ENC_FAMS[fam].nome) + (ENC_FAMS[fam].classe >= 0 ? "" : fam < ENC_LINHAS && lv > 10 ? ", Joia " + std::to_string(lv - 3) : ", nível " + std::to_string(lv)); }
+std::string nome_de(int32 fam, int32 lv) { return std::string(ENC_FAMS[fam].nome) + (ENC_FAMS[fam].classe >= 0 || achado(fam) != 0 ? "" : fam < ENC_LINHAS && lv > 10 ? ", Joia " + std::to_string(lv - 3) : ", nível " + std::to_string(lv)); }
 
 // ------------------------------------------------------------------ quanto o golpe muda
 
@@ -355,6 +359,10 @@ public:
 	explicit ensaio(map_session_data& s) : sd(s), hp(s.battle_status.hp), sp(s.battle_status.sp), ap(s.battle_status.ap), fd(s.fd), perfil(perfil_de(s)) {
 		attributes_quiet(true);
 		sd.fd = 0;
+		for (size_t k = 0; k < 3; ++k)   // o efeito de chance das peças sai da conta, e volta como estava no fim
+			chances[k].swap(*lista(k));
+		status_calc_pc(&sd, SCO_FORCE);
+		limpa();
 		for (const auto& [id, p] : perfil)
 			antes.push_back(std::max(1e-9, golpe_de(sd, id)));
 	}
@@ -362,6 +370,9 @@ public:
 		for (const auto& [at, card] : orig)
 			sd.inventory.u.items_inventory[at.first].card[at.second] = card;
 		sd.fd = fd;
+		limpa();
+		for (size_t k = 0; k < 3; ++k)
+			chances[k].swap(*lista(k));
 		status_calc_pc(&sd, SCO_FORCE);
 		attributes_quiet(false);
 		sd.battle_status.hp = std::min(hp, sd.battle_status.max_hp);
@@ -378,9 +389,22 @@ public:
 		orig.emplace(std::pair{ i, spot }, static_cast<t_itemid>(it.card[spot]));
 		it.card[spot] = card;
 	}
-	/// O golpe de agora em relação ao de antes do ensaio, pesado pelas habilidades.
-	double mede() {
+	/// O golpe de agora em relação ao de antes do ensaio, pesado pelas habilidades. `base`: a peça está sem o encantamento, e os efeitos de chance que existem agora são
+	/// das outras coisas: ficam desligados. O que aparecer depois é do Achado (#1833), e a conta é com ele ligado.
+	double mede(bool base = false) {
+		limpa();
 		status_calc_pc(&sd, SCO_FORCE);
+		bool liga = false;
+		for (size_t k = 0; k < 3; ++k)
+			for (const auto& b : *lista(k))
+				if (base)
+					outros.insert(b->bonus_script);
+				else if (outros.count(b->bonus_script) == 0) {
+					b->active = 0;   // só marca: o status_calc_pc aplica o que está ligado, e o limpa() desmarca
+					liga = true;
+				}
+		if (liga)
+			status_calc_pc(&sd, SCO_FORCE);
 		double v = 0;
 		for (size_t k = 0; k < perfil.size(); ++k)
 			v += perfil[k].second * golpe_de(sd, perfil[k].first) / antes[k];
@@ -388,6 +412,17 @@ public:
 	}
 
 private:
+	using t_chances = std::vector<std::shared_ptr<s_autobonus>>;
+	t_chances* lista(size_t k) { return k == 0 ? &sd.autobonus : k == 1 ? &sd.autobonus2 : &sd.autobonus3; }
+	void limpa() {
+		for (size_t k = 0; k < 3; ++k) {
+			for (const auto& b : *lista(k))
+				b->active = INVALID_TIMER;
+			lista(k)->clear();
+		}
+	}
+	t_chances chances[3];
+	std::set<std::string> outros;
 	map_session_data& sd;
 	uint32 hp, sp, ap;
 	int32 fd;
@@ -417,10 +452,15 @@ std::string golpe(map_session_data* sd, std::istringstream& in) {
 	const int32 cls = classe_de(*sd);
 	const auto mil = [](double v) { return std::to_string(std::lround(v * 1000)); };
 	ensaio e(*sd);
-	const double agora = e.mede();
+	const uint32 tinha = meu >= 0 ? static_cast<uint32>(it.card[meu]) : 0;
 	if (meu >= 0)
 		e.poe(i, meu, 0);
-	const double nada = std::max(1e-9, meu >= 0 ? e.mede() : agora);
+	const double nada = std::max(1e-9, e.mede(true));
+	if (meu >= 0)
+		e.poe(i, meu, tinha);
+	const double agora = meu >= 0 ? e.mede() : nada;
+	if (meu >= 0)
+		e.poe(i, meu, 0);
 	/// A mesma linha em outra peça vestida sai dela na conta: no jogo ela também sai.
 	const auto fora = [&](int32 f) {
 		for (int32 j = 0; j < MAX_INVENTORY; ++j)
@@ -516,6 +556,8 @@ std::string tentar(map_session_data* sd, std::istringstream& in) {
 	if (in.fail() || !cabe(fam, lugar_of(d)))
 		return "err|Esse encantamento não vai nesta peça. Nada foi gasto.";
 	const s_enc_fam& f = ENC_FAMS[fam];
+	if (f.achado != 0)
+		return "err|Achado não se faz aqui: ele cai no Abismo. Nada foi gasto.";
 	if (f.classe >= 0 && f.classe != classe_de(*sd))
 		return "err|Essa skill é de outra classe. Nada foi gasto.";
 	const int32 meu = spot_of(it);
@@ -597,7 +639,7 @@ std::string trazer(map_session_data* sd, std::istringstream& in) {
 	}
 	const s_nivel que = nivel_of(card);
 	if (!cabe(que.fam, lugar_of(d)))
-		return que.fam >= ENC_LINHAS ? "err|Supremo só vai na arma." : "err|Linha vai na armadura, na capa, nas botas ou no topo da cabeça.";
+		return achado(que.fam) == 1 ? "err|Este Achado só vai na arma." : na_arma(que.fam) ? "err|Supremo só vai na arma." : "err|Linha vai na armadura, na capa, nas botas ou no topo da cabeça.";
 	const int32 spot = destino(it, d, tira);
 	if (spot < 0)
 		return CHEIA;
@@ -704,14 +746,14 @@ std::string estado(map_session_data* sd, int32 src) {
 			g += (g.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(x.card) + "," + std::to_string(x.origem) + "," + std::to_string(x.peca) + "," + std::to_string(d != nullptr ? lugar_of(*d) : -1) + "]";
 		}
 	for (int32 f = 0; f < static_cast<int32>(ENC_FAMS.size()); ++f)
-		if (ENC_FAMS[f].classe < 0 || ENC_FAMS[f].classe == cls)
+		if (ENC_FAMS[f].achado == 0 && (ENC_FAMS[f].classe < 0 || ENC_FAMS[f].classe == cls))
 			for (int32 n = 1; n <= teto(f); ++n)
 				if (const int32 x = falhas(sd, f, n); x > 0)
 					fa += (fa.empty() ? "\"" : ",\"") + std::to_string(f) + "." + std::to_string(n) + "\":" + std::to_string(x);
 	const status_data& st = sd->battle_status;
 	return "ok|{\"cat\":" + std::to_string(g_cat) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":"
 		+ std::to_string(pc_readaccountreg(sd, reg_of("#MG_DUST"))) + ",\"classe\":" + std::to_string(cls) + ",\"trait\":[" + std::to_string(st.pow) + "," + std::to_string(st.sta) + "," + std::to_string(st.wis) + "," + std::to_string(st.spl)
-		+ "," + std::to_string(st.con) + "," + std::to_string(st.crt) + "],\"p\":[" + p + "],\"g\":[" + g + "],\"f\":{" + fa + "},\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
+		+ "," + std::to_string(st.con) + "," + std::to_string(st.crt) + "],\"ach\":" + std::to_string(pc_readaccountreg(sd, reg_of("#ENC_ACH"))) + ",\"p\":[" + p + "],\"g\":[" + g + "],\"f\":{" + fa + "},\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
 }
 std::string catalogo() {
 	std::string conf;
@@ -771,6 +813,39 @@ void encantador_final() {
 
 int32 encantador_spot(const item& it) { return spot_of(it); }
 
+uint32 encantador_achado(map_session_data& sd, bool arma) {
+	if (!active())
+		return 0;
+	const int64 tem = pc_readaccountreg(&sd, reg_of("#ENC_ACH"));
+	std::vector<std::pair<int32, uint32>> novos, todos;   // [bit, encantamento]
+	int32 bit = 0;
+	for (const s_enc_fam& f : ENC_FAMS)
+		if (f.achado != 0) {
+			const int32 b = bit++;
+			if ((f.achado == 1 && !arma) || !item_db.exists(f.ids[0]))
+				continue;
+			todos.emplace_back(b, f.ids[0]);
+			if ((tem >> b & 1) == 0)
+				novos.emplace_back(b, f.ids[0]);
+		}
+	const auto& l = novos.empty() ? todos : novos;
+	if (l.empty())
+		return 0;
+	const auto [b, card] = l[rnd_value<size_t>(0, l.size() - 1)];
+	pc_setaccountreg(&sd, reg_of("#ENC_ACH"), tem | int64{ 1 } << b);
+	t_sql sql;
+	guarda(&sd, card, item{}, -1, 0, sql);
+	journal(&sd, "encantador.abismo", "{\"card\":" + std::to_string(card) + "}", std::move(sql));
+	return card;
+}
+std::vector<std::pair<uint32, bool>> encantador_achados() {
+	std::vector<std::pair<uint32, bool>> o;
+	for (const s_enc_fam& f : ENC_FAMS)
+		if (f.achado != 0)
+			o.emplace_back(f.ids[0], f.achado == 1);
+	return o;
+}
+
 bool encantador_cala(const map_session_data& sd, int32 index, uint32 card) {
 	if (g_pecas.empty() || index < 0 || index >= MAX_INVENTORY)
 		return false;
@@ -779,7 +854,7 @@ bool encantador_cala(const map_session_data& sd, int32 index, uint32 card) {
 	if (it.unique_id == 0 || p == g_pecas.end() || p->second != card)
 		return false;
 	const s_nivel eu = nivel_of(card);
-	const bool sup = eu.fam >= ENC_LINHAS;
+	const bool sup = na_arma(eu.fam);
 	for (int32 e = 0; e < EQI_MAX; ++e) {
 		const int16 j = sd.equip_index[e];
 		if (j < 0 || j == index || e == EQI_AMMO)
@@ -787,7 +862,7 @@ bool encantador_cala(const map_session_data& sd, int32 index, uint32 card) {
 		const item& o = sd.inventory.u.items_inventory[j];
 		const int32 k = spot_of(o);
 		const s_nivel ele = k >= 0 ? nivel_of(static_cast<uint32>(o.card[k])) : s_nivel{};
-		if (ele.fam < 0 || (sup ? ele.fam < ENC_LINHAS : ele.fam != eu.fam))
+		if (ele.fam < 0 || (sup ? !na_arma(ele.fam) : ele.fam != eu.fam))
 			continue;
 		if (sup ? sd.equip_index[EQI_HAND_R] == j : ele.lv > eu.lv || (ele.lv == eu.lv && j < index))   // dois Supremos: vale o da mão direita
 			return true;

@@ -8,13 +8,18 @@ export const topics = T => [
 		+ G.steps([['Escolha a peça', 'Vale a que você está vestindo: arma, armadura, capa, botas ou topo da cabeça.'], ['Escolha o encantamento', 'À direita de cada um aparece quanto o seu golpe sobe no nível máximo. Clique num nível para ver o que ele dá.'], ['Encante', 'Perto do encantador. Cada nível é uma tentativa, com os materiais e a chance à mostra.']])
 		+ G.note('<b>Falhar não quebra, não baixa o nível e soma chance</b> para a próxima tentativa.', 'ok') + G.go('enc', 'Encantar') },
 	{ id: 'regras', icon: '📏', name: 'O que cabe onde', html: () => G.lead('Cada peça tem quatro espaços: os de carta, e o resto para encantamentos.')
-		+ G.table(['Peça', 'O que aceita daqui'], [['Arma', 'um Supremo'], ['Armadura, capa, botas e topo da cabeça', 'uma linha em cada, sem repetir a linha'], ['Escudo, acessórios, shadow e visual', 'nada']])
+		+ G.table(['Peça', 'O que aceita daqui'], [['Arma', 'um Supremo ou um Achado de arma'], ['Armadura, capa, botas e topo da cabeça', 'uma linha ou um Achado de peça em cada, sem repetir'], ['Escudo, acessórios, shadow e visual', 'nada']])
 		+ G.p('Os encantamentos da Forja e o Selo continuam nos outros espaços da mesma peça. Se os quatro estiverem ocupados, você escolhe o que sai.')
 		+ G.p('Duas peças vestidas com a mesma linha: só a mais forte conta. Com duas armas, vale o Supremo da mão direita.') },
 	{ id: 'trocar', icon: '🔄', name: 'Trocar sem perder', html: () => G.lead('O que sai de uma peça nunca se perde.')
 		+ G.p('Ele fica em <b>Guardados</b>, no nível em que estava, e volta de graça e sem chance de falha. Guardados é da conta: serve para os seus outros personagens.')
 		+ G.p('Trocou de capa? Vista a nova: o encantamento da antiga, mesmo na mochila, vem para ela de graça.')
 		+ G.p('O que era da Forja volta só para a mesma peça, no mesmo espaço. O Selo serve em outra cópia da mesma peça.') + G.go('gua', 'Ver os Guardados') },
+	{ id: 'achados', icon: '✨', name: 'Achados', html: () => G.lead('São encantamentos que o Encantador não faz: caem prontos no Abismo.')
+		+ G.steps([['Vença no Abismo', 'Em vitória com baú há uma chance de sair um. Os de arma só do Abismo IV em diante.'], ['Ele vai para Guardados', 'Na hora, e serve para qualquer personagem da conta.'], ['Ponha na peça', 'De graça e sem chance de falha. Tira e põe quantas vezes quiser.']])
+		+ G.p('O Achado ocupa o lugar do encantamento daqui: na arma, o do Supremo; na peça, o da linha. Por isso é uma escolha, e não um bônus a mais.')
+		+ G.p('Quase todos são um efeito de chance: liga sozinho enquanto você bate e dura alguns segundos. Quem bate rápido o mantém quase sempre ligado, e quem bate devagar aproveita menos. O "seu golpe" de um Achado é com o efeito ligado.')
+		+ G.p('Saem primeiro os que a sua conta nunca achou.') },
 	{ id: 'materiais', icon: '💎', name: 'Materiais', html: () => G.lead('Cada linha pede o material de duas dungeons. O Supremo pede o de três.')
 		+ G.table(['Linha', 'Materiais'], FAMS.slice(0, LINHAS).map(f => [esc(f.n), f.m.map(m => G.item(m, T.nome(m))).join(' ')]))
 		+ G.table(['Níveis', 'Pede também', 'De onde vem'], [['1 a 3', 'nada', 'qualquer dificuldade'], ['4 a 6', G.item(CORACAO, T.nome(CORACAO)), T.origem(CORACAO)], ['7 e 8', G.item(SIGIL, T.nome(SIGIL)), T.origem(SIGIL)], ['9 e 10', G.item(HEART, T.nome(HEART)), T.origem(HEART)], ['Joias', G.item(CROWN, T.nome(CROWN)), T.origem(CROWN)]])

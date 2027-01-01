@@ -91,6 +91,9 @@ void main(void) {
 	} else if (k > 9.5 && k < 10.5) {  // barreira
 		float net = max(smoothstep(0.86, 1.0, abs(sin(vLocal.x * 1.57 + uTime))), smoothstep(0.86, 1.0, abs(sin(vLocal.y * 1.57 - uTime))));
 		fragColor = vec4(0.85, 0.30, 1.0, max(max(0.16, net * 0.5), edge * 0.95));
+	} else if (k > 26.5) {             // The Lovers: fique dentro; são dois, um em volta de cada ligado, e por isso quase só a borda
+		float dash = step(0.35, fract((atan(vLocal.y, vLocal.x) / 6.28318531 + uTime * 0.05) * 14.0));
+		fragColor = vec4(0.45, 1.0, 0.72, max(0.07 + 0.03 * wave, edge * (0.35 + 0.6 * dash)));
 	} else if (k > 25.5) {             // linha do portão: alguém precisa ficar nela
 		float ring = smoothstep(0.55, 0.95, fract(vLocal.x * 0.35 + vLocal.y * 0.35 - uTime * 0.9));
 		fragColor = vec4(0.35, 0.65, 1.0, max(max(0.22, ring * 0.45), edge * 0.95));

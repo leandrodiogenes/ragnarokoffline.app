@@ -25,6 +25,8 @@
 #include "dungeon_baralho_dados.hpp"
 #include "dungeon_premio_dados.hpp"
 #include "efeitos.hpp"
+#include "encantador.hpp"
+#include "encantador_dados.hpp"
 #include "ferreiro_dados.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
@@ -50,6 +52,7 @@ const std::vector<s_numero> NUMEROS = {
 	// Abismo I a X (#1828): para o Encantador; cada nível dá também os de baixo
 	{ "ab_sigil", { 1, 1, 2, 2, 3, 3, 3, 3, 3, 3 }, 0, 99 }, { "ab_heart", { 0, 0, 0, 0, 0, 2, 3, 3, 3, 3 }, 0, 99 }, { "ab_crown", { 0, 0, 0, 0, 0, 0, 0, 1, 2, 3 }, 0, 99 },
 	{ "ab_rara", { 300, 50, 10 }, 0, 1000 },     // Baralho (#1831): chance de cada uma das três ser rara (do IV em diante), lendária (do VIII) e proibida (só no X)
+	{ "ab_achado", { 20, 20, 30, 30, 40, 50, 60, 80, 100, 120 }, 0, 1000 },   // Achados do Encantador (#1833), por nível do Abismo: só nas vitórias que dão baú
 	{ "p_carta", { 0, 0, 0, 100, 200 }, 0, 1000 },   // Provações (#1832): a carta da classe, por grau
 	{ "preco", { 30, 60, 160 }, 1, 9999 }, { "preco_vis", { 25, 75 }, 1, 9999 }, { "preco_mat", { 10 }, 1, 9999 }, { "preco_passe", { 40 }, 1, 9999 },
 	{ "preco_vit", { 60 }, 1, 9999 }, { "oferta", { 30 }, 0, 90 },   // oferta: % de desconto nas três peças da semana
@@ -355,7 +358,7 @@ int32 brilho(const s_bau_padrao* b, uint32 id) {
 	const auto tem = [id](const std::vector<uint32>& l) { return std::find(l.begin(), l.end(), id) != l.end(); };
 	if (id == b->carta || id == b->raro || tem(b->eq[2]) || tem(b->cartas[0]) || tem(b->cartas[1]))
 		return 2;
-	if (id == ABISMO_CROWN || std::find(std::begin(ARCANOS), std::end(ARCANOS), id) != std::end(ARCANOS))
+	if (id == ABISMO_CROWN || std::find(std::begin(ARCANOS), std::end(ARCANOS), id) != std::end(ARCANOS) || std::find(std::begin(ARCANOS_INV), std::end(ARCANOS_INV), id) != std::end(ARCANOS_INV))
 		return 2;
 	return id == DG_CORACAO || id == ABISMO_SIGIL || id == ABISMO_HEART || tem(b->eq[0]) || tem(b->eq[1]) || tem(b->visuais) ? 1 : 0;
 }
@@ -721,10 +724,11 @@ bool premio_pesadelo(const map_session_data& sd, int32 id) { return vencida(sd, 
 
 namespace {
 constexpr int32 N_ARCANOS = static_cast<int32>(std::size(ARCANOS));
+static_assert(std::size(ARCANOS) == std::size(ARCANOS_INV));
 int64 conta_reg(const map_session_data& sd, const char* k) { return pc_readaccountreg(&sd, reference_uid(add_str(k), 0)); }
 void conta_poe(map_session_data& sd, const char* k, int64 v) { pc_setaccountreg(&sd, reference_uid(add_str(k), 0), v); }
 int32 sorteia_arcano(map_session_data& sd) {
-	const int32 era = static_cast<int32>(conta_reg(sd, "#DG_ARC")), tem = premio_arcanos(sd);
+	const int32 era = static_cast<int32>(conta_reg(sd, "#DG_ARC")), tem = premio_arcanos(sd) & (premio_abismo(sd) >= 5 ? premio_arcanos(sd, true) : ~0);
 	std::vector<int32> l;
 	for (int32 i = 1; i <= N_ARCANOS; ++i)
 		if (i != era && ((tem >> (i - 1)) & 1) == 0)
@@ -737,7 +741,7 @@ int32 sorteia_arcano(map_session_data& sd) {
 	return novo;
 }
 }  // namespace
-int32 premio_arcanos(const map_session_data& sd) { return static_cast<int32>(conta_reg(sd, "#DG_ARCM")); }
+int32 premio_arcanos(const map_session_data& sd, bool invertidas) { return static_cast<int32>(conta_reg(sd, invertidas ? "#DG_ARCI" : "#DG_ARCM")); }
 int32 premio_arcano(map_session_data& sd) {
 	const int32 a = static_cast<int32>(conta_reg(sd, "#DG_ARC"));
 	return a >= 1 && a <= N_ARCANOS ? a : sorteia_arcano(sd);
@@ -879,6 +883,7 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 		grava(sd, reg_rec(id), t);
 	}
 	bool bau = false, cartas = false;
+	uint32 achado = 0;
 	t_loot l = guardado(sd, id);
 	if (l.size() >= 12) {   // o registro tem tamanho certo: entrega o que couber antes de guardar outro
 		abre_bau(sd, id);
@@ -915,12 +920,15 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 					if (const int32 n = um(chave, abismo - 1); n > 0 && existe(item))
 						l.emplace_back(item, n);
 			if (abismo != 0 && arcano >= 1 && arcano <= N_ARCANOS) {   // quem vence fica com a carta, e sai outra
-				if (existe(ARCANOS[arcano - 1]))
-					l.emplace_back(ARCANOS[arcano - 1], 1);
-				conta_poe(sd, "#DG_ARCM", premio_arcanos(sd) | 1 << (arcano - 1));
+				const bool inv = abismo >= 6;
+				if (const uint32 carta = (inv ? ARCANOS_INV : ARCANOS)[arcano - 1]; existe(carta))
+					l.emplace_back(carta, 1);
+				conta_poe(sd, inv ? "#DG_ARCI" : "#DG_ARCM", premio_arcanos(sd, inv) | 1 << (arcano - 1));
 				if (premio_arcano(sd) == arcano)
 					sorteia_arcano(sd);
 			}
+			if (abismo != 0 && sai(um("ab_achado", abismo - 1)))
+				achado = encantador_achado(sd, abismo >= ENC_ACHADO_ARMA);
 			if (std::array<int32, 3> tres{}; abismo != 0)   // três cartas na mesa, para escolher uma
 				if (auto f = baralho_fila(sd); f.size() < BARALHO_FILA && baralho_sorteia(sd, abismo, tres)) {
 					f.push_back(tres);
@@ -932,7 +940,7 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 	}
 	if (bau)
 		guarda(sd, id, l);
-	return "{\"bau\":" + std::string(l.empty() ? "0" : "1") + ",\"novo\":" + (bau ? "1" : "0") + ",\"rec\":" + (novo ? "1" : "0") + ",\"antes\":" + std::to_string(antes) + ",\"cartas\":" + (cartas ? "1" : "0") + "}";
+	return "{\"bau\":" + std::string(l.empty() ? "0" : "1") + ",\"novo\":" + (bau ? "1" : "0") + ",\"rec\":" + (novo ? "1" : "0") + ",\"antes\":" + std::to_string(antes) + ",\"cartas\":" + (cartas ? "1" : "0") + ",\"achado\":" + std::to_string(achado) + "}";
 }
 
 std::vector<std::pair<uint32, std::string>> premio_origens() {
@@ -961,9 +969,13 @@ std::vector<std::pair<uint32, std::string>> premio_origens() {
 	for (const uint32 i : { DG_CORACAO, DG_SEAL, DG_PASSE })
 		o.emplace_back(i, "Baú das dungeons");
 	for (const uint32 i : ARCANOS)
-		o.emplace_back(i, "Abismo: vencer com este Arcano");
+		o.emplace_back(i, "Abismo I a V: vencer com este Arcano");
+	for (const uint32 i : ARCANOS_INV)
+		o.emplace_back(i, "Abismo VI em diante: vencer com este Arcano");
 	for (const auto& [i, de] : { std::pair<uint32, const char*>{ ABISMO_SIGIL, "Abismo I em diante" }, { ABISMO_HEART, "Abismo VI em diante" }, { ABISMO_CROWN, "Abismo VIII em diante" } })
 		o.emplace_back(i, std::string("Dungeons: ") + de);
+	for (const auto& [i, arma] : encantador_achados())
+		o.emplace_back(i, arma ? "Achado do Abismo, do IV em diante" : "Achado do Abismo");
 	for (const s_baralho& b : BARALHO)
 		if (b.raridade != 0)
 			o.emplace_back(b.item, b.raridade == 1 ? "Baralho do Abismo" : b.raridade == 2 ? "Baralho do Abismo, do IV em diante" : b.raridade == 3 ? "Baralho do Abismo, do VIII em diante" : "Baralho do Abismo, só no X");

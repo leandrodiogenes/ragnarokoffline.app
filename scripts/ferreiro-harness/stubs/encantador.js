@@ -27,7 +27,7 @@ export function cena(n = 0) {
 cena();
 const fam = id => { const f = FAMS.findIndex(x => x.ids.includes(id)); return [f, FAMS[f].ids.indexOf(id) + 1]; };
 const G = { 0: 1.20, 1: 1, 2: 1.24, 3: 1.31, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1.43, 9: 1, 10: 1.02, 11: 1, 12: 1.51, 13: 1.3, 14: 1, 15: 1, 16: 1.7, 17: 1, 105: 1, 106: 1.02 };
-const gol = (f, n) => 1 + ((G[f] ?? (FAMS[f].n === 'Crescive Bolt' ? 1.36 : 1)) - 1) * n / T.teto(f);
+const gol = (f, n) => 1 + ((G[f] ?? (FAMS[f].n === 'Crescive Bolt' ? 1.36 : FAMS[f].n === 'No Thoughts' ? 1.46 : 1)) - 1) * n / T.teto(f);
 export async function servidorEnc(cmd, line) {
 	window.LOG.push(`${cmd} ${line}`);
 	await new Promise(r => setTimeout(r, V.lento));
@@ -36,9 +36,9 @@ export async function servidorEnc(cmd, line) {
 	const livre = p => { for (let k = 3; k >= Math.max(1, p[6]); k--) if (!p[7][k]) return k; return -1; };
 	const sai = (p, k) => { if (p[7][k]) V.g.push([V.prox++, p[7][k], k === p[8] ? 0 : p[7][k] >= 59901 && p[7][k] <= 59906 ? 2 : 1, p[3], p[0], k]); p[7][k] = 0; if (k === p[8]) p[8] = -1; };
 	switch (verb) {
-		case 'estado': return ok({ cat: V.v, admin: V.admin, npc: { on: 1, ok: V.perto, l: [['Encantador', 'prontera', 160, 184]] }, zeny: V.zeny, dust: V.dust, classe: V.classe, trait: V.trait, p: V.p, g: V.g.map(x => x.slice(0, 5)), f: V.f, bag: V.bag, kafra: V.kafra });
+		case 'estado': return ok({ cat: V.v, admin: V.admin, npc: { on: 1, ok: V.perto, l: [['Encantador', 'prontera', 160, 184]] }, zeny: V.zeny, dust: V.dust, classe: V.classe, ach: V.ach || 0, trait: V.trait, p: V.p, g: V.g.map(x => x.slice(0, 5)), f: V.f, bag: V.bag, kafra: V.kafra });
 		case 'catalogo': return ok({ v: V.v, cfg: C });
-		case 'golpe': { const p = peca(a[0]), f = +a[1], e = p[8] >= 0 ? fam(p[7][p[8]]) : null, de = Math.round((e ? gol(...e) : 1) * 1000); return ok(f < 0 ? { de, t: T.aceita(p[0]).map(x => [x, Math.round(gol(x, T.teto(x)) * 1000)]) } : { de, n: Array.from({ length: T.teto(f) }, (_x, i) => Math.round(gol(f, i + 1) * 1000)) }); }
+		case 'golpe': { const p = peca(a[0]), f = +a[1], e = p[8] >= 0 ? fam(p[7][p[8]]) : null, de = Math.round((e ? gol(...e) : 1) * 1000); return ok(f < 0 ? { de, t: FAMS.map((_f, i) => i).filter(i => (p[0] === 0) === T.sup(i) && (!T.skill(i) || FAMS[i].c === V.classe)).map(x => [x, Math.round(gol(x, T.teto(x)) * 1000)]) } : { de, n: Array.from({ length: T.teto(f) }, (_x, i) => Math.round(gol(f, i + 1) * 1000)) }); }
 		case 'tentar': { const p = peca(a[0]), f = +a[3], n = +a[4], c = T.custo(f, n), hit = V.rn === 'ok' || (V.rn !== 'no' && Math.random() * 100 < c.ch); for (const [m, q] of c.mats) V.bag[m] -= q; V.dust -= c.dust; V.zeny -= c.zeny;
 			if (!hit) { V.f[`${f}.${n}`] = (V.f[`${f}.${n}`] || 0) + 1; return ok({ hit: 0, chance: Math.min(100, c.ch + c.so) }); }
 			const e = p[8] >= 0 && fam(p[7][p[8]]), k = p[8] >= 0 ? p[8] : livre(p) >= 0 ? livre(p) : +a[6]; if (!e || e[0] !== f) sai(p, k); p[7][k] = FAMS[f].ids[n - 1]; p[8] = k; delete V.f[`${f}.${n}`]; return ok({ hit: 1, chance: 0 }); }

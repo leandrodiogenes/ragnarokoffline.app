@@ -69,8 +69,10 @@ constexpr int32 PCT_ESCURO[3] = { 8, 10, 12 }, PCT_ABISMO = 25, PCT_CARGA = 3, P
 constexpr int32 PERTO_R = 3, TERRA_R = 6, ORBE_R = 2, PLACA_R = 3, MURO_VAO[3] = { 4, 3, 3 }, CHAO_MIN = 11, COPIAS = 4;
 constexpr t_tick VOLTA_CADA[3] = { 14000, 12000, 10000 }, TERRA_CADA[3] = { 16000, 14000, 12000 }, PLACA_PASSO[3] = { 3800, 3400, 3200 }, RAIO_MS[3] = { 5600, 5000, 4400 }, ALMA_MS[3] = { 9000, 8000, 7000 };
 // Arcanos do Abismo (#1829): a ordem é a de ARCANOS, no dungeon_premio.hpp.
-enum e_arcano : int32 { ARC_NADA, ARC_TOWER, ARC_WORLD, ARC_MOON, ARC_STAR, ARC_CHARIOT, ARC_EMPEROR, ARC_HIEROPHANT, ARC_DEVIL };
+enum e_arcano : int32 { ARC_NADA, ARC_TOWER, ARC_WORLD, ARC_MOON, ARC_STAR, ARC_CHARIOT, ARC_EMPEROR, ARC_HIEROPHANT, ARC_DEVIL,
+	ARC_LOVERS, ARC_HERMIT, ARC_PRIESTESS, ARC_HANGED, ARC_WHEEL, ARC_STRENGTH, ARC_TEMPERANCE, ARC_JUSTICE, ARC_DEATH, ARC_FOOL };   // #1830. Do Abismo VI em diante a carta sai invertida: a mesma regra, mais dura (`forte`)
 constexpr int32 ARC_DEVIL_TETO = 95, BURACO_R = 3, GUARDA_VIDA = 35;   // GUARDA_VIDA: décimos de milésimo da vida do chefe
+constexpr int32 LACO_R = 5, PCT_LACO = 10;
 constexpr int32 CICATRIZ_PCT = 40, CICATRIZ_TETO = 60;  // Abismo: golpe de área que deixa cicatriz, e até quanto da vida máxima elas tiram juntas
 constexpr int32 FUGA_NO = 7;                           // a maré avança de nó em nó, um a cada tantas células
 
@@ -450,7 +452,7 @@ struct Unid {
 };
 /// O número é o do protocolo (o 2 é a marca que o client desenha sozinho).
 enum e_area : int32 { A_PERIGO, A_SEGURA, A_FOGO = 3, A_DIVIDE, A_BOMBA, A_HORA, A_SOL, A_LUA, A_AGUA, A_BARREIRA, A_REDEMOINHO,
-	A_LUZ, A_ABISMO, A_PONTO, A_ORBE, A_FORJA, A_PARARAIO, A_RAIO, A_PLACA, A_MOSTRA, A_TERRA /* + 1 água, 2 terra, 3 fogo, 4 vento */, A_PERTO = 25, A_COBRE };
+	A_LUZ, A_ABISMO, A_PONTO, A_ORBE, A_FORJA, A_PARARAIO, A_RAIO, A_PLACA, A_MOSTRA, A_TERRA /* + 1 água, 2 terra, 3 fogo, 4 vento */, A_PERTO = 25, A_COBRE, A_LACO /* The Lovers: o dono tem de ficar dentro */ };
 struct Area {
 	int32 n = 0, tipo = A_PERIGO;
 	float x = 0, y = 0, r = 0;
@@ -467,6 +469,7 @@ struct Area {
 struct Pessoa {
 	std::string nome;
 	int32 mortes = 0, classe = 0, nivel = 0, sofreu = 0;   ///< sofreu: golpes de área que o acertaram
+	int64 julgado = 0;                                     ///< The Justice: o dano que já tinha no último julgamento
 	int64 dano = 0, maior = 0;                             ///< maior: o golpe mais forte
 	int32 cicatriz = 0;                                    ///< Abismo: erros que já tiraram vida máxima
 	bool morto = false, aquece = false;   ///< aquece: o bot vai para a fogueira
@@ -481,6 +484,9 @@ struct Corrida {
 	int32 arcano = 0;                      ///< a carta de Tarô desta luta (e_arcano), só no Abismo
 	std::string emprestado;                ///< The World: o golpe de outro chefe nesta etapa
 	std::vector<t_xy> buracos;             ///< The Tower: o chão que já caiu
+	t_tick dor_de = 0, dor_ate = 0;        ///< The Hanged Man: entre um e outro, curar machuca
+	uint32 reu = 0;                        ///< The Justice: quem vai ser julgado
+	int32 veu = 0;                         ///< The High Priestess: 1 corta o físico, 2 o mágico
 	int16 m = -1;
 	uint32 dono = 0;
 	uint16 volta = 0;
@@ -701,8 +707,8 @@ void fere(Corrida& c, map_session_data& sd, int32 pct, t_tick now, int32 reduz =
 		it->second.sofreu += reduz < 0 && pct >= 25 ? 1 : 0;
 	}
 	const int64 max = sd.battle_status.max_hp, mult = pct >= 100 ? 100 : std::clamp<int64>(config_int("dungeon", "dano_pct", 100), 1, 1000);
-	if (c.arcano == ARC_DEVIL && pct < 100)   // recebe 50% mais; de vida cheia, um golpe só não mata
-		pct = std::max(pct, std::min(ARC_DEVIL_TETO, pct * 3 / 2));
+	if (c.arcano == ARC_DEVIL && pct < 100)   // recebe 50% mais (75% na invertida); de vida cheia, um golpe só não mata
+		pct = std::max(pct, std::min(ARC_DEVIL_TETO, pct * (c.abismo >= 6 ? 175 : 150) / 100));
 	const int64 dano = std::max<int64>(1, pct >= 100 ? max : max * pct / 100 * mult / 100 * val(c.d->p, "dano", c.dif, 100) / 100 * (100 - (reduz < 0 ? 0 : std::min(REDUZ_TUDO, std::min(reduz, REDUZ_MAX) + efeitos_de(sd).guarda))) / 100);
 	mob_data* md = vivo(c.chefe);
 	block_list* de = md != nullptr ? static_cast<block_list*>(md) : static_cast<block_list*>(&sd);
@@ -916,8 +922,19 @@ bool vez(Corrida& c, const char* k, t_tick primeiro, t_tick now) {
 	const auto it = c.prox.try_emplace(k, c.desde + primeiro).first;
 	return now >= it->second && now >= c.ocupado && limpo(c);
 }
+/// The Strength: da metade da vida para baixo, tudo nele vem mais rápido. Devolve o intervalo já encurtado.
+t_tick pressa(const Corrida& c, t_tick ms) {
+	if (c.arcano != ARC_STRENGTH)
+		return ms;
+	const auto u = c.u.find(c.chefe);
+	return u != c.u.end() && u->second.vida * 2 <= u->second.max ? ms * (c.abismo >= 6 ? 50 : 65) / 100 : ms;
+}
 void feita(Corrida& c, const char* k, t_tick now, t_tick cada, t_tick dura) {
-	c.prox[k] = now + cada;
+	c.prox[k] = now + std::max(dura + 1500, pressa(c, cada));
+	if (c.arcano == ARC_HANGED) {   // logo depois do golpe grande, curar machuca
+		c.dor_de = now + dura;
+		c.dor_ate = c.dor_de + (c.abismo >= 6 ? 7000 : 5000);
+	}
 	c.ocupado = now + dura + 600;
 	c.brasa = std::max(c.brasa, c.ocupado);   // sem brasa por cima: a saída tem de existir
 	c.coroa = c.coroa != 0 ? std::max(c.coroa, c.ocupado) : 0;
@@ -1752,6 +1769,20 @@ int64 teto_da_etapa(Corrida& c) {
 			teto = max / 100 * val(c.d->et[i].p, "ate", c.dif);
 	return teto;
 }
+/// The World e Wheel Of Fortune: um golpe grande que esta luta não tem, diferente do que estava emprestado.
+void empresta(Corrida& c, const Etapa& e) {
+	const t_usa dele = usa_de(e);
+	std::vector<std::string> l;
+	for (const char* k : { "ponteiro", "grade", "muralha", "polar", "partilha", "bomba", "puxao" })
+		if (dele.count(k) == 0 && c.emprestado != k && (c.coracao == 0 || (k != std::string("puxao") && k != std::string("ponteiro"))))   // quem defende alguma coisa não pode passar o tempo correndo
+			l.push_back(k);
+	c.emprestado = l[rnd() % l.size()];
+}
+/// The Lovers: a ligação vale agora? Descansa quando a luta já pede um lugar a alguém.
+bool laco_vale(const Corrida& c) {
+	return c.arcano == ARC_LOVERS && etapa(c).tipo == "chefe" && (c.coracao == 0 || vivos(c, ONDA) + vivos(c, AJUDA) == 0) && std::none_of(c.areas.begin(), c.areas.end(), [](const Area& a) {
+		return a.tipo == A_SEGURA || a.tipo == A_DIVIDE || a.tipo == A_BOMBA || a.tipo == A_SOL || a.tipo == A_LUA || a.tipo == A_RAIO || a.tipo == A_COBRE || a.tipo == A_PERTO || a.tipo == A_LUZ || a.tipo == A_ORBE || a.tipo == A_PONTO || de_terra(a); });
+}
 /// The Tower: os buracos passam de uma etapa para a outra.
 void poe_buracos(Corrida& c, t_tick now) {
 	for (const t_xy& p : c.buracos)
@@ -1771,6 +1802,8 @@ void comeca(Corrida& c, t_tick now) {
 	c.aberto = c.investe = c.chao_em = c.mostra_ate = c.relogio_fim = 0;
 	for (const e_papel p : { RELOGIO, COPIA, GUARDA })
 		tira_papel(c, p);
+	if (e.tipo == "chefe" && txt(c.d->p, "coracao").empty())   // os invasores que sobraram se retiram: do outro lado do mapa, o Auto Caça ia atrás deles e largava o chefe
+		tira_papel(c, ONDA);
 	c.relogio = 0;
 	if (t_xy p; ponto(txt(e.p, "sala"), '.', p) && p != c.d->centro) {   // outra sala: o grupo inteiro vai junto
 		c.copia->centro = p;
@@ -1815,14 +1848,11 @@ void comeca(Corrida& c, t_tick now) {
 	c.astro = -1;
 	c.reza = now + 5000;
 	c.emprestado.clear();
-	if (c.arcano == ARC_WORLD && e.tipo == "chefe") {   // um golpe que esta luta não tem
-		const t_usa dele = usa_de(e);
-		std::vector<std::string> l;
-		for (const char* k : { "ponteiro", "grade", "muralha", "polar", "partilha", "bomba", "puxao" })
-			if (dele.count(k) == 0)
-				l.push_back(k);
-		c.emprestado = l[rnd() % l.size()];
-	}
+	c.dor_de = c.dor_ate = 0;
+	c.reu = 0;
+	c.veu = 0;
+	if ((c.arcano == ARC_WORLD || c.arcano == ARC_WHEEL) && e.tipo == "chefe")
+		empresta(c, e);
 	const t_usa usa = usa_com(c, e);
 	if (usa.count("luz") != 0)
 		acende_luz(c, perto_de(c, c.d->centro[0], c.d->centro[1] - sala(c) / 3), now);
@@ -1972,6 +2002,88 @@ void arcano(Corrida& c, const Etapa& e, t_tick now) {
 	const auto todos_saem = [&]() { return std::all_of(gente.begin(), gente.end(), [&](const map_session_data* s) { return tem_saida(c, *s, now, atraso); }); };
 	const auto hora = [&](const char* k, t_tick primeiro) { return now >= c.prox.try_emplace(k, c.desde + primeiro).first->second; };
 	const map_session_data* sd = gente[rnd() % gente.size()];
+	if (c.arcano == ARC_LOVERS && e.tipo == "chefe") {   // selos e invasores espalhados pedem gente espalhada
+		if (hora("laco", 4000)) {   // outro par a cada vez; sozinho, a ligação é com um lugar no chão
+			c.prox["laco"] = now + (gente.size() > 1 ? 30000 : 14000);
+			apaga(c, A_LACO);
+			if (gente.size() > 1) {
+				const map_session_data* par = sd;
+				while (par == sd)
+					par = gente[rnd() % gente.size()];
+				for (const auto& [de, em] : { std::pair{ sd, par }, { par, sd } }) {
+					Area& a = area(c, A_LACO, em->x, em->y, LACO_R, now, SEMPRE);
+					a.dono = de->status.char_id;
+					a.gid = em->id;
+				}
+				avisar(c, "laco", 2, now + 5000, std::string(sd->status.name) + " e " + par->status.name);
+			} else {
+				const t_xy p = perto_de(c, sd->x + rnd() % 13 - 6, sd->y + rnd() % 13 - 6);
+				area(c, A_LACO, p[0], p[1], LACO_R, now, SEMPRE).dono = sd->status.char_id;
+				avisar(c, "laco", 1, now + 4000, sd->status.name);
+			}
+			c.prox["lacerto"] = now + 3500;   // tempo de chegar
+			manda_areas(c, now);
+		}
+		if (laco_vale(c) && hora("lacerto", 8000)) {
+			c.prox["lacerto"] = now + 1000;
+			for (const Area& a : std::vector<Area>(c.areas))
+				if (a.tipo == A_LACO)
+					for (map_session_data* s : gente)
+						if (s->status.char_id == a.dono && !cobre(a, s->x, s->y))
+							fere(c, *s, forte ? PCT_LACO * 3 / 2 : PCT_LACO, now, -1, false);
+		}
+	}
+	if (c.arcano == ARC_PRIESTESS && hora("veu", 3000)) {
+		c.veu = c.veu == 1 ? 2 : 1;
+		c.prox["veu"] = now + 15000;
+		avisar(c, "veu", c.veu, now + 4000);
+	}
+	if (c.arcano == ARC_JUSTICE && e.tipo == "chefe") {   // quem mais bateu desde o último julgamento responde por isso
+		if (c.reu == 0 && hora("juiz", 9000)) {
+			int64 mais = 0;
+			for (const map_session_data* s : gente)
+				if (const Pessoa& p = c.gente[s->status.char_id]; p.dano - p.julgado > mais) {
+					mais = p.dano - p.julgado;
+					c.reu = s->status.char_id;
+					avisar(c, "juizo", forte ? 45 : 30, now + 3000, s->status.name);
+				}
+			c.prox["pena"] = now + 3000;
+			if (c.reu == 0)
+				c.prox["juiz"] = now + 2000;
+		} else if (c.reu != 0 && hora("pena", 0)) {
+			for (map_session_data* s : gente)
+				if (s->status.char_id == c.reu) {
+					clif_specialeffect(s, EF_GRANDCROSS, AREA);
+					fere(c, *s, forte ? 45 : 30, now, -1, false);
+				}
+			for (auto& [cid, p] : c.gente)
+				p.julgado = p.dano;
+			c.reu = 0;
+			c.prox["juiz"] = now + (forte ? 7000 : 9000);
+		}
+	}
+	if (c.arcano == ARC_DEATH) {   // a foice: quem não se curar a tempo cai, e ninguém levanta
+		const int32 limite = forte ? 50 : 40;
+		if (hora("foice", 15000)) {
+			c.prox["foice"] = now + (forte ? 18000 : 22000);
+			c.prox["ceifa"] = now + 4000;
+			avisar(c, "foice", limite, now + 4000);
+		} else if (const auto k = c.prox.find("ceifa"); k != c.prox.end() && now >= k->second) {
+			c.prox.erase(k);
+			for (map_session_data* s : gente)
+				if (static_cast<int64>(s->battle_status.hp) * 100 < static_cast<int64>(s->battle_status.max_hp) * limite) {
+					clif_specialeffect(s, EF_HITDARK, AREA);
+					fere(c, *s, 100, now);
+				}
+		}
+	}
+	if (c.arcano == ARC_FOOL && hora("varre", 12000)) {
+		c.prox["varre"] = now + (forte ? 30000 : 45000);
+		for (map_session_data* s : dentro(c))
+			if (s->state.active && !pc_isdead(s))
+				status_change_clear_buffs(s, SCCB_BUFFS);
+		avisar(c, "varre", 0, now + 4000);
+	}
 	if (c.arcano == ARC_TOWER && hora("torre", 6000)) {   // um pedaço do chão cai perto da luta, e não volta mais
 		c.prox["torre"] = now + (forte ? 11000 : 14000);
 		for (Area& a : c.areas)
@@ -2009,6 +2121,22 @@ void arcano(Corrida& c, const Etapa& e, t_tick now) {
 	mob_data* md = vivo(c.chefe);
 	if (md == nullptr)
 		return;
+	if (c.arcano == ARC_WORLD && forte && now >= c.ocupado && hora("troca", 40000)) {
+		c.prox["troca"] = now + 40000;
+		empresta(c, e);
+	}
+	if (c.arcano == ARC_WHEEL && now >= c.ocupado && hora("roda", 18000)) {   // a roda gira: outro elemento e outro golpe emprestado
+		c.prox["roda"] = now + (forte ? 20000 : 30000);
+		empresta(c, e);
+		if (const t_usa usa = usa_de(e); usa.count("elementos") == 0 && usa.count("terreno") == 0) {
+			const int32 e2 = 1 + rnd() % 4;
+			for (status_data* st : { &base(*md), &md->status }) {
+				st->def_ele = static_cast<uint8>(e2);
+				st->ele_lv = 2;
+			}
+			avisar(c, "roda", e2, now + 5000);
+		}
+	}
 	if (c.arcano == ARC_MOON && hora("luas", 6000) && now >= c.ocupado) {   // cada lua queima em volta de si
 		c.prox["luas"] = now + (forte ? 4500 : 6000);
 		const size_t antes = c.areas.size();
@@ -2033,7 +2161,7 @@ void arcano(Corrida& c, const Etapa& e, t_tick now) {
 					mob = val(x.p, "mob", c.dif, mob);
 					break;
 				}
-			const int32 n = c.arcano == ARC_EMPEROR ? 2 : 3;
+			const int32 n = (c.arcano == ARC_EMPEROR ? 2 : 3) + (forte ? 1 : 0);
 			for (int32 i = 0; i < n; ++i) {
 				const float t = static_cast<float>(rnd() % 360) * 3.14159265f / 180, r = c.arcano == ARC_EMPEROR ? 4.f : 8.f;
 				const t_xy p = perto_de(c, static_cast<int32>(std::round(md->x + r * std::cos(t))), static_cast<int32>(std::round(md->y + r * std::sin(t))));
@@ -2079,13 +2207,13 @@ void golpes(Corrida& c, const Etapa& e, t_tick now) {
 					fere(c, *sd, std::max(1, val(c.d->p, "golpe", c.dif) / (perto ? 1 : 2)), now, perto ? reduz_golpe(*sd, *m) : reduz_elem(*sd, tm.el));
 				}
 			}
-			c.golpe = now + GOLPE_CADA;
+			c.golpe = now + pressa(c, GOLPE_CADA);
 		}
 		if (tem("calor") && now >= c.calor) {
 			clif_specialeffect(md, tm.sala, AREA);
 			for (map_session_data* sd : dentro(c))
 				fere(c, *sd, val(c.d->p, "calor", c.dif), now, reduz_elem(*sd, tm.el));
-			c.calor = now + CALOR_CADA;
+			c.calor = now + pressa(c, CALOR_CADA);
 		}
 	}
 	if (mob_data* md = vivo(c.chefe); md != nullptr) {
@@ -2183,11 +2311,11 @@ void golpes(Corrida& c, const Etapa& e, t_tick now) {
 					Area& a = area(c, A_PERIGO, (md->x + fim[0]) / 2.f, (md->y + fim[1]) / 2.f, n / 2.f + 1, now, enche);
 					a.forma = 1;
 					a.ang = std::atan2(dy, dx) * 180 / 3.14159265f;
-					a.w = 2;
-					a.pct = 70;
+					a.w = c.arcano == ARC_CHARIOT && c.abismo >= 6 ? 3.f : 2.f;
+					a.pct = c.arcano == ARC_CHARIOT && c.abismo >= 6 ? 85 : 70;
 					c.bate = fim;
 					c.investe = now + enche;
-					c.prox["investida"] = now + enche + 8500 - c.dif * 1000;
+					c.prox["investida"] = now + enche + 8500 - c.dif * 1000 + (c.arcano == ARC_CHARIOT && tem("ajudantes") ? 9000 : 0);   // com ajudantes em campo, correr atrás dele o tempo todo deixava o resto passar
 					c.brasa = std::max(c.brasa, now + enche + 600);
 					avisar(c, "investida", 0, c.investe);
 					manda_areas(c, now);
@@ -2661,6 +2789,9 @@ void limpa(Corrida& c) {
 	c.chao_em = c.investe = c.aberto = c.mostra_ate = 0;
 	c.almas.clear();
 	c.buracos.clear();
+	c.dor_de = c.dor_ate = 0;
+	c.reu = 0;
+	c.veu = 0;
 }
 void acaba(Corrida& c, bool ok, const char* por, t_tick now) {
 	if (c.st != LUTA)
@@ -2759,6 +2890,9 @@ std::string estado(const Corrida& c, t_tick now) {
 			if (c.arcano == ARC_HIEROPHANT)
 				aviso = "sacerdotes";
 			av_n = corte;
+		} else if (c.veu != 0) {
+			aviso = "veu";
+			av_n = c.veu;
 		} else if (c.terra != 0) {
 			aviso = "terreno";
 			av_n = c.terra;
@@ -2831,7 +2965,7 @@ bool passo(Corrida& c, t_tick now) {
 		c.st = LUTA;
 		c.inicio = now;
 		c.et = 0;
-		c.vidas = val(c.d->p, "reviver", c.dif);
+		c.vidas = c.arcano == ARC_DEATH ? 0 : val(c.d->p, "reviver", c.dif);
 		c.gente.clear();
 		c.minuto = false;
 		comeca(c, now);
@@ -3108,7 +3242,7 @@ std::string nossas(map_session_data& sd) {
 		ab += (n > 1 ? "," : "") + std::to_string(abismo_vida(n));
 	const Corrida* c = corrida(sd.m);
 	return "ok|{\"l\":[" + l + "],\"pv\":[" + pv + "],\"off\":[" + off + "],\"gm\":" + (pc_get_group_level(&sd) >= GM ? "1" : "0") + ",\"g\":[" + g + "],\"ab\":{\"ate\":" + std::to_string(premio_abismo(sd)) + ",\"vida\":[" + ab + "],\"tempo\":" + std::to_string(geral("ab_tempo")) + ",\"mais\":[" + mais + "],\"cica\":" + std::to_string(geral("ab_cica"))
-		+ ",\"bot\":[" + std::to_string(config_int("dungeon", "bot_ms", 600)) + "," + std::to_string(geral("ab_bot")) + "],\"dupla\":" + std::to_string(geral("ab_dupla")) + ",\"rev\":" + std::to_string(geral("ab_reviver")) + ",\"arc\":[" + std::to_string(premio_arcano(sd)) + "," + (premio_pode_virar(sd) ? "1" : "0") + "," + std::to_string(premio_arcanos(sd)) + "," + std::to_string(geral("ab_arcano")) + "]},\"in\":" + std::to_string(c != nullptr && !c->saindo ? c->d->id : 0) + "}";
+		+ ",\"bot\":[" + std::to_string(config_int("dungeon", "bot_ms", 600)) + "," + std::to_string(geral("ab_bot")) + "],\"dupla\":" + std::to_string(geral("ab_dupla")) + ",\"rev\":" + std::to_string(geral("ab_reviver")) + ",\"arc\":[" + std::to_string(premio_arcano(sd)) + "," + (premio_pode_virar(sd) ? "1" : "0") + "," + std::to_string(premio_arcanos(sd)) + "," + std::to_string(geral("ab_arcano")) + "," + std::to_string(premio_arcanos(sd, true)) + "]},\"in\":" + std::to_string(c != nullptr && !c->saindo ? c->d->id : 0) + "}";
 }
 /// Tela Configurar: o padrão e o que vale agora, para as três dificuldades.
 std::string cfg() {
@@ -3267,6 +3401,7 @@ Olho olho(const Corrida& c, const map_session_data& sd, t_tick now) {
 		} else if (todas(de_terra, 2)) {
 		} else if (todas(tipo(A_PERTO), PERTO_R - 1)) {
 		} else if (todas(tipo(A_LUZ), static_cast<float>(val(c.d->p, "luz", c.dif, 7) - 2))) {
+		} else if (laco_vale(c) && todas([&o](const Area& a) { return a.tipo == A_LACO && a.dono == o.cid; }, LACO_R - 1)) {
 		}
 	}
 	if (etapa(c).tipo == "dominar" && c.ponto < static_cast<int32>(c.campos.size())) {
@@ -3490,7 +3625,27 @@ int32 dungeon_cicatriz(const map_session_data& sd) {
 	return c == nullptr || c->abismo == 0 || p == c->gente.end() ? 0 : std::min(CICATRIZ_TETO, p->second.cicatriz * geral("ab_cica"));
 }
 
-int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp, int64 inteiro) {
+int64 dungeon_cura(const block_list& bl, int64 hp) {
+	const Corrida* c = hp > 0 && bl.type == BL_PC ? corrida(bl.m) : nullptr;
+	if (c == nullptr || c->arcano == 0 || c->st != LUTA)
+		return hp;
+	const bool forte = c->abismo >= 6;
+	if (c->arcano == ARC_TEMPERANCE)
+		return std::max<int64>(1, forte ? hp / 3 : hp / 2);
+	if (c->arcano == ARC_HERMIT && forte)
+		return std::max<int64>(1, hp * 7 / 10);
+	if (const t_tick now = relogio(); c->arcano == ARC_HANGED && now >= c->dor_de && now < c->dor_ate) {   // machuca, mas não mata: para em 30% da vida
+		const status_data* st = status_get_status_data(const_cast<block_list&>(bl));
+		return -std::clamp<int64>(hp / 2, 0, std::max<int64>(0, static_cast<int64>(st->hp) - st->max_hp * int64{ 3 } / 10));
+	}
+	return hp;
+}
+bool dungeon_isolado(const map_session_data& de, const map_session_data& em, uint16 skill_id) {
+	const Corrida* c = corrida(em.m);
+	return c != nullptr && c->arcano == ARC_HERMIT && c->st == LUTA && de.status.char_id != em.status.char_id && skill_id != ALL_RESURRECTION;
+}
+
+int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp, int64 inteiro, uint16 skill_id) {
 	Corrida* c = hp > 0 ? corrida(md.m) : nullptr;
 	if (c == nullptr)
 		return hp;
@@ -3513,6 +3668,8 @@ int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp, int64 inteiro) {
 	if (u.papel == CHEFE && vale > 0) {
 		if (c->astro >= 0 && (sd == nullptr || std::none_of(c->areas.begin(), c->areas.end(), [sd](const Area& a) { return a.tipo == A_SEGURA && cobre(a, sd->x, sd->y); })))
 			vale = 0;   // fora do astro aceso
+		if (c->veu != 0 && (skill_id != 0 && skill_get_type(skill_id) == BF_MAGIC) == (c->veu == 2))   // The High Priestess: o véu
+			vale = std::max<int64>(1, vale * (c->abismo >= 6 ? 55 : 65) / 100);
 		if (c->arcano == ARC_EMPEROR && vivos(*c, GUARDA) > 0)   // os guardas ficam na frente
 			vale = std::max<int64>(1, vale * 3 / 10);
 		if (c->couraca || (ha(*c, A_PERTO) && (sd == nullptr || distance_bl(sd, &md) > PERTO_R)))

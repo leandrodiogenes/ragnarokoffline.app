@@ -43,7 +43,7 @@
 //   rank quadro | lista ... | pessoas              vitórias guardadas: dungeon_rank.hpp
 //   cfg                        -> ok|{"g":{"vida_pct":[padrão,agora],...},"k":{"chave":[mín,máx],...},"l":[[id,"nome",desligada,{"chave":[padrão x3,agora x3],...}],...]}   (GM 99)
 //   cfgset 0 vida_pct=100;...  | cfgset <id> [off=1;][<dificuldade>.<chave>=<valor>;...]   o texto inteiro da dungeon: o que faltar volta ao padrão. Chaves: AJUSTES no .cpp
-//        "ab":{"ate":nível do Abismo já vencido pela conta,"vida":[‰ da vida do Pesadelo, do I ao X],"tempo":% do tempo do Pesadelo,"mais":[[id,segundos a mais],...],"cica":% por cicatriz,"bot":[atraso em ms, a mais por nível],"dupla":nível,"rev":até que nível alguém levanta,"arc":[Arcano da próxima luta (1 a 8, ordem de ARCANOS),dá para virar outra hoje 0|1,máscara dos que a conta já ganhou,a partir de que nível]}
+//        "ab":{"ate":nível do Abismo já vencido pela conta,"vida":[‰ da vida do Pesadelo, do I ao X],"tempo":% do tempo do Pesadelo,"mais":[[id,segundos a mais],...],"cica":% por cicatriz,"bot":[atraso em ms, a mais por nível],"dupla":nível,"rev":até que nível alguém levanta,"arc":[Arcano da próxima luta (1 a 18, ordem de ARCANOS),dá para virar outra hoje 0|1,máscara dos que a conta já ganhou,a partir de que nível,máscara das invertidas]}
 //   O Abismo (#1828) é a dificuldade 11 a 20 (I a X) em entrar, no aviso de luta e de fim, e no ranking. Só dungeon já vencida no Pesadelo; vencer o nível n em qualquer uma abre o n+1.
 //   virar                      -> ok|<novo Arcano>   uma vez por dia; sem isso, a carta só muda quando a conta vence com ela (#1829)
 //   sair | repetir | vivo      vivo: manda de novo os avisos abaixo (client recarregado)
@@ -53,7 +53,7 @@
 //    "hp2":‰ da segunda chefe ou -1,"cor":[vida do coração,ao todo],"av":["mecânica",n,ms,"quem"]; em g, a 5ª posição é a % de vida máxima que as cicatrizes tiram; a 4ª: frio 1 a 10, 11 Sol, 12 Lua, 13 bomba, 14 minério, 15 raio. "ch": o id do chefe da vez
 //   {"k":"area","l":[[nº,tipo,x,y,raio,ms ao todo,ms que faltam,raio do miolo livre ou -1,forma 0 círculo|1 retângulo|2 fatia,graus,meia largura ou meia abertura,ms até sumir ou 0,gid que a carrega],...]}
 //     tipo: 0 perigo, 1 segura, 3 fogueira, 4 meteoro dividido, 5 bomba, 6 hora, 7 Sol, 8 Lua, 9 água, 10 barreira, 11 redemoinho, 12 luz, 13 abismo, 14 ponto a dominar (meia largura = progresso, 0 a 1000), 15 minério ou alma, 16 forja, 17 para-raios (1 = já usado), 18 raio,
-//       19 placa, 20 mostra a ordem das placas, 21 a 24 terreno (água, terra, fogo, vento), 25 de perto, 26 cobrir. Fogueira, água e barreira duram 1 h (até o servidor tirar)
+//       19 placa, 20 mostra a ordem das placas, 21 a 24 terreno (água, terra, fogo, vento), 25 de perto, 26 cobrir, 27 laço do The Lovers. Fogueira, água e barreira duram 1 h (até o servidor tirar)
 //   {"k":"premio","id","p":{"bau":há baú para abrir 0|1,"novo":saiu agora 0|1,"rec":recorde 0|1,"antes":ms}}   {"k":"minuto","q":"quem usou o Borrowed Minute"}
 //   {"k":"fala","q":"quem","t":"texto"}   {"k":"fim","ok":0|1,"por":"motivo","id","d","ms","mortes","g":[["nome",mortes,dano,maior golpe,áreas levadas,classe],...],"pos":[lugar no ranking,de quantas]}   {"k":"saiu"}
 // Config (módulo `dungeon`): vida_pct (100), dano_pct (100), bot_ms (600, atraso do Auto Caça para sair da área), ab_* (o Abismo: GERAIS no .cpp) e aj_<id> (texto do cfgset, só o que saiu do padrão).
@@ -89,7 +89,11 @@ bool dungeon_aqui(int16 m);
 constexpr bool dungeon_mob(int32 id) { return id >= 30800 && id <= 30999; }
 /// status_damage: a vida de verdade é a do motor. Devolve o dano que segue no golpe.
 /// `inteiro`: o golpe antes do corte em 2.147.483.647, que aqui vale por completo (#1828).
-int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp, int64 inteiro = 0);
+int32 dungeon_golpe(block_list* src, mob_data& md, int32 hp, int64 inteiro = 0, uint16 skill_id = 0);
+/// Arcanos (#1830): quanto de uma cura entra (status_heal). Negativo = machuca.
+int64 dungeon_cura(const block_list& bl, int64 hp);
+/// The Hermit: cura e buff de outra pessoa não pegam (skill_castend_nodamage_id).
+bool dungeon_isolado(const map_session_data& de, const map_session_data& em, uint16 skill_id);
 /// Abismo: % da vida máxima que as cicatrizes deste personagem tiram agora (status_calc_pc e SCB_MAXHP).
 int32 dungeon_cicatriz(const map_session_data& sd);
 

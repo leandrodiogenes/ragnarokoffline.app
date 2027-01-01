@@ -645,6 +645,13 @@ static void laboratorio_ficha() {
 			autocaca_test_want(p, { static_cast<int32>(num(v[1])) });
 			ShowInfo("MGT ficha %s nivel %u classe %d vestiu%s | falhou%s | buffs%s | %u habilidades na rotacao\n", st.name, st.base_level, st.class_, veste.c_str(), falhou.c_str(), bufs.c_str(), static_cast<uint32>(autocaca_rotation(p).size()));
 		}
+		for (auto* l : { &p->autobonus, &p->autobonus2, &p->autobonus3 }) {   // o efeito de chance da variante anterior não pode continuar ligado nesta
+			for (const auto& b : *l)
+				if (b != nullptr && b->active != INVALID_TIMER)
+					delete_timer(b->active, pc_endautobonus);
+			l->clear();
+		}
+		int32 quedas = 0;
 		// a variante: as peças como vieram, e por cima o que a linha pede
 		for (const auto& [i, it] : orig) {
 			item& x = p->inventory.u.items_inventory[i];
@@ -705,6 +712,19 @@ static void laboratorio_ficha() {
 			*rel += 50;
 			do_timer(gettick_nocache());
 			p->special_state.no_castcancel = 1;
+			if (p->prev == nullptr) {   // saiu do mapa (o Auto Caça teleportou): volta ao lugar, senão o resto da medição sai zerado
+				if (quedas++ < 3) ShowInfo("MGT ficha: %s saiu do mapa no passo %d de %s\n", p->status.name, n, v[3].c_str());
+				p->m = m;
+				if (md = map_id2md(gid); md != nullptr) {
+					p->x = md->x - 4;
+					p->y = md->y;
+				}
+				map_addblock(p);
+			}
+			if (pc_isdead(p)) {   // caiu (HP que ele mesmo gasta): de pé, para a medição não parar
+				if (quedas++ < 3) ShowInfo("MGT ficha: %s caiu no passo %d de %s\n", p->status.name, n, v[3].c_str());
+				p->state.dead_sit = 0;
+			}
 			bs.hp = bs.max_hp;
 			bs.sp = bs.max_sp;
 			md = map_id2md(gid);
@@ -736,6 +756,8 @@ static void laboratorio_ficha() {
 						ShowInfo("MGT ficha golpe|%s|%s|%d|%s|%d us\n", p->status.name, e == EQI_SHOES ? "botas" : "arma", f, midgard::ui_last_reply.c_str(), static_cast<int32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ini).count()));
 					}
 				}
+		if (v[3].rfind("base", 0) == 0)   // a conta da janela não pode deixar ligado o efeito de um Achado que não está na peça
+			ShowInfo("MGT ficha sobra %s: %u efeitos, atk %d matk %d cri %d\n", p->status.name, static_cast<uint32>(p->autobonus.size()), bs.batk, bs.matk_max, bs.cri);
 		ShowInfo("MGT ficha linha|%s|%s|%.1f|%.1f|caiu %d|atk %d/%d patk %d crate %d cri %d hit %d aspd %d matk %d smatk %d hp %u|erro%s|%s|%s\n", p->status.name, v[3].c_str(), tirou / static_cast<double>(num(v[2])) / 1e6, maior / 1e6, caiu,
 			bs.batk, bs.rhw.atk2, bs.patk, bs.crate, bs.cri, bs.hit, bs.amotion, bs.matk_max, bs.smatk, bs.max_hp, erro.c_str(), ensaio.c_str(), autocaca_test_diag(p).substr(0, 600).c_str());
 	}
@@ -2471,15 +2493,24 @@ void midgard_selftest() {
 				for (const char* k : { "#DG_ARC", "#DG_ARCM", "#DG_ARCD" })
 					pc_setaccountreg(sd, reg(k), 0);
 				const int32 a1 = midgard::premio_arcano(*sd);
-				const bool mesma = a1 == midgard::premio_arcano(*sd) && a1 >= 1 && a1 <= 8;
+				const bool mesma = a1 == midgard::premio_arcano(*sd) && a1 >= 1 && a1 <= 18;
 				const bool vira = dg("virar", "").rfind("ok|", 0) == 0 && midgard::premio_arcano(*sd) != a1 && dg("virar", "").rfind("err|", 0) == 0;
 				const int32 a2 = midgard::premio_arcano(*sd);
 				midgard::premio_venceu(*sd, 90002, 11, false, false, 300000, a2);
 				dg("bau", "90002");
 				const bool levou = bag(midgard::ARCANOS[a2 - 1]) == 1 && midgard::premio_arcanos(*sd) == 1 << (a2 - 1) && midgard::premio_arcano(*sd) != a2;
-				pc_setaccountreg(sd, reg("#DG_ARCM"), 255 & ~(1 << 4));
+				for (const char* k : { "#DG_ARCM", "#DG_ARCI" })   // já venceu o VIII: falta quem não tem a normal ou a invertida
+					pc_setaccountreg(sd, reg(k), (1 << 18) - 1 - (1 << 4));
 				pc_setaccountreg(sd, reg("#DG_ARC"), 0);
 				const bool falta = midgard::premio_arcano(*sd) == 5;
+				pc_setaccountreg(sd, reg("#DG_ARCI"), 0);
+				fill({});
+				pc_setregistry_str(sd, reg("#DG_S$"), "");
+				midgard::premio_venceu(*sd, 90002, 16, false, false, 300000, 9);   // no VI a carta é a invertida
+				dg("bau", "90002");
+				const bool inv = bag(midgard::ARCANOS_INV[8]) == 1 && bag(midgard::ARCANOS[8]) == 0 && midgard::premio_arcanos(*sd, true) == 1 << 8;
+				check("arcano: do VI em diante a carta que se ganha e a invertida", inv);
+				pc_setaccountreg(sd, reg("#DG_ARCI"), 0);
 				ShowInfo("MGT arcano: mesma %d vira %d levou %d falta %d\n", mesma, vira, levou, falta);
 				check("arcano: a carta so muda ao vencer ou uma vez por dia, quem vence a leva e sai primeiro a que falta", mesma && vira && levou && falta);
 				for (const char* k : { "#DG_ARC", "#DG_ARCM", "#DG_ARCD" })
@@ -3011,6 +3042,34 @@ void midgard_selftest() {
 				const bool forte = !midgard::encantador_cala(*sd, 20, 29708) && midgard::encantador_cala(*sd, 21, 29706) && !midgard::encantador_cala(*sd, 22, 29063);
 				std::copy(was.begin(), was.end(), std::begin(sd->equip_index));
 				check("encantador: a mesma linha em duas pecas conta uma vez so, a mais forte", forte);
+			}
+			{   // #1833: Achado cai pronto em Guardados, primeiro os que faltam; não se faz, e cada um vai só no lugar dele
+				const auto todos = midgard::encantador_achados();
+				size_t peca = 0;
+				for (const auto& [id, arma] : todos) peca += arma ? 0 : 1;
+				pc_setaccountreg(sd, reg("#ENC_ACH"), 0);
+				std::set<uint32> sem, com;
+				for (size_t k = 0; k < peca; ++k) sem.insert(midgard::encantador_achado(*sd, false));
+				const bool so_peca = sem.size() == peca && std::all_of(todos.begin(), todos.end(), [&](const auto& x) { return x.second == (sem.count(x.first) == 0); });
+				for (size_t k = peca; k < todos.size(); ++k) com.insert(midgard::encantador_achado(*sd, true));
+				const bool resto = com.size() == todos.size() - peca && com.count(0) == 0 && pc_readaccountreg(sd, reg("#ENC_ACH")) == (int64{ 1 } << todos.size()) - 1;
+				const bool repete = midgard::encantador_achado(*sd, true) != 0;
+				uint32 arma = 0, outro = 0;
+				int32 fam = -1;
+				for (size_t f = 0; f < midgard::ENC_FAMS.size(); ++f)
+					if (midgard::ENC_FAMS[f].achado == 1 && arma == 0) { arma = midgard::ENC_FAMS[f].ids[0]; fam = static_cast<int32>(f); }
+					else if (midgard::ENC_FAMS[f].achado == 2 && outro == 0) outro = midgard::ENC_FAMS[f].ids[0];
+				en("752 tentar " + eq(88004) + " " + std::to_string(fam) + " 1 40 -1 0 f2");
+				const bool recusa = has("err|Achado");
+				en("753 trazer " + eq(88001) + " g" + guardado(arma) + " -1 f3");
+				const bool lugar = has("err|Este Achado");
+				en("754 trazer " + eq(88001) + " g" + guardado(outro) + " -1 f4");
+				const bool capa = has("ok|") && tem(88001, outro);
+				en("755 trazer " + eq(88004) + " g" + guardado(arma) + " -1 f5");
+				const bool espada = has("ok|") && tem(88004, arma);
+				ShowInfo("MGT encantador achado: %d %d %d %d %d %d %d | %s\n", so_peca, resto, repete, recusa, lugar, capa, espada, midgard::ui_last_reply.c_str());
+				check("encantador: achado sai dos que faltam, nao se faz, e vai de graca so no lugar dele", so_peca && resto && repete && recusa && lugar && capa && espada);
+				pc_setaccountreg(sd, reg("#ENC_ACH"), 0);
 			}
 			{   // #1827: a loja de cash sem encantamentos; o que o GM manteve à mão continua, e efeito e consumível ficam
 				Sql_QueryStr(mmysql_handle, "UPDATE `midgard_caixas_cash` SET `why` = '', `state` = `item_id` = 29069 WHERE `why` = 'encanta'");
@@ -9922,7 +9981,7 @@ void midgard_selftest() {
 				for (const auto& [id, mecs] : MEC) {
 					if (!quer(id))
 						continue;
-					const Fim f = joga(id, 10 + nv, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 800);
+					const Fim f = joga(id, 10 + nv, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 1030);   // acima do tempo da mais longa (90015, 1020 s)
 					std::string et;
 					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
 					ShowInfo("MGT abismo: %d nivel %d: estado %d etapa %d em %d s, %d mortes, %d vezes todos juntos, %d golpes grandes (%s), %d cicatrizes, %d duplas, etapas em %s\n", id, nv, f.estado, f.etapa, f.seg, f.mortes, f.juntos, f.grandes, conta(f.feriu).c_str(), f.cica, f.duplas, et.c_str());
@@ -9939,10 +9998,10 @@ void midgard_selftest() {
 				++vez;
 				if (!quer(id))
 					continue;
-				for (int32 a = 1; a <= 8; ++a) {
-					if (ar != nullptr && *ar != 0 ? strchr(ar, '0' + a) == nullptr : (vez - 1) % 8 + 1 != a)
+				for (int32 a = 1; a <= 18; ++a) {   // sem pedido: dois por dungeon, e cada Arcano em pelo menos uma
+					if (ar != nullptr && *ar != 0 ? ("," + std::string(ar) + ",").find("," + std::to_string(a) + ",") == std::string::npos : (vez - 1) % 18 + 1 != a && (vez + 8) % 18 + 1 != a)
 						continue;
-					const Fim f = joga(id, 10 + nv + 100 * a, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 800);
+					const Fim f = joga(id, 10 + nv + 100 * a, true, static_cast<int64>(700000000 * 1.8 * std::pow(1.18, nv - 1)), 1030);   // acima do tempo da mais longa (90015, 1020 s)
 					std::string et;
 					for (const int32 k : f.etapas) et += std::to_string(k) + " ";
 					ShowInfo("MGT arcano: %d com %d nivel %d: estado %d etapa %d em %d s, %d mortes, %d vezes todos juntos, %d golpes grandes (%s), %d cicatrizes, etapas em %s\n", id, a, nv, f.estado, f.etapa, f.seg, f.mortes, f.juntos, f.grandes, conta(f.feriu).c_str(), f.cica, et.c_str());

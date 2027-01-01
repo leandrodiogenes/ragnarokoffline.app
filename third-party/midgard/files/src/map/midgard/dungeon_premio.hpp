@@ -19,7 +19,7 @@
 //   pcfgset <chave>=<números por vírgula>;...   -> ok|1. Chaves: NUMEROS no .cpp, dia_<id>, lim_<id>, vida_<id da Provação> e it_<id> (o baú inteiro; vazio volta ao padrão)
 // Chances em décimos de %: 125 = 12,5%.
 //
-// Na conta: #DG_S$ (dia, semana, contas e máscara das vencidas), #DG_R<n>$ (recordes), #DG_B<n>$ (baú guardado); do Abismo, #DG_ABISMO (nível), #DG_ARC, #DG_ARCM e #DG_ARCD (Arcanos), #DG_BAR$ (cartas na mesa) e #DG_BARM$ (as que já pegou). No personagem: DGP_S$, DGP_R$, DGP_B$ e DGP_G (graus vencidos).
+// Na conta: #DG_S$ (dia, semana, contas e máscara das vencidas), #DG_R<n>$ (recordes), #DG_B<n>$ (baú guardado); do Abismo, #DG_ABISMO (nível), #DG_ARC, #DG_ARCM, #DG_ARCI e #DG_ARCD (Arcanos), #DG_BAR$ (cartas na mesa) e #DG_BARM$ (as que já pegou). No personagem: DGP_S$, DGP_R$, DGP_B$ e DGP_G (graus vencidos).
 #ifndef MIDGARD_DUNGEON_PREMIO_HPP
 #define MIDGARD_DUNGEON_PREMIO_HPP
 
@@ -34,8 +34,10 @@ namespace midgard {
 
 /// Materiais do Abismo, do Encantador (premios.py faz os itens).
 constexpr uint32 ABISMO_SIGIL = 59778, ABISMO_HEART = 59779, ABISMO_CROWN = 59780;
-/// Arcanos (#1829), na ordem do e_arcano: The Tower, World, Moon, Star, Chariot, Emperor, Hierophant e Devil. O número guardado é o lugar na lista + 1.
-constexpr uint32 ARCANOS[] = { 300288, 27367, 27136, 27130, 27132, 27135, 27138, 27139 };
+/// Arcanos (#1829), na ordem do e_arcano: The Tower, World, Moon, Star, Chariot, Emperor, Hierophant e Devil (#1829); Lovers, Hermit, High Priestess, Hanged Man, Wheel Of Fortune, Strength, Temperance, Justice, Death e Fool (#1830). O número guardado é o lugar na lista + 1.
+constexpr uint32 ARCANOS[] = { 300288, 27367, 27136, 27130, 27132, 27135, 27138, 27139, 27137, 27134, 300286, 27366, 27365, 27140, 27131, 27129, 27133, 27364 };
+/// As invertidas, na mesma ordem: é a que se ganha do Abismo VI em diante.
+constexpr uint32 ARCANOS_INV[] = { 300289, 300168, 300166, 300132, 300134, 300163, 300284, 300165, 300136, 300282, 300287, 300285, 300167, 300164, 300133, 300131, 300135, 300283 };
 
 bool premio_ui(int32 fd, map_session_data& sd, const std::string& req, const std::string& verbo, const std::string& resto, std::string& out);
 
@@ -50,9 +52,9 @@ std::string premio_venceu(map_session_data& sd, int32 id, int32 dif, bool prova,
 /// Maior nível do Abismo que a conta já venceu (0 a 10), em qualquer dungeon (#DG_ABISMO). E: a conta já venceu esta dungeon no Pesadelo (ou acima)?
 int32 premio_abismo(const map_session_data& sd);
 bool premio_pesadelo(const map_session_data& sd, int32 id);
-/// O Arcano da próxima luta no Abismo (#DG_ARC); sorteia se ainda não há. Primeiro os que a conta não ganhou (#DG_ARCM, máscara).
+/// O Arcano da próxima luta no Abismo (#DG_ARC); sorteia se ainda não há. Primeiro os que a conta não ganhou (#DG_ARCM, máscara; #DG_ARCI, a das invertidas, que só contam para quem já venceu o V).
 int32 premio_arcano(map_session_data& sd);
-int32 premio_arcanos(const map_session_data& sd);
+int32 premio_arcanos(const map_session_data& sd, bool invertidas = false);
 bool premio_pode_virar(const map_session_data& sd);
 std::string premio_virar(map_session_data& sd);
 /// Graus que este personagem já venceu na Provação da classe dele.

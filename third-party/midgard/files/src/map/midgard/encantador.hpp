@@ -15,10 +15,13 @@
 //   @encui <req> voltar <id guardado> <senha>   -> ok|{"card","item":peça}   (da Forja: só na mesma peça, no mesmo espaço; Selo: na mesma peça)
 //   Só GM nível 99: @encui <req> cfgset <chave>=<valor>,...   -> ok|1        @encui <req> dar <fam> <nível>   -> ok|1 (vai para Guardados, para testar)
 //   Aviso a todos: @@event encantador catalogo
-// Na conta: #ENC_F<fam>_<nível> (falhas). midgard_config, módulo 'encantador': KEYS no .cpp; por passo de 1 a 13 (peso()): ch, so, mat, esp, dust, zeny (em mil), e teto<fam>.
+// Na conta: #ENC_F<fam>_<nível> (falhas) e #ENC_ACH (Achados já ganhos). midgard_config, módulo 'encantador': KEYS no .cpp; por passo de 1 a 13 (peso()): ch, so, mat, esp, dust, zeny (em mil), e teto<fam>.
 // Tabelas (schema v68): midgard_encantador_peca (unique_id da peça -> encantamento daqui) e midgard_encantador_guardado.
 #ifndef MIDGARD_ENCANTADOR_HPP
 #define MIDGARD_ENCANTADOR_HPP
+
+#include <utility>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 #include <common/mmo.hpp>
@@ -35,6 +38,11 @@ int32 encantador_ui(int32 fd, map_session_data* sd, const char* message);
 int32 encantador_spot(const item& it);
 /// status_calc_pc: este encantamento não conta, porque outra peça vestida já tem a mesma linha (ou outro Supremo) mais forte. Só o que saiu do Encantador entra na regra.
 bool encantador_cala(const map_session_data& sd, int32 index, uint32 card);
+/// Achado do Abismo (#1833): sorteia um, primeiro dos que a conta nunca ganhou (#ENC_ACH, um bit por Achado na ordem de ENC_FAMS), e põe em Guardados. `arma` = os de arma também
+/// entram. Devolve o encantamento; 0 = não deu.
+uint32 encantador_achado(map_session_data& sd, bool arma);
+/// Todos: [encantamento, é de arma].
+std::vector<std::pair<uint32, bool>> encantador_achados();
 /// Item recriado por NPC (item_inherit): o encantamento passa para o unique_id novo.
 void encantador_inherit(uint64 old_uid, uint64 new_uid);
 

@@ -23,7 +23,7 @@ async function get(path) {
 	return buf;
 }
 Client.loadFile = (path, ok, fail) => { if (!cache.has(path)) cache.set(path, get(path)); cache.get(path).then(ok, e => fail?.(String(e))); };
-const T = { S: { lv: 273, jb: 60, cls: 4332, wd: 6, pt: [1, 1], q: [], v: {}, i: {}, in: null }, log: [], delay: 60, fail: false, N: { l: [90001, 90002, 90003, 90004, 90005, 90006, 90007].map(i => [i]), g: [['Dearlord', 273], ['Emperor', 265], ['TiffaCura', 257], ['Feiticeira', 254]], in: 0, ab: { ate: 2, vida: Array.from({ length: 10 }, (_x, i) => Math.round(1800 * 1.18 ** i)), tempo: 40, cica: 10, bot: [600, 40], dupla: 3, rev: 5, arc: [1, 1, 0, 1] } } };
+const T = { S: { lv: 273, jb: 60, cls: 4332, wd: 6, pt: [1, 1], q: [], v: {}, i: {}, in: null }, log: [], delay: 60, fail: false, N: { l: [90001, 90002, 90003, 90004, 90005, 90006, 90007].map(i => [i]), g: [['Dearlord', 273], ['Emperor', 265], ['TiffaCura', 257], ['Feiticeira', 254]], in: 0, ab: { ate: 2, vida: Array.from({ length: 10 }, (_x, i) => Math.round(1800 * 1.18 ** i)), tempo: 40, cica: 10, bot: [600, 40], dupla: 3, rev: 5, arc: [1, 1, 5, 1, 2] } } };
 globalThis.T = T;
 const dup = (a, b = a, c = a) => [a, b, c, a, b, c];
 T.sets = []; T.C = { g: { vida_pct: [100, 100], dano_pct: [100, 100], bot_ms: [600, 600], ab_vida: [180, 180], ab_sobe: [18, 18], ab_tempo: [40, 40], ab_reviver: [5, 5], ab_cica: [10, 10], ab_dupla: [3, 3], ab_bot: [40, 40], ab_arcano: [1, 1] }, k: { ab_vida: [50, 1000], ab_sobe: [0, 100], ab_tempo: [10, 200], ab_reviver: [0, 10], ab_cica: [0, 30], ab_dupla: [1, 11], ab_bot: [0, 300], ab_arcano: [1, 11], vida_pct: [10, 1000], dano_pct: [10, 500], bot_ms: [0, 5000], vida: [1000, 5000000], tempo: [60, 3600], reviver: [0, 20], coracao_vida: [1, 99], reacao: [800, 5000], golpe: [1, 60], calor: [1, 60], dano: [10, 500], ondas_vida: [10, 1000], ondas_qtd: [25, 300], guarda: [10, 1000], prazo: [60, 300] },
@@ -57,7 +57,7 @@ win.setTransport(async (cmd, line) => {
 	T.log.push(`${cmd} ${line.slice(0, 60)}`); await wait(T.delay);
 	if (T.fail) throw Error('Sem resposta do servidor.');
 	if (line.startsWith('estado')) return `ok|${JSON.stringify({ now: Math.floor(Date.now() / 1000), ...T.S })}`;
-	if (line === 'virar') { T.N.ab.arc = [T.N.ab.arc[0] % 8 + 1, 0, 0, 1]; return `ok|${T.N.ab.arc[0]}`; }
+	if (line === 'virar') { T.N.ab.arc = [T.N.ab.arc[0] % 18 + 1, 0, 5, 1, 2]; return `ok|${T.N.ab.arc[0]}`; }
 	if (line.startsWith('ir ')) return T.recusa ? 'err|Feche loja, troca ou conversa com NPC antes de viajar.' : 'ok|1';
 	if (line === 'nossas') return `ok|${JSON.stringify({ ...T.N, pv: T.PV || [], gm: T.gm ?? 1, off: T.C.l.filter(d => d[2]).map(d => d[0]), l: T.C.l.filter(d => !d[2]).map(d => [d[0], d[1], '', 250, 6, d[3].vida.slice(3), d[3].reviver.slice(3), d[3].tempo.slice(3)]) })}`;
 	if (T.premios) { const r = T.premios(line); if (r) return r; }

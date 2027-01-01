@@ -44,6 +44,7 @@ export const topics = T => {
 				[cor('#f240e6', 'Rosa, em volta de alguém'), '<b>Afaste-se dos outros</b> se for você; se não for, fique longe'],
 				[cor('#ffc72e', 'Amarela') + ' e ' + cor('#6673ff', 'azul'), '<b>Cada um no seu lado:</b> ☀ no amarelo, ☾ no azul'],
 				[cor('#59bfff', 'Aro azul no chefe'), 'Só vale o golpe dado <b>de dentro</b> dele'],
+				[cor('#73ffb8', 'Verde-claro, tracejada'), '<b>Fique dentro</b>, se você é um dos ligados pelo The Lovers'],
 				[cor('#cc8cff', 'Lilás'), '<b>Passe por cima</b> para pegar: minério ou alma'],
 				[cor('#ff9e29', 'Laranja'), 'Fogueira, que tira o frio, ou forja, onde se entrega o minério']])
 			+ G.p('O aro dourado embaixo de um monstro marca <b>quem derrubar agora</b>.') },
@@ -69,8 +70,9 @@ export const topics = T => {
 		{ id: 'arcano', icon: '🃏', name: 'Arcano', html: () => G.lead('É a carta de Tarô que põe uma regra a mais na sua próxima luta no Abismo.')
 			+ G.steps([['Veja qual é', 'Ela aparece na caixa do Abismo, antes de entrar. Vale para qualquer dungeon.'], ['Lute com a regra', 'Perdeu? O Arcano continua o mesmo na próxima tentativa.'], ['Vença e leve', 'Com baú, a carta é sua, e o jogo sorteia outro Arcano.']])
 			+ G.note(`<b>Para que serve o Trocar:</b> não gostou da regra que saiu? O botão sorteia outro Arcano na hora, sem lutar e de graça, <b>uma vez por dia</b>. O que você trocou não se perde: pode sair de novo depois.${ab?.arc ? ` Hoje você ${ab.arc[1] ? 'ainda pode trocar' : 'já trocou'}.` : ''}`, 'ok')
-			+ G.table(['Arcano', 'A regra', 'O que fazer', 'Sua'], ARCANOS.map(([id, , regra, dica], i) => [it(id), regra, dica, ab?.arc && ab.arc[2] >> i & 1 ? '✓' : '–']))
-			+ G.p('Saem primeiro os que você ainda não ganhou.') },
+			+ G.p('Do <b>Abismo VI em diante</b> a carta sai <b>invertida</b>: a mesma regra, mais dura, e é outra carta para ganhar. Saem primeiro as que faltam para você.')
+			+ G.table(['Arcano', 'A regra', 'O que fazer', 'Invertida', 'Suas'], ARCANOS.map(([id, n, regra, dica, , inv], i) => [`<span class="it"><span class="islot" data-slot="${id}"></span><b>${n}</b></span>`, regra, dica, inv, `${ab?.arc && ab.arc[2] >> i & 1 ? '✓' : '–'}\u00a0/\u00a0${ab?.arc && ab.arc[4] >> i & 1 ? '✓' : '–'}`]))
+			+ G.p('Em <b>Suas</b>, a primeira marca é a carta normal e a segunda, a invertida.') },
 		{ id: 'cartas', icon: '🎴', name: 'Cartas do Baralho', html: () => G.lead('Cada vitória no Abismo com baú põe três cartas na mesa. Você fica com uma, e as outras duas voltam.')
 			+ (c?.ab_rara && P.pr.bar ? G.table(['Nível do Abismo', 'Comum', 'Rara', 'Lendária', 'Proibida'], [['I a III', 0, 0, 0], ['IV a VII', 1, 0, 0], ['VIII e IX', 1, 1, 0], ['X', 1, 1, 1]].map(([n, r, l, x]) => [`<b>${n}</b>`, 'sempre', naMesa(r && c.ab_rara[0]), naMesa(l && c.ab_rara[1]), naMesa(x && c.ab_rara[2])]))
 				+ G.p('É a chance de haver <b>ao menos uma</b> daquela raridade entre as três.')
@@ -78,6 +80,11 @@ export const topics = T => {
 			+ G.p('Tanto faz a dungeon: o baralho é o mesmo em todas, só o nível muda. Carta que você já pegou só volta a sair quando acabarem as novas.')
 			+ G.p('Fechou sem escolher? O botão <b>Cartas</b>, na caixa do Abismo, guarda até oito vitórias.')
 			+ G.note('Quer saber onde sai uma carta ou peça? Escreva o nome na busca desta janela.') },
+		...(c?.ab_achado ? [{ id: 'achados', icon: '✨', name: 'Achados', html: () => G.lead('Encantamentos que o Encantador não faz. Caem prontos no Abismo.')
+			+ G.table(['Nível do Abismo', ...ROMANOS], [['Chance por vitória com baú', ...c.ab_achado.map(x => pc(x / 10))]])
+			+ G.p('O que sair vai <b>direto para Guardados</b>, no Encantador, e serve para toda a conta. Pôr na peça é de graça.')
+			+ G.p(`Os <b>de peça</b> saem em qualquer nível. Os <b>de arma</b>, do ${ROMANOS[P.ACHADO_ARMA - 1]} em diante. Primeiro vêm os que você nunca achou.`)
+			+ G.go('ach', 'Ver todos os Achados') }] : []),
 		{ id: 'baus', icon: '🎁', name: 'Baús e chances', html: () => G.lead('Um baú por vitória, até o limite do dia e da semana de cada dungeon. Quantos faltam aparece ao lado dela.')
 			+ (c ? G.table(['No baú', 'Normal', 'Difícil', 'Pesadelo e Abismo'], [
 				['Material do ofício', ...c.mat], [it(SEAL), ...c.seal], ['Consumíveis', ...c.uso], ['Uma peça', ...[0, 1, 2].map(k => pc((c.eq0[k] + c.eq1[k] + c.eq2[k]) / 10))], ['Um visual', ...c.vis.map(n => pc(n / 10))],

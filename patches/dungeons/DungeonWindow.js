@@ -35,7 +35,7 @@ import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import { EPISODES, pathText, pathTo } from 'UI/Components/GuiaQuestsWindow/GuiaQuestsDados.js';
 import OFICIAIS from './DungeonDados.js';
 import GUIAS_OFICIAIS from './DungeonGuias.js';
-import { DIFS, GUIAS, NOSSAS, situacaoNossa, ROMANOS, nomeDif, ARCANOS } from './DungeonNossas.js';
+import { DIFS, GUIAS, NOSSAS, situacaoNossa, ROMANOS, nomeDif, arcano } from './DungeonNossas.js';
 import * as Luta from './DungeonLuta.js';
 import * as Premios from './DungeonPremios.js';
 import { montar as montarConfig } from './DungeonConfig.js';
@@ -330,10 +330,10 @@ const tempoAbismo = d => d.tempo[2] * (nossas?.ab?.tempo || 40) / 100 + (nossas?
 function abismoHtml(d) {
 	const ab = nossas?.ab, n = prefs.ab, on = prefs.dif > 2, por = travaAbismo(d, n), mais = Premios.doAbismo(n);
 	if (!ab) return '';
-	const [qual, pode, , desde] = ab.arc || [0, 0, 0, 11], arc = n >= desde ? ARCANOS[qual - 1] : null;
+	const [qual, pode, , desde] = ab.arc || [0, 0, 0, 11], arc = n >= desde ? arcano(qual, n) : null;
 	return `<div class="dg-ab ${on ? 'on' : ''}"><div class="dg-ab-h"><b>Abismo ${ROMANOS[n - 1]}</b><span>${dec(Math.round(vidaAbismo(d, n)))} bilhões de HP, ${dec(tempoAbismo(d))} min</span></div>
 		<div class="dg-ab-n">${ROMANOS.map((r, i) => `<button data-ab="${i + 1}" class="${i + 1 === n ? 'on' : ''} ${travaAbismo(d, i + 1) ? 'off' : ''} ${i < ab.ate ? 'ok' : ''}" title="${esc(i < ab.ate ? `Abismo ${r}: você já venceu` : travaAbismo(d, i + 1) || `Abismo ${r}: o próximo`)}">${r}</button>`).join('')}</div>
-		<div class="dg-arc-t">Arcano: a regra extra da próxima luta</div><div class="dg-arc">${arc ? `<span class="dg-slot" data-slot="${arc[0]}"></span><span class="tx"><b class="cut">${arc[1]} <button class="dg-oque" data-guiar="arcano" title="O que é o Arcano e para que serve o Trocar">o que é?</button></b><small title="${esc(arc[3])}">${esc(arc[2])}</small></span><button class="ui-btn sm" data-virar ${pode ? '' : 'disabled'} title="${pode ? 'Não gostou da regra? Sorteia outro Arcano na hora, de graça, uma vez por dia' : 'Você já trocou hoje. Dá para trocar de novo amanhã; vencer com baú também muda o Arcano'}">${pode ? 'Trocar' : 'Já trocou'}</button>` : '<span class="ui-muted">Sem Arcano neste nível.</span>'}</div>
+		<div class="dg-arc-t">Arcano: a regra extra da próxima luta <button class="dg-oque" data-guiar="arcano" title="O que é o Arcano e para que serve o Trocar">o que é?</button></div><div class="dg-arc">${arc ? `<span class="dg-slot" data-slot="${arc.id}"></span><span class="tx"><b class="cut">${arc.n}</b><small title="${esc(`${arc.regra} ${arc.dica}`)}">${esc(arc.regra)}</small></span><button class="ui-btn sm" data-virar ${pode ? '' : 'disabled'} title="${pode ? 'Não gostou da regra? Sorteia outro Arcano na hora, de graça, uma vez por dia' : 'Você já trocou hoje. Dá para trocar de novo amanhã; vencer com baú também muda o Arcano'}">${pode ? 'Trocar' : 'Já trocou'}</button>` : '<span class="ui-muted nada">Sem Arcano neste nível.</span>'}</div>
 		<ul><li>${por ? `<em>${esc(por)}.</em>` : `Cada erro tira ${ab.cica}% da vida máxima até o fim da luta.`}</li><li>${n <= ab.rev ? 'Uma chance de levantar.' : 'Quem cai não levanta.'}</li><li>${n >= ab.dupla ? 'Duas mecânicas ao mesmo tempo.' : 'Uma mecânica por vez.'}</li><li>O Auto Caça desvia ${dec((ab.bot[0] + ab.bot[1] * n) / 1000)} s depois do aviso.</li></ul>
 		<div class="dg-ab-p"><span>No baú, a mais:</span>${mais.map(([id, q]) => `<span class="dg-slot" data-slot="${id}"><b class="dgp-q">${q}</b></span>`).join('')}<span class="grow"></span><button class="ui-btn sm" data-baralho ${Premios.pr?.bar?.f.length ? '' : 'disabled'} title="${Premios.pr?.bar?.f.length ? 'Três cartas na mesa: fique com uma' : 'Cada vitória no Abismo com baú põe três cartas na mesa'}">Cartas: ${Premios.pr?.bar?.f.length || 0}</button></div></div>`;
 }
@@ -525,6 +525,7 @@ async function ficaCom(id) {
 }
 /** Botões do guia: loja, baú da semana, ranking, prêmios, dificuldades ou a caixa do Abismo. */
 function vaiPara(onde) {
+	if (onde === 'ach') { globalThis.__encantadorWindow?.achados?.(); return; }
 	if (['loja', 'sem', 'rank'].includes(onde)) { lado = onde; prefs.tab = 'n'; save(); refresh(); return; }
 	const d = cur();
 	if (onde === 'ab') prefs.dif = 3;
@@ -543,7 +544,7 @@ function abreAchado(id, k, ab) {
 async function virar() {
 	if (busy) return;
 	busy = true;
-	try { const n = await call('virar'); if (nossas?.ab?.arc) { nossas.ab.arc[0] = n; nossas.ab.arc[1] = 0; } toast(`Saiu ${ARCANOS[n - 1]?.[1] || 'outra carta'}.`); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
+	try { const n = await call('virar'); if (nossas?.ab?.arc) { nossas.ab.arc[0] = n; nossas.ab.arc[1] = 0; } toast(`Saiu ${arcano(n, prefs.ab)?.n || 'outra carta'}.`); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
 	drawCard();
 }
 async function escolhe(id) {

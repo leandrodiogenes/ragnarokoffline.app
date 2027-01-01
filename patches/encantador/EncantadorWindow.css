@@ -57,6 +57,8 @@
 /* todos, guardados e materiais */
 .en-nt { height: 20px; flex: none; color: var(--ui-tx-2); }
 .en-tab td, .en-tab th { height: 34px; }
+.en-ach td { height: 52px; } .en-ach td:first-child { width: 42px; } .en-ach td:nth-child(2) { width: 190px; } .en-ach td:nth-child(6) { width: 104px; }
+.en-da .wrap { line-height: 1.45; white-space: normal; padding-block: 7px; }
 .en-tab .wrap { line-height: 1.45; white-space: normal; }
 .en-mt { display: grid; grid-template-columns: 34px 220px 84px minmax(0, 1fr) 250px; gap: 12px; align-items: center; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--ui-line); }
 .en-mt .q { text-align: right; }

@@ -11,7 +11,7 @@ import EntityManager from 'Renderer/EntityManager.js';
 import { sayCard } from 'UI/Components/EventKit/EventKit.js';
 import DungeonAreas from './DungeonAreas.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
-import { ARCANOS, AVISOS, GUIAS, NOSSAS, nomeDif } from './DungeonNossas.js';
+import { arcano, AVISOS, GUIAS, NOSSAS, nomeDif } from './DungeonNossas.js';
 import { GRAUS, nome } from './DungeonPremios.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import css from './DungeonLuta.css?raw';
@@ -54,9 +54,9 @@ function draw() {
 	if (!panel.__active || !last) return;
 	const m = last, d = NOSSAS.find(x => x.id === m.id), guide = GUIAS[m.id], e = guide?.etapas[m.e];
 	text('.name', d?.n || 'Dungeon');
-	const arc = ARCANOS[m.arc - 1];
-	text('.dif', `${nivelDe(m, d)}${arc ? `, ${arc[1]}` : ''}`);
-	$('.dif').title = arc ? `${arc[2]} ${arc[3]}` : '';
+	const arc = arcano(m.arc, m.d - 10);
+	text('.dif', `${nivelDe(m, d)}${arc ? `, ${arc.n}` : ''}`);
+	$('.dif').title = arc ? `${arc.regra} ${arc.dica}` : '';
 	text('.time', m.st === 2 ? mmss(m.lim) : '');
 	text('.st', guide ? `${m.e + 1}/${guide.etapas.length}` : '');
 	text('.goal', e?.fazer || e?.t || '');
@@ -131,7 +131,7 @@ panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this
 const result = new GUIComponent('DungeonFim', css);
 result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Maior golpe</th><th>Mortes</th></tr></thead><tbody></tbody></table>
-	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div></div>
+	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div><div class="ach"></div></div>
 	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn cartas" disabled title="Cada vitória no Abismo com baú põe três cartas na mesa">Escolher carta</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
 let end = null, bau = null, aberto = null, avisar = () => {};   // bau: o que o servidor disse do baú; aberto: os itens que saíram
 /** Lugares do baú: o do Abismo traz mais coisas, em três colunas. */
@@ -147,6 +147,10 @@ function drawBau() {
 	r.querySelector('.abre').disabled = !bau?.bau || !!aberto;
 	put(r, '.bt', aberto ? 'O que veio no baú' : !bau ? 'Baú' : bau.bau ? 'Um baú espera por você' : 'Treino: os baús acabaram por agora');
 	put(r, '.rec', bau?.rec ? (bau.antes ? `Recorde! Antes: ${mmss(bau.antes / 1000)}` : 'Primeira vitória aqui') : bau?.antes ? `Recorde: ${mmss(bau.antes / 1000)}` : '');
+	const ach = r.querySelector('.ach');   // Achado do Encantador (#1833): a linha existe desde o começo no Abismo, com ou sem sorte
+	ach.hidden = !(end.d > 10);
+	ach.classList.toggle('sim', !!bau?.achado);
+	ach.textContent = !bau ? 'Achado do Encantador' : bau.achado ? `Achado! ${nome(bau.achado)} foi para os Guardados do Encantador.` : 'Nenhum Achado do Encantador desta vez.';
 	const list = r.querySelector('.bi');
 	list.classList.toggle('muitos', lugares() > 10);
 	list.replaceChildren(...Array.from({ length: lugares() }, (_x, i) => {
@@ -208,7 +212,7 @@ export function event(json) {
 		const news = !last || last.st !== m.st;
 		last = m; at = performance.now();
 		if (!panel.__active) panel.append();
-		if (news && m.st === 1 && ARCANOS[m.arc - 1]) { const [, n, regra, dica] = ARCANOS[m.arc - 1]; sayCard({ who: n, text: `${regra} ${dica}`, tone: '#c98af0' }, 8); }   // tema: dado (cor da fala)
+		if (news && m.st === 1 && m.arc) { const a = arcano(m.arc, m.d - 10); sayCard({ who: a.n, text: `${a.regra} ${a.dica}`, tone: '#c98af0' }, 8); }   // tema: dado (cor da fala)
 		if (m.st < 3 && result.__active) result.remove();
 		draw();
 		follow();

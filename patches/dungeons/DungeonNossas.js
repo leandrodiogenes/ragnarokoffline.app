@@ -89,18 +89,39 @@ export const NOSSAS = [
  */
 const PECAS = ['', 'Torre: a linha e a coluna', 'Bispo: as diagonais', 'Cavalo: as casas em L', 'Dama: linha, coluna e diagonais'];
 const ESCUDO = ['Water', 'Earth', 'Fire', 'Wind'], CONTRA = ['Wind', 'Fire', 'Water', 'Earth'], ASTROS = ['Sol', 'Lua', 'Estrela'];
-/** Os Arcanos do Abismo (#1829), na ordem do servidor (1 a 8): [carta, nome, a regra, o que fazer]. Quem vence fica com a carta. */
+/** Os Arcanos do Abismo (#1829, #1830), na ordem do servidor (1 a 18): [carta, nome, a regra, o que fazer, carta invertida, o que muda do VI em diante]. Quem vence fica com a carta. */
 export const ARCANOS = [
-	[300288, 'The Tower', 'O chão cai aos poucos e não volta.', 'Cada buraco tira lugar de desviar: vença antes que falte chão.'],
-	[27367, 'The World', 'Outro chefe empresta um golpe a cada etapa.', 'Leia o aviso no alto: pode vir ponteiro, grade, muralha, lados, meteoro, bomba ou redemoinho.'],
-	[27136, 'The Moon', 'O chefe vira cinco, e cada lua queima em volta de si.', 'Só o marcado é o verdadeiro. Golpe em área nas cópias volta para quem bateu.'],
-	[27130, 'The Star', 'Chovem estrelas a luta inteira.', 'Não fique parado, e guarde o espaço para as outras mecânicas.'],
-	[27132, 'The Chariot', 'O chefe investe de parede a parede.', 'Saia da faixa no chão e vá atrás dele: o dano para enquanto ele corre.'],
-	[27135, 'The Emperor', 'Com um guarda de pé, o chefe só sofre 30% do dano.', 'Derrube os guardas primeiro, sempre.'],
-	[27138, 'The Hierophant', 'Três sacerdotes curam o chefe enquanto estiverem de pé.', 'Derrube os sacerdotes assim que aparecerem.'],
-	[27139, 'The Devil', 'O grupo bate 30% mais e recebe 50% mais dos golpes.', 'Um erro quase mata, e dois matam.'],
+	[300288, 'The Tower', 'O chão cai aos poucos e não volta.', 'Cada buraco tira lugar de desviar: vença antes que falte chão.', 300289, 'cai mais depressa'],
+	[27367, 'The World', 'Outro chefe empresta um golpe a cada etapa.', 'Leia o aviso no alto: pode vir ponteiro, grade, muralha, lados, meteoro, bomba ou redemoinho.', 300168, 'o golpe troca a cada 40 s'],
+	[27136, 'The Moon', 'O chefe vira cinco, e cada lua queima em volta de si.', 'Só o marcado é o verdadeiro. Golpe em área nas cópias volta para quem bateu.', 300166, 'três luas queimam de cada vez'],
+	[27130, 'The Star', 'Chovem estrelas a luta inteira.', 'Não fique parado, e guarde o espaço para as outras mecânicas.', 300132, 'chove mais'],
+	[27132, 'The Chariot', 'O chefe investe de parede a parede.', 'Saia da faixa no chão e vá atrás dele: o dano para enquanto ele corre.', 300134, 'faixa mais larga, e bate mais forte'],
+	[27135, 'The Emperor', 'Com um guarda de pé, o chefe só sofre 30% do dano.', 'Derrube os guardas primeiro, sempre.', 300163, 'três guardas'],
+	[27138, 'The Hierophant', 'Três sacerdotes curam o chefe enquanto estiverem de pé.', 'Derrube os sacerdotes assim que aparecerem.', 300284, 'quatro sacerdotes, e cura maior'],
+	[27139, 'The Devil', 'O grupo bate 30% mais e recebe 50% mais dos golpes.', 'Um erro quase mata, e dois matam.', 300165, 'recebe 75% mais'],
+	[27137, 'The Lovers', 'Com o chefe em campo, dois do grupo ficam ligados: longe um do outro, os dois perdem vida.', 'Fiquem perto. Sozinho, a ligação é com o círculo no chão.', 300136, 'perde mais vida'],
+	[27134, 'The Hermit', 'Cada um por si: cura e buff dos outros não pegam.', 'Leve poção e faça os seus próprios buffs. Reviver ainda funciona.', 300282, 'toda cura entra 30% menor'],
+	[300286, 'The High Priestess', 'O véu: por 15 s ele corta 35% do dano físico, e por 15 s 35% do mágico.', 'O aviso diz qual está cortado. Guarde o golpe forte para a hora certa.', 300287, 'corta 45%'],
+	[27366, 'The Hanged Man', 'Por 5 s depois de cada golpe grande, curar machuca.', 'Cure antes do golpe ou espere passar. Não mata: para em 30% da vida.', 300285, 'dura 7 s'],
+	[27365, 'Wheel Of Fortune', 'A cada 30 s o chefe troca de elemento e pega emprestado outro golpe.', 'Use o elemento contrário ao do aviso e olhe qual mecânica veio.', 300167, 'gira a cada 20 s'],
+	[27140, 'The Strength', 'Da metade da vida para baixo, tudo nele vem mais rápido.', 'Guarde buffs, poções e chances de levantar para a segunda metade.', 300164, 'ainda mais rápido'],
+	[27131, 'The Temperance', 'Toda cura vale metade.', 'Errar pouco vale mais que curar muito.', 300133, 'vale um terço'],
+	[27129, 'The Justice', 'De tempos em tempos, quem mais bateu no chefe perde 30% da vida.', 'O aviso diz quem é, 3 s antes: cure essa pessoa.', 300131, 'perde 45%'],
+	[27133, 'The Death', 'Ninguém levanta. E a foice leva quem estiver com menos de 40% da vida.', 'A foice avisa 4 s antes: encha a vida do grupo.', 300135, 'leva abaixo de 50%'],
+	[27364, 'The Fool', 'A cada 45 s, os buffs do grupo caem.', 'Refaça os seus logo depois do aviso. Comida da mesa fica.', 300283, 'a cada 30 s'],
 ];
+/** O Arcano `n` (1 a 18) no nível `ab` do Abismo: { id, n, regra, dica }. Do VI em diante é a carta invertida. */
+export function arcano(n, ab) {
+	const a = ARCANOS[n - 1], inv = ab >= 6;
+	return a ? { id: inv ? a[4] : a[0], n: inv ? `${a[1]}, invertida` : a[1], regra: inv ? `${a[2]} Invertida: ${a[5]}.` : a[2], dica: a[3] } : null;
+}
 export const AVISOS = {
+	laco: (n, s, q) => ['bad', n > 1 ? `${q} estão ligados: um dentro do círculo verde-claro do outro!` : 'A ligação é com o círculo verde-claro: fique dentro dele'],
+	veu: n => ['warn', n === 1 ? 'O véu corta o dano físico: é a vez da magia' : 'O véu corta a magia: é a vez do dano físico'],
+	juizo: (n, s, q) => ['bad', `${q} vai ser julgado: perde ${n}% da vida em ${s} s. Cure!`],
+	foice: (n, s) => ['bad', `A foice vem em ${s} s: quem estiver com menos de ${n}% da vida cai`],
+	varre: () => ['bad', 'Os buffs do grupo caíram: refaça os seus'],
+	roda: n => ['warn', `A roda girou: escudo de ${ESCUDO[n - 1]}, use ${CONTRA[n - 1]}`],
 	guardas: n => ['bad', n > 1 ? `Derrube os ${n} guardas: o chefe só sofre 30% do dano` : 'Derrube o último guarda: o chefe só sofre 30% do dano'],
 	sacerdotes: n => ['bad', n > 1 ? `${n} sacerdotes curam o chefe: derrube-os` : 'O último sacerdote cura o chefe: derrube-o'],
 	dupla: (_n, sec) => ['bad', `Duas mecânicas juntas! Saia das marcas: ${sec} s`],

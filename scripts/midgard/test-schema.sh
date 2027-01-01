@@ -315,7 +315,7 @@ done
 # MGT_FICHA=arquivo.sql: personagens de verdade e a tabela lab_var, para MGT_LAB=ficha (laboratorio_ficha, no selftest)
 [ -n "${MGT_FICHA:-}" ] && { slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf --default-character-set=utf8mb4 ragnarok < "$MGT_FICHA" || { echo "FALHA: a ficha nao entrou"; exit 1; }; }
 # MGT_LUTAS="90008,91005": só estas lutas das dungeons próprias; o resto do autoteste roda igual
-# MGT_ABISMO="1,6,10": em que níveis do Abismo o Auto Caça joga as dungeons (sem ela, só o VI); MGT_ARCANO="1,8": com estes Arcanos
+# MGT_ABISMO="1,6,10": em que níveis do Abismo o Auto Caça joga as dungeons (sem ela, só o VI); MGT_ARCANO="1,8": com estes Arcanos (1 a 18)
 # MGT_LAB="91005.0,91005.4": só o laboratório das Provações (a classe e o Auto Caça de verdade), com o relógio adiantado do relogio.c
 PRE=""
 if [ -n "${MGT_LAB:-}" ]; then

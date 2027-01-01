@@ -36,7 +36,7 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('EncantadorWindow', { x: 200, y: 60, w: 0, h: 0, max: false, hotkey: null, kafra: true, tab: 'enc' }, 1.0);
 const save = () => prefs.save?.();
 T.prefs.kafra = prefs.kafra;
-const S = { lugar: -1, f: -1, ver: 0, cat: 0, ordem: new Map() };   // ver: nível à mostra (0 = o próximo); cat: família da aba Todos, 'k' = skills
+const S = { lugar: -1, f: -1, ver: 0, cat: 0, ordem: new Map() };   // ver: nível à mostra (0 = o próximo); cat: família da aba Todos, 'k' = skills, 'a' = Achados
 let keepOpen = false, busy = false, failed = '', resizer = null, maxer = null, guide = null, keyControl = null, escolha = null;
 
 const root = () => win.getRoot();
@@ -47,7 +47,7 @@ const setHTML = (box, text) => { const top = box.scrollTop; box.innerHTML = text
 const vazio = t => `<div class="ui-empty">${t}</div>`;
 const vz = x => `x${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sinal = (n, un) => `${n > 0 ? '+' : ''}${fmt(n)}${un}`;
-const nomeF = f => FAMS[f].n, nomeFN = (f, n) => (T.skill(f) ? nomeF(f) : `${nomeF(f)}, ${T.nomeN(f, n)}`);
+const nomeF = f => FAMS[f].n, nomeFN = (f, n) => (T.unico(f) ? nomeF(f) : `${nomeF(f)}, ${T.nomeN(f, n)}`);
 const noN = (f, n) => (T.skill(f) ? 'na arma' : !T.sup(f) && n > 10 ? `na ${T.nomeN(f, n)}` : `no ${T.nomeN(f, n)}`), oN = (f, n) => (!T.sup(f) && n > 10 ? 'a ' : 'o ') + T.nomeN(f, n);
 const peca = () => T.vestidas()[S.lugar] || null;
 
@@ -89,9 +89,10 @@ function ordem(p) {
 	if (r.t) S.ordem.set(k, l);
 	return l;
 }
-const soAjuda = f => ({ 6: 'Defesa', 7: 'Cura', 11: 'Defesa', 15: 'Cura' }[f] || 'Não ajuda');
+const soAjuda = f => ({ 6: 'Defesa', 7: 'Cura', 11: 'Defesa', 15: 'Cura' }[f] || (T.achado(f) ? 'Outro efeito' : 'Não ajuda'));
 function onde(f, p) {
 	const t = T.tem(f, p), mx = T.teto(f);
+	if (T.achado(f)) return t.em === 'aqui' ? 'Achado, nesta peça' : t.em === 'guardado' ? 'Achado, guardado' : `Achado, ${t.em === 'peca' ? LUGAR[t.peca.lugar] : 'na mochila'}`;
 	return !t.n ? (T.skill(f) ? 'um nível só' : `vai até ${oN(f, mx)}`) : t.em === 'aqui' ? (T.skill(f) ? 'nesta peça' : `${T.nomeN(f, t.n)} de ${T.nomeN(f, mx).replace('nível ', '')}`) : t.em === 'guardado' ? `guardado, ${T.nomeN(f, t.n)}` : `${t.em === 'peca' ? LUGAR[t.peca.lugar] : 'Mochila'}: ${T.nomeN(f, t.n)}`;
 }
 function drawLista(p) {
@@ -119,7 +120,8 @@ const PARA = { 3: ' O resto é a Acute Jewel, na arma.', 7: ' A Joia dela perde 
 function porque(p, k) {
 	const { f, n, t, ver, mx, prox, aqui } = k, sai = k.troca ? ` ${nomeFN(aqui.f, aqui.n)}, sai e fica guardado.` : '', la = t.em === 'peca' ? `Está em "${LUGAR[t.peca.lugar]}"` : t.em === 'mochila' ? `Está em ${T.nome(t.peca.id)}, na mochila` : 'Está guardado';
 	if (p.no) return p.no;
-	if (k.mover) return `${la}, ${noN(f, n)}. Vem de graça e sem chance de falha.${sai}`;
+	if (T.achado(f) && !k.mover) return 'O efeito liga sozinho durante a luta.';
+	if (k.mover) return `${la}${T.achado(f) ? '' : `, ${noN(f, n)}`}. Vem de graça e sem chance de falha.${sai}`;
 	if (k.longe) return `Você está vendo ${oN(f, ver)}. ${k.cheio ? 'Este encantamento está completo.' : `O próximo passo é ${oN(f, prox)}.`}`;
 	if (k.cheio) return !T.sup(f) && mx < FAMS[f].ids.length ? `Na peça, ${nomeF(f)} para no ${mx}.${PARA[f] || ''}` : 'Este encantamento está completo.';
 	if (k.falta.length) return `Falta ${k.falta.length > 2 ? `${k.falta.slice(0, 2).join(', ')} e mais ${k.falta.length - 2}` : k.falta.join(' e ')}.`;
@@ -129,14 +131,14 @@ function porque(p, k) {
 function drawLado(p) {
 	const box = $('.en-lado');
 	if (!p || S.f < 0 || !T.aceita(p.lugar).includes(S.f)) { box.innerHTML = `<div class="ui-panel fe-scroll">${vazio(p ? 'Calculando o seu golpe…' : 'Escolha uma peça.')}</div>`; return; }
-	const k = plano(p), { f, n, ver, c, mx } = k, r = gp(p, f), g1 = r?.n?.[ver - 1], g0 = r?.de ?? 1, linhas = compara(f, n, ver, p);
-	const acao = k.mover ? (k.t.em === 'guardado' ? 'Pôr na peça' : 'Trazer para esta peça') : k.longe && !k.cheio ? `Voltar ao ${T.nomeN(f, k.prox)}` : k.cheio ? 'Completo' : k.troca ? 'Trocar' : 'Encantar';
+	const k = plano(p), { f, n, ver, c, mx } = k, r = gp(p, f), g1 = r?.n?.[ver - 1], g0 = r?.de ?? 1, ach = T.achado(f), linhas = ach ? [] : compara(f, n, ver, p), comEle = ach || (k.aqui && T.achado(k.aqui.f));
+	const acao = k.mover ? (k.t.em === 'guardado' ? 'Pôr na peça' : 'Trazer para esta peça') : k.longe && !k.cheio ? `Voltar ao ${T.nomeN(f, k.prox)}` : k.cheio ? (ach ? 'Nesta peça' : 'Completo') : k.troca ? 'Trocar' : 'Encantar';
 	const livre = (k.longe && !k.cheio && !k.mover) || (!p.no && !T.longe() && !busy && !(T.cheia(p) && !T.saem(p).length) && (k.mover || (!k.cheio && !k.falta.length)));
 	const nota = c ? [c.bonus && `${c.base}% mais ${c.ch - c.base}% das falhas`, c.so && c.ch < 100 && `Cada falha soma ${c.so}%`].filter(Boolean).join('. ') : '';
-	setHTML(box, `<div class="en-hd">${slot(FAMS[f].ids[ver - 1])}<h3 class="cut" style="flex:1;min-width:0">${esc(nomeF(f))} ${T.skill(f) ? '' : T.nomeN(f, ver)}</h3></div>
+	setHTML(box, `<div class="en-hd">${slot(FAMS[f].ids[ver - 1])}<h3 class="cut" style="flex:1;min-width:0">${esc(nomeF(f))} ${T.unico(f) ? '' : T.nomeN(f, ver)}</h3></div>
 		<div class="en-tr">${Array.from({ length: mx }, (_x, j) => `<button class="${j < n ? 'ok' : ''} ${j + 1 === ver ? 'px' : ''}" data-v="${j + 1}" title="${esc([T.nomeN(f, j + 1), ...T.efeitos(f, j + 1, p).map(([a, b, u]) => `${a} ${sinal(b, u)}`)].join('\n'))}" aria-pressed="${j + 1 === ver}">${T.curto(f, j + 1)}${!T.sup(f) && j === 10 ? '<small>Joia</small>' : j === 0 && mx > 1 ? '<small>Clique num nível para ver</small>' : ''}</button>`).join('')}</div>
-		<div class="ui-panel en-da"><table class="ui-table"><thead><tr><th>O que dá</th><th class="r">${n ? `Você, ${T.nomeN(f, n).replace('nível ', '')}` : 'Agora'}</th><th class="r">${T.skill(f) ? 'Com ele' : T.nomeN(f, ver).replace('nível', 'Nível')}</th></tr></thead><tbody>${linhas.map(([q, a, b, u]) => `<tr><td>${esc(q)}</td><td class="r">${a === undefined ? '–' : sinal(a, u)}</td><td class="r ${ver === n || Math.abs(a || 0) === Math.abs(b || 0) ? '' : Math.abs(b || 0) > Math.abs(a || 0) ? 'en-bom' : 'en-mau'}">${b === undefined ? 'perde' : sinal(b, u)}</td></tr>`).join('') || '<tr><td colspan="3">Nada com a sua peça de agora.</td></tr>'}</tbody></table></div>
-		<div class="en-go" title="Estimado pelo servidor com o seu personagem de agora"><span>Seu golpe <small>estimado</small></span><b class="${g1 > g0 + .004 ? 'en-bom' : g1 < g0 - .004 ? 'en-mau' : ''}">${!r ? '…' : g1 === undefined ? '–' : Math.abs(g1 - g0) < .005 ? (g1 > 1.004 ? vz(g1) : 'não muda') : `${vz(g0)} → ${vz(g1)}`}</b></div>
+		<div class="ui-panel en-da"><table class="ui-table"><thead><tr><th>O que dá</th><th class="r">${ach ? '' : n ? `Você, ${T.nomeN(f, n).replace('nível ', '')}` : 'Agora'}</th><th class="r">${ach ? '' : T.unico(f) ? 'Com ele' : T.nomeN(f, ver).replace('nível', 'Nível')}</th></tr></thead><tbody>${ach ? FAMS[f].e.map(x => `<tr><td colspan="3" class="wrap">${esc(x)}</td></tr>`).join('') : linhas.map(([q, a, b, u]) => `<tr><td>${esc(q)}</td><td class="r">${a === undefined ? '–' : sinal(a, u)}</td><td class="r ${ver === n || Math.abs(a || 0) === Math.abs(b || 0) ? '' : Math.abs(b || 0) > Math.abs(a || 0) ? 'en-bom' : 'en-mau'}">${b === undefined ? 'perde' : sinal(b, u)}</td></tr>`).join('') || '<tr><td colspan="3">Nada com a sua peça de agora.</td></tr>'}</tbody></table></div>
+		<div class="en-go" title="Estimado pelo servidor com o seu personagem de agora${comEle ? '. A conta do Achado é com o efeito dele ligado' : ''}"><span>Seu golpe <small>${comEle ? 'com o efeito ligado' : 'estimado'}</small></span><b class="${g1 > g0 + .004 ? 'en-bom' : g1 < g0 - .004 ? 'en-mau' : ''}">${!r ? '…' : g1 === undefined ? '–' : Math.abs(g1 - g0) < .005 ? (g1 > 1.004 ? vz(g1) : 'não muda') : `${vz(g0)} → ${vz(g1)}`}</b></div>
 		<div class="ui-panel en-ing">${c ? c.mats.map(([m, q]) => ing(m, q, { nome: T.nome(m), tem: T.have(m), onde: T.origem(m) })).join('') + ing(DUST, c.dust, { nome: `Dust${c.mats.length > 3 ? ` e ${zen(c.zeny)} de zeny` : ''}`, tem: T.st.dust, onde: 'Reciclagem' }) + (c.mats.length < 4 ? ing(ZENY, c.zeny, { nome: 'Zeny', tem: T.st.zeny }) : '') : vazio(k.mover || n ? 'Nada a pagar.' : 'Este nível não sai aqui.')}</div>
 		<div class="en-ch"><b>${c ? `${c.ch}%` : ''}</b><span>${c ? 'de chance neste passo' : ''}</span><small class="cut">${nota}</small></div>
 		<div class="en-why">${esc(porque(p, k))}</div><button class="ui-btn pri en-faz" ${livre ? '' : 'disabled'}>${acao}</button>`);
@@ -158,13 +160,22 @@ function notaDe(f, p) {
 function drawTodos() {
 	const item = (k, n, d, ic) => `<button class="en-li ${String(S.cat) === String(k) ? 'on' : ''}" data-c="${k}">${slot(ic)}<span style="min-width:0"><b class="cut">${esc(n)}</b><small class="cut">${esc(d)}</small></span></button>`, sec = t => `<div class="ui-sec"><span>${t}</span></div>`;
 	const fam = f => item(f, nomeF(f), FAMS[f].d, FAMS[f].ids[0]);
-	setHTML($('.en-cat'), sec('Linhas: armadura, capa, botas e topo') + FAMS.slice(0, LINHAS).map((_f, i) => fam(i)).join('') + sec('Supremos: só na arma') + FAMS.slice(LINHAS, SKILLS).map((_f, i) => fam(i + LINHAS)).join('') + item('k', 'Skill da sua classe', '18 classes', FAMS[SKILLS].ids[0]));
+	setHTML($('.en-cat'), sec('Linhas: armadura, capa, botas e topo') + FAMS.slice(0, LINHAS).map((_f, i) => fam(i)).join('') + sec('Supremos: só na arma') + FAMS.slice(LINHAS, SKILLS).map((_f, i) => fam(i + LINHAS)).join('') + item('k', 'Skill da sua classe', '18 classes', FAMS[SKILLS].ids[0]) + sec('Achados: caem prontos no Abismo') + item('a', 'Achados', `Você já achou ${T.ACHADOS.filter(T.jaAchou).length} de ${T.ACHADOS.length}`, FAMS[T.ACHADOS[0]].ids[0]));
 	const th = $('.en-th'), nt = $('.en-nt'), tab = $('.en-tab');
 	if (S.cat === 'k') {
 		const arma = T.vestidas()[0], val = f => T.efeitos(f, 1, arma || {})[0]?.[1];
 		setHTML(th, `${slot(FAMS[SKILLS].ids[0])}<h3>Skill da sua classe</h3><span class="ui-muted cut">Só a skill escolhida, na arma</span>`);
 		nt.textContent = `Paga com ${fmt(T.v('marca'))} Marcas da Provação da classe. Arma +9 dá 30%, +12 dá 35% e +16 dá 40%.${arma && T.st.classe >= 0 ? ` Na sua, +${arma.r}: ${val(T.aceita(0).find(T.skill))}%.` : ''}`;
 		tab.innerHTML = `<table class="ui-table"><thead><tr><th style="width:190px">Classe</th><th>Skills que você pode escolher</th></tr></thead><tbody>${CLASSES.map(([c], i) => `<tr class="${i === T.st.classe ? 'eu' : ''}"><td><b>${c}</b></td><td class="wrap">${FAMS.filter(f => f.c === i).map(f => esc(f.n)).join(', ')}</td></tr>`).join('')}</tbody></table>`;
+		return;
+	}
+	if (S.cat === 'a') {
+		const v = T.vestidas(), pc = [v[3], v[1], v[2], v[4]].find(x => x && (T.livre(x) || x.spot >= 0)), ra = v[0] && gp(v[0], -1), rp = pc && gp(pc, -1);
+		const val = (r, f) => (!r ? (r === null ? '…' : '–') : r.erro !== undefined ? '–' : r.t.get(f) > 1.004 ? vz(r.t.get(f)) : '–');
+		const onde1 = f => { const t = T.tem(f, null); return !t.n ? (T.jaAchou(f) ? 'já achou' : '') : t.em === 'guardado' ? 'em Guardados' : t.em === 'peca' ? LUGAR[t.peca.lugar] : 'na mochila'; };
+		setHTML(th, `${slot(FAMS[T.ACHADOS[0]].ids[0])}<h3>Achados</h3><span class="ui-muted cut">O Encantador não faz estes</span>`);
+		nt.textContent = nt.title = 'Caem prontos em vitória no Abismo com baú e vão para Guardados. Os de arma, do Abismo IV em diante. Seu golpe é com o efeito ligado.';
+		setHTML(tab, `<table class="ui-table en-ach"><thead><tr><th colspan="2">Achado</th><th>Vai em</th><th>O que dá</th><th class="r">Seu golpe</th><th>Você</th></tr></thead><tbody>${T.ACHADOS.map(f => `<tr class="${T.tem(f, null).n ? 'eu' : ''}"><td>${slot(FAMS[f].ids[0])}</td><td class="wrap"><b>${esc(nomeF(f))}</b></td><td>${T.sup(f) ? 'Arma' : 'Peça'}</td><td class="wrap">${FAMS[f].e.map(esc).join('<br>')}</td><td class="r num">${val(T.sup(f) ? ra : rp, f)}</td><td class="ui-muted">${onde1(f)}</td></tr>`).join('')}</tbody></table>`);
 		return;
 	}
 	const f = S.cat, v = T.vestidas(), dono = v.find(p => p && T.de(p)?.f === f), p = T.sup(f) ? v[0] : dono || [v[3], v[1], v[2], v[4]].find(x => x && (T.livre(x) || x.spot >= 0)) || null, mx = T.teto(f), w = p ? T.tem(f, p).n : 0, r = p && gp(p, f);
@@ -180,9 +191,9 @@ function drawTodos() {
 function drawGua() {
 	const l = T.guardados(), solta = T.soltas();
 	setHTML($('.en-gua'), l.map(g => { const e = T.nivelDe(g.card), meu = !g.origem && e;
-		return `<div class="en-mt gd">${slot(g.card)}<b class="cut">${esc(meu ? nomeFN(e.f, e.n) : T.nome(g.card))}</b><span class="cut ui-muted">${meu ? (T.sup(e.f) ? 'Arma' : 'Armadura, capa, botas ou topo') : `Da ${g.origem === 2 ? 'mesma peça' : 'Forja'}: ${esc(T.nome(g.peca))}`}</span><button class="ui-btn" data-g="${g.id}" ${busy ? 'disabled' : ''}>Pôr na peça</button></div>`; }).join('')
+		return `<div class="en-mt gd">${slot(g.card)}<b class="cut">${esc(meu ? nomeFN(e.f, e.n) : T.nome(g.card))}</b><span class="cut ui-muted">${meu ? (T.achado(e.f) ? 'Achado: ' : '') + (T.sup(e.f) ? 'Arma' : 'Armadura, capa, botas ou topo') : `Da ${g.origem === 2 ? 'mesma peça' : 'Forja'}: ${esc(T.nome(g.peca))}`}</span><button class="ui-btn" data-g="${g.id}" ${busy ? 'disabled' : ''}>Pôr na peça</button></div>`; }).join('')
 		+ solta.map(p => { const e = T.de(p); return `<div class="en-mt gd">${slot(p.c[p.spot])}<b class="cut">${esc(nomeFN(e.f, e.n))}</b><span class="cut ui-muted">Em ${esc(T.nome(p.id))}, na mochila</span><button class="ui-btn" data-solta="${p.uid}">Ver</button></div>`; }).join('')
-		|| vazio('Nada guardado. O que sair de uma peça aparece aqui, no nível em que estava, e volta de graça.'));
+		|| vazio('Nada guardado. O que sair de uma peça aparece aqui, no nível em que estava, e volta de graça. Os Achados do Abismo também chegam aqui.'));
 }
 function drawMat() {
 	const usa = m => (m === CORACAO ? 'Linhas do nível 4 ao 6' : m === SIGIL ? 'Linhas 7 e 8 e começo dos Supremos' : m === HEART ? 'Linhas 9 e 10 e meio dos Supremos' : m === CROWN ? 'Joias e fim dos Supremos' : SUPREMO.includes(m) ? 'Supremos da arma' : FAMS.slice(0, LINHAS).filter(f => f.m.includes(m)).map(f => f.n).join(' e ') || 'Supremo da sua skill');
@@ -301,6 +312,8 @@ win.serverEvent = function (text) {
 };
 win.open = function () { keepOpen = true; S.ordem.clear(); if (!this.__active) this.append(); refresh(); };
 win.close = function () { keepOpen = false; this.remove(); };
+/** Abre na aba Todos, nos Achados (chamado pelas Dungeons). */
+win.achados = function () { prefs.tab = 'todos'; S.cat = 'a'; this.open(); draw(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 function onClick(event) {
 	const t = s => event.target.closest(s);
@@ -318,7 +331,7 @@ function onClick(event) {
 	else if ((x = t('[data-v]'))) { S.ver = +x.dataset.v; drawLado(peca()); }
 	else if ((x = t('[data-pc]'))) { S.lugar = +x.dataset.pc; S.ver = 0; S.f = -1; drawEnc(); }
 	else if ((x = t('[data-f]'))) { S.f = +x.dataset.f; S.ver = 0; drawLista(peca()); drawLado(peca()); }
-	else if ((x = t('[data-c]'))) { S.cat = x.dataset.c === 'k' ? 'k' : +x.dataset.c; drawTodos(); }
+	else if ((x = t('[data-c]'))) { S.cat = /\D/.test(x.dataset.c) ? x.dataset.c : +x.dataset.c; drawTodos(); }
 	else if ((x = t('[data-g]'))) guardado(+x.dataset.g);
 	else if ((x = t('[data-solta]'))) { const p = T.soltas().find(y => y.uid === x.dataset.solta); if (p) abre(T.de(p).f); }
 	else if ((x = t('[data-where]')) && !t('.islot')) { const o = ONDE[+x.dataset.where]; if (o) globalThis.__dungeons?.open(o[0]); else if (T.abismo(+x.dataset.where)) globalThis.__dungeons?.abismo?.(T.abismo(+x.dataset.where)); else Banco.open(+x.dataset.where); }
