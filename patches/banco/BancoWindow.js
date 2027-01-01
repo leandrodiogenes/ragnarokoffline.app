@@ -7,6 +7,7 @@
  * - Loja de cash (#1853): os filtros Só na loja, Na loja e em outro lugar e Tirados; GM tira e devolve. Ela vai acabar um dia: o filtro diz o que falta ter outra origem.
  * - Marcas ("quero incluir" e "não quero") são da conta, no servidor. Incluir no servidor (GM) é o BancoIncluir.js.
  * - Seleção (#1864): caixinha da linha, Ctrl+clique (um) e Shift+clique (até ali). Ela continua ao mudar a busca; com itens nela, os botões de baixo valem só para eles.
+ * - Clique direito (#1865): a linha abre o mesmo menu do ícone. "Origem do item ▸" (GM, BancoOnde.js) entra no menu de todo item do jogo, também fora desta janela.
  * - Maximizar e restaurar: duplo clique no título (WinMax).
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -15,6 +16,7 @@ import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import ItemMenu from 'UI/Components/ItemMenu/ItemMenu.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import Armario, { PLACES } from 'UI/Components/ArmarioWindow/Armario.js';
@@ -24,11 +26,14 @@ import MobTooltip, { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import Banco, { DOT_CSS, STATES, WHY } from './Banco.js';
 import { montar as montarIncluir, CSS as INC_CSS } from './BancoIncluir.js';
+import { montar as montarOnde } from './BancoOnde.js';
 import html from './BancoWindow.html?raw';
 import css from './BancoWindow.css?raw';
 
@@ -64,6 +69,7 @@ let info = new Map();                   // id -> { name, type, locs, cost }
 let live = new Map(), nodes = '';        // linha ou quadro no DOM, por posição
 const sel = new Set();                  // IDs selecionados; num visual entra um item dele
 let ancora = null;                      // de onde o Shift+clique conta
+let onde = null;                        // pôr e tirar dos lugares do servidor (BancoOnde.js)
 let incluir = null, tipos = null;        // janela de incluir; contagem por tipo da lista de agora
 
 const root = () => win.getRoot();
@@ -74,7 +80,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const count = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const set = (node, text) => { if (node && node.textContent !== text) node.textContent = text; };
-const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
+const toast = (text, kind = 'ok', acao = null) => UiTheme.winToast(win, text, kind, 0, acao);
 const visual = () => prefs.mode === 'v';
 const retry = text => (/^Sem resposta/.test(text) ? RETRY_TEXT : `${text} Clique aqui para tentar de novo ↻`);
 
@@ -98,7 +104,7 @@ function tiposDe(id, i) {
 	if (Banco.isBox(id)) t.push('box');
 	return t;
 }
-const LOJA = { so: 'só na loja de cash', tb: 'na loja e em outro lugar' };
+const LOJA = { so: 'só na loja de cash', tb: 'na loja e em outro lugar', dep: 'depende de algo da loja de cash' };
 const lookKey = id => { const l = Armario.look(id); return l && cat?.has(l.key) ? l.key : ''; };
 const stateOf = l => Math.min(...l.ids.map(Banco.state));
 /** Itens de um visual, os que dá para conseguir primeiro. */
@@ -116,7 +122,7 @@ function okItem(id, inLook) {   // inLook: lugar e motivo já foram vistos no vi
 	if (S.made && !Banco.created(id)) return false;
 	if (!inLook && S.loc && !i.locs.has(S.loc)) return false;
 	if (S.mark && (S.mark === 'none' ? Banco.mark(id) !== 0 : Banco.mark(id) !== +S.mark)) return false;
-	if (S.from === 'only' ? !Banco.why(id)?.via : S.from === 'so' || S.from === 'tb' ? Banco.loja(id) !== S.from : S.from === 'fora' ? !Banco.tirado(id) : S.from && !Banco.from(id, S.from)) return false;
+	if (S.from === 'only' ? !Banco.why(id)?.via : S.from === 'so' || S.from === 'tb' || S.from === 'dep' ? Banco.loja(id) !== S.from : S.from === 'fora' ? !Banco.tirado(id) : S.from && !Banco.from(id, S.from)) return false;
 	if (!inLook && S.why && Banco.why(id)?.code !== S.why) return false;
 	if (!S.type && !tipos) return true;
 	const t = tiposDe(id, i);   // o tipo é o último: a contagem de cada um é com os outros filtros
@@ -192,7 +198,7 @@ function drawSel() {
 	set($('.bi-markall'), n ? `Marcar ${fmt(n)}…` : 'Marcar os da lista…');
 	set($('.bi-copyall'), n ? `Copiar IDs (${fmt(n)})` : 'Copiar os IDs');
 	const verbo = S.from === 'tb' || S.from === 'fora' ? S.from : '', alvo = n && verbo ? daLoja().length : n;
-	const can = Banco.isGM() && some && (n ? alvo > 0 : S.st === '1' || S.st === '2' || !!S.why || S.mark === '1' || ['so', 'tb', 'fora'].includes(S.from));
+	const can = Banco.isGM() && some && (n ? alvo > 0 : S.st === '1' || S.st === '2' || !!S.why || S.mark === '1' || ['so', 'dep', 'tb', 'fora'].includes(S.from));
 	const quem = n ? fmt(alvo) : 'os da lista', b = $('.bi-putall');
 	b.disabled = !can;
 	set(b, verbo === 'tb' ? `Tirar ${quem} da loja…` : verbo ? `Devolver ${quem} à loja…` : `Incluir ${quem} no servidor…`);
@@ -301,8 +307,8 @@ const ARR = '<span class="bi-arr">›</span>';
 function pathHtml(id) {
 	const s = Banco.state(id), lj = Banco.loja(id), gm = Banco.isGM() && s >= 0;
 	// Incluir fica sempre: o mesmo item pode ter várias origens (#1864). Embaixo, a loja de cash; sem nada a fazer nela, desligado.
-	const lb = lj ? ['data-fora', 'Tirar da loja'] : Banco.tirado(id) ? ['data-volta', 'Devolver à loja'] : null;
-	const put = gm ? `<span class="grow"></span><span class="bi-gm"><button class="ui-btn sm" data-put="${id}">${s ? 'Incluir no servidor…' : 'Dar outra origem…'}</button><button class="ui-btn sm" ${lb ? `${lb[0]}="${id}"` : 'disabled'} ${lj === 'so' ? 'title="Só a loja de cash dá este item: sem ela, ele fica sem caminho"' : lb ? '' : 'title="Este item não está na loja de cash"'}>${lb ? lb[1] : 'Fora da loja'}</button></span>` : '';
+	const lb = lj === 'dep' ? ['data-raiz', 'Ver de que depende'] : lj ? ['data-fora', 'Tirar da loja'] : Banco.tirado(id) ? ['data-volta', 'Devolver à loja'] : null;
+	const put = gm ? `<span class="grow"></span><span class="bi-gm"><button class="ui-btn sm" data-put="${id}">${s ? 'Incluir no servidor…' : 'Dar outra origem…'}</button><button class="ui-btn sm" ${lb ? `${lb[0]}="${id}"` : 'disabled'} ${lj === 'dep' ? 'title="Este item não está na loja: ele pede algo que só ela dá. Vai até esse item"' : lj === 'so' ? 'title="Só a loja de cash dá este item: sem ela, ele fica sem caminho"' : lb ? '' : 'title="Este item não está na loja de cash"'}>${lb ? lb[1] : 'Fora da loja'}</button></span>` : '';
 	if (s < 0) return '<span class="ui-sk" style="width:60%"></span>';
 	const l = Banco.chain(id), room = put ? 2 : 3;
 	if (!l.length) return `<span class="k">${s ? 'Por que não dá' : 'Melhor caminho'}</span><span class="ui-dim">${s ? (Banco.why(id)?.code === 'deact' ? 'O item está desativado no Editor de itens.' : 'Nenhum monstro, caixa, loja ou NPC do servidor entrega este item.') : 'Dá para conseguir.'}</span>${put}`;
@@ -401,6 +407,16 @@ function markMenu(event) {
 	PopupMenu.open(event.clientX, event.clientY, [{ title: sel.size ? count(ids.length, 'item selecionado', 'itens selecionados') : count(ids.length, 'item na lista', 'itens na lista') }, { label: MARKS[1], icon: '★', action: go(1) }, { label: MARKS[2], icon: '–', action: go(2) }, '-', { label: 'Tirar a marca', action: go(0) }]);
 }
 function copia(text, done) { navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('Não consegui copiar.', 'bad')); }
+/** O item não está na loja, mas depende de um que só ela dá: abre esse (#1866). */
+async function vaiRaiz(id) {
+	try {
+		const r = await Banco.raiz(id);
+		if (id !== cur) return;
+		if (r) { show(r); toast(`${infoOf(id).name} depende de ${infoOf(r).name}, que só a loja dá.`, ''); }
+		else if ((page?.shop || []).some(s => s[5])) { way = 'shop'; drawWays(); toast('Um NPC vende este item por pontos de cash.', ''); }
+		else toast('Não achei de que item da loja ele depende.', 'warn');
+	} catch (error) { toast(error.message, 'bad'); }
+}
 /** Tira da loja de cash e dos pacotes dela, ou devolve (GM). Um só, direto: dá para desfazer no mesmo botão. */
 async function loja(ids, volta) {
 	if (ids.length > 1 && !await UiTheme.winConfirm(win, { title: volta ? `Devolver ${fmt(ids.length)} itens à loja?` : `Tirar ${fmt(ids.length)} itens da loja?`, text: volta ? 'Voltam à venda e aos pacotes de onde saíram.' : 'Deixam de ser vendidos e de sair dos pacotes. Dá para devolver depois, pelo filtro Tirados da loja.', ok: volta ? 'Devolver' : 'Tirar' })) return;
@@ -418,6 +434,7 @@ async function reload() {
 	failed = '';
 	const ok = await loadRetry(async () => { await Banco.load(); return true; }, { alive: () => win.__active, onFail: error => { failed = error.message; if (win.__active) paint(); } });
 	if (!ok || !win.__active) return;
+	onde.le();
 	if (!cat) run();   // os itens já aparecem; caixas e visuais chegam em seguida
 	try { await Banco.loadBoxes(); } catch { /* sem as listas de caixa: só não mostra o que elas destravam */ }
 	try { if (!Armario.data) await Armario.load(); cat = await Armario.catalog(); } catch { cat ||= new Map(); }
@@ -431,6 +448,7 @@ function changed() {   // conta, marcas, itens editados ou armário mudaram
 	if (cat && Armario.visuals) cat = Armario.visuals;
 	if (cur) curLook = lookKey(cur);
 	if (!win.__active) return;
+	onde?.le();
 	run(true);
 	if (cur) fetchPage(false);
 }
@@ -492,6 +510,7 @@ function onClick(event) {
 	else if ((x = t('[data-cp]'))) copia(x.dataset.cp, `ID ${x.dataset.cp} copiado.`);
 	else if ((x = t('[data-put]'))) incluir.abrir([+x.dataset.put]);
 	else if ((x = t('[data-fora]'))) loja([+x.dataset.fora], false);
+	else if ((x = t('[data-raiz]'))) vaiRaiz(+x.dataset.raiz);
 	else if ((x = t('[data-volta]'))) loja([+x.dataset.volta], true);
 	else if ((x = t('[data-mark]'))) { const v = +x.dataset.mark; mark([cur], Banco.mark(cur) === v ? 0 : v); }
 	else if ((x = t('[data-market]'))) globalThis.__mercadoRapido?.openFor?.(+x.dataset.market);
@@ -511,6 +530,34 @@ function onClick(event) {
 	else if (t('.bi-help')) $('.bi-helpbox').hidden = false;
 	else if (t('.bi-close')) win.close();
 }
+/** Clique direito na linha, no desenho, na ficha e nas tabelas: o mesmo menu do ícone do item (que o ItemSlot já abre). Num dos selecionados, com dois ou mais, vale para todos. */
+let noBanco = false;   // o menu que está sendo montado nasceu aqui: aviso e pergunta saem nesta janela
+function rowMenu(event) {
+	noBanco = true;
+	setTimeout(() => { noBanco = false; });
+	const t = s => event.target.closest(s);
+	if (t('.ui-dialog')) return;
+	const x = t('.bi-row, .bi-tile, [data-go]'), look = x?.classList.contains('bi-tile') && cat?.get(x.dataset.look);
+	const id = look ? doVisual(look) : Number(x?.dataset.id || x?.dataset.go) || (t('.bi-head, .bi-best') ? cur : 0);
+	if (!id) return;
+	if (sel.size > 1 && t('.bi-list') && (look ? marcado(look) : sel.has(id)) && ItemMenu.openMany(event, { items: [...sel].map(ITID => ({ ITID })), host: win }, 'banco')) return;
+	if (t('[data-slot]')) return;   // o ícone tem o dele
+	event.preventDefault();
+	event.stopImmediatePropagation();
+	if (event.shiftKey) { ItemSlot.showInfo(id); return; }
+	const item = { ITID: id };
+	PopupMenu.open(event.clientX, event.clientY, [{ title: infoOf(id).name }, { label: 'Ver detalhe', icon: '🔍', action: () => ItemSlot.showInfo(id) }, ...ItemMenu.extras(item, 'slot', 'meio'), ...ItemMenu.extras(item, 'slot', 'fim')]);
+}
+/** "Origem do item ▸" em todo menu de item do jogo (GM, #1865). Fora do Banco, o aviso sai na janela da seleção ou na coluna de avisos, e a pergunta por cima do jogo. */
+const foraDaqui = host => (noBanco ? undefined : {
+	toast: (text, kind = 'ok', acao = null) => (host ? UiTheme.winToast(host, text, kind, 0, acao)
+		: NotifyCenter.aviso({ icon: kind === 'bad' || kind === 'warn' ? '⚠' : '📍', title: 'Origem do item', text, ...(acao ? { button: acao.label, action: acao.run } : {}) })),
+	pergunta: o => UiTheme.gameConfirm(o),
+});
+ItemMenu.registrar(item => {
+	const id = Number(item?.ITID ?? item) || 0;
+	return id && onde && ItemEditLive.isGM() ? onde.menu([id], foraDaqui()) : [];
+}, { lugar: 'fim', ordem: 85, varios: q => (onde && ItemEditLive.isGM() ? onde.menu(q.ids, foraDaqui(q.host)) : []) });
 function onListKey(event) {
 	if (event.key === ' ' && !visual() && list.includes(cur)) { event.preventDefault(); event.stopPropagation(); clicaSel(list.indexOf(cur), event.shiftKey); return; }
 	const d = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -530,7 +577,7 @@ win.init = function () {
 	const tipo = (v, t) => `<option value="${v}" data-t="${t}">${t}</option>`;
 	f('type').innerHTML = `${tipo('', 'Todo tipo')}<optgroup label="Grupos">${tipo('eq', 'Equipamentos')}${tipo('cos', 'Visuais')}${tipo('box', 'Caixas')}</optgroup><optgroup label="Um tipo">${['Costume', ...new Set(Object.values(TYPE))].map(t => tipo(t, t)).join('')}</optgroup>`;
 	f('loc').innerHTML = opt('', 'Todo lugar') + LOCS.map(([k, t]) => opt(k, t, PLACES.some(p => p.loc === k) ? '' : 'bi-loc-item')).join('');
-	f('from').innerHTML = `${opt('', 'Toda origem')}<optgroup label="Loja de cash">${opt('so', 'Só na loja de cash')}${opt('tb', 'Na loja e em outro lugar')}${opt('fora', 'Tirados da loja')}</optgroup><optgroup label="De onde vem">${opt('only', 'Só por caixa')}${WAYS.slice(0, 7).filter(w => w[0] !== 'cash').map(([k, t]) => opt(k, t)).join('')}${opt('cash', 'Vendido na loja de cash')}</optgroup>`;
+	f('from').innerHTML = `${opt('', 'Toda origem')}<optgroup label="Loja de cash">${opt('so', 'Só na loja de cash')}${opt('dep', 'Depende de algo da loja')}${opt('tb', 'Na loja e em outro lugar')}${opt('fora', 'Tirados da loja')}</optgroup><optgroup label="De onde vem">${opt('only', 'Só por caixa')}${WAYS.slice(0, 7).filter(w => w[0] !== 'cash').map(([k, t]) => opt(k, t)).join('')}${opt('cash', 'Vendido na loja de cash')}</optgroup>`;
 	f('why').innerHTML = `${opt('', 'Todo motivo')}<optgroup label="Depende de">${['npc', 'quest', 'event', 'inst'].map(why).join('')}</optgroup><optgroup label="Sem caminho">${['none', 'evoff', 'nomob', 'swap', 'closed', 'deact'].map(why).join('')}</optgroup>`;
 	f('mark').innerHTML = opt('', 'Toda marca') + opt('1', MARKS[1]) + opt('2', MARKS[2]) + opt('none', 'Sem marca');
 	r.querySelector('.bi-chips').innerHTML = [['', 'Tudo'], ...STATES.map((t, i) => [String(i), t])].map(([s, t]) => `<button class="ui-chip" data-st="${s}">${s === '' ? '' : Banco.dot(+s)}${t}<span class="n">0</span></button>`).join('')
@@ -549,7 +596,12 @@ win.init = function () {
 	let typing = null;
 	const q = r.querySelector('.bi-q');
 	q.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { if (!win.__active) return; S.q = fold(q.value.trim()); run(); }, 160); });
-	incluir = montarIncluir(this, { info: infoOf, nome: id => infoOf(id).name, fill: fillSlots, toast, mem: (prefs.inc ||= {}), grava: save, feito: ids => { ids.forEach(id => sel.delete(id)); return reload(); } });
+	const comum = { info: infoOf, nome: id => infoOf(id).name, toast, pergunta: o => UiTheme.winConfirm(this, o), mem: (prefs.inc ||= {}), grava: save };
+	onde = montarOnde({ ...comum,
+		abrir: (ids, destino) => { if (!this.__active) { this.open(); show(ids[0]); } else this.focus?.(); incluir.abrir(ids, { destino }); },
+		feito: ids => { ids.forEach(id => sel.delete(id)); return this.__active ? reload() : Banco.load().catch(() => {}); } });
+	incluir = montarIncluir(this, { ...comum, fill: fillSlots, onde });
+	r.addEventListener('contextmenu', rowMenu, true);
 	const box = r.querySelector('.bi-list');
 	let raf = 0;
 	box.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (win.__active) paint(); }); });

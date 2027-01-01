@@ -11,7 +11,8 @@
  *   Banco.onChange(fn)          // a conta ou as marcas mudaram
  *
  *   why(id) -> { code, via, text } | null   chain(id) -> passos até o item   unlock(caixa) -> { items, ids }
- *   loja(id) -> 'so' só dá para conseguir pela loja de cash | 'tb' está nela e em outro lugar | ''   tirado(id) -> saiu da loja (#1853)
+ *   loja(id) -> 'so' só a loja de cash vende ou dá em pacote | 'dep' não está nela, mas depende de algo que só ela dá (#1866) | 'tb' nela e em outro lugar | ''
+ *   vendido(id) -> está mesmo na loja ou num pacote dela ('so' ou 'tb'), dá para tirar   tirado(id) -> saiu da loja (#1853)   raiz(id) -> o item da loja de que um 'dep' depende
  *   mark(id) -> 0 | 1 quero incluir | 2 não quero   setMark(ids, v)   detail(id)   inside(caixa)   isBox(id)   created(id)
  */
 import Session from 'Engine/SessionStorage.js';
@@ -37,6 +38,7 @@ export const WHY = {
 
 let transport = null, loading = null, account = 0;
 let data = null;             // { v, gm, group: Map id -> 0|1, why: Map, ways: { mob: Set... }, marks: Map, best: Map }
+let vende = null;            // o que a loja vende ou dá de pacote em pacote; sai das listas de caixa (loadBoxes)
 let boxes = null, unlocks = new Map(), details = new Map(), lookOrder = [];
 const listeners = new Set();
 
@@ -68,7 +70,9 @@ export function load() {
 		(r.lo || []).slice(0, 2).forEach((ids, n) => { for (const id of undelta(ids)) loja.set(id, n ? 'tb' : 'so'); });
 		data = { v: r.v, gm: !!r.gm, group, loja, fora: new Set(undelta(r.lo?.[2])), why, ways, marks, best: new Map(best.b.map(([id, k, a, n, map]) => [id, { k: best.k[k], a, n, map: map || '', t: best.t }])) };
 		lookOrder = r.c;
-		details = new Map(); unlocks = new Map(); boxes = null;
+		const tinha = boxes;
+		details = new Map(); unlocks = new Map(); boxes = vende = null;
+		if (tinha) await loadBoxes().catch(() => {});   // quem já usava as caixas não fica sem elas a cada mudança
 		emit();
 		return data;
 	})().finally(() => { loading = null; });
@@ -88,8 +92,9 @@ export const dot = s => `<span class="bi-dot s${s}" title="${STATES[s] || 'Lendo
 export const why = id => { const s = state(id); return s < 1 ? null : data.why.get(Number(id)) || { code: 'none', via: 0, text: '' }; };
 export const codeRank = code => lookOrder.indexOf(code);
 export const from = (id, way) => !!data?.ways[way]?.has(Number(id));
-/** A loja de cash e este item: 'so' = sem ela não dá para conseguir (vendido, dentro de pacote ou feito com algo de lá), 'tb' = nela e em outro lugar, '' = fora dela. */
-export const loja = id => data?.loja.get(Number(id)) || '';
+/** A loja de cash e este item: 'so' = só ela vende ou dá em pacote; 'dep' = não está nela, mas pede algo que só ela dá; 'tb' = nela e em outro lugar; '' = nada a ver. */
+export const loja = id => { const l = data?.loja.get(Number(id)) || ''; return l === 'so' && vende && !vende.has(Number(id)) ? 'dep' : l; };
+export const vendido = id => { const l = loja(id); return l === 'so' || l === 'tb'; };
 export const tirado = id => !!data?.fora.has(Number(id));
 export const mark = id => data?.marks.get(Number(id)) || 0;
 export const created = id => id >= 2900000 && id < 3000000;
@@ -186,9 +191,14 @@ export function loadBoxes() {
 		}
 		for (const [k, ids] of Object.entries(got.n || {})) { const b = CaixasApi.iconOf(k); out.set(b, [...new Set([...(out.get(b) || []), ...undelta(ids)])]); }
 		boxes = out; unlocks = new Map();
+		// a mesma conta do servidor (Model::loja, banco.cpp): o vendido e, de caixa em caixa, o que sai das que só a loja dá
+		const todo = [...(data?.ways.cash || [])];
+		vende = new Set(todo);
+		while (todo.length) { const b = todo.pop(); if (data.loja.get(b) === 'so') for (const it of out.get(b) || []) if (!vende.has(it)) { vende.add(it); todo.push(it); } }
 		return out;
 	})().finally(() => { boxing = null; });
 }
+export const boxesReady = () => !!boxes;
 export const isBox = id => !!boxes?.has(Number(id));
 /** O que passaria a dar para conseguir se esta caixa desse: ids, passando de caixa em caixa. Vazio = nada, ou a caixa já dá. */
 export function unlock(id) {
@@ -208,6 +218,16 @@ const cached = (key, line) => { let p = details.get(key); if (!p) { p = ask(line
 export const detail = id => cached(`i${id}`, `item ${id}`);
 export const inside = id => cached(`d${id}`, `dentro ${id}`);
 
+/** De que item da loja um 'dep' depende: sobe por caixas, NPCs que pedem e trocas até achar um que só ela dá. 0 = não achei. */
+export async function raiz(id) {
+	const visto = new Set([Number(id)]), fila = [...visto];
+	for (let i = 0; i < fila.length && i < 60; i++) {
+		const d = await detail(fila[i]), de = [...(d.box || []).map(r => r[0]), ...(d.own || []).map(r => r[1]), ...(d.npc || []).flatMap(r => r[6] || []), ...(d.swap || []).flatMap(r => [...(r[0] === 'synth' ? [r[1]] : []), ...(r[3] || []).map(x => x[0])])];
+		for (const x of de) { if (loja(x) === 'so') return x; if (loja(x) === 'dep' && !visto.has(x)) { visto.add(x); fila.push(x); } }
+	}
+	return 0;
+}
+
 export function open(target) { globalThis.__bancoWindow?.openAt?.(target); }
 ItemMenu.registrar((item, where) => {
 	const id = Number(item?.ITID ?? item) || 0;
@@ -216,6 +236,6 @@ ItemMenu.registrar((item, where) => {
 	return [{ label: 'Onde conseguir…', icon: '🔎', hint: s < 0 ? 'Abre o Banco de itens' : `${STATES[s]}: ${line(id).filter(Boolean).join(', ')}`, action: () => open(id) }];
 }, { lugar: 'meio', ordem: 30 });
 
-const Banco = { STATES, WHY, DOT_CSS, setTransport, onChange, ask, load, refresh, ready, isGM, state, dot, why, codeRank, from, loja, tirado, mark, setMark, created, editState, name, chance, line, chain, loadBoxes, isBox, unlock, detail, inside, open, get data() { return data; } };
+const Banco = { STATES, WHY, DOT_CSS, setTransport, onChange, ask, load, refresh, ready, isGM, state, dot, why, codeRank, from, loja, vendido, raiz, tirado, mark, setMark, created, editState, name, chance, line, chain, loadBoxes, boxesReady, isBox, unlock, detail, inside, open, get data() { return data; } };
 globalThis.__banco = Banco;
 export default Banco;

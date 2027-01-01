@@ -1,43 +1,24 @@
 /**
  * UI/Components/BancoWindow/BancoIncluir.js — "Incluir no servidor" (#1854): de onde um item, ou uma lista, passa a vir. Só GM.
  *
- *   const inc = montar(win, { info, nome, fill, toast, feito, mem, grava });   // feito(ids que entraram)
- *   inc.abrir(ids, { umPorVisual })   inc.fechar()   inc.aberto()
+ *   const inc = montar(win, { info, nome, fill, toast, onde, mem, grava });   // onde = BancoOnde.montar, que grava
+ *   inc.abrir(ids, { umPorVisual, destino })   inc.fechar()   inc.aberto()
  *
  * As escolhas ficam lembradas (#1864): `mem` é o objeto salvo nas preferências da janela e `grava()` o salva. Só clique do jogador muda `mem`; quando o destino ou a caixa
  * lembrados não aceitam os itens, vale o sugerido só naquela vez.
  *
  * Cada destino usa o pedido de admin que já existe: Ferreiro (@ferui incluir), Tecelão (@tecui incluir), baú das dungeons (@dungui pcfgset it_<id>), caixas (@caixasui add),
- * loja de cash (@caixasui aadd); monstro, NPC e caixa nova abrem o editor. Destino novo = uma entrada em DESTINOS e um caso em `manda`.
+ * loja de cash (@caixasui aadd); monstro, NPC e caixa nova abrem o editor. Os destinos e o que grava ficam no BancoOnde.js; aqui, só as opções de cada um (OPCOES).
  * "Tirar da loja de cash" vai junto (@caixasui fora, #1855): a loja vai acabar, e o item que ganhou outra origem não precisa mais dela.
  */
 import CaixasApi from 'UI/Components/CaixasWindow/CaixasApi.js';
-import { NOSSAS } from 'UI/Components/DungeonWindow/DungeonNossas.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Banco from './Banco.js';
+import { DESTINOS, FAIXAS, RAROS, conta, fmt, listaDe as listaDo, nomeDung, peca, visual } from './BancoOnde.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const fmt = n => Number(n || 0).toLocaleString('pt-BR');
-const conta = (n, um, varios) => `${fmt(n)} ${n === 1 ? um : varios}`;
-const PECA = new Set(['weapon', 'armor']), CABECA = ['Head_Top', 'Head_Mid', 'Head_Low', 'Garment'];
-const efeito = (id, i) => i.type === 'card' && !!ItemMeta.hatEffect(id);
-const visual = (id, i) => i.cost || efeito(id, i);
-const peca = (id, i) => PECA.has(i.type) && !i.cost;
-/** k, nome, uma linha, o que aceita (i = info da janela) e o porquê quando não aceita. `um` = só com um item. */
-const DESTINOS = [
-	{ k: 'fer', t: 'Ferreiro', s: 'O jogador faz a peça com lingotes', ok: peca, no: 'só armas, armaduras e acessórios' },
-	{ k: 'tec', t: 'Tecelão', s: 'O jogador faz o visual com tecidos', ok: (id, i) => visual(id, i) || (i.type === 'armor' && CABECA.some(l => i.locs.has(l))), no: 'só o que aparece no personagem' },
-	{ k: 'dun', t: 'Baú de dungeon', s: 'Sai ao vencer uma das nossas', ok: (id, i) => peca(id, i) || i.cost || (i.type === 'card' && !efeito(id, i)), no: 'só equipamento, costume ou carta' },
-	{ k: 'box', t: 'Caixa', s: 'Relicário, Arsenal, Baús T1 a T6 e outras', ok: () => true },
-	{ k: 'mob', t: 'Monstro', s: 'Abre o Editor de itens, em Onde cai', ok: () => true, um: true },
-	{ k: 'npc', t: 'Loja de um NPC', s: 'Abre o Editor de NPCs', ok: () => true },
-	{ k: 'new', t: 'Caixa nova', s: 'Abre o Editor de itens para criar', ok: () => true },
-	{ k: 'cash', t: 'Loja de cash', s: 'Comprado com pontos', ok: () => true },
-];
 const ABRE = new Set(['mob', 'npc', 'new']);
-const FAIXAS = [['1', 'Médio', 'Lingotes comuns: horas de jogo.'], ['2', 'Forte', 'Lingotes mais difíceis: dias de jogo.'], ['3', 'Apelão', 'Pede também o raro do Pesadelo.']];
-const RAROS = [['0', 'Comum', 'Pede um dos três tecidos.'], ['1', 'Raro', 'Pede os três tecidos.'], ['2', 'Lendário', 'Pede o Eclipse Brocade, da Dawn and Dusk.']];
 const DIF_PECA = [['0', 'Normal'], ['1', 'Difícil'], ['2', 'Pesadelo']], DIF_CARTA = [['1', 'Difícil'], ['2', 'Pesadelo']];
 const seg = (nome, l, v) => `<span class="ui-seg" data-seg="${nome}">${l.map(([k, t]) => `<button data-v="${k}" class="${k === v ? 'on' : ''}">${t}</button>`).join('')}</span>`;
 const campo = (t, h) => `<div class="bp-campo"><span class="k">${t}</span><div>${h}</div></div>`;
@@ -62,7 +43,7 @@ export const CSS = `
 .bp-pe{height:62px;display:grid;align-content:center;gap:2px;padding:0 14px;border-top:1px solid var(--ui-line)}
 .bp-pe small{color:var(--ui-tx-3)}`;
 
-export function montar(win, { info, nome, fill, toast, feito, mem = {}, grava = () => {} }) {
+export function montar(win, { info, nome, fill, toast, onde: onde_, mem = {}, grava = () => {} }) {
 	const box = document.createElement('div');
 	box.className = 'ui-dialog bp-dialog';
 	box.hidden = true;
@@ -82,10 +63,9 @@ export function montar(win, { info, nome, fill, toast, feito, mem = {}, grava = 
 	const pode = k => { const d = DESTINOS.find(x => x.k === k); return !!d && !(d.um && ids.length > 1) && ids.some(id => d.ok(id, info(id))); };
 	const entra = (d = dest()) => ids.filter(id => d.ok(id, info(id)) && !(d.k === 'box' && op.box && CaixasApi.refuses(caixa() || {}, id)));
 	const caixa = () => CaixasApi.boxes().find(b => b.k === op.box);
-	const naLoja = () => ids.filter(id => Banco.loja(id));
+	const naLoja = () => ids.filter(id => Banco.vendido(id));
 	/** Em que lista do baú os itens caem: peça, carta ou visual. Lista misturada vai cada um para a sua. */
-	const listaDe = id => { const i = info(id); return i.cost ? 'vis' : i.type === 'card' ? 'ca' : 'eq'; };
-	const nomeDung = id => NOSSAS.find(n => n.id === id)?.n || `Dungeon ${id}`;
+	const listaDe = id => listaDo(info(id));
 
 	const ESPERA = '<span class="ui-sk" style="width:70%"></span>';
 	const OPCOES = {
@@ -146,13 +126,13 @@ export function montar(win, { info, nome, fill, toast, feito, mem = {}, grava = 
 	}
 	/** A caixa que mais combina com os itens, quando não há uma lembrada que sirva. */
 	const caixaDe = () => (ids.every(id => info(id).cost) ? 'cos_raro' : ids.every(id => info(id).type === 'shadowgear') ? 'shadow' : ids.every(id => ItemMeta.isEquip(id)) ? 'relicario' : 't6');
-	function abrir(lista, { umPorVisual = false } = {}) {
+	function abrir(lista, { umPorVisual = false, destino = '' } = {}) {
 		ids = [...new Set(lista)]; umPor = umPorVisual; tira = mem.tira !== false; erro = ''; ocupado = false;
 		for (const k of Object.keys(PADRAO)) op[k] = mem[chave(k)] ?? PADRAO[k];
 		caixas = abas = baus = null;
 		const um = ids.length === 1, l = naLoja().length;
 		const ja = mem[chave('onde')];
-		onde = pode(ja) ? ja : sugere();
+		onde = pode(destino) ? destino : pode(ja) ? ja : sugere();
 		if (!op.box || ids.every(id => CaixasApi.refuses(caixa() || {}, id))) op.box = caixaDe();
 		if (op.dif === '0' && !ids.some(id => listaDe(id) === 'eq')) op.dif = '1';   // carta não sai no Normal
 		$('.bp-quem').innerHTML = um ? `<span class="bi-slot" data-slot="${ids[0]}"></span><span><b class="cut">${esc(nome(ids[0]))}</b><small class="cut sm">#${ids[0]} · ${esc(Banco.line(ids[0]).filter(Boolean).join(', '))}</small></span>`
@@ -163,26 +143,6 @@ export function montar(win, { info, nome, fill, toast, feito, mem = {}, grava = 
 		le();
 	}
 
-	// ------------------------------------------------------------ gravar. Devolve quantos entraram
-	const lotes = (l, n = 400) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, (i + 1) * n).join(','));
-	async function manda(l) {
-		let n = 0;
-		if (onde === 'fer') for (const x of lotes(l)) n += await Banco.ask(`incluir ${op.faixa} ${op.so ? 1 : 0} 0 - ${x}`, 30000, 'ferui');
-		else if (onde === 'tec') for (const x of lotes(l)) n += await Banco.ask(`incluir ${op.raro} ${x}`, 30000, 'tecui');
-		else if (onde === 'box') for (const x of lotes(l)) n += (await CaixasApi.call(`add ${op.box} ${x}`, 30000)).n || 0;
-		else if (onde === 'cash') for (const x of lotes(l)) n += (await CaixasApi.call(`aadd ${Number(op.preco.replace(/\D/g, '')) || 0} ${op.cat} ${x}`, 30000)).n || 0;
-		else if (onde === 'dun') {
-			const r = await Banco.ask('pcfg', 20000, 'dungui'), b = r.it[op.dung], d = +op.dif;   // lido de novo: outro GM pode ter mudado
-			for (const id of l) {
-				const k = listaDe(id), t = k === 'vis' ? b.vis : k === 'eq' ? b.eq[d] : d ? b.ca[d - 1] : null;
-				if (t && !t.includes(id)) { t.push(id); n++; }
-			}
-			if ([...b.eq, ...b.ca, b.vis].some(t => t.length > 40)) throw Error('Cada lista do baú aceita até 40 itens.');
-			if (n) await Banco.ask(`pcfgset it_${op.dung}=eq0=${b.eq[0]};eq1=${b.eq[1]};eq2=${b.eq[2]};ca0=${b.ca[0]};ca1=${b.ca[1]};vis=${b.vis};raro=${b.raro || ''}`, 20000, 'dungui');
-		}
-		return n;
-	}
-	const lugar = () => ({ fer: 'no Ferreiro', tec: 'no Tecelão', dun: `no baú de ${nomeDung(op.dung)}`, box: `em ${caixa()?.t}`, cash: 'na loja de cash' })[onde];
 	async function vai() {
 		const l = entra();
 		if (ocupado || !l.length) return;
@@ -194,20 +154,11 @@ export function montar(win, { info, nome, fill, toast, feito, mem = {}, grava = 
 			return;
 		}
 		if (onde === 'cash' && !(Number(op.preco.replace(/\D/g, '')) >= 1)) { toast('Escolha um preço em pontos.', 'warn'); return; }
-		if (l.length > 100 && !await UiTheme.winConfirm(win, { title: `Incluir ${fmt(l.length)} itens ${lugar()}?`, text: onde === 'box' ? 'Com tantos itens, a chance de cada um que já está na caixa cai bastante.' : 'Todos entram com as mesmas opções.', ok: 'Incluir' })) return;
-		const sair = $('.bp-tira').checked ? l.filter(id => Banco.loja(id)) : [];
 		ocupado = true;
 		pe();
-		try {
-			const n = await manda(l), t = [n ? `${conta(n, 'item incluído', 'itens incluídos')} ${lugar()}` : `Já ${l.length === 1 ? 'estava' : 'estavam'} ${lugar()}`];
-			let ruim = false;
-			if (sair.length) try { const r = await CaixasApi.fora(sair); t.push(r.n === sair.length ? 'e fora da loja' : `${conta(r.n, 'saiu', 'saíram')} da loja`); ruim = r.nao.length > 0; if (ruim) t.push(`não consegui mudar ${conta(r.nao.length, 'pacote', 'pacotes')}`); }
-				catch (e) { ruim = true; t.push(`mas não saiu da loja: ${e.message}`); }
-			box.hidden = true;
-			toast(`${t.join(', ')}.`, ruim || (!n && !sair.length) ? 'warn' : 'ok');
-			CaixasApi.changed('banco');
-			await feito(l);
-		} catch (e) { toast(e.message, 'bad'); } finally { ocupado = false; if (!box.hidden) pe(); }
+		const foi = await onde_.inclui(onde, op, l, $('.bp-tira').checked ? l.filter(id => Banco.vendido(id)) : []);   // grava, avisa e oferece Desfazer (BancoOnde.js)
+		ocupado = false;
+		if (foi) box.hidden = true; else if (!box.hidden) pe();
 	}
 
 	box.addEventListener('click', event => {

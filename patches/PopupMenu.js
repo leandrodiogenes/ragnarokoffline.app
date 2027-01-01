@@ -23,6 +23,7 @@
  *                                                        // hora e o menu continua aberto; `base` põe o ↺ que volta ao padrão (#1753)
  *   { label: 'Tecla', hotkey: Hotkeys.get(id), detail: '…' }  // grava a tecla de um registro do HotkeyHub na própria linha (#1795); repetida, a 2ª linha diz de quem é
  *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu (`tip: false` = só o ícone)
+ *   PopupMenu.refaz();                                    // o dado chegou com o menu aberto: refaz os níveis que vieram de função, no lugar (#1865)
  *   PopupMenu.close(); PopupMenu.isOpen();
  * Sem import: `globalThis.__popupMenu.open(...)`.
  *
@@ -55,7 +56,7 @@ const CSS = `
 .cm .mi:not(.off) { cursor: pointer; } /* o cursor do jogo lê esta regra e vira a mão (#581); esmaecida fica a seta */
 .cm .mi .ic { width: 14px; text-align: center; flex: none; font-size: calc(var(--ui-fs) - 2px); }
 .cm .mi .lb { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.cm .mi .ar { color: var(--ui-tx-3); margin-left: 8px; }
+.cm .mi .ar { color: var(--ui-tx-3); margin-left: 8px; line-height: 0; }
 .cm .mi:hover, .cm .mi.open { background: var(--ui-bg); color: var(--ui-ac); }
 .cm .mi.danger { color: var(--ui-bad); }
 .cm .mi.danger:hover { background: var(--ui-bg); color: var(--ui-bad); }
@@ -362,6 +363,9 @@ export function close() {
 
 export function isOpen() { return stack.length > 0; }
 
-const PopupMenu = { open, close, isOpen };
+/** Refaz os níveis abertos que vieram de função: para a lista que espera resposta do servidor (mostre as mesmas linhas desligadas enquanto espera). */
+export const refazTudo = () => { for (let i = 0; i < stack.length; i++) refaz(i); };
+
+const PopupMenu = { open, close, isOpen, refaz: refazTudo };
 globalThis.__popupMenu = PopupMenu;
 export default PopupMenu;
