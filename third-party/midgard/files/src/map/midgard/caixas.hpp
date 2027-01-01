@@ -55,11 +55,16 @@
 //   valem em todas as linhas do item; item incluído entra na aba nativa Other (só serve para o pacote de compra).
 //   Os pedidos shop/sstats/sp/ss/sadd/sdel/sreset (por aba nativa) ficam para compatibilidade; nenhuma janela usa mais.
 //   A compra é o pacote nativo (CZ_SE_PC_BUY_CASHITEM_LIST, aba nativa do item); favoritos e "comprar de novo" no @cdata `cash`.
+// Tirar da loja (#1855, GM 99): o item deixa de ser vendido e de sair das caixas que só a loja dá (banco_loja_caixas). A caixa que ficaria vazia sai no lugar dele.
+//   fora <ids>                          -> ok|{"n":itens tirados,"c":caixas mudadas,"nao":[[caixa,"por que não deu"],...]}
+//   volta <ids>                         -> ok|{"n":itens}   devolve: à venda e às caixas de onde saíram
+//   Tabela `midgard_caixas_fora` (v69): box 0 = a venda direta. O que fica na caixa divide a chance dos que saíram, na mesma proporção.
 // Config: midgard_config, módulo 'caixas' (ligado por padrão); chances em 0,001% (100 = 0,1%).
 
 #ifndef MIDGARD_CAIXAS_HPP
 #define MIDGARD_CAIXAS_HPP
 
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -104,6 +109,10 @@ std::vector<s_box_view> caixas_view();
 /// O que está à venda na loja de cash agora. `cat` = nome da aba em encodeURIComponent ("" = sem aba).
 struct s_cash_view { uint32 item = 0; int32 price = 0; std::string cat; };
 std::vector<s_cash_view> caixas_cash_view();
+/// Itens tirados da loja de cash e das caixas que só ela dá (#1855): aplica a lista `midgard_caixas_fora` nos scripts das caixas. Depois do item_db (init e recarregar).
+void caixas_fora_aplica();
+/// Os itens tirados.
+std::set<uint32> caixas_fora_itens();
 int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

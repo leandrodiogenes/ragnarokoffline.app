@@ -178,6 +178,21 @@ void semear_efeitos() {
 	ShowStatus("Midgard: tecelao: %u efeitos e pegadas na lista.\n", static_cast<uint32>(list.size()));
 }
 
+/// Os que só a loja de cash tinha (#1856): mais uma leva, também uma vez só.
+void semear_loja() {
+	if (config_int(MODULE, "da_loja", 0) != 0)
+		return;
+	std::map<uint32, s_visual> list;
+	for (const auto& [id, raro] : SEED_LOJA)
+		if (g_visuais.count(id) == 0 && veste(id))
+			list[id] = { raro, true };
+	if (!save(list, MODULE))
+		return;
+	g_visuais.insert(list.begin(), list.end());
+	set_config_int(MODULE, "da_loja", 1, MODULE);
+	ShowStatus("Midgard: tecelao: %u visuais da loja de cash na lista.\n", static_cast<uint32>(list.size()));
+}
+
 const s_fio* fio_of(uint32 id) {
 	for (const s_fio& f : FIOS)
 		if (f.item == id)
@@ -656,6 +671,7 @@ void tecelao_init() {
 	semear();
 	semear_lendarios();
 	semear_efeitos();
+	semear_loja();
 	aplica_chance();
 	npcedit_garante(MODULE, "Mestre Tecelão", JT_4_F_CHNDRESS1, "Traga os fios certos, e eu faço o resto. Que visual vai ser?");
 }

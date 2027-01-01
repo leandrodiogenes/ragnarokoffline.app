@@ -1,0 +1,11 @@
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import CaixasApi from 'UI/Components/CaixasWindow/CaixasApi.js';
+import Banco from 'UI/Components/BancoWindow/Banco.js';
+import win from 'PATCHES/banco/BancoWindow.js';
+import { servidor } from './stubs/jogo.js';
+win.setTransport(servidor);
+CaixasApi.setTransport(servidor);
+globalThis.__npcEditor = { open: () => window.LOG.push('npc') };
+globalThis.__itemEditor = { open: (id, aba) => window.LOG.push(`item ${id} ${aba}`), newBox: () => window.LOG.push('caixa nova') };
+window.H = { win, Banco, UiTheme, CaixasApi };
+win.open();

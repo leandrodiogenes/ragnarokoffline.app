@@ -16,6 +16,8 @@
 // Protocolo (@bancoui <req> <verbo>; ok|JSON ou err|texto). ids = diferença do anterior em base 36, com ponto, como no `@caixasui vem`:
 //   tudo [versão]   -> {"v":versão,"same":1} se nada mudou; senão {"v","gm":0|1,"s":["ids do grupo 0","ids do grupo 1"],"k":{"mob":"ids",...},
 //                      "c":[códigos dos motivos],"w":[[id,código,próxima caixa ou 0,texto],...],"t":[textos],"m":["ids quero incluir","ids não quero"]}
+//                      "lo":["só pela loja de cash","na loja e em outro lugar","tirados da loja"] (ids). Só pela loja: sem ela, o item deixa o grupo 0 (vendido, dentro de
+//                      pacote, ou feito com algo de lá)
 //                      fora de "s" = grupo 2; fora de "w" = nada no servidor entrega. k = itens por tipo de origem (filtro da janela)
 //   melhor          -> {"b":[[id,tipo,a,n,mapa],...],"t":[textos],"k":[tipos]}   o melhor caminho de cada item do grupo 0. tipo, a e n:
 //                      mob: texto, ppm | map: 0, ppm | own/box: caixa, ppm | cash: 0, preço | shop: texto, preço | barter/synth/craft/ach/hunt/npc: texto, 0
@@ -30,6 +32,7 @@
 //   marca <0|1|2> <ids com vírgula>  -> {"n":itens}   0 tira, 1 quero incluir, 2 não quero (da conta)
 #pragma once
 
+#include <set>
 #include <string>
 
 #include <common/cbasetypes.hpp>
@@ -45,6 +48,8 @@ int32 banco_ui(int32 fd, map_session_data* sd, const char* message);
 void banco_changed();
 /// Grupo de um item (0, 1 ou 2). Faz a conta se for preciso.
 int32 banco_grupo(uint32 item);
+/// Caixas que só a loja de cash dá, à venda ou dentro de outra (#1855). Uma que também cai de monstro fica de fora.
+std::set<uint32> banco_loja_caixas();
 /// O que a leitura entende de um texto de NPC: "dá:a,b pede:c quest incerto; ...", um trecho por NPC (selftest).
 std::string banco_ler(const std::string& text);
 

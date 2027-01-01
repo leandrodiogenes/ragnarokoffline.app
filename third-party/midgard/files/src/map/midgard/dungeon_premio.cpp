@@ -966,7 +966,7 @@ std::vector<std::pair<uint32, std::string>> premio_origens() {
 		o.emplace_back(u.item, "Loja de Dungeon Seals");
 	for (const uint32 i : VITRINE)
 		o.emplace_back(i, "Vitrine da loja de Dungeon Seals");
-	for (const uint32 i : { DG_CORACAO, DG_SEAL, DG_PASSE })
+	for (const uint32 i : { DG_CORACAO, DG_SEAL, DG_PASSE, FER_ESTRELA })
 		o.emplace_back(i, "Baú das dungeons");
 	for (const uint32 i : ARCANOS)
 		o.emplace_back(i, "Abismo I a V: vencer com este Arcano");

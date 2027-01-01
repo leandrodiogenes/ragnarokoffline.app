@@ -216,6 +216,8 @@ std::unordered_map<uint32, std::array<std::string, 3>> g_src;
 /// Script compilado original de cada item com script editado (o item_data aponta para o nosso; o original volta no "voltar").
 struct s_code0 { std::array<script_code*, 3> code{}; std::array<bool, 3> saved{}; };
 std::unordered_map<uint32, s_code0> g_code0;
+/// Itens com o script do jogo trocado (itemedit_base): o texto e o compilado de verdade.
+std::unordered_map<uint32, std::pair<std::string, script_code*>> g_jogo;
 /// Último erro do parse_script (gancho no script.cpp); só vale durante compile().
 bool g_capture = false, g_failed = false;
 int32 g_err_line = 0;
@@ -2063,6 +2065,8 @@ void itemedit_init() {
 	g_look0.clear();
 	if (!ready())
 		return;
+	if (g_jogo.empty())   // no boot as caixas já aplicaram; aqui é quem reiniciou só o editor
+		caixas_fora_aplica();
 	load();
 	load_novos();
 	const int32 nc = build_created();   // #940: antes das correções (a base ainda é a do item_db)
@@ -2084,6 +2088,16 @@ void itemedit_init() {
 }
 
 void itemedit_final() {
+	while (!g_jogo.empty()) {   // o texto e o compilado de verdade voltam ao item, que é quem os libera
+		const auto j = g_jogo.begin();
+		if (const uint32 id = j->first; item_db.find(id) != nullptr)
+			itemedit_base(id, nullptr);
+		else {
+			if (j->second.second != nullptr)
+				script_free_code(j->second.second);
+			g_jogo.erase(j);
+		}
+	}
 	g_groups.clear();
 	g_data0.clear();
 	g_card_type.clear();
@@ -2121,6 +2135,37 @@ std::string itemedit_scripts(uint32 id) {
 std::string itemedit_script_original(uint32 id) {
 	const auto s = g_src.find(id);
 	return s != g_src.end() ? s->second[0] : std::string();
+}
+std::string itemedit_script_jogo(uint32 id) {
+	const auto j = g_jogo.find(id);
+	return j != g_jogo.end() ? j->second.first : itemedit_script_original(id);
+}
+std::string itemedit_base(uint32 id, const std::string* text) {
+	const std::shared_ptr<item_data> data = item_db.find(id);
+	if (data == nullptr)
+		return "O item não existe.";
+	const auto j = g_jogo.find(id);
+	if (text == nullptr && j == g_jogo.end())
+		return "";
+	script_code* code = nullptr;
+	if (text != nullptr && !compile(*text, &code))
+		return "linha " + std::to_string(g_err_line) + ": " + g_err_msg;
+	const auto o = g_code0.find(id);   // com edição do GM, o do jogo está guardado; o que roda é o dela
+	script_code** slot = o != g_code0.end() && o->second.saved[0] ? &o->second.code[0] : slot_of(*data, 0);
+	if (j == g_jogo.end())
+		g_jogo[id] = { g_src[id][0], *slot };
+	else if (*slot != nullptr)
+		script_free_code(*slot);
+	if (text != nullptr) {
+		*slot = code;
+		g_src[id][0] = *text;
+	} else {
+		*slot = j->second.second;
+		g_src[id][0] = j->second.first;
+		g_jogo.erase(j);
+	}
+	armario_script(id);
+	return "";
 }
 bool itemedit_script_edited(uint32 id) {
 	const auto r = g_rows.find(id);
@@ -2166,6 +2211,11 @@ void itemedit_reapply() {
 				script_free_code(it->second.code[j]);
 		it = g_code0.erase(it);
 	}
+	for (const auto& [id, j] : g_jogo)   // o texto novo já veio do item_db; o compilado guardado ficou sem dono
+		if (j.second != nullptr)
+			script_free_code(j.second);
+	g_jogo.clear();
+	caixas_fora_aplica();
 	for (auto it = g_look0.begin(); it != g_look0.end();)
 		it = created(it->first) != nullptr ? std::next(it) : g_look0.erase(it);
 	for (auto it = g_data0.begin(); it != g_data0.end();)

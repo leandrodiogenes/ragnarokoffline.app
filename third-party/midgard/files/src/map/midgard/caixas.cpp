@@ -34,6 +34,7 @@
 #include "ferreiro.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
+#include "caixas_fora_seed.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -1242,6 +1243,186 @@ std::string stats() {
 	return "ok|{" + out + "}";
 }
 
+// ------------------------------------------------------------------ tirar da loja (#1855)
+
+std::map<uint32, std::set<uint32>> g_fora;   ///< caixa (0 = venda direta) -> itens que não saem mais dela
+
+bool write_fora(uint32 box, const std::set<uint32>& items, const std::string& by) {
+	std::string q;
+	for (const uint32 i : items)
+		q += (q.empty() ? "(" : ",(") + std::to_string(box) + "," + std::to_string(i) + ",'" + sql_str(by) + "',UTC_TIMESTAMP())";
+	return q.empty() || sql("INSERT IGNORE INTO `midgard_caixas_fora` (`box`, `item_id`, `por`, `at`) VALUES " + q);
+}
+/// Põe no item o script sem os itens tirados. "" = ok; "vazia" = não sobraria nada; senão, por que não dá.
+std::string fora_box(uint32 box, const std::set<uint32>& items) {
+	if (items.empty()) {
+		const std::string e = itemedit_base(box, nullptr);
+		caixas_jogo_changed(box);
+		return e;
+	}
+	std::string text;
+	if (const std::string e = caixas_jogo_sem(box, items, text); !e.empty())
+		return e;
+	if (text.empty())
+		return "vazia";
+	if (const std::string e = itemedit_base(box, &text); !e.empty())
+		return e;
+	caixas_jogo_changed(box);
+	return "";
+}
+/// Tira um item da loja e das caixas `in`. A caixa que ficaria vazia entra na fila para sair no lugar dele.
+bool fora_item(uint32 id, const std::set<uint32>& in, std::vector<uint32>& fila, std::set<uint32>& mexidas, std::map<uint32, std::string>& nao, const std::string& by) {
+	bool any = false;
+	for (auto c = g_cash.begin(); c != g_cash.end();) {
+		if (c->item != static_cast<int32>(id) || !cash_shown(*c)) {
+			++c;
+			continue;
+		}
+		if (c->added) {   // incluído à mão: sai do catálogo
+			if (!sql("DELETE FROM `midgard_caixas_cash` WHERE `tab` = " + std::to_string(c->tab) + " AND `item_id` = " + std::to_string(id)))
+				return any;
+			c = g_cash.erase(c);
+		} else {
+			s_cash now = *c;
+			now.state = 2;
+			if (!write_fora(0, { id }, by) || !write_cash(now))
+				return any;
+			*c = now;
+			g_fora[0].insert(id);
+			++c;
+		}
+		any = true;
+	}
+	for (const uint32 box : in) {
+		const auto list = caixas_jogo_lista().find(box);
+		const std::string key = std::to_string(box);
+		const auto pool = g_pool.find(key);   // assumida: a lista é nossa
+		const bool ours = pool != g_pool.end() && std::any_of(pool->second.begin(), pool->second.end(), [id](const s_row& r) { return r.item == static_cast<int32>(id) && r.active; });
+		if (!ours && (list == caixas_jogo_lista().end() || std::find(list->second.begin(), list->second.end(), id) == list->second.end()))
+			continue;
+		std::set<uint32> now = g_fora.count(box) != 0 ? g_fora[box] : std::set<uint32>();
+		now.insert(id);
+		const std::string e = fora_box(box, now);
+		if (e == "vazia") {
+			fila.push_back(box);
+			any = true;
+			continue;
+		}
+		if (!e.empty()) {
+			nao[box] = e;
+			continue;
+		}
+		if (!write_fora(box, { id }, by)) {
+			nao[box] = "não consegui gravar";
+			continue;
+		}
+		g_fora[box] = now;
+		if (ours)
+			caixas_liga(key.c_str(), static_cast<int32>(id), false);
+		mexidas.insert(box);
+		any = true;
+	}
+	return any;
+}
+std::string fora_edit(map_session_data* sd, const std::string& verb, std::istringstream& in) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda a loja.";
+	std::string text;
+	in >> text;
+	const std::vector<int32> ids = parse_ids(text, true);
+	if (ids.empty())
+		return "err|Pedido incompleto.";
+	const std::string by = "gm:" + std::to_string(sd->status.char_id);
+	std::vector<uint32> fila(ids.begin(), ids.end());
+	std::set<uint32> feitos, mexidas;
+	size_t n = 0;
+	if (verb == "fora") {
+		const std::set<uint32> caixas = banco_loja_caixas();
+		std::map<uint32, std::string> nao;
+		for (size_t i = 0; i < fila.size(); ++i)
+			if (feitos.insert(fila[i]).second && fora_item(fila[i], caixas, fila, mexidas, nao, by))
+				n += i < ids.size() ? 1 : 0;
+		apply_shop();
+		std::string l;
+		for (const auto& [b, e] : nao)
+			l += (l.empty() ? "[" : ",[") + std::to_string(b) + ",\"" + e + "\"]";
+		return "ok|{\"n\":" + std::to_string(n) + ",\"c\":" + std::to_string(mexidas.size()) + ",\"nao\":[" + l + "]}";
+	}
+	const std::set<uint32> fora = caixas_fora_itens();
+	for (size_t i = 0; i < fila.size(); ++i) {
+		const uint32 id = fila[i];
+		if (!feitos.insert(id).second)
+			continue;
+		for (const auto& [b, list] : caixas_jogo_lista())   // a caixa que saiu inteira por causa dele volta também
+			if (fora.count(b) != 0 && std::find(list.begin(), list.end(), id) != list.end())
+				fila.push_back(b);
+		bool any = false;
+		for (auto f = g_fora.begin(); f != g_fora.end();) {
+			if (f->second.count(id) == 0) {
+				++f;
+				continue;
+			}
+			std::set<uint32> now = f->second;
+			now.erase(id);
+			if (!sql("DELETE FROM `midgard_caixas_fora` WHERE `box` = " + std::to_string(f->first) + " AND `item_id` = " + std::to_string(id)))
+				return "err|Não consegui gravar.";
+			if (f->first == 0) {
+				for (s_cash& c : g_cash)
+					if (c.item == static_cast<int32>(id) && c.state == 2) {
+						c.state = 1;
+						write_cash(c);
+					}
+			} else {
+				fora_box(f->first, now);
+				caixas_liga(std::to_string(f->first).c_str(), static_cast<int32>(id), true);
+			}
+			any = true;
+			f->second = now;
+			f = now.empty() ? g_fora.erase(f) : std::next(f);
+		}
+		n += any && i < ids.size() ? 1 : 0;
+	}
+	apply_shop();
+	return "ok|{\"n\":" + std::to_string(n) + "}";
+}
+/// O que já tinha outra forma de conseguir sai dos pacotes (aprovado em 01/01/2027, docs/caixas/loja-relatorio.html). Uma vez; depois é do GM.
+void semear_fora() {
+	if (config_int(MODULE, "fora_semeado", 0) != 0)
+		return;
+	std::map<uint32, std::set<uint32>> list;
+	for (const auto& [box, item] : SEED_FORA)
+		if (item_db.exists(box) && item_db.exists(item))
+			list[box].insert(item);
+	size_t n = 0;
+	for (const auto& [box, items] : list) {
+		std::set<uint32> now = items;
+		now.insert(g_fora[box].begin(), g_fora[box].end());
+		if (!write_fora(box, items, MODULE))
+			return;
+		g_fora[box] = now;
+		for (const uint32 i : items)
+			caixas_liga(std::to_string(box).c_str(), static_cast<int32>(i), false);
+		n += items.size();
+	}
+	set_config_int(MODULE, "fora_semeado", 1, "caixas");
+	ShowStatus("Midgard caixas: %u itens com outra origem tirados de %u pacotes da loja.\n", static_cast<uint32>(n), static_cast<uint32>(list.size()));
+}
+void load_fora() {
+	g_fora.clear();
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `box`, `item_id` FROM `midgard_caixas_fora`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char *b = nullptr, *i = nullptr;
+		Sql_GetData(mmysql_handle, 0, &b, nullptr);
+		Sql_GetData(mmysql_handle, 1, &i, nullptr);
+		g_fora[static_cast<uint32>(std::strtoul(b != nullptr ? b : "0", nullptr, 10))].insert(static_cast<uint32>(std::strtoul(i != nullptr ? i : "0", nullptr, 10)));
+	}
+	Sql_FreeResult(mmysql_handle);
+	semear_fora();
+}
+
 /// O que se consegue sem depender de caixa do jogo: a loja de cash e o que sai das nossas.
 std::set<uint32> game_seeds() {
 	ensure_shop();
@@ -1419,10 +1600,13 @@ bool caixas_item_gone(uint32 id) {
 void caixas_init() {
 	load();  // chamado pelo init() do núcleo já com ready()
 	caixas_jogo_init();
+	load_fora();
+	caixas_fora_aplica();
 }
 
 void caixas_final() {
 	g_pool.clear();
+	g_fora.clear();
 	g_loaded = false;
 	caixas_jogo_final();
 }
@@ -1603,6 +1787,8 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = gm(sd) ? adm_page(page) : "err|Só GM 99.";
 	} else if (verb == "ap" || verb == "as" || verb == "adel" || verb == "adef" || verb == "aadd" || verb == "areset")
 		out = adm_edit(sd, verb, in);
+	else if (verb == "fora" || verb == "volta")
+		out = fora_edit(sd, verb, in);
 	else if (verb == "lcat")
 		out = cat_edit(sd, in);
 	else if (verb == "lit")
@@ -1692,6 +1878,19 @@ std::vector<s_box_view> caixas_view() {
 			v.total += w;
 		out.push_back(std::move(v));
 	}
+	return out;
+}
+
+void caixas_fora_aplica() {
+	for (const auto& [box, items] : g_fora)
+		if (box != 0)
+			if (const std::string e = fora_box(box, items); !e.empty())
+				ShowWarning("Midgard caixas: não tirei os itens da caixa %u: %s.\n", box, e.c_str());
+}
+std::set<uint32> caixas_fora_itens() {
+	std::set<uint32> out;
+	for (const auto& [box, items] : g_fora)
+		out.insert(items.begin(), items.end());
 	return out;
 }
 

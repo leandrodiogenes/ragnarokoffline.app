@@ -800,9 +800,123 @@ void midgard_selftest() {
 	auto fresh = []() { cmd("1 list"); return token(); };
 	std::string t = fresh();
 	cmd("2 sel " + t + " 1");
+/// Tirar da loja e devolver (#1855): a caixa perde o item e guarda o resto na mesma proporção; devolver volta ao texto do jogo; a caixa que ficaria vazia sai no lugar dele.
+static void teste_fora() {
+	const auto ok = [](const char* o, bool certo, const std::string& viu = "") { ShowInfo("MGT loja %s: %s%s%s\n", o, certo ? "OK" : "FALHA", certo ? "" : " | ", certo ? "" : viu.substr(0, 300).c_str()); };
+	const auto pede = [](const std::string& t) { midgard::caixas_ui(0, sd, ("1 " + t).c_str()); return midgard::ui_last_reply; };
+	const auto tem = [](uint32 caixa, uint32 item) { const auto& l = midgard::caixas_jogo_lista(); const auto c = l.find(caixa); return c != l.end() && std::find(c->second.begin(), c->second.end(), item) != c->second.end(); };
+	const auto antes = sd->group;
+	sd->group = player_group_db.find(99);
+	// a semente: Ring of Silver Claw (490243) saiu do OCP 75 (105382); a Agni Sword (500118) ficou; o OCP 44 (101892) tem ficha garantida e continua a dar
+	ok("semente tirou a peca com outra origem", !tem(105382, 490243) && tem(105382, 500118), midgard::itemedit_script(105382));
+	ok("semente tirou a caixa que ficaria vazia", !tem(17768, 23254) && tem(23254, 2115), midgard::itemedit_script(17768));
+	ok("caixa que da dois itens perde so um", !tem(23255, 1649) && midgard::caixas_jogo_lista().at(23255).size() == 1, midgard::itemedit_script(23255));
+	ok("conteudo de grupo tambem", !tem(23134, 23115) && tem(23134, 23135), midgard::itemedit_script(23134));
+	const std::string jogo = midgard::itemedit_script_jogo(105382), agora = midgard::itemedit_script(105382);
+	std::string r = pede("fora 500118");
+	ok("tirar", r.find("\"n\":1") != std::string::npos && !tem(105382, 500118) && midgard::caixas_fora_itens().count(500118) != 0, r + " " + midgard::itemedit_script(105382));
+	r = pede("volta 500118");
+	ok("devolver", r.find("\"n\":1") != std::string::npos && midgard::itemedit_script(105382) == agora, r + " " + midgard::itemedit_script(105382));
+	r = pede("volta 490243,460096,460084");
+	ok("devolver tudo volta ao texto do jogo", midgard::itemedit_script(105382) == jogo || tem(105382, 490243), r + " " + midgard::itemedit_script(105382));
+	pede("fora 490243,460096,460084");
+	std::vector<midgard::s_jogo_row> a, b;
+	std::string t;
+	midgard::caixas_jogo_sorteio(105382, a);
+	int64 soma = 0;
+	for (const auto& x : a)
+		soma += x.weight;
+	ok("o resto soma a chance certa", !a.empty() && agora.find("rand(" + std::to_string(soma) + ")") != std::string::npos, agora);
+	r = pede("volta 2115");
+	ok("devolver o item traz a caixa dele", tem(17768, 23254), r);
+	pede("fora 2115,1420");
+	ok("e tirar de novo leva a caixa", !tem(17768, 23254), midgard::itemedit_script(17768));
+	pede("fora 29040");
+	const std::vector<midgard::s_cash_view> loja = midgard::caixas_cash_view();
+	const bool saiu = std::none_of(loja.begin(), loja.end(), [](const midgard::s_cash_view& c) { return c.item == 29040; });
+	pede("volta 29040");
+	const std::vector<midgard::s_cash_view> loja2 = midgard::caixas_cash_view();
+	ok("venda direta sai e volta", saiu && std::any_of(loja2.begin(), loja2.end(), [](const midgard::s_cash_view& c) { return c.item == 29040; }));
+	sd->group = player_group_db.find(0);
+	ok("so GM", pede("fora 500118").compare(0, 4, "err|") == 0);
+	sd->group = antes;
+	ok("texto do menu nao esconde a lista", midgard::banco_ler("-\tscript\tT\t-1,{\n\tsetarray .l, 2022, 15066;\n\t.@i = .l[select(\"Um item:Outro item\") - 1];\n\tgetitem .@i, 1;\n}\n").find("15066,2022") != std::string::npos);
+	ok("EXP de mensagem nao vira item", midgard::banco_ler("-\tscript\tT\t-1,{\n\t.@e = 102000;\n\t.@r$ = \"Base EXP \" + .@e;\n\texplode(.@r$, .lista$, \",\");\n\tgetitem .@r$[0], 1;\n}\n").find("102000") == std::string::npos);
+}
+
+/// Laboratório da loja de cash: todo item do jogo com os caminhos do Banco de itens, primeiro como está e depois com a loja de cash vazia. O que continua no grupo 0 tem outra forma
+/// de conseguir. Grava em /tmp/banco_a.tsv e /tmp/banco_b.tsv: id, grupo, nome, tipo, lugares (equip), nível, a ficha (`item`) e o que sai dele (`dentro`). Só no servidor descartável
+/// (scripts/midgard/loja-relatorio.sh): ele esvazia a loja do banco em que roda.
+static void laboratorio_loja() {
+	sd = new map_session_data();
+	sd->status.account_id = 2000001;
+	sd->status.char_id = 150999;
+	sd->vars_ok = true;
+	sd->status.base_level = 275;
+	sd->group = player_group_db.find(99);
+	sd->regs.vars = i64db_alloc(DB_OPT_BASE);
+	const auto grava = [](const char* arq) {
+		FILE* f = fopen(arq, "wb");
+		if (f == nullptr)
+			return;
+		for (const auto& [id, d] : item_db) {
+			const int32 g = midgard::banco_grupo(id);
+			midgard::banco_ui(0, sd, ("1 item " + std::to_string(id)).c_str());
+			const std::string ficha = midgard::ui_last_reply;
+			midgard::banco_ui(0, sd, ("1 dentro " + std::to_string(id)).c_str());
+			fprintf(f, "%u\t%d\t%s\t%d\t%u\t%d\t%s\t%s\n", static_cast<uint32>(id), g, d->ename.c_str(), static_cast<int32>(d->type), static_cast<uint32>(d->equip), static_cast<int32>(d->elv), ficha.c_str(), midgard::ui_last_reply.c_str());
+		}
+		fclose(f);
+	};
+	grava("/tmp/banco_a.tsv");
+	if (FILE* f = fopen("/tmp/respostas.tsv", "wb"); f != nullptr) {   // o que a janela do Banco recebe, para a página de teste dela
+		for (const char* q : { "tudo 0", "melhor" }) {
+			midgard::banco_ui(0, sd, (std::string("1 ") + q).c_str());
+			fprintf(f, "bancoui %s\t%s\n", q, midgard::ui_last_reply.c_str());
+		}
+		for (const char* q : { "vem", "cfg", "loja 0", "stats" }) {
+			midgard::caixas_ui(0, sd, (std::string("1 ") + q).c_str());
+			fprintf(f, "caixasui %s\t%s\n", q, midgard::ui_last_reply.c_str());
+		}
+		fclose(f);
+	}
+	std::string ids;
+	int32 n = 0;
+	const std::vector<midgard::s_cash_view> loja = midgard::caixas_cash_view();
+	if (FILE* f = fopen("/tmp/loja.tsv", "wb"); f != nullptr) {
+		for (const midgard::s_cash_view& c : loja)
+			fprintf(f, "%u\t%d\t%s\n", c.item, c.price, c.cat.c_str());
+		fclose(f);
+	}
+	for (const midgard::s_cash_view& c : loja) {
+		ids += (ids.empty() ? "" : ",") + std::to_string(c.item);
+		if (++n % 20 == 0 || n == static_cast<int32>(loja.size())) {
+			midgard::caixas_ui(0, sd, ("1 as 2 " + ids).c_str());
+			ids.clear();
+		}
+	}
+	midgard::banco_changed();
+	grava("/tmp/banco_b.tsv");
+	ShowInfo("MGT loja: %d itens à venda; com a loja vazia ficaram %u\n", n, static_cast<uint32>(midgard::caixas_cash_view().size()));
+}
+
 	cmd("3 go " + t + " 1 1 0");
 	check("item de loja recusado", left() == all);
 	cmd("19 list");
+		if (strcmp(l, "fora") == 0) {   // só o de tirar da loja e devolver (#1855)
+			sd = new map_session_data();
+			sd->status.account_id = 2000001;
+			sd->status.char_id = 150999;
+			sd->vars_ok = true;
+			sd->regs.vars = i64db_alloc(DB_OPT_BASE);
+			sd->group = player_group_db.find(0);
+			teste_fora();
+			return;
+		}
+		if (strcmp(l, "loja") == 0) {
+			laboratorio_loja();
+			return;
+		}
 	check("carta na lista mostra o combo do Album que ainda a pede", midgard::ui_last_reply.find("Caçadores de MVP") != std::string::npos);
 	t = fresh();
 	cmd("4 sel " + t + " 9:13");
@@ -2708,9 +2822,9 @@ void midgard_selftest() {
 			tc("extra_nv", 0);
 			pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
 			const int32 n = conta("SELECT COUNT(*) FROM `midgard_tecelao_visual`");
-			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS) + std::size(midgard::SEED_EFEITOS)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
+			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS) + std::size(midgard::SEED_EFEITOS) + std::size(midgard::SEED_LOJA)) + conta("SELECT COUNT(*) FROM `midgard_tecelao_visual` WHERE `raro` = 2") && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` = 0") == 0);
 			te("600 catalogo");
-			check("tecelao: cartas de efeito (raro) e de pegada (comum) entram na lista", std::size(midgard::SEED_EFEITOS) == 36 && has("[29142,1,1]") && has("[313065,0,1]") && has("[313955,0,1]") && !has("[313957,"));
+			check("tecelao: cartas de efeito (raro) e de pegada (comum) entram na lista", std::size(midgard::SEED_EFEITOS) == 36 && has("[29142,1,1]") && has("[313065,0,1]") && has("[313955,0,1]") && has("[313957,0,1]") && has("[29040,1,1]") && has("[19511,0,1]"));   // as três últimas só a loja de cash tinha (#1856)
 			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
 			const bool r300 = rate("gefenia01", 1371) == 333 && rate("odin_tem02", 1753) == 333 && rate("abbey01", 1867) == 333 && rate("gl_chyard_", 2481) == 333 && rate("niflheim", 1509) == 333 && rate("nif_fild02", 1505) == 333 && rate("nif_fild01", 1506) == 333;
 			te("601 cfgset chance=100");
@@ -6177,6 +6291,7 @@ void midgard_selftest() {
 					const bool j_editor = !itemedit_is_box(102778);
 					cx("663 assumir 101892");   // dá um item garantido antes do sorteio
 					const bool j_token = has("err|") && !itemedit_is_box(101892);
+					cx("649 volta 400287,460050,19272,490206,420093");   // o que a semente tirou deste pacote (#1855)
 					cx("664 assumir 616");   // Old Card Album: por grupo
 					bool j_group = has("ok|") && itemedit_is_box(616);
 					{
@@ -6251,6 +6366,7 @@ void midgard_selftest() {
 					ShowInfo("MGT rascunho: %d%d%d%d%d%d%d%d%d%d\n", d_new, d_no, d_set, d_call, d_used, d_gone, d_clean, d_boot, d_pub, d_keep);
 					check("mobnovo: rascunho, publicar e descartar", d_new && d_no && d_set && d_call && d_used && d_gone && d_clean && d_boot && d_pub && d_keep);
 				}
+					cx("669 fora 400287,460050,19272,490206,420093");
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;
 				me("350 lista");
@@ -10799,3 +10915,4 @@ void midgard_selftest() {
 		count += data->flag.gradable ? 1 : 0;
 	ShowInfo("MGT itens com grade nativa: %d\n", count);
 }
+	teste_fora();

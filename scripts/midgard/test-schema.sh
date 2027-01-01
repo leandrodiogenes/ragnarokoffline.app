@@ -102,12 +102,17 @@ echo "  json inválido recusado: $(sql "INSERT INTO midgard_event (operation_id,
 echo "  duplicata ignorada: $(sql "INSERT IGNORE INTO midgard_event (operation_id,event_type,source,created_at) VALUES ('t-1','test','test',UTC_TIMESTAMP(3)); SELECT ROW_COUNT();")"
 
 echo "== caso 3: banco com versão mais nova que o binário"
+ATUAL=$(sql "SELECT version FROM midgard_schema WHERE module='core'")
 sql "UPDATE midgard_schema SET version=99 WHERE module='core'"
 run_map 3
 echo "== caso 3b: banco em v1 (como o do jogo em 2026-12-06) sobe para a versão atual sem perder linhas"
+# Em v1 só existiam estas tabelas: as outras saem, senão o passo 24 (ALTER) acha a coluna que já está lá e a migração para em v23.
+velhas=$(sql "SELECT GROUP_CONCAT(table_name) FROM information_schema.tables WHERE table_schema='ragnarok' AND table_name LIKE 'midgard%' AND table_name NOT IN ('midgard_schema','midgard_event','midgard_item_origin','midgard_config','midgard_config_history','midgard_metric_hour')")
+sql "SET SESSION foreign_key_checks=0; DROP TABLE $velhas"
 sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); DROP TABLE midgard_metric_hour; INSERT INTO midgard_event (operation_id,event_type,source,account_id,char_id,map,created_at,payload) VALUES ('h1','refine.attempt','refine',2,150001,'prontera','2026-12-07 04:10:00','{\"target\":10,\"hit\":0,\"ore\":984,\"dust\":10}'),('h2','refine.attempt','refine',2,150001,'prontera','2026-12-07 04:20:00','{\"target\":10,\"hit\":1,\"ore\":984,\"ores\":3,\"dust\":10,\"zeny\":5000}'),('h3','recycling.auto','recycling',2,150001,'prontera','2026-12-07 04:30:00','{\"dust\":7,\"card\":2,\"items\":[{},{}]}'),('h4','cards.move','cards',2,150001,'prontera','2026-12-07 04:30:00','{\"cost\":3}'); UPDATE midgard_schema SET version=1 WHERE module='core'"
 run_map 3b
 echo "  v1 migrado: $(sql "SELECT CONCAT('v',(SELECT version FROM midgard_schema WHERE module='core'),' linhas=',COUNT(*),' detail=[',MAX(detail),']') FROM midgard_item_origin")"
+v=$(sql "SELECT version FROM midgard_schema WHERE module='core'"); [ "$v" = "$ATUAL" ] || echo "FALHA: a migração parou em v$v, esperado v$ATUAL"
 
 echo "  histórico das oficinas: $(sql "SELECT GROUP_CONCAT(CONCAT_WS(':',metric,kind,detail,qty,amount_in,amount_out) ORDER BY metric,kind SEPARATOR ' ') FROM midgard_metric_hour WHERE char_id=150001")"
 hist=$(sql "SELECT COUNT(*) FROM midgard_metric_hour WHERE char_id=150001"); [ "$hist" = 8 ] || echo "FALHA: histórico das oficinas com $hist linhas, esperado 8"

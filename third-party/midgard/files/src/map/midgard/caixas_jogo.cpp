@@ -256,16 +256,16 @@ std::string plain(const std::string& t) {
 }
 }  // namespace
 
-std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
+namespace {
+/// O sorteio de um texto de script. `sure` != nullptr = aceita antes dele itens garantidos (`getitem 1001070,1;`), que vão para lá.
+std::string read_draw(const std::string& text, std::vector<s_jogo_row>& out, std::vector<s_jogo_row>* sure) {
 	out.clear();
-	if (item_package_db.find(id) != nullptr)
-		return "é um pacote: quem abre escolhe os itens";
-	const std::string s = plain(itemedit_script_original(id));
-	const auto add = [&out](uint32 item, int64 weight, int32 qty) -> std::string {
+	std::string s = plain(text);
+	const auto add = [&out, sure](uint32 item, int64 weight, int32 qty) -> std::string {
 		const std::shared_ptr<item_data> d = item_db.find(item);
 		if (d == nullptr)
 			return "tem item que não existe no servidor";
-		if (qty < 1 || qty > 1000 || (qty > 1 && !itemdb_isstackable2(d.get())))
+		if (qty < 1 || qty > 1000 || (sure == nullptr && qty > 1 && !itemdb_isstackable2(d.get())))
 			return "tem quantidade que a lista não aceita";
 		if (weight <= 0)
 			return "";
@@ -301,6 +301,12 @@ std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
 		if (m[1].str() == "getrandgroupitem" && m[3].matched)
 			return "tem um sorteio que ainda não sei ler";
 		const auto& r = *g->random.begin()->second;
+		if (sure != nullptr && r.algorithm == GROUP_ALGORITHM_ALL && m[1].str() == "getgroupitem" && std::all_of(r.data.begin(), r.data.end(), [](const auto& x) {
+				return x.second->duration == 0 && x.second->bound == 0 && x.second->refineMaximum == 0 && x.second->randomOptionGroup == nullptr && x.second->maximumEnchantgrade == 0; })) {
+			for (const auto& [i, x] : r.data)   // dá todos de uma vez
+				sure->push_back({ static_cast<uint32>(x->nameid), 0, x->amount });
+			return "";
+		}
 		if (r.algorithm == GROUP_ALGORITHM_DROP || (r.algorithm == GROUP_ALGORITHM_ALL && r.data.size() > 1 && m[1].str() == "getgroupitem"))
 			return "dá mais de um item por abertura";
 		for (const auto& [i, x] : r.data) {
@@ -311,6 +317,18 @@ std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
 				return e;
 		}
 		return out.empty() ? "não tem itens" : "";
+	}
+	if (sure != nullptr) {
+		auto p = s.cbegin();
+		for (; std::regex_search(p, s.cend(), m, ONE, std::regex_constants::match_continuous); p = m[0].second) {
+			const uint32 item = item_of(m[1]);
+			if (item_db.find(item) == nullptr)
+				return "tem item que não existe no servidor";
+			sure->push_back({ item, 0, m[2].matched ? std::atoi(m[2].str().c_str()) : 1 });
+		}
+		s.erase(s.cbegin(), p);
+		if (s.empty())
+			return "";
 	}
 	if (std::regex_match(s, m, ONE))
 		return add(item_of(m[1]), 1000, m[2].matched ? std::atoi(m[2].str().c_str()) : 1);
@@ -339,6 +357,46 @@ std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
 		return odd;
 	e = add(item_of(m[1]), total - from, m[2].matched ? std::atoi(m[2].str().c_str()) : 1);
 	return !e.empty() ? e : p == s.cend() ? "" : odd;
+}
+}  // namespace
+
+std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
+	out.clear();
+	if (item_package_db.find(id) != nullptr)
+		return "é um pacote: quem abre escolhe os itens";
+	return read_draw(itemedit_script_original(id), out, nullptr);
+}
+
+std::string caixas_jogo_sem(uint32 id, const std::set<uint32>& fora, std::string& text, std::set<uint32>* tinha) {
+	text.clear();
+	if (item_package_db.find(id) != nullptr)
+		return "é um pacote: quem abre escolhe os itens";
+	std::vector<s_jogo_row> rows, sure;
+	if (const std::string e = read_draw(itemedit_script_jogo(id), rows, &sure); !e.empty())
+		return e;
+	const auto out = [&fora, tinha](const s_jogo_row& r) {
+		if (tinha != nullptr)
+			tinha->insert(r.item);
+		return fora.count(r.item) != 0;
+	};
+	rows.erase(std::remove_if(rows.begin(), rows.end(), out), rows.end());
+	sure.erase(std::remove_if(sure.begin(), sure.end(), out), sure.end());
+	const auto give = [](const s_jogo_row& r) { return "getitem " + std::to_string(r.item) + "," + std::to_string(r.qty) + ";"; };
+	for (const s_jogo_row& r : sure)
+		text += give(r) + " ";
+	if (rows.size() == 1)
+		text += give(rows[0]);
+	else if (!rows.empty()) {
+		int64 total = 0, to = 0;
+		for (const s_jogo_row& r : rows)
+			total += r.weight;
+		text += ".@r = rand(" + std::to_string(total) + "); ";
+		for (size_t i = 0; i < rows.size(); ++i) {
+			to += rows[i].weight;
+			text += i + 1 == rows.size() ? "else " + give(rows[i]) : (i == 0 ? "if (.@r < " : "else if (.@r < ") + std::to_string(to) + ") " + give(rows[i]) + " ";
+		}
+	}
+	return "";
 }
 
 std::set<uint32> caixas_jogo_alcance(const std::set<uint32>& seeds) {

@@ -1190,6 +1190,12 @@ const std::vector<s_step>& core_steps() {
 			" KEY `conta` (`account_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		{ 69, "Loja de cash: itens tirados dos pacotes", {   // caixas.hpp (#1855)
+			"CREATE TABLE IF NOT EXISTS `midgard_caixas_fora` ("
+			" `box` int unsigned NOT NULL, `item_id` int unsigned NOT NULL, `por` varchar(32) NOT NULL DEFAULT '', `at` datetime NOT NULL,"
+			" PRIMARY KEY (`box`, `item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }

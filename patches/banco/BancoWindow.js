@@ -4,7 +4,9 @@
  *
  * - Itens e Visuais são a mesma lista filtrada: itens em linhas, visuais (lugar + desenho, do Armário) em grade. Só o que está à vista existe no DOM.
  * - Ficha: cabeçalho, desenho, caminho e origens têm altura fixa; aba sem conteúdo fica desligada. Nada empurra nada.
- * - Marcas ("quero incluir" e "não quero") são da conta, no servidor. Incluir no servidor (GM) usa as caixas, a loja de cash e o Editor de itens que já existem.
+ * - Loja de cash (#1853): os filtros Só na loja, Na loja e em outro lugar e Tirados; GM tira e devolve. Ela vai acabar um dia: o filtro diz o que falta ter outra origem.
+ * - Marcas ("quero incluir" e "não quero") são da conta, no servidor. Incluir no servidor (GM) é o BancoIncluir.js.
+ * - Seleção (#1864): caixinha da linha, Ctrl+clique (um) e Shift+clique (até ali). Ela continua ao mudar a busca; com itens nela, os botões de baixo valem só para eles.
  * - Maximizar e restaurar: duplo clique no título (WinMax).
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -26,10 +28,11 @@ import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import WinMax from 'UI/Components/UiTheme/WinMax.js';
 import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import Banco, { DOT_CSS, STATES, WHY } from './Banco.js';
+import { montar as montarIncluir, CSS as INC_CSS } from './BancoIncluir.js';
 import html from './BancoWindow.html?raw';
 import css from './BancoWindow.css?raw';
 
-const win = new GUIComponent('BancoWindow', css + DOT_CSS);
+const win = new GUIComponent('BancoWindow', css + DOT_CSS + INC_CSS);
 win.render = () => html;
 
 const icon = new GUIComponent('BancoIcon', ':host{--ui-mod:#5f9fc4;right:3px;top:221px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px}');
@@ -37,7 +40,7 @@ icon.render = () => '<button class="ui-hudbtn" title="Banco de itens"><svg viewB
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('BancoWindow', { x: 200, y: 70, w: 0, h: 0, max: false, hotkey: null, mode: 'i', card: 'p' }, 1.0);
+const prefs = Preferences.get('BancoWindow', { x: 200, y: 70, w: 0, h: 0, max: false, hotkey: null, mode: 'i', card: 'p', inc: {} }, 1.0);
 const save = () => prefs.save?.();
 
 const TYPE = { weapon: 'Arma', armor: 'Equipamento', shadowgear: 'Shadow gear', card: 'Carta', ammo: 'Munição', healing: 'Cura', usable: 'Consumível', delayconsume: 'Consumível', cash: 'Consumível', petegg: 'Ovo de pet', petarmor: 'Equipamento de pet', etc: 'Material e outros' };
@@ -59,7 +62,9 @@ let page = null, contents = null;       // resposta do `item` e do `dentro` do i
 let cat = null;                         // visuais do Armário: chave -> { key, p, v, ids }
 let info = new Map();                   // id -> { name, type, locs, cost }
 let live = new Map(), nodes = '';        // linha ou quadro no DOM, por posição
-let putting = [];
+const sel = new Set();                  // IDs selecionados; num visual entra um item dele
+let ancora = null;                      // de onde o Shift+clique conta
+let incluir = null, tipos = null;        // janela de incluir; contagem por tipo da lista de agora
 
 const root = () => win.getRoot();
 const $ = s => root().querySelector(s);
@@ -85,6 +90,15 @@ function infoOf(id) {
 	return i;
 }
 const typeName = i => (i.cost ? 'Costume' : TYPE[i.type] || TYPE.etc);
+/** Os tipos do filtro em que o item entra: os grupos (eq = arma, armadura e shadow; cos = tudo o que é visual), caixa e o dele. */
+function tiposDe(id, i) {
+	const t = [typeName(i)], fx = i.type === 'card' && !!ItemMeta.hatEffect(id);
+	if (i.cost || fx) t.push('cos');
+	else if (i.type === 'weapon' || i.type === 'armor' || i.type === 'shadowgear') t.push('eq');
+	if (Banco.isBox(id)) t.push('box');
+	return t;
+}
+const LOJA = { so: 'só na loja de cash', tb: 'na loja e em outro lugar' };
 const lookKey = id => { const l = Armario.look(id); return l && cat?.has(l.key) ? l.key : ''; };
 const stateOf = l => Math.min(...l.ids.map(Banco.state));
 /** Itens de um visual, os que dá para conseguir primeiro. */
@@ -99,16 +113,20 @@ function whyOfLook(l, s) {
 function okItem(id, inLook) {   // inLook: lugar e motivo já foram vistos no visual inteiro
 	const i = infoOf(id);
 	if (S.q && !i.key.includes(S.q) && String(id) !== S.q) return false;
-	if (S.type === 'cos' ? !i.cost : S.type === 'box' ? !Banco.isBox(id) : S.type && typeName(i) !== S.type && TYPE[i.type] !== S.type) return false;
 	if (S.made && !Banco.created(id)) return false;
 	if (!inLook && S.loc && !i.locs.has(S.loc)) return false;
 	if (S.mark && (S.mark === 'none' ? Banco.mark(id) !== 0 : Banco.mark(id) !== +S.mark)) return false;
-	if (S.from === 'only' ? !Banco.why(id)?.via : S.from && !Banco.from(id, S.from)) return false;
-	return inLook || !S.why || Banco.why(id)?.code === S.why;
+	if (S.from === 'only' ? !Banco.why(id)?.via : S.from === 'so' || S.from === 'tb' ? Banco.loja(id) !== S.from : S.from === 'fora' ? !Banco.tirado(id) : S.from && !Banco.from(id, S.from)) return false;
+	if (!inLook && S.why && Banco.why(id)?.code !== S.why) return false;
+	if (!S.type && !tipos) return true;
+	const t = tiposDe(id, i);   // o tipo é o último: a contagem de cada um é com os outros filtros
+	if (tipos && (S.st === '' || Banco.state(id) === +S.st)) for (const k of t) tipos.set(k, (tipos.get(k) || 0) + 1);
+	return !S.type || t.includes(S.type);
 }
 function run(keep) {
 	const n = [0, 0, 0], v = visual();
 	let base = [];
+	tipos = v ? null : new Map();
 	if (Banco.ready()) {
 		if (v) {
 			const loc = S.loc && PLACES.find(p => p.loc === S.loc);
@@ -135,11 +153,9 @@ function run(keep) {
 	}
 	$$('.bi-chips [data-st]').forEach(c => { const s = c.dataset.st; c.classList.toggle('on', s === S.st); set(c.querySelector('.n'), fmt(s === '' ? total : n[s])); });
 	set($('.bi-count'), v ? count(list.length, 'visual na lista', 'visuais na lista') : count(list.length, 'item na lista', 'itens na lista'));
-	const some = list.length > 0;
-	$('.bi-markall').disabled = !some;
-	const can = Banco.isGM() && some && (S.st === '1' || S.st === '2' || !!S.why || S.mark === '1');
-	$('.bi-putall').disabled = !can;
-	$('.bi-putall').title = !Banco.isGM() ? 'Só GM' : can ? 'Põe os itens da lista numa caixa ou na loja de cash' : 'Filtre antes por um grupo que não dá, por um motivo ou por Quero incluir';
+	for (const o of $('[data-f="type"]').options) { const t = o.dataset.t + (tipos && o.value ? ` (${fmt(tipos.get(o.value) || 0)})` : ''); if (o.textContent !== t) o.textContent = t; }
+	tipos = null;
+	drawSel();
 	if (!keep) $('.bi-list').scrollTop = 0;
 	live.forEach(x => x.remove()); live.clear();
 	paint();
@@ -152,17 +168,49 @@ function gainText(id) {
 	return `destrava ${count(u.length, 'item', 'itens')}${v ? ` e ${count(v, 'visual', 'visuais')}` : ''}`;
 }
 
+// ---------------------------------------------------------------- seleção
+const doVisual = l => l.ids.find(id => infoOf(id).cost) || l.ids[0];
+const marcado = x => (x.ids ? x.ids.some(id => sel.has(id)) : sel.has(x));
+function seleciona(x, on) { if (!x.ids) sel[on ? 'add' : 'delete'](x); else if (!on) x.ids.forEach(id => sel.delete(id)); else if (!marcado(x)) sel.add(doVisual(x)); }
+/** Clique na caixinha, Ctrl+clique ou Shift+clique: o trecho entre a âncora e o clicado fica como o clicado ficou. */
+function clicaSel(i, shift) {
+	const on = !marcado(list[i]), de = shift ? list.indexOf(ancora) : -1;
+	for (let n = Math.min(i, de < 0 ? i : de); n <= Math.max(i, de); n++) seleciona(list[n], on);
+	ancora = list[i];
+	paint(); drawSel();
+}
+/** A barra da seleção e os botões do rodapé: nada aparece nem some, só muda o texto e o que está ligado. */
+function drawSel() {
+	const n = sel.size, v = visual(), dentro = n ? list.reduce((s, x) => s + marcado(x), 0) : 0, some = n > 0 || list.length > 0, all = $('.bi-all input');
+	const fora = n ? n - (v ? list.reduce((s, l) => s + l.ids.filter(id => sel.has(id)).length, 0) : dentro) : 0;
+	$('.bi-selbar').classList.toggle('on', n > 0);
+	all.checked = dentro > 0 && dentro === list.length; all.indeterminate = dentro > 0 && dentro < list.length;
+	$('.bi-all').classList.toggle('off', !list.length);
+	set($('.bi-nsel'), n ? `${count(n, 'selecionado', 'selecionados')}${fora ? `, ${fmt(fora)} fora desta lista` : ''}` : 'Nenhum selecionado');
+	$('.bi-clear').disabled = !n;
+	$('.bi-markall').disabled = $('.bi-copyall').disabled = !some;
+	set($('.bi-markall'), n ? `Marcar ${fmt(n)}…` : 'Marcar os da lista…');
+	set($('.bi-copyall'), n ? `Copiar IDs (${fmt(n)})` : 'Copiar os IDs');
+	const verbo = S.from === 'tb' || S.from === 'fora' ? S.from : '', alvo = n && verbo ? daLoja().length : n;
+	const can = Banco.isGM() && some && (n ? alvo > 0 : S.st === '1' || S.st === '2' || !!S.why || S.mark === '1' || ['so', 'tb', 'fora'].includes(S.from));
+	const quem = n ? fmt(alvo) : 'os da lista', b = $('.bi-putall');
+	b.disabled = !can;
+	set(b, verbo === 'tb' ? `Tirar ${quem} da loja…` : verbo ? `Devolver ${quem} à loja…` : `Incluir ${quem} no servidor…`);
+	b.title = !Banco.isGM() ? 'Só GM' : n ? 'Vale só para os selecionados' : can ? 'Vale para todos os itens da lista' : 'Selecione itens, ou filtre por um grupo que não dá, por um motivo, por Só na loja de cash ou por Quero incluir';
+}
+
 // ---------------------------------------------------------------- lista
 const slotOpts = { count: 0, badges: false };
 /** Põe o ícone padrão do jogo (tooltip e clique direito) nos lugares marcados. */
 function fillSlots(box) { for (const s of box.querySelectorAll('[data-slot]')) { if (!s.__filled) { s.__filled = true; ItemSlot.fill(s, +s.dataset.slot, slotOpts); } } }
+const SEL = '<span class="ui-check bi-sel" title="Selecionar (Shift: até aqui)"><input type="checkbox" tabindex="-1"><i></i></span>';
 const slot = (id, extra = '') => `<span class="bi-slot" data-slot="${id}" ${extra}></span>`;
 function rowNode(id) {
 	const n = document.createElement('div'), i = infoOf(id), l = Banco.line(id), s = Banco.state(id), st = Banco.editState(id), gain = S.type === 'box' && s > 0 ? gainText(id) : '', m = Banco.mark(id);
 	n.className = 'bi-row';
 	n.dataset.id = id;
 	const kind = st === 2 ? 'desativado · ' : st === 0 ? 'rascunho · ' : Banco.created(id) ? 'criado · ' : '';
-	n.innerHTML = `${slot(id)}<span><span class="cut">${esc(i.name)}</span><small class="cut sm">#${id} · ${kind}${typeName(i)}</small></span><span><span class="cut bi-from">${esc(l[0])}</span><small class="cut sm">${gain ? `<b>${gain}</b>` : esc(l[1]) || '&nbsp;'}</small></span><span class="bi-mk m${m}" title="${MARKS[m]}">${m === 1 ? '★' : m === 2 ? '–' : ''}</span>${Banco.dot(s)}`;
+	n.innerHTML = `${SEL}${slot(id)}<span><span class="cut">${esc(i.name)}</span><small class="cut sm"><span class="bi-cp" data-cp="${id}" title="Copiar o ID">#${id}</span> · ${kind}${typeName(i)}</small></span><span><span class="cut bi-from">${esc(l[0])}</span><small class="cut sm">${gain ? `<b>${gain}</b>` : esc(l[1]) || '&nbsp;'}</small></span><span class="bi-mk m${m}" title="${MARKS[m]}">${m === 1 ? '★' : m === 2 ? '–' : ''}</span>${Banco.dot(s)}`;
 	fillSlots(n);
 	return n;
 }
@@ -171,7 +219,7 @@ function tileNode(l) {
 	n.className = 'bi-tile';
 	n.dataset.look = l.key;
 	n.title = `${infoOf(ids[0]).name}: ${PLACES[l.p].name}, ${count(ids.length, 'item', 'itens')}`;
-	n.innerHTML = `<canvas width="${card().cw}" height="${card().ch}"></canvas>${Armario.data?.have.has(l.key) ? '<span class="ui-tag info">tenho</span>' : ''}${Banco.dot(stateOf(l))}`;
+	n.innerHTML = `<canvas width="${card().cw}" height="${card().ch}"></canvas>${Armario.data?.have.has(l.key) ? '<span class="ui-tag info">tenho</span>' : ''}${Banco.dot(stateOf(l))}${SEL}`;
 	n.__look = l;
 	return n;
 }
@@ -205,6 +253,9 @@ function paint() {
 		if (n.style.top !== top) n.style.top = top;
 		if (v) { n.style.left = `${6 + (i % cols) * w}px`; n.style.width = `${w - 6}px`; n.style.height = `${h - 6}px`; }
 		n.classList.toggle('on', v ? list[i].key === curLook : list[i] === cur);
+		const m = marcado(list[i]);
+		n.classList.toggle('sel', m);
+		n.querySelector('.bi-sel input').checked = m;
 	}
 	const none = failed ? `<div class="ui-empty bi-retry">${esc(retry(failed))}</div>` : !Banco.ready() || (v && !cat) ? '<div class="ui-empty">Lendo do servidor…</div>' : list.length ? '' : '<div class="ui-empty">Nada com esses filtros.</div>';
 	if ($('.bi-none').innerHTML !== none) $('.bi-none').innerHTML = none;
@@ -248,7 +299,10 @@ function pickWay() {   // a aba do melhor caminho; senão, a primeira que tem al
 const step = s => `<span class="bi-step" ${s.id ? `data-go="${s.id}"` : ''} title="${esc(s.title)}: ${esc(s.sub)}">${s.id ? slot(s.id) : ''}<span><b class="cut">${esc(s.title)}</b><span class="cut sm">${esc(s.sub) || '&nbsp;'}</span></span></span>`;
 const ARR = '<span class="bi-arr">›</span>';
 function pathHtml(id) {
-	const s = Banco.state(id), put = Banco.isGM() && s > 0 ? `<span class="grow"></span><button class="ui-btn sm" data-put="${id}">Incluir no servidor…</button>` : '';
+	const s = Banco.state(id), lj = Banco.loja(id), gm = Banco.isGM() && s >= 0;
+	// Incluir fica sempre: o mesmo item pode ter várias origens (#1864). Embaixo, a loja de cash; sem nada a fazer nela, desligado.
+	const lb = lj ? ['data-fora', 'Tirar da loja'] : Banco.tirado(id) ? ['data-volta', 'Devolver à loja'] : null;
+	const put = gm ? `<span class="grow"></span><span class="bi-gm"><button class="ui-btn sm" data-put="${id}">${s ? 'Incluir no servidor…' : 'Dar outra origem…'}</button><button class="ui-btn sm" ${lb ? `${lb[0]}="${id}"` : 'disabled'} ${lj === 'so' ? 'title="Só a loja de cash dá este item: sem ela, ele fica sem caminho"' : lb ? '' : 'title="Este item não está na loja de cash"'}>${lb ? lb[1] : 'Fora da loja'}</button></span>` : '';
 	if (s < 0) return '<span class="ui-sk" style="width:60%"></span>';
 	const l = Banco.chain(id), room = put ? 2 : 3;
 	if (!l.length) return `<span class="k">${s ? 'Por que não dá' : 'Melhor caminho'}</span><span class="ui-dim">${s ? (Banco.why(id)?.code === 'deact' ? 'O item está desativado no Editor de itens.' : 'Nenhum monstro, caixa, loja ou NPC do servidor entrega este item.') : 'Dá para conseguir.'}</span>${put}`;
@@ -260,11 +314,11 @@ function drawCard() {
 	if (!cur) { box.innerHTML = '<div class="ui-empty" style="margin:auto">Escolha um item na lista.</div>'; return; }
 	const id = cur, i = infoOf(id), s = Banco.state(id), look = curLook && cat?.get(curLook), st = Banco.editState(id), m = Banco.mark(id);
 	const place = LOCS.filter(([k]) => i.locs.has(k)).map(x => x[1]), gain = s > 0 ? gainText(id) : '';
-	const sub = [`#${id}`, ...(st === 2 ? ['criado, desativado'] : st === 0 ? ['rascunho'] : Banco.created(id) ? ['criado por você'] : []), typeName(i), ...(place.length ? [place[0] + (place.length > 1 ? ` e mais ${place.length - 1}` : '')] : []), ...(i.lv ? [`nível ${i.lv}`] : []), ...(gain ? [gain] : [])].join(' · ');
+	const sub = [...(Banco.loja(id) ? [LOJA[Banco.loja(id)]] : []), ...(st === 2 ? ['criado, desativado'] : st === 0 ? ['rascunho'] : Banco.created(id) ? ['criado por você'] : []), typeName(i), ...(place.length ? [place[0] + (place.length > 1 ? ` e mais ${place.length - 1}` : '')] : []), ...(i.lv ? [`nível ${i.lv}`] : []), ...(gain ? [gain] : [])].join(' · ');
 	const scroll = box.querySelector('.bi-strip')?.scrollLeft || 0, same = look && box.querySelector('.bi-look')?.dataset.key === look.key && box.querySelector('.bi-look canvas');
 	const have = look && Armario.data?.have.has(look.key);
 	box.innerHTML = `<div class="bi-head"><button class="ui-iconbtn" data-hist="-1" title="Voltar" ${at > 0 ? '' : 'disabled'}>‹</button><button class="ui-iconbtn" data-hist="1" title="Avançar" ${at < hist.length - 1 ? '' : 'disabled'}>›</button>
-${slot(id)}<span class="t"><b class="cut">${esc(i.name)}</b><span class="ui-dim cut" title="${esc(sub)}">${esc(sub)}</span></span>
+${slot(id)}<span class="t"><b class="cut">${esc(i.name)}</b><span class="ui-dim cut" title="${esc(sub)}"><span class="bi-cp" data-cp="${id}" title="Copiar o ID">#${id}</span> · ${esc(sub)}</span></span>
 <span class="ui-seg" title="Sua avaliação deste item; dá para filtrar a lista por ela"><button data-mark="1" class="${m === 1 ? 'on' : ''}">Quero incluir</button><button data-mark="2" class="${m === 2 ? 'on' : ''}">Não quero</button></span></div>
 <div class="bi-look" data-key="${look ? look.key : ''}"><span class="av"></span><div>${look ? `<div class="cut">${look.ids.length === 1 ? 'Só este item tem este desenho' : `<b>${fmt(look.ids.length)} itens</b> com este desenho`} <span class="ui-muted">· ${PLACES[look.p].name}${have ? ' · já no Armário' : ''}</span></div><div class="bi-strip">${sorted(look.ids).map(x => `<span class="bi-slot ${x === id ? 'on' : ''}" data-slot="${x}" data-same="${x}">${Banco.dot(Banco.state(x))}</span>`).join('')}</div>` : '<span class="ui-muted">Este item não muda o desenho do personagem.</span>'}</div>
 <div class="bi-acts"><button class="ui-btn sm" data-try ${look ? '' : 'disabled'}>Provar no Armário</button><button class="ui-btn sm" data-market="${id}">Mercado do item</button></div></div>
@@ -332,8 +386,9 @@ function drawWays() {
 }
 
 // ---------------------------------------------------------------- marcas e incluir no servidor
-/** Os itens da lista de agora; em Visuais, um por visual (de preferência costume), ou todos os itens deles para marcar. */
-const listed = every => (!visual() ? [...list] : every ? list.flatMap(l => l.ids) : list.map(l => l.ids.find(id => infoOf(id).cost) || l.ids[0]));
+/** Os selecionados ou, sem seleção, os itens da lista de agora; em Visuais, um por visual (de preferência costume), ou todos os itens deles para marcar. */
+const listed = every => (sel.size ? [...new Set(every && visual() ? [...sel].flatMap(id => cat?.get(lookKey(id))?.ids || [id]) : sel)] : !visual() ? [...list] : every ? list.flatMap(l => l.ids) : list.map(doVisual));
+const daLoja = () => listed(true).filter(id => (S.from === 'tb' ? Banco.loja(id) === 'tb' : Banco.tirado(id)));
 async function mark(ids, v) {
 	try { await Banco.setMark(ids, v); } catch (error) { toast(error.message, 'bad'); return; }
 	if (ids.length > 1) toast(v ? `${count(ids.length, 'item marcado', 'itens marcados')}: ${MARKS[v].toLowerCase()}.` : `${count(ids.length, 'marca tirada', 'marcas tiradas')}.`);
@@ -343,49 +398,19 @@ function markMenu(event) {
 		if (ids.length > 50 && !await UiTheme.winConfirm(win, { title: v ? `Marcar ${fmt(ids.length)} itens?` : `Tirar a marca de ${fmt(ids.length)} itens?`, text: v ? `Todos ficam como "${MARKS[v]}". A marca que já existe é trocada.` : 'As marcas de todos eles saem.', ok: v ? 'Marcar' : 'Tirar' })) return;
 		mark(ids, v);
 	};
-	PopupMenu.open(event.clientX, event.clientY, [{ title: count(ids.length, 'item na lista', 'itens na lista') }, { label: MARKS[1], icon: '★', action: go(1) }, { label: MARKS[2], icon: '–', action: go(2) }, '-', { label: 'Tirar a marca', action: go(0) }]);
+	PopupMenu.open(event.clientX, event.clientY, [{ title: sel.size ? count(ids.length, 'item selecionado', 'itens selecionados') : count(ids.length, 'item na lista', 'itens na lista') }, { label: MARKS[1], icon: '★', action: go(1) }, { label: MARKS[2], icon: '–', action: go(2) }, '-', { label: 'Tirar a marca', action: go(0) }]);
 }
-async function openPut(ids) {
-	putting = ids;
-	const one = ids.length === 1;
-	set($('.bi-puttitle'), one ? `Incluir ${infoOf(ids[0]).name} no servidor` : `Incluir ${fmt(ids.length)} itens no servidor`);
-	set($('.bi-putnote'), one ? 'Escolha de onde o item passa a vir.' : visual() ? 'Entra um item de cada visual da lista. O que já está no lugar escolhido fica como está.' : 'O que já está no lugar escolhido fica como está.');
-	$('.bi-putbox [value="mob"]').disabled = !one;
-	$('.bi-putbox [value="box"]').checked = true;
-	$('.bi-putbox').hidden = false;
+function copia(text, done) { navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('Não consegui copiar.', 'bad')); }
+/** Tira da loja de cash e dos pacotes dela, ou devolve (GM). Um só, direto: dá para desfazer no mesmo botão. */
+async function loja(ids, volta) {
+	if (ids.length > 1 && !await UiTheme.winConfirm(win, { title: volta ? `Devolver ${fmt(ids.length)} itens à loja?` : `Tirar ${fmt(ids.length)} itens da loja?`, text: volta ? 'Voltam à venda e aos pacotes de onde saíram.' : 'Deixam de ser vendidos e de sair dos pacotes. Dá para devolver depois, pelo filtro Tirados da loja.', ok: volta ? 'Devolver' : 'Tirar' })) return;
 	try {
-		await CaixasApi.load();
-		const loja = await CaixasApi.call('loja 0').catch(() => ({ cat: [] })), was = $('.bi-box').value;
-		$('.bi-box').innerHTML = [...new Set(CaixasApi.boxes().map(b => b.g))].map(g => `<optgroup label="${esc(g)}">${CaixasApi.boxes().filter(b => b.g === g).map(b => `<option value="${esc(b.k)}">${esc(b.t)}</option>`).join('')}</optgroup>`).join('');
-		$('.bi-box').value = was || (ids.every(id => infoOf(id).cost) ? 'cos_raro' : 't6');
-		$('.bi-cat').innerHTML = '<option value="0">Sem aba</option>' + (loja.cat || []).map(([id, n]) => `<option value="${id}">${esc(decodeURIComponent(n))}</option>`).join('');
-	} catch (error) { toast(error.message, 'bad'); }
-}
-async function doPut() {
-	const to = $('.bi-putbox input[name="bi-to"]:checked').value, editor = globalThis.__itemEditor;
-	if (to === 'mob' || to === 'new') {
-		$('.bi-putbox').hidden = true;
-		if (!editor) toast('O Editor de itens não está disponível.', 'bad');
-		else if (to === 'mob') editor.open(putting[0], 'drops');
-		else editor.newBox();
-		return;
-	}
-	const box = CaixasApi.boxes().find(b => b.k === $('.bi-box').value), price = Number($('.bi-price').value.replace(/\D/g, '')) || 0;
-	const ids = to === 'box' && box ? putting.filter(id => !CaixasApi.refuses(box, id)) : putting;
-	if (to === 'box' && !box) return;
-	if (to === 'cash' && price < 1) { toast('Escolha um preço em pontos.', 'warn'); return; }
-	if (!ids.length) { toast(`${box.t}: ${CaixasApi.refuses(box, putting[0])}.`, 'warn'); return; }
-	const where = to === 'box' ? box.t : 'Loja de cash', ok = $('.bi-putok');
-	if (ids.length > 100 && !await UiTheme.winConfirm(win, { title: `Incluir ${fmt(ids.length)} itens em ${where}?`, text: to === 'box' ? 'Com tantos itens, a chance de cada um que já está na caixa cai bastante.' : 'Todos ficam à venda com o mesmo preço.', ok: 'Incluir' })) return;
-	ok.disabled = true;
-	try {
-		let n = 0;
-		for (let i = 0; i < ids.length; i += 500) n += (await CaixasApi.call(`${to === 'box' ? `add ${box.k}` : `aadd ${price} ${$('.bi-cat').value || 0}`} ${ids.slice(i, i + 500).join(',')}`, 30000)).n || 0;
-		$('.bi-putbox').hidden = true;
+		const r = await CaixasApi.fora(ids, volta);
+		toast(r.n ? `${count(r.n, volta ? 'item devolvido à loja' : 'item tirado da loja', volta ? 'itens devolvidos à loja' : 'itens tirados da loja')}.${r.nao.length ? ` Não consegui mudar ${count(r.nao.length, 'pacote', 'pacotes')}: ${r.nao[0][1]}.` : ''}` : r.nao.length ? `Não consegui: ${r.nao[0][1]}.` : 'Nada mudou.', r.n && !r.nao.length ? 'ok' : 'warn');
+		if (r.n) ids.forEach(id => sel.delete(id));
 		CaixasApi.changed('banco');
-		toast(`${count(n, 'item incluído', 'itens incluídos')} em ${where}.${ids.length < putting.length ? ` ${count(putting.length - ids.length, 'ficou', 'ficaram')} de fora: ${CaixasApi.refuses(box, putting.find(id => CaixasApi.refuses(box, id)))}.` : ''}`, n ? 'ok' : 'warn');
 		await reload();
-	} catch (error) { toast(error.message, 'bad'); } finally { ok.disabled = false; }
+	} catch (error) { toast(error.message, 'bad'); }
 }
 
 // ---------------------------------------------------------------- carregar
@@ -429,7 +454,7 @@ function syncFilters() {
 let pending = null;
 win.setTransport = Banco.setTransport;
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); else this.focus?.(); reload(); };
-win.close = function () { keepOpen = false; this.remove(); };
+win.close = function () { keepOpen = false; sel.clear(); ancora = null; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 /** Abre num item (id) ou num visual ({ look: "lugar.view" }): de lá vêm todos os itens com aquele desenho. */
 win.openAt = function (target) {
@@ -457,11 +482,17 @@ function onClick(event) {
 	const t = s => event.target.closest(s);
 	let x;
 	if ((x = t('[data-close]')) || event.target.classList.contains('ui-dialog')) { t('.ui-dialog').hidden = true; return; }
-	if ((x = t('[data-mode]'))) { prefs.mode = x.dataset.mode; save(); if (visual() && S.loc && !PLACES.some(p => p.loc === S.loc)) S.loc = ''; syncFilters(); run(); }
+	if ((x = t('.bi-row, .bi-tile')) && (event.ctrlKey || event.shiftKey || t('.bi-sel'))) { for (const [i, n] of live) if (n === x) { clicaSel(i, event.shiftKey); break; } return; }
+	if (t('.bi-all')) { const on = !(list.length && list.every(marcado)); list.forEach(l => seleciona(l, on)); paint(); drawSel(); }
+	else if (t('.bi-clear')) { sel.clear(); ancora = null; paint(); drawSel(); }
+	else if ((x = t('[data-mode]'))) { prefs.mode = x.dataset.mode; save(); if (visual() && S.loc && !PLACES.some(p => p.loc === S.loc)) S.loc = ''; syncFilters(); run(); }
 	else if ((x = t('[data-size]'))) setCard(x.dataset.size);
 	else if ((x = t('[data-st]'))) { S.st = x.dataset.st; run(); }
 	else if ((x = t('[data-map]'))) UIManager.getComponent('AtlasWindow')?.showMap?.(x.dataset.map);
-	else if ((x = t('[data-put]'))) openPut([+x.dataset.put]);
+	else if ((x = t('[data-cp]'))) copia(x.dataset.cp, `ID ${x.dataset.cp} copiado.`);
+	else if ((x = t('[data-put]'))) incluir.abrir([+x.dataset.put]);
+	else if ((x = t('[data-fora]'))) loja([+x.dataset.fora], false);
+	else if ((x = t('[data-volta]'))) loja([+x.dataset.volta], true);
 	else if ((x = t('[data-mark]'))) { const v = +x.dataset.mark; mark([cur], Banco.mark(cur) === v ? 0 : v); }
 	else if ((x = t('[data-market]'))) globalThis.__mercadoRapido?.openFor?.(+x.dataset.market);
 	else if (t('[data-try]')) globalThis.__armarioWindow?.tryLook?.(curLook, cur);
@@ -475,12 +506,13 @@ function onClick(event) {
 	else if (t('.bi-retry')) { failed = ''; paint(); reload(); }
 	else if (t('.bi-again')) fetchPage(true);
 	else if (t('.bi-markall')) markMenu(event);
-	else if (t('.bi-putall')) openPut(listed(false));
-	else if (t('.bi-putok')) doPut();
+	else if (t('.bi-copyall')) { const l = listed(true); copia(l.join(','), `${count(l.length, 'ID copiado', 'IDs copiados')}.`); }
+	else if (t('.bi-putall')) { if (S.from === 'tb' || S.from === 'fora') loja(daLoja(), S.from === 'fora'); else incluir.abrir(listed(false), { umPorVisual: visual() }); }
 	else if (t('.bi-help')) $('.bi-helpbox').hidden = false;
 	else if (t('.bi-close')) win.close();
 }
 function onListKey(event) {
+	if (event.key === ' ' && !visual() && list.includes(cur)) { event.preventDefault(); event.stopPropagation(); clicaSel(list.indexOf(cur), event.shiftKey); return; }
 	const d = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 	if (!d || visual() || !list.length) return;
 	event.preventDefault();
@@ -495,9 +527,10 @@ win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.bi-title');
 	const f = k => r.querySelector(`[data-f="${k}"]`), why = c => opt(c, WHY[c][0]);
-	f('type').innerHTML = opt('', 'Todo tipo') + opt('box', 'Caixas') + opt('cos', 'Costumes') + [...new Set(Object.values(TYPE))].map(t => opt(t, t)).join('');
+	const tipo = (v, t) => `<option value="${v}" data-t="${t}">${t}</option>`;
+	f('type').innerHTML = `${tipo('', 'Todo tipo')}<optgroup label="Grupos">${tipo('eq', 'Equipamentos')}${tipo('cos', 'Visuais')}${tipo('box', 'Caixas')}</optgroup><optgroup label="Um tipo">${['Costume', ...new Set(Object.values(TYPE))].map(t => tipo(t, t)).join('')}</optgroup>`;
 	f('loc').innerHTML = opt('', 'Todo lugar') + LOCS.map(([k, t]) => opt(k, t, PLACES.some(p => p.loc === k) ? '' : 'bi-loc-item')).join('');
-	f('from').innerHTML = opt('', 'Toda origem') + opt('only', 'Só por caixa') + WAYS.slice(0, 7).map(([k, t]) => opt(k, t)).join('');
+	f('from').innerHTML = `${opt('', 'Toda origem')}<optgroup label="Loja de cash">${opt('so', 'Só na loja de cash')}${opt('tb', 'Na loja e em outro lugar')}${opt('fora', 'Tirados da loja')}</optgroup><optgroup label="De onde vem">${opt('only', 'Só por caixa')}${WAYS.slice(0, 7).filter(w => w[0] !== 'cash').map(([k, t]) => opt(k, t)).join('')}${opt('cash', 'Vendido na loja de cash')}</optgroup>`;
 	f('why').innerHTML = `${opt('', 'Todo motivo')}<optgroup label="Depende de">${['npc', 'quest', 'event', 'inst'].map(why).join('')}</optgroup><optgroup label="Sem caminho">${['none', 'evoff', 'nomob', 'swap', 'closed', 'deact'].map(why).join('')}</optgroup>`;
 	f('mark').innerHTML = opt('', 'Toda marca') + opt('1', MARKS[1]) + opt('2', MARKS[2]) + opt('none', 'Sem marca');
 	r.querySelector('.bi-chips').innerHTML = [['', 'Tudo'], ...STATES.map((t, i) => [String(i), t])].map(([s, t]) => `<button class="ui-chip" data-st="${s}">${s === '' ? '' : Banco.dot(+s)}${t}<span class="n">0</span></button>`).join('')
@@ -511,15 +544,12 @@ win.init = function () {
 		if (n.dataset.f) { S[n.dataset.f] = n.value; run(); }
 		else if (n.classList.contains('bi-made')) { S.made = n.checked; run(); }
 		else if (n.classList.contains('bi-miss')) { S.miss = n.checked; run(); }
-		else if (n.classList.contains('bi-box')) r.querySelector('.bi-putbox [value="box"]').checked = true;
-		else if (n.classList.contains('bi-cat')) r.querySelector('.bi-putbox [value="cash"]').checked = true;
 	});
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') event.stopPropagation(); });
 	let typing = null;
 	const q = r.querySelector('.bi-q');
 	q.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { if (!win.__active) return; S.q = fold(q.value.trim()); run(); }, 160); });
-	UiTheme.numMask(r.querySelector('.bi-price'), { min: 1, max: 1000000 });
-	r.querySelector('.bi-price').addEventListener('focus', () => { r.querySelector('.bi-putbox [value="cash"]').checked = true; });
+	incluir = montarIncluir(this, { info: infoOf, nome: id => infoOf(id).name, fill: fillSlots, toast, mem: (prefs.inc ||= {}), grava: save, feito: ids => { ids.forEach(id => sel.delete(id)); return reload(); } });
 	const box = r.querySelector('.bi-list');
 	let raf = 0;
 	box.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (win.__active) paint(); }); });

@@ -265,6 +265,16 @@ void read_vars(const std::vector<s_tok>& t, s_vars& v) {
 			}
 			const size_t e = expr_end(t, k + 1, false);
 			const std::string to(t[name].v);
+			// "Base EXP " + .@exp é mensagem, não lista: sem isto, a EXP das missões do Éden virava item (#1847). Só fora de parênteses e colchetes: .lista[select("Um item:Outro")] é lista.
+			bool phrase = false;
+			int32 deep = 0;
+			for (size_t q = k + 1; q < e; ++q)
+				if (t[q].t == 'p')
+					deep += t[q].v == "(" || t[q].v == "[" ? 1 : t[q].v == ")" || t[q].v == "]" ? -1 : 0;
+				else if (t[q].t == 's' && deep == 0 && t[q].v.find(' ') != std::string_view::npos && std::any_of(t[q].v.begin(), t[q].v.end(), [](unsigned char c) { return std::isalpha(c); }))
+					phrase = true;
+			if (phrase)
+				continue;
 			expr_vars(t, k + 1, e, v.from[to]);
 			if (std::none_of(t.begin() + k + 1, t.begin() + e, [](const s_tok& x) { return x.v == "(" || x.v == "*" || x.v == "/"; }))
 				for (size_t q = k + 1; q < e; ++q)
@@ -501,6 +511,7 @@ struct s_model {
 	std::unordered_map<uint32, uint32> at;
 	std::vector<std::vector<s_src>> src;
 	std::vector<uint8> group, code;
+	std::vector<uint8> sem, loja;                  ///< dá para conseguir sem a loja de cash; a loja o dá (vendido ou numa caixa que só ela dá)
 	std::vector<uint32> via, text;                 ///< próxima caixa do motivo e texto em `texts`
 	std::vector<double> best;
 	std::vector<int32> pick;
@@ -932,7 +943,33 @@ void build() {
 	};
 	constexpr uint32 DIRECT = 1u << K_MOB | 1u << K_MAP | 1u << K_ANY | 1u << K_SHOP | 1u << K_CASH | 1u << K_HUNT | 1u << K_ACH;
 	constexpr uint32 MAYBE = 1u << K_NPC | 1u << K_QUEST | 1u << K_EVENT | 1u << K_INST | 1u << K_INV | 1u << K_QDROP;
+	// primeiro sem a loja de cash (e as lojas de NPC que cobram em cash); depois com ela: a diferença é o que só ela dá (#1853)
 	std::vector<uint8> can(n, 0);
+	for (uint32 i = 0; i < n; ++i)
+		for (const s_src& s : m.src[i])
+			if ((DIRECT >> s.k & 1) != 0 && s.k != K_CASH && !(s.k == K_SHOP && m.shops[s.ref].coin == 1))
+				can[i] = 1;
+	close(can);
+	m.sem = can;
+	std::vector<uint32> work;
+	m.loja.assign(n, 0);
+	for (const s_cash_view& c : m.cash)
+		if (const auto a = m.at.find(c.item); a != m.at.end() && !m.loja[a->second]) {
+			m.loja[a->second] = 1;
+			work.push_back(a->second);
+		}
+	while (!work.empty()) {   // de caixa em caixa, só pelas que a loja é a única a dar
+		const uint32 i = work.back();
+		work.pop_back();
+		if (m.sem[i])
+			continue;
+		if (const auto b = m.boxes.find(m.ids[i]); b != m.boxes.end())
+			for (const auto& [item, p] : b->second)
+				if (const auto a = m.at.find(item); a != m.at.end() && !m.loja[a->second]) {
+					m.loja[a->second] = 1;
+					work.push_back(a->second);
+				}
+	}
 	for (uint32 i = 0; i < n; ++i)
 		for (const s_src& s : m.src[i])
 			if ((DIRECT >> s.k & 1) != 0)
@@ -1114,8 +1151,10 @@ const char* way_of(e_k k) {
 void replies() {
 	const s_model& m = g_model;
 	const size_t n = m.ids.size();
-	s_deltas grp[2];
+	s_deltas grp[2], loja[3];
 	std::map<std::string, s_deltas> kinds;
+	for (const uint32 id : caixas_fora_itens())
+		loja[2].add(id);
 	std::string why, best;
 	std::vector<std::string> names;
 	std::unordered_map<std::string, uint32> name_at;
@@ -1129,6 +1168,10 @@ void replies() {
 		const uint32 id = m.ids[i];
 		if (m.group[i] < 2)
 			grp[m.group[i]].add(id);
+		if (m.group[i] == 0 && !m.sem[i])
+			loja[0].add(id);
+		else if (m.loja[i] && m.sem[i])
+			loja[1].add(id);
 		std::set<std::string> ways;
 		for (const s_src& s : m.src[i])
 			ways.insert(way_of(s.k));
@@ -1177,7 +1220,7 @@ void replies() {
 		c += (c.empty() ? "\"" : ",\"") + std::string(x) + "\"";
 	for (const std::string& x : m.texts)
 		t += (t.empty() ? "" : ",") + json_text(x);
-	const std::string all = "\"s\":[\"" + grp[0].s + "\",\"" + grp[1].s + "\"],\"k\":{" + k + "},\"c\":[" + c + "],\"w\":[" + why + "],\"t\":[" + t + "]";
+	const std::string all = "\"s\":[\"" + grp[0].s + "\",\"" + grp[1].s + "\"],\"lo\":[\"" + loja[0].s + "\",\"" + loja[1].s + "\",\"" + loja[2].s + "\"],\"k\":{" + k + "},\"c\":[" + c + "],\"w\":[" + why + "],\"t\":[" + t + "]";
 	std::string kd, nm;
 	for (const char* x : KIND)
 		kd += (kd.empty() ? "\"" : ",\"") + std::string(x) + "\"";
@@ -1420,6 +1463,17 @@ int32 banco_grupo(uint32 item) {
 	fresh();
 	const auto a = g_model.at.find(item);
 	return a != g_model.at.end() ? g_model.group[a->second] : 2;
+}
+
+std::set<uint32> banco_loja_caixas() {
+	if (g_future.valid())
+		g_future.wait();
+	fresh();
+	std::set<uint32> out;
+	for (const auto& [id, in] : g_model.boxes)
+		if (const auto a = g_model.at.find(id); a != g_model.at.end() && g_model.loja[a->second] && !g_model.sem[a->second])
+			out.insert(id);
+	return out;
 }
 
 std::string banco_ler(const std::string& text) {

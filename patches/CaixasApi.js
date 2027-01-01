@@ -11,6 +11,7 @@
  *     o.own(id) -> ['arsenal', '2912355'...]   o.game(id) -> [ids das caixas do jogo, as que dá para conseguir primeiro]   o.reach(caixa)
  *     o.icons(id) -> elemento com os ícones (nossas, do jogo que dá para conseguir, as outras apagadas, +N) ou null
  *   CaixasApi.ORIGIN_FILTERS(() => o)            // filtros prontos para o ItemPicker
+ *   await CaixasApi.fora(ids, volta)            // tira da loja de cash e dos pacotes dela (ou devolve)
  *   CaixasApi.onChange(fn)  CaixasApi.changed(quem)   // fn(quem) quando uma lista muda pela outra janela
  *
  * O transporte chega pela ponte (`setTransport` da CaixasWindow, registrada no ExtensionBridge).
@@ -45,6 +46,12 @@ export async function call(line, timeout = 8000) {
 export function learn(cfg) {
 	own = Object.keys(cfg?.c || {}).map(k => /^n(\d+)_on$/.exec(k)?.[1]).filter(Boolean).sort((a, b) => a - b);
 	return cfg;
+}
+/** Tira itens da loja de cash e das caixas que só ela dá, ou devolve (#1855, GM) -> { n: itens, c: caixas mudadas, nao: [[caixa, porquê]] }. Avise com `changed`. */
+export async function fora(ids, volta = false) {
+	const out = { n: 0, c: 0, nao: [] };
+	for (let i = 0; i < ids.length; i += 400) { const r = await call(`${volta ? 'volta' : 'fora'} ${ids.slice(i, i + 400).join(',')}`, 30000); out.n += r.n || 0; out.c += r.c || 0; out.nao.push(...r.nao || []); }
+	return out;
 }
 export const load = async () => learn(await call('cfg'));
 export const boxes = () => [...FIXED, ...own.map(k => ({ k, t: itemName(Number(k)) || `Caixa #${k}`, g: Number(k) >= 2900000 ? 'Criadas' : 'Jogo', own: true, game: Number(k) < 2900000 }))];
@@ -119,4 +126,4 @@ export const ORIGIN_FILTERS = get => [
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function changed(who) { for (const fn of listeners) { try { fn(who); } catch (e) { console.error('[Caixas]', e); } } }
 
-export default { CMD, setTransport, call, learn, load, boxes, stacks, refuses, iconOf, origins, ORIGIN_CSS, ORIGIN_FILTERS, onChange, changed };
+export default { CMD, setTransport, call, fora, learn, load, boxes, stacks, refuses, iconOf, origins, ORIGIN_CSS, ORIGIN_FILTERS, onChange, changed };
