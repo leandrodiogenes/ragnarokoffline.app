@@ -61,6 +61,29 @@ test('o que não entende fica como estava e vai para raw', async () => {
 	assert.ok(foraDoPadrao(['a', DASH]) && !foraDoPadrao(['a', SEP]));
 });
 
+test('texto antigo do iRO: sem separador, ficha em duas colunas e ataque da arma solto', async () => {
+	const { padronizar } = await load();
+	const t = (...l) => plain(padronizar(l, ctx).lines);
+	assert.deepStrictEqual(t('ATK + 1.', '  ', 'When refined to +7 or higher', 'ASPD +10%', 'If its refine level is 9 or above, MaxHP + 5%.', 'When equipped with Rotten Wood Card, ATK + 2.',
+		'Type : ^777777Helm^000000 Defense : ^7777770^000000', 'Requires Level: 130', 'Usable By: All Jobs'),
+	['ATK + 1.', SEP, 'Refine Level +7:', 'ASPD +10%', SEP, 'Refine Level +9:', 'MaxHP + 5%.', SEP, 'When equipped with Rotten Wood Card:', 'ATK + 2.', SEP, 'Type: Helm', 'Defense: 0', SEP,
+		'Requirement:', 'Base Level 130', 'All Jobs']);
+	assert.deepStrictEqual(t('When refined to +7,', 'SP + 1', 'ATK + 360, MATK + 160', '', 'Type: Book', 'Weapon Level : 4'),
+		['Refine Level +7:', 'SP + 1', SEP, 'Type: Book', 'Weapon Level: 4', 'Attack: 360', 'Magic Attack: 160']);
+	assert.deepStrictEqual(t('When Inspiration Lv.5, INT + 20.', 'When using Inspiration lv5,', 'ATK + 1'), ['When level 5 Inspiration is learned:', 'INT + 20.', 'When using Inspiration lv5,', 'ATK + 1']);
+	assert.deepStrictEqual(t('When equipped with Moonlight pet,', 'ATK + 1'), ['When equipped with Moonlight pet,', 'ATK + 1']);
+});
+
+test('consertar mexe só na linha mal escrita', async () => {
+	const { consertar } = await load();
+	const fix = (...l) => plain(consertar(l));
+	assert.deepStrictEqual(fix('ATK +1', 'If refine to + 5', 'Every Refine Decreases Damage taken from ^FF0000Insect^000000 race by 1%.'),
+		['ATK +1', 'Refine Level +5:', 'For each Refine Level:', 'Decreases Damage taken from Insect race by 1%.']);
+	assert.deepStrictEqual(fix('Refine Level of Chaos Sword at least +14:', "When Pantie's Refine Level +7:"), ['Refine Level of Chaos Sword is +14 or higher:', 'Refine Level of Pantie is +7 or higher:']);
+	const keep = ['Refine Level of Evil Dragon Armor is +6 to +8:', 'every Refine of axe further inrease damage by 5%.', 'Refine Level of A and B each is +7:'];
+	assert.deepStrictEqual(fix(...keep), keep);
+});
+
 test('todo cabeçalho escrito é reconhecido pelo ItemTooltip', async () => {
 	const { padronizar } = await load();
 	const src = read('patches/ItemTooltip.js');

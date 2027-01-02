@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Roda o DescPadrao (patches/editor-itens/DescPadrao.js) em lote: descrições do estilo do client iRO → nosso padrão (#1892).
 // Entrada (stdin, JSON): { skills: [nomes], items: { id: { name, iro, card, locs } }, names: { chave: [ids] },
-//                          jobs: [{ id, lines, self: [nomes], card, slots, locs, gear: pinta as skills?, near: [ids das peças de conjunto] }] }
+//                          jobs: [{ id, lines, self: [nomes], card, slots, locs, gear: pinta as skills?, only: 'linhas' = só conserta as condições mal escritas, near: [ids das peças de conjunto] }] }
 // Saída (stdout, JSON): [{ id, lines, raw }]. raw = linhas com cara de condição que ficaram como estavam.
 // Uso: node scripts/desc_padrao.mjs < pedido.json      (quem chama é o scripts/item_catalog.py)
 import { readFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ function lev(a, b) {
 	return row[b.length];
 }
 const out = req.jobs.map(j => {
+	if (j.only === 'linhas') return { id: j.id, lines: mod.consertar(j.lines), raw: [] };   // já está no nosso formato
 	const near = new Set(j.near);
 	// o nome citado pode ser de mais de um item: vale primeiro a peça que faz conjunto com este
 	const piece = said => {

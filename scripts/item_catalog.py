@@ -500,7 +500,15 @@ def iro_style(lines: list[str]) -> bool:
     return any(IRO_STYLE.match(re.sub(r"\^[0-9a-fA-F]{6}", "", x).strip()) for x in lines)
 
 
-def standard_descriptions(texts: dict[int, list[str]], db: dict[int, dict], combos: dict, display, client: dict[int, dict]) -> dict[int, dict]:
+# Condição mal escrita numa descrição que já está no nosso formato (DescPadrao.consertar); a filtragem fina é lá.
+BROKEN_LINE = re.compile(r"^(?:if refine to\b|every refine\b|for each refine level,|grade [a-d]\s*:$|when .+'s refine level \+|(?:when )?refine level of .+ \+\d)", re.I)
+
+
+def plain_lines(lines: list[str]) -> list[str]:
+    return [re.sub(r"\^[0-9a-fA-F]{6}", "", x).strip() for x in lines]
+
+
+def standard_descriptions(texts: dict[int, list[str]], lines_only: set[int], db: dict[int, dict], combos: dict, display, client: dict[int, dict]) -> dict[int, dict]:
     """item → {lines, raw}: a mesma descrição no nosso padrão (patches/editor-itens/DescPadrao.js, uma chamada só ao Node).
     `raw` são as linhas com cara de condição que ele não entendeu e deixou como estavam."""
     if not texts:
@@ -519,7 +527,7 @@ def standard_descriptions(texts: dict[int, list[str]], db: dict[int, dict], comb
     gear = ("Armor", "Weapon", "Card", "Shadowgear", "Ammo")
     jobs = [{"id": k, "lines": lines, "self": [iro(k), display(k), db[k]["Name"]], "card": db[k].get("Type") == "Card", "slots": db[k].get("Slots", 0),
              "locs": places(k), "near": [i for others, _ in combos.get(k, []) for i in others],
-             "gear": db[k].get("Type", "Etc").capitalize() in gear} for k, lines in texts.items()]
+             "only": "linhas" if k in lines_only else "", "gear": db[k].get("Type", "Etc").capitalize() in gear} for k, lines in texts.items()]
     request = {"skills": sorted(set(names_from("skill_db.yml", "Name", "Description").values())), "items": items, "names": names, "jobs": jobs}
     try:
         done = subprocess.run(["node", str(APP / "scripts/desc_padrao.mjs")], input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
@@ -906,9 +914,13 @@ def main() -> int:
         if k in missing:
             table[k]["udesc"] = table[k]["desc"]
     # ------- descrição no estilo do iRO → nosso padrão (#1892): por último, para pegar também as que vieram de outro item
-    styled = {k: t[k]["desc"] for t in (fix, missing) for k in t if iro_style(t[k]["desc"])}
-    styled.update({k: e["desc"] for k, e in shown.items() if k in db and k not in mods and k not in fix and iro_style(e["desc"])})
-    standard = standard_descriptions(styled, db, combos, display, client)
+    texts = {k: e["desc"] for k, e in shown.items() if k in db and k not in mods}
+    texts.update({k: t[k]["desc"] for t in (fix, missing) for k in t})
+    # o iRO tem também um formato mais antigo, sem separador nenhum (só linha em branco)
+    styled = {k: d for k, d in texts.items() if iro_style(d) or (k in client and d == client[k]["desc"] and not any(re.match("_{4}", x) for x in plain_lines(d)))}
+    broken = {k: d for k, d in texts.items() if k not in styled and any(BROKEN_LINE.match(x) for x in plain_lines(d))}
+    standard = standard_descriptions({**styled, **broken}, set(broken), db, combos, display, client)
+    standard = {k: row for k, row in standard.items() if row["lines"] != texts[k]}
     for k, row in standard.items():
         if k in missing:
             missing[k]["desc"] = missing[k]["udesc"] = row["lines"]

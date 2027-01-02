@@ -59,10 +59,10 @@ const RULES = [
 	// refino desta peça: +N
 	[/^when refined (?:to )?\+(\d+) or higher and use ([^,]+),\s*(.*)$/i, m => ({ kind: 'at', n: m[1], rest: `When using ${m[2]}, ${m[3]}` })],
 	[new RegExp(String.raw`^(?:(?:when|if)\s+(?:the\s+)?${REFWORD}(?:\s+(?:level|rate))?(?:\s+is)?(?:\s+to)?|at)\s*\+\s*(\d+)(?:\s+refine)?${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'at', n: m[1], rest: m[2] })],
-	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+)?(?:refine(?:\s+(?:level|rate))(?:\s+is)?|refined\s+to)\s+(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'at', n: m[1], rest: m[2] })],
+	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+|its\s+)?(?:refine(?:\s+(?:level|rate))(?:\s+is)?|refined\s+to)\s+(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'at', n: m[1], rest: m[2] })],
 	// refino de outra peça: +N
-	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+)?refine level of\s+(.+?)\s+is\s*\+?(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'oat', piece: m[1], n: m[2], rest: m[3] })],
-	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+)?(?!refine|total|sum|both)(.+?)\s+(?:(?:is\s+|are\s+)?refined(?:\s+to)?|refine level(?:\s+is)?)\s*\+?\s*(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'oat', piece: m[1], n: m[2], rest: m[3] })],
+	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+)?refine (?:level|rate) of\s+(.+?)\s+is\s*\+?(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'oat', piece: m[1], n: m[2], rest: m[3] })],
+	[new RegExp(String.raw`^(?:when|if)\s+(?:the\s+)?(?!refine|upgrade|total|sum|both)(.+?)\s+(?:(?:is\s+|are\s+)?refined(?:\s+to)?|(?:refine|upgrade) (?:level|rate)(?:\s+is)?)\s*\+?\s*(\d+)${MORE}?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'oat', piece: m[1], n: m[2], rest: m[3] })],
 	// a cada N refinos, desta peça ou de outra
 	[new RegExp(String.raw`^(?:for (?:every|each)|every|per)\s+(?:(\d+)\s+)?(?:refine(?:s|ment)?(?:\s+levels?)?|refines\s+level|levels?\s+(?:refine|upgrade)|upgrade\s+levels?)(\s*\(up to [^)]*\))?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'every', n: m[1], cap: m[2], rest: m[3] })],
 	[new RegExp(String.raw`^(?:for (?:every|each)|every|per)\s+(?:(\d+)\s+)?(?:refines?(?:\s+levels?)?|levels?\s+refine|upgrade\s+levels?)\s+(?:(?:of|on)\s+)?(?:the\s+)?(?:equipped\s+)?([^,:]+?)\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'oevery', n: m[1], piece: m[2], rest: m[3] })],
@@ -76,11 +76,13 @@ const RULES = [
 	// atributo base
 	[new RegExp(String.raw`^(?:for (?:every|each)|every)\s+(\d+)\s+(?:base\s+|pure\s+)${STAT}\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'attr', n: m[1], a: m[2], rest: m[3] })],
 	[new RegExp(String.raw`^for (?:every|each)\s+(\d+)\s+(?:total|sum) of pure\s+${STAT}\s+and\s+${STAT}\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'attrsum', n: m[1], a: m[2], b: m[3], rest: m[4] })],
-	[new RegExp(String.raw`^(?:when|if)\s+(?:base|pure)\s+${STAT}\s+(?:is\s+)?(\d+)(?:\s+or\s+(?:higher|above|more))?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'attrmin', a: m[1], n: m[2], rest: m[3] })],
+	[new RegExp(String.raw`^(?:when|if)\s+(?:the user's\s+)?(?:base|pure)\s+${STAT}\s+(?:is\s+)?(\d+)(?:\s+or\s+(?:higher|above|more))?\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'attrmin', a: m[1], n: m[2], rest: m[3] })],
 	[new RegExp(String.raw`^(?:when|if)\s+${STAT}\s+(?:is\s+)?(\d+)\s+or\s+(?:higher|above|more)\s*[,:]\s*(.*)$`, 'i'), m => ({ kind: 'attrmin', a: m[1], n: m[2], rest: m[3] })],
 	// classe e skill
 	[/^(?:when|if)\s+equipp?ed by\s+(?:an?\s+)?'?([A-Za-z][A-Za-z /]*?)'?\s*[,:.]\s*(.*)$/i, m => ({ kind: 'class', who: m[1], rest: m[2] })],
-	[/^for (?:every|each)\s+(?:1\s+)?(?:skill\s+)?level (?:skill\s+)?of\s+\[?([A-Z][^,:\]]*?)\]?(?:\s+learned)?\s*[,:]\s*(.*)$/i, m => (/\band\b/.test(m[1]) ? null : { kind: 'skill', skill: m[1], rest: m[2] })],
+	[/^(?:when|if)\s+(?!using|casting|user|learn)([A-Z][^,]*?)\s+lv\.?\s*(\d+)(?:\s+is\s+learned)?\s*[,:]\s*(.*)$/i, m => ({ kind: 'learned', skill: m[1], n: m[2], rest: m[3] })],
+	[/^if\s+player\s+learned\s+\[([^\]]+)\]\s*(\d+)\s*lv\s*,\s*(.*)$/i, m => ({ kind: 'learned', skill: m[1], n: m[2], rest: m[3] })],
+	[/^(?:for (?:every|each)|per)\s+(?:1\s+)?(?:skill\s+)?level (?:skill\s+)?of\s+\[?([A-Z][^,:\]]*?)\]?(?:\s+learned)?\s*[,:]\s*(.*)$/i, m => (/\band\b/.test(m[1]) ? null : { kind: 'skill', skill: m[1], rest: m[2] })],
 	[/^(?:when|if)\s+(?:user\s+)?learn(?:ed|ing)\s+(.+?)\s+(?:level|lv)\.?\s*(\d+)(?:\s+or\s+higher)?\s*[,:.]\s*(.*)$/i, m => ({ kind: 'learned', skill: m[1], n: m[2], rest: m[3] })],
 	[/^if\s+([A-Z][^,]*?)\s+is\s+level\s+(\d+)\s*[,:]\s*(.*)$/i, m => ({ kind: 'learned', skill: m[1], n: m[2], rest: m[3] })],
 ];
@@ -89,7 +91,7 @@ const LOOKS = /^(?:for (?:every|each)|every\s+\d|(?:when|if|at)\b.*(?:refine|upg
 
 /** Condição no começo do texto (sem cores): { kind, ..., rest } ou null. */
 export function condicao(text) {
-	const t = strip(text).replace(/\s+,/g, ',');
+	const t = strip(text).replace(/\s+,/g, ',').replace(/((?:higher|above))\s+additional bonus$/i, '$1,');
 	// a vírgula é opcional no fim da linha ("When refined to +10" sozinho)
 	const s = /[,:.]$/.test(t) || /[,:]/.test(t) ? t : `${t},`;
 	for (const [re, make] of RULES) {
@@ -130,29 +132,42 @@ function heads(c, place) {
 		case 'class': return [`When equipped by ${C('0033CC', c.who)}:`];
 		case 'skill': return [`For each Level of ${C('009900', c.skill)}:`];
 		case 'learned': return [`When level ${c.n} ${C('009900', c.skill)} is learned:`];
+		case 'worn': return [`When equipped with ${c.text}:`];
 		case 'grade': return [`[Grade ${STATUP(c.g)}]:`];
 		default: return [];
 	}
 }
-const ANNOUNCE = /^(?:grants?|gains?|gives?)?\s*(?:the\s+)?following effects?\s*[:.]?$/i;
+const ANNOUNCE = /^additionally$|^(?:grants?|gains?|gives?)?\s*(?:the\s+)?following effects?\s*[:.]?$/i;
 
 const OUTER = new Set(['at', 'lvmin', 'lvmax', 'lvbelow']);
 
+// bônus com a própria conta ("... by 20% per each level of Axe Boomerang"): não depende da condição da linha de cima
+const PER = /\b(?:per|for every|for each)\b/i;
+/** "When equipped with Fenrir Card, ..." fora de um "Set Bonus:": só quando toda peça citada existe no jogo. */
+function worn(t, ctx) {
+	const m = /^when\s+equipped\s+with\s+(?:an?\s+)?([^,:]+?)\s*(?:[,:]\s*(.*))?$/i.exec(t);
+	if (!m || !ctx.piece) return null;
+	const or = /\s+or\s+/i.test(m[1]);
+	const found = m[1].split(or ? /\s+or\s+/i : /\s+and\s+/i).map(n => ctx.piece(bare(n)));
+	if (found.includes(null)) return null;
+	return { kind: 'worn', text: found.map(p => C('990099', p.name)).join(or ? ' or ' : ' and '), rest: (m[2] || '').trim() };
+}
 /** Duas condições na mesma linha ("When equipped by A, X. When equipped by B, Y."): uma linha para cada. */
 function sentences(line) {
 	const at = [...line.matchAll(/\.\s+(?=(?:when|if|for every|for each)\s)/gi)].find(m => condicao(line.slice(m.index + m[0].length)));
 	return at ? [line.slice(0, at.index + 1), ...sentences(line.slice(at.index + at[0].length))] : [line];
 }
 /** Linhas de um bloco → [{ conds: [...], lines: [...] }]. O 1º grupo sem condição é o que vale sempre. */
-function groups(lines, inSet, raw) {
+function groups(lines, inSet, raw, ctx = {}) {
 	const out = [{ conds: [], lines: [] }];
 	const always = out[0];
 	let cur = always, outer = null, closed = false;
 	for (const line of lines.flatMap(sentences)) {
 		let t = strip(line), conds = [], c;
-		const gr = /^\[grade\s+([A-D])\]\s*:?\s*(.*)$/i.exec(t);
+		const gr = (/^\[grade\s+([A-D])\]\s*:?\s*(.*)$/i.exec(t) || /^grade\s+([A-D])\s*:\s*(.*)$/i.exec(t));
 		if (gr) { conds.push({ kind: 'grade', g: gr[1] }); t = gr[2]; outer = conds[0]; }
 		while (t && (c = condicao(t))) { conds.push(c); t = c.rest; }
+		if (!conds.length && (c = worn(t, ctx))) { conds.push(c); t = c.rest; outer = null; }
 		if (conds.length) {
 			// condição sozinha na linha ("When refined to +10 or higher,") vale para as de outro tipo logo abaixo dela; fora de conjunto,
 			// também para as que vêm depois dos bônus dela no mesmo bloco ("Base Level 100 or higher: ... For every 7 Base Levels")
@@ -164,11 +179,11 @@ function groups(lines, inSet, raw) {
 			if (ANNOUNCE.test(t)) t = '';
 			cur = { conds, lines: t ? [t] : [] };
 			out.push(cur);
-			closed = inSet && !gr && !!t && /\.$/.test(t);
+			closed = (inSet || conds[0].kind === 'learned') && !gr && !!t && /\.$/.test(t);
 			continue;
 		}
 		if (LOOKS.test(t)) raw.push(t);
-		if (closed) { always.lines.push(line); continue; }
+		if (closed && (inSet || PER.test(t))) { always.lines.push(line); continue; }
 		cur.lines.push(line);
 	}
 	return out.filter(g => g.conds.length || g.lines.length);
@@ -212,13 +227,14 @@ function alternatives(n) {
 const TO_BLOCK = new Set(['oat', 'ograde', 'ograde+oat', 'settotal', 'setevery']);
 
 function setBlock(lines, ctx, raw) {
-	const first = strip(lines[0]).replace(/^set bonus\s*:\s*/i, '');
+	const first = strip(lines[0]).replace(/^set bonus\s*:?\s*/i, '');
 	let i = 1;
 	while (!first && i < lines.length && !strip(lines[i])) i++;
 	const names = first ? [first] : [];
 	// as peças vão até a linha em branco; sem ela (bloco colado), até a primeira linha sem a cor de peça
 	const blank = lines.findIndex((l, k) => k > i && !strip(l));
-	const painted = l => /^\s*\^4D4DFF.*\^000000\s*$/i.test(l) || /^or$/i.test(strip(l));
+	const own = new Set((ctx.self || []).map(key));
+	const painted = l => own.has(key(l)) || (!/[.,:]$/.test(strip(l)) && !!ctx.piece?.(bare(l))) || /^\s*\^4D4DFF.*\^000000\s*$/i.test(l) || /^or$/i.test(strip(l));
 	if (!first) while (i < lines.length && strip(lines[i]) && (painted(lines[i]) || (blank > 0 && i < blank && names.length < 2))) names.push(strip(lines[i++]));
 	const body = lines.slice(i).filter(l => strip(l));
 	const set = setPieces(names, ctx);
@@ -295,7 +311,7 @@ function skills(line, ctx) {
 }
 
 // ---------------------------------------------------------------- ficha (fim da descrição)
-const LABEL = { type: 'Type', class: 'Class', def: 'Defense', defense: 'Defense', location: 'Position', position: 'Position', 'compound on': 'Compound on',
+const LABEL = { type: 'Type', class: 'Class', def: 'Defense', defense: 'Defense', location: 'Position', position: 'Position', 'compound on': 'Compound on', 'compounds on': 'Compound on',
 	weight: 'Weight', attack: 'Attack', 'magic attack': 'Magic Attack', 'weapon level': 'Weapon Level', 'armor level': 'Armor Level', 'armor lv': 'Armor Level',
 	property: 'Property' };
 const LEVEL = /^(?:required (?:level|lv)|requires level|base level)$/, JOB = /^(?:class|jobs?|usable by|equipped(?: by)?|equippable by|applicable jobs?)$/;
@@ -326,11 +342,38 @@ function ficha(lines) {
 	return [rows, [C('0000CC', 'Requirement:'), ...need]].filter(b => b.length);
 }
 
+/** Texto antigo: duas linhas da ficha numa só ("Type : Helm Defense : 0"), nível pedido no alto, "20\\%" e "100%%". */
+function oldText(lines) {
+	const level = [], out = [];
+	for (const l of lines) {
+		const t = l.replace(/\\%|%%/g, '%');
+		if (/^(?:requires? level|usable by)\s*:/i.test(strip(t))) { level.push(t); continue; }
+		const two = /^(\s*[A-Za-z][A-Za-z ]+?\s*:\s*.+?)\s+((?:def|defense|weight)\s*:.*)$/i.exec(t);
+		if (two && isStat(two[1]) && isStat(two[2])) out.push(two[1], two[2]);
+		else out.push(t);
+	}
+	// a ficha é o fim do texto: sem linha em branco antes dela, separa aqui
+	let at = out.length;
+	while (at > 0 && (isStat(out[at - 1]) || !strip(out[at - 1]))) at--;
+	const end = out.slice(at).filter(l => strip(l));
+	// arma: o ataque dela vem solto, colado no último bônus ("ATK + 360, MATK + 160"), e não faz parte da condição de cima
+	const base = /^(?:ATK \+ ?(\d+)\s*,\s*)?MATK \+ ?(\d+)$/i.exec(at ? strip(out[at - 1]) : '');
+	if (base && end.some(l => statOf(l)?.k === 'weapon level')) {
+		at--;
+		end.push(...(base[1] && !end.some(l => statOf(l)?.k === 'attack') ? [`Attack : ${base[1]}`] : []), `Magic Attack : ${base[2]}`);
+	}
+	return end.length || level.length ? [...out.slice(0, at), '', ...end, ...level] : out;
+}
+
 // ---------------------------------------------------------------- a descrição inteira
 export function padronizar(lines, ctx = {}) {
 	const raw = [];
 	const blocks = [[]];
-	for (const l of lines) { if (isSep(l)) blocks.push([]); else blocks[blocks.length - 1].push(l); }
+	// texto antigo do iRO: nenhum separador, só linha em branco entre os blocos
+	const loose = !lines.some(l => isSep(l) || /^set bonus\s*:/i.test(strip(l)));
+	if (loose) { ctx = { ...ctx, loose }; lines = oldText(lines); }
+	for (const l of lines) { if (isSep(l) || (loose && !strip(l))) blocks.push([]); else blocks[blocks.length - 1].push(l); }
+	while (blocks.length > 1 && !blocks[blocks.length - 1].some(l => strip(l))) blocks.pop();
 	const out = [];
 	blocks.forEach((b, n) => {
 		if (!b.some(l => strip(l))) return;
@@ -349,7 +392,8 @@ export function padronizar(lines, ctx = {}) {
 }
 function block(b, ctx, raw) {
 	while (b.length && !strip(b[0])) b = b.slice(1);
-	if (/^set bonus\s*:/i.test(strip(b[0]))) return setBlock(b, ctx, raw);
+	if (/^set bonus\s*:?$/i.test(strip(b[0])) && worn(strip(b.find((l, i) => i && strip(l))), ctx)) b = b.slice(1);   // o título repete a linha de baixo
+	if (/^set bonus\s*(?::|$)/i.test(strip(b[0]))) return setBlock(b, ctx, raw);
 	const filled = b.filter(l => strip(l));
 	const title = /^\[(?:(\w+)\s+)?(?:grade bonus(?: effects)?|bonus by grade)\]$/i.exec(strip(filled[0]));
 	const place = n => named(n, null, ctx);
@@ -360,8 +404,29 @@ function block(b, ctx, raw) {
 		return [[C('CC3D3D', strip(filled[0])), ...emit(gs, place, ctx)]];
 	}
 	if (title) return [[C('CC3D3D', '[Grade Bonus]'), ...emit(groups(filled.slice(1), false, raw), place, ctx)]];
-	return [emit(groups(filled, false, raw), place, ctx)];
+	const gs = groups(filled, false, raw, ctx);
+	// texto antigo, sem separador: cada condição ganha o bloco dela
+	return ctx.loose ? gs.map(g => emit([g], place, ctx)) : [emit(gs, place, ctx)];
 }
 
-const DescPadrao = { SEP, padronizar, foraDoPadrao, condicao };
+// Condição escrita de um jeito que o tooltip não lê, numa descrição que já está no nosso formato: conserta só a linha.
+const EACH = C('0000FF', 'For each Refine Level') + ':';
+const LINHAS = [
+	[/^if refine to\s*\+\s*(\d+)$/i, m => [`${C('0000FF', `Refine Level +${m[1]}`)}:`]],
+	[/^(?:when\s+)?refine level of\s+(.+?)(?:\s+at least)?\s+\+(\d+)(?:\s+or\s+higher)?\s*:$/i, m => (/\b(?:is|are|each|total)\b/i.test(m[1]) ? null : heads({ kind: 'oat', piece: m[1], n: m[2] }, p => C('990099', p)))],
+	[/^when\s+(.+?)'s refine level\s+\+(\d+)\s*:$/i, m => heads({ kind: 'oat', piece: m[1], n: m[2] }, p => C('990099', p))],
+	[/^every refine(?: refine level:)?\s+(?:add\s+)?(?!of\b|increases the chance)\S/i, (m, raw) => [EACH, upper(raw.trim().replace(/^every refine(?: refine level:)?\s+(?:add\s+)?/i, ''))]],
+	[/^for each refine level,\s*\S/i, (m, raw) => [EACH, upper(raw.trim().replace(/^for each refine level,\s*/i, ''))]],
+	[/^grade\s+([A-D])\s*:$/i, m => [`[Grade ${m[1].toUpperCase()}]:`]],
+];
+/** Só as linhas mal escritas de uma descrição nossa; as outras voltam iguais. */
+export function consertar(lines) {
+	return lines.flatMap(raw => {
+		const t = strip(raw);
+		for (const [re, make] of LINHAS) { const m = re.exec(t); const r = m && make(m, raw.trimEnd()); if (r) return r; }
+		return [raw];
+	});
+}
+
+const DescPadrao = { SEP, padronizar, consertar, foraDoPadrao, condicao };
 export default DescPadrao;

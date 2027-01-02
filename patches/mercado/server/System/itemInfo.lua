@@ -20,6 +20,25 @@ local function section(lines, heading, effect)
     lines[#lines + 1] = effect
 end
 
+-- "[Grade D]: bonus", a forma que o tooltip acende (#1892); "C and B: +10% each" vira uma linha para cada grau.
+local function grades(lines, which, effect)
+    local title = "^CC3D3D[Grade Bonus]" .. reset
+    local open = false
+    for _, line in ipairs(lines) do
+        open = open or line == title
+    end
+    if not open then
+        if #lines > 0 then
+            lines[#lines + 1] = divider
+        end
+        lines[#lines + 1] = title
+    end
+    local each = which:find(" and ", 1, true)
+    for grade in which:gmatch("%f[%w][A-D]%f[%W]") do
+        lines[#lines + 1] = "[Grade " .. grade .. "]: " .. (each and effect:gsub(" each%.?$", ".") or effect)
+    end
+end
+
 local function equipmentDetails(lines, value)
     lines[#lines + 1] = divider
     local first = true
@@ -81,7 +100,7 @@ local function formatDescription(description)
                     local grade
                     grade, effect = line:match("^Grade ([A-D][^:]*): (.+)$")
                     if grade then
-                        section(lines, "Grade " .. grade, effect)
+                        grades(lines, grade, effect)
                     elseif line:find(" | ", 1, true) then
                         equipmentDetails(lines, line)
                     else
