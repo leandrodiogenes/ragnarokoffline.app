@@ -17,6 +17,7 @@ export const POWERS = [
 	['Fluxo constante', v => `Conjuração fixa -${v}%`, '% de conjuração fixa a menos (não soma com itens: vale o maior)', 'diminui a conjuração fixa', 'Conjuração fixa', v => `-${v}%`, 3],
 	['Overcharge', v => `Overcharge ${v}: vende a NPC por +${trade(v)}%`, 'nível da skill', 'vende mais caro para os NPCs', 'Venda', v => `+${trade(v)}%`, 4],
 	['Mãos de mestre', v => v ? 'Equipamento não quebra' : '', '1 = ligado neste rank', 'o equipamento não quebra', 'Inquebrável', yes, 4],
+	['Mestre ferreiro', v => v ? 'Ferreiro em qualquer lugar, com qualquer personagem' : '', '1 = ligado neste rank', 'todo personagem da conta usa a fornalha e faz peças sem precisar do NPC ferreiro por perto', 'Ferreiro', yes, 4],
 	['Discount', v => `Discount ${v}: compra de NPC por -${trade(v)}%`, 'nível da skill', 'compra mais barato dos NPCs', 'Compra', v => `-${trade(v)}%`, 5],
 	['Pele química', v => v ? 'Imune a strip' : '', '1 = ligado neste rank', 'ninguém tira seu equipamento (strip)', 'Sem strip', yes, 5],
 	['Mestre alquimista', v => v > 1 ? 'Alquimia liberada para qualquer classe, em qualquer lugar' : v ? 'Alquimia liberada para qualquer classe, perto do alquimista' : '', '1 = ligado neste rank', 'todo personagem da conta usa a janela de Alquimia, com as skills no máximo; num nível mais alto, sem precisar do NPC (níveis exatos: Alquimia → Configurar)', 'Alquimia', yes, 5],

@@ -33,7 +33,7 @@ constexpr int32 ADMIN = 99, RANKS = 5;
 /// Efeitos, agrupados por caminho (ordem do PATHS em legacy.cpp) e, dentro do caminho, na ordem em que a janela mostra.
 /// Um caminho pode ter vários efeitos (DEC-33). O índice só vale para o protocolo; o que fica gravado é a chave de cada efeito.
 enum e_power : int32 {
-	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, FIX_CAST, OVERCHARGE, UNBREAKABLE, DISCOUNT, UNSTRIPABLE, ALCHEMY, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
+	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, FIX_CAST, OVERCHARGE, UNBREAKABLE, SMITH, DISCOUNT, UNSTRIPABLE, ALCHEMY, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
 	NO_KNOCKBACK, PERFECT_HIT, LONG_ATK, CRIT_ATK, DELAY, DOUBLE, ZENY, SPEED, SP_KILL, DODGE, PATK, CHANCE, POTION, POWERS
 };
 constexpr struct {
@@ -49,6 +49,7 @@ constexpr struct {
 	{ "em_fixcast", 3, { 3, 6, 9, 12, 15 }, 0, 50 }, // Elemental Master: % de conjuração fixa a menos (como nos itens, vale o maior)
 	{ "4", 4, { 2, 4, 6, 8, 10 }, 0, 10 },           // Meister: nível de Overcharge
 	{ "me_unbreak", 4, { 0, 0, 1, 1, 1 }, 0, 1 },    // Meister: equipamento inquebrável (1 = ligado neste rank)
+	{ "me_forge", 4, { 0, 0, 0, 1, 1 }, 0, 1 },     // Meister: a conta inteira usa o Ferreiro longe do NPC (1 = ligado neste rank, DEC-112)
 	{ "5", 5, { 2, 4, 6, 8, 10 }, 0, 10 },           // Biolo: nível de Discount
 	{ "bi_unstrip", 5, { 0, 0, 1, 1, 1 }, 0, 1 },    // Biolo: imune a strip (1 = ligado neste rank)
 	{ "bi_alchemy", 5, { 0, 0, 1, 1, 1 }, 0, 1 },    // Biolo: a janela de Alquimia inteira para toda a conta (1 = ligado neste rank)
@@ -239,7 +240,7 @@ void power_bonus(map_session_data& sd, const board_ranks& ranks) {
 				pc_bonus(&sd, SP_SMATK, v);
 				break;
 			case POTION:   pc_bonus(&sd, SP_ADD_ITEM_HEAL_RATE, v); break;
-			default:       break;  // Overcharge, Discount, Alquimia, velocidade e Segunda chance têm gancho próprio
+			default:       break;  // Overcharge, Discount, Alquimia, Ferreiro, velocidade e Segunda chance têm gancho próprio
 		}
 	}
 }
@@ -269,6 +270,18 @@ bool power_alchemy(const map_session_data& sd) {
 
 bool power_alchemy_far(const map_session_data& sd) {
 	return power_alchemy(sd) && legacy_level(sd, DEFAULTS[ALCHEMY].path) >= alchemy_far_level();
+}
+
+bool power_smith_far(const map_session_data& sd) {
+	return value_for(sd, SMITH) != 0;
+}
+
+int32 power_smith_level() {
+	const s_power& p = powers()[SMITH];
+	for (int32 r = 0; p.on && r < RANKS; ++r)
+		if (p.value[r] != 0)
+			return legacy_rank_level(r);
+	return 0;
 }
 
 int32 power_alchemy_level() {

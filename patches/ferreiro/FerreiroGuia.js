@@ -21,7 +21,9 @@ export function topics(F) {
 	return [
 		{ id: 'inicio', icon: '🚀', name: 'Começo rápido', html: () => G.lead('O Ferreiro faz sets e peças que já existem no jogo e que você não tinha como conseguir.')
 			+ G.steps([['Escolha', 'Um set ou uma peça solta. O botão <b>Pôr na meta</b> soma os materiais de tudo o que você marcar.'], ['Junte', 'Minério de mapas pouco usados, Titan Core dos MVPs, baús que sobram e as matérias-primas da Alquimia.'],
-				['Acenda a fornalha', 'Cada lingote leva um tempo de verdade, que conta também com o jogo fechado.'], ['Faça a peça', 'Perto do ferreiro. Ela nunca falha e nasce sem afixo, pronta para a Forja.']])
+				['Acenda a fornalha', 'Cada lingote leva um tempo de verdade, que conta também com o jogo fechado.'], ['Faça a peça', 'Ela nunca falha e nasce sem afixo, pronta para a Forja.']])
+			+ G.note(s?.npc.on === 0 ? 'Este personagem usa a fornalha e faz peças em qualquer lugar, sem precisar do ferreiro.'
+				: `A janela abre de qualquer lugar, para planejar. Para usar a fornalha e fazer peças, fale com o ferreiro e fique perto dele. A linha do <b>Blacksmith</b> não precisa${s?.longe ? `, e com o <b>Meister no nível ${s.longe}</b> do Legado a conta inteira também não` : ''}.`)
 			+ G.note('Nenhuma receita gasta equipamento seu.', 'ok') + G.go('sets', 'Ver os sets') },
 		{ id: 'fornalha', icon: '🔥', name: 'Fornalha', html: () => G.lead('Só o lingote leva tempo. Você acende, vai caçar e volta depois.')
 			+ G.facts([[mins('t_comum'), 'lingote comum'], [mins('t_fino'), 'lingote fino'], [mins('t_raro'), 'lingote raro'], [fmt(v('fila')), 'lingotes por fornalha']])

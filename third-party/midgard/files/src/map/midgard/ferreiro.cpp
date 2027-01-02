@@ -32,6 +32,7 @@
 #include "npcedit.hpp"
 #include "observatory.hpp"
 #include "oficio_npc.hpp"
+#include "powers.hpp"
 #include "stock.hpp"
 
 namespace midgard {
@@ -72,6 +73,10 @@ int32 cfg(const std::string& key) {
 		if (key == k.key)
 			return static_cast<int32>(std::clamp<int64>(config_int(MODULE, k.key, k.fallback), k.low, k.high));
 	return 0;
+}
+/// Precisa do NPC ferreiro por perto? A linha do Blacksmith nunca; os outros, até o Meister da conta chegar ao rank do poder (DEC-112).
+bool precisa_npc(const map_session_data& sd) {
+	return cfg("npc") != 0 && (sd.class_ & MAPID_SECONDMASK) != MAPID_BLACKSMITH && !power_smith_far(sd);
 }
 /// Quanto vale a técnica neste nível; 0 = ainda não aprendeu.
 int32 tec(const char* key, int32 lv) {
@@ -738,7 +743,8 @@ std::string estado(map_session_data* sd, int32 src) {
 				feitas[id] = n;
 	return "ok|{\"exp\":" + std::to_string(exp) + ",\"lv\":" + std::to_string(lv) + ",\"next\":[" + std::to_string(exp - oficio_total(lv)) + "," + std::to_string(lv < OFICIO_MAX ? oficio_need(lv) : 0) + "],\"max\":"
 		+ std::to_string(OFICIO_MAX) + ",\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1" : "0") + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg()))
-		+ ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"npc\":" + oficio_json(*sd, MODULE, cfg("npc") != 0)
+		+ ",\"weight\":[" + std::to_string(sd->weight) + "," + std::to_string(sd->max_weight) + "],\"free\":" + std::to_string(pc_inventoryblank(sd)) + ",\"npc\":" + oficio_json(*sd, MODULE, precisa_npc(*sd))
+		+ ",\"longe\":" + std::to_string(power_smith_level())
 		+ ",\"agora\":" + std::to_string(time(nullptr)) + ",\"fornos\":" + std::to_string(fornos_de(lv)) + ",\"fila\":" + std::to_string(fila_de(lv)) + ",\"tempo\":[" + std::to_string(segundos(0, lv)) + ","
 		+ std::to_string(segundos(1, lv)) + "," + std::to_string(segundos(2, lv)) + "],\"extra\":" + std::to_string(chance_extra(lv)) + ",\"f\":[" + fornos + "],\"cat\":" + std::to_string(g_cat) + ",\"feitos\":["
 		+ std::to_string(get(sd, "#FER_LIN")) + "," + std::to_string(get(sd, "#FER_PEC")) + "],\"feitas\":" + pairs(feitas) + ",\"bag\":" + pairs(bag) + ",\"kafra\":" + stock_json(stock) + "}";
@@ -1072,7 +1078,7 @@ int32 ferreiro_ui(const int32 fd, map_session_data* sd, const char* message) {
 			out = last.second;
 		else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 			out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
-		else if (const std::string far = oficio_recusa(*sd, MODULE, cfg("npc") != 0); !far.empty())
+		else if (const std::string far = oficio_recusa(*sd, MODULE, precisa_npc(*sd)); !far.empty())
 			out = "err|" + far + " Nada foi gasto.";
 		else {
 			out = verb == "acende" ? acende(sd, in) : verb == "coleta" ? coleta(sd, in) : verb == "apaga" ? apaga(sd, in) : verb == "refundir" ? refundir(sd, in) : fazer(sd, in);

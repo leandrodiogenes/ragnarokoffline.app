@@ -87,3 +87,4 @@ DROP TABLE IF EXISTS `midgard_prosa_usada`;
 DROP TABLE IF EXISTS `midgard_dungeon_vitoria`;
 DROP TABLE IF EXISTS `midgard_viagem_rastro`;
 DROP TABLE IF EXISTS `midgard_dungeon_vitoria_pj`;
+DROP TABLE IF EXISTS `midgard_afixo_caiu`;

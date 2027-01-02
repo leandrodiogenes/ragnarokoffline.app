@@ -1935,7 +1935,7 @@ void midgard_selftest() {
 	leg("263 pset 7,0,1,2,3,4,5");
 	check("poderes: desligar um poder", midgard::power_skill(sd, MC_OVERCHARGE) == 0 && pc_modifysellvalue(sd, 1000) == 1000);
 	leg("264 pcfg");
-	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,1,1,1,0,1,") && has("\"path\":[0,1,2,2,2,3,3,4,4,5,5,5,6,7,7,7,7,8,8,8,9,"));
+	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,1,1,1,0,1,") && has("\"path\":[0,1,2,2,2,3,3,4,4,4,5,5,5,6,7,7,7,7,8,8,8,9,"));
 	sd->group = group;
 	check("poderes: morte sem agressor nao gasta a Segunda chance", !midgard::power_second_chance(*sd, nullptr) && !midgard::power_second_chance(*sd, sd));
 	// ---- Alquimia (épico 59). Aqui a conta tem o Legado no rank S: o personagem de teste (Novice) usa pelo poder do Biolo.
@@ -2057,7 +2057,7 @@ void midgard_selftest() {
 			const bool same = midgard::power_alchemy(*sd);
 			const std::shared_ptr<s_player_group> who = sd->group;
 			sd->group = player_group_db.find(99);
-			midgard::legacy_ui(0, sd, "297 pset 11,1,0,1,1,1,1");   // no Legado: a partir do rank C
+			midgard::legacy_ui(0, sd, "297 pset 12,1,0,1,1,1,1");   // no Legado: a partir do rank C
 			const bool rank = midgard::power_alchemy_level() == midgard::legacy_rank_level(1);
 			alq("298 cfgset nivel=100");
 			const bool own = has("\"nivel\":100") && midgard::power_alchemy_level() == 100;
@@ -2490,6 +2490,31 @@ void midgard_selftest() {
 				fc("obra", 25);
 				pc_setaccountreg(sd, reg("#FER_R450177"), 0);
 				pc_setaccountreg(sd, reg("#FER_R450441"), 0);
+			}
+			{   // #1918 (DEC-112): longe do NPC, a linha do Blacksmith sempre; os outros, só com o poder do Meister no Legado
+				const auto classe = sd->class_;
+				const auto livre = [&](const char* senha) { fe("580 estado 0"); const bool tela = has("\"npc\":{\"on\":0"); fe(std::string("581 coleta 0 ") + senha); return std::make_pair(tela, !has("err|Fale com um ferreiro")); };
+				const auto poder = [](int32 a, int32 s) { midgard::set_config_int("legacy", "pwme_forge_4", a, "teste"); midgard::set_config_int("legacy", "pwme_forge_5", s, "teste"); };
+				fc("npc", 1);
+				midgard::oficio_clear();
+				sd->class_ = MAPID_KNIGHT;
+				const bool padrao = midgard::power_smith_level() == midgard::legacy_rank_level(3);
+				poder(0, 0);
+				const auto antes = livre("n1");
+				const bool nunca = has("err|Fale com um ferreiro") && midgard::power_smith_level() == 0;
+				sd->class_ = pc_jobid2mapid(JOB_BLACKSMITH);
+				const auto ferreiro = livre("n2");
+				sd->class_ = pc_jobid2mapid(JOB_MEISTER);
+				const auto meister = livre("n3");
+				sd->class_ = pc_jobid2mapid(JOB_BIOLO);
+				const auto biolo = livre("n4");
+				sd->class_ = MAPID_KNIGHT;
+				poder(1, 1);
+				const auto depois = livre("n5");
+				sd->class_ = classe;
+				fc("npc", 0);
+				ShowInfo("MGT ferreiro longe: padrao %d nunca %d antes %d%d Blacksmith %d%d Meister %d%d Biolo %d%d depois %d%d\n", padrao, nunca, antes.first, antes.second, ferreiro.first, ferreiro.second, meister.first, meister.second, biolo.first, biolo.second, depois.first, depois.second);
+				check("ferreiro: longe do NPC, o Blacksmith sempre; os outros, so com o Meister no rank A", padrao && nunca && !antes.first && !antes.second && ferreiro.first && ferreiro.second && meister.first && meister.second && !biolo.first && !biolo.second && depois.first && depois.second);
 			}
 			// Titan Core: só de MVP de nível alto
 			fc("titan", 1);

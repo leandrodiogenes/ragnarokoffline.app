@@ -37,6 +37,10 @@ bool power_alchemy(const map_session_data& sd);
 bool power_alchemy_far(const map_session_data& sd);
 /// Nível do Biolo que libera (#1196): "nivel" do módulo alquimia; sem ele, o do rank marcado no Legado (padrão B, 200).
 int32 power_alchemy_level();
+/// O Meister da conta chegou ao rank que dispensa o NPC ferreiro para todos ("me_forge" do Legado, padrão A, DEC-112)?
+bool power_smith_far(const map_session_data& sd);
+/// Nível do Meister em que isso começa; 0 = desligado no Legado.
+int32 power_smith_level();
 /// % de velocidade do Sky Emperor e da comida de movimento (efeitos.hpp), somada à maior aceleração ativa (Increase Agility, botas...).
 int32 power_speed(const map_session_data& sd);
 /// Chamado no começo do pc_dead. true = o personagem foi salvo e continua vivo.

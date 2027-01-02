@@ -243,8 +243,8 @@ function drawTop() {
 	root().querySelector('.ck-name').title = texto;
 	const n = OficioKit.npc(s.npc, { quem: 'ferreiro', fazer: 'usar a fornalha e fazer peças', admin: s.admin }), l = s.npc.l?.[0];
 	near.disabled = !n || !l;
-	near.textContent = !n ? 'Perto do ferreiro' : l ? 'Ver onde está o ferreiro' : 'Nenhum ferreiro no mundo';
-	near.title = n ? n.texto.replace(/<[^>]+>/g, '') : s.npc.on ? 'Dá para usar a fornalha e fazer peças' : 'O servidor não pede um ferreiro por perto';
+	near.textContent = !n ? (s.npc.on ? 'Perto do ferreiro' : 'Em qualquer lugar') : l ? 'Ver onde está o ferreiro' : 'Nenhum ferreiro no mundo';
+	near.title = n ? n.texto.replace(/<[^>]+>/g, '') : s.npc.on ? 'Dá para usar a fornalha e fazer peças' : 'Este personagem usa a fornalha e faz peças em qualquer lugar';
 	near.dataset.map = l && n ? l[1] : '';
 	adm.disabled = !s.admin;
 	$('.fe-mc').textContent = prefs.meta.length;

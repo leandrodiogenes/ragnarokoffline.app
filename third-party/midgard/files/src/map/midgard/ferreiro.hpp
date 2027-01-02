@@ -1,7 +1,8 @@
 // Midgard -- Ferreiro (épico 88, DEC-71): faz sets e peças que já existem no jogo e não se consegue. Lingotes na fornalha, em tempo real; a peça sai
 // na hora e nunca falha. Nível da CONTA. Plano e números: docs/ferreiro/PLANO.md. Itens, lingotes e primeira seleção: ferreiro_dados.hpp (gerado).
 //   @ferui <req> estado <origem>
-//     -> ok|{"exp","lv","next":[dentro do nível, o que ele pede],"max":100,"admin":0|1,"zeny","dust","weight":[atual,máximo],"free":slots livres,"npc":como no oficio_npc.hpp,
+//     -> ok|{"exp","lv","next":[dentro do nível, o que ele pede],"max":100,"admin":0|1,"zeny","dust","weight":[atual,máximo],"free":slots livres,
+//            "npc":como no oficio_npc.hpp (#1918: sem exigência para a linha do Blacksmith e para quem tem o poder do Meister),"longe":nível do Meister no Legado que dispensa o NPC para a conta, 0 = nunca,
 //            "agora":segundos do servidor,"fornos":quantos tem,"fila":lingotes por fornalha,"tempo":[segundos por lingote comum, fino, raro],"extra":chance de um a mais em ‰,
 //            "f":[[fornalha,lingote,quantos,começo,segundos de cada,já tirados]],"cat":versão do catálogo,"feitos":[lingotes,peças],"bag":{item:qtd},"kafra":{item:[[página,qtd]]}}
 //   @ferui <req> catalogo
