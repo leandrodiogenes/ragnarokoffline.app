@@ -492,6 +492,43 @@ def script_descriptions(ids: list[int], db: dict[int, dict], combos: dict, displ
     return out
 
 
+IRO_STYLE = re.compile(r"^(?:-{4,}|set bonus\s*:.*)$", re.I)
+
+
+def iro_style(lines: list[str]) -> bool:
+    """Descrição escrita como no client iRO ("-----", "Set Bonus:"): o tooltip não acende nem calcula nada nela (#1892)."""
+    return any(IRO_STYLE.match(re.sub(r"\^[0-9a-fA-F]{6}", "", x).strip()) for x in lines)
+
+
+def standard_descriptions(texts: dict[int, list[str]], db: dict[int, dict], combos: dict, display, client: dict[int, dict]) -> dict[int, dict]:
+    """item → {lines, raw}: a mesma descrição no nosso padrão (patches/editor-itens/DescPadrao.js, uma chamada só ao Node).
+    `raw` são as linhas com cara de condição que ele não entendeu e deixou como estavam."""
+    if not texts:
+        return {}
+    def key(name): return re.sub(r"[^a-z0-9]", "", re.sub(r"\s*\[\d+\]\s*$", "", name.lower()))
+    def places(k): return [p for p, on in (db[k].get("Locations") or {}).items() if on]
+    def iro(k): return (client.get(k) or {}).get("name") or ""
+    # A descrição cita as peças pelo nome do iRO; o tooltip procura pelo nome que o jogo mostra.
+    names = collections.defaultdict(list)
+    for name in (iro, display, lambda k: db[k]["Name"]):
+        for k in db:
+            n = key(name(k))
+            if n and k not in names[n]:
+                names[n].append(k)
+    items = {k: {"name": display(k), "iro": iro(k), "card": v.get("Type") == "Card" and v.get("SubType") != "Enchant", "locs": places(k)} for k, v in db.items()}
+    gear = ("Armor", "Weapon", "Card", "Shadowgear", "Ammo")
+    jobs = [{"id": k, "lines": lines, "self": [iro(k), display(k), db[k]["Name"]], "card": db[k].get("Type") == "Card", "slots": db[k].get("Slots", 0),
+             "locs": places(k), "near": [i for others, _ in combos.get(k, []) for i in others],
+             "gear": db[k].get("Type", "Etc").capitalize() in gear} for k, lines in texts.items()]
+    request = {"skills": sorted(set(names_from("skill_db.yml", "Name", "Description").values())), "items": items, "names": names, "jobs": jobs}
+    try:
+        done = subprocess.run(["node", str(APP / "scripts/desc_padrao.mjs")], input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"aviso: descrições do iRO ficaram fora do padrão (Node): {getattr(exc, 'stderr', b'').decode('utf-8', 'replace')[:300] or exc}")
+        return {}
+    return {row["id"]: row for row in json.loads(done.stdout.decode("utf-8"))}
+
+
 def generated_description(item: dict, bonus: list[str] | None = None) -> list[str]:
     places = [PLACES[p] for p, on in (item.get("Locations") or {}).items() if on and p in PLACES]
     lines = [*bonus, LINE] if bonus else []
@@ -868,6 +905,15 @@ def main() -> int:
         table[k]["desc"] = generated_description(db[k], lines)
         if k in missing:
             table[k]["udesc"] = table[k]["desc"]
+    # ------- descrição no estilo do iRO → nosso padrão (#1892): por último, para pegar também as que vieram de outro item
+    styled = {k: t[k]["desc"] for t in (fix, missing) for k in t if iro_style(t[k]["desc"])}
+    styled.update({k: e["desc"] for k, e in shown.items() if k in db and k not in mods and k not in fix and iro_style(e["desc"])})
+    standard = standard_descriptions(styled, db, combos, display, client)
+    for k, row in standard.items():
+        if k in missing:
+            missing[k]["desc"] = missing[k]["udesc"] = row["lines"]
+        else:
+            fix[k] = {**(fix.get(k) or shown[k]), "desc": row["lines"]}
     system = OUT / "System"
     system.mkdir(parents=True, exist_ok=True)
     note = "-- Gerado por scripts/item_catalog.py (#268). Não edite: rode o script de novo.\ntbl = {}\n"
@@ -934,6 +980,11 @@ def main() -> int:
     print(f"\ngerado: {len(fix)} consertados, {len(missing)} cadastrados, {len(cards) - len(lost)}/{len(cards)} cartas com ilustração")
     print("  arte:", dict(used))
     print("  descrição:", dict(told))
+    print(f"  descrições do iRO passadas para o nosso padrão: {len(standard)}")
+    if args.list:
+        for k, row in sorted(standard.items()):
+            for line in row["raw"] if db[k].get("Type") in ("Armor", "Weapon", "Card", "ShadowGear") else ():
+                print(f"    {k} condição que o tooltip não entende: {line}")
     print("  efeitos de costume acrescentados:", {file: added for file, (_, added) in effects.items()})
     if partial and args.list:
         print("  descrição incompleta (o script tem comandos sem tradução):", ", ".join(map(str, partial)))

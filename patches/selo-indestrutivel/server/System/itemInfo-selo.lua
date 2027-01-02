@@ -10,8 +10,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (arma) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
@@ -26,8 +26,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (armadura) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
@@ -42,8 +42,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (escudo) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
@@ -58,8 +58,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (elmo) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
@@ -74,8 +74,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (capa) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
@@ -90,8 +90,8 @@ tbl = {
 			"^0000FF(Selo de Indestrutibilidade)^000000",
 			"Enquanto equipada, esta peça (calçado) não quebra em combate.",
 			"Não protege contra falha de refino.",
-			"------------------------",
-			"Peso : ^7777770^000000"
+			"_______________________",
+			"^0000CCPeso:^000000 ^7777770^000000"
 		},
 		slotCount = 0,
 		ClassNum = 0
