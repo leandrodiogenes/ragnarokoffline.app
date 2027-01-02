@@ -110,6 +110,7 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message);
 /// #1547/#1549: `adicionar <cid,cid,...>` (vários, pela fila) | `desfazer <cid,cid,...>` (quem saiu há menos de 2 min volta ao
 /// mesmo lugar) | `cancelar <cid,cid,...>` (desfaz um adicionar, mesmo no meio da entrada) | `retentar <cid|todos>` e `esquecer <cid>` (quem não conseguiu voltar). O estado traz a fila em
 /// "f":[[cid,"nome",classe,base,"motivo",desistiu,novo,lugar],...]. #1548: `loot <0|1>` e `lootchefe <0|1>` (o.loot, o.lootc).
+/// caca (#1915): ok|[[cid,estado,segundos,exp,jexp,abates,mortes,zeny,[[item,ganhos,marca],...]],...], membros e moradores no mundo (autocaca::resumo_curto).
 
 /// #1604: `trocar <cid>` também aceita um morador do lounge. Você joga com ele fora do grupo (a visita): quem estava com você vai
 /// descansar, as missões continuam e "v" do estado traz a linha dele. `trocar` para alguém do grupo volta; `entrar` põe a visita no

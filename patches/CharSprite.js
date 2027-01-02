@@ -150,8 +150,8 @@ export function drawChar(canvas, entity, { action = 0, direction = 0, time = Dat
 	if (!bounds) return paint(ctx, entity, action, direction, frame, play);
 	paintBounds(ctx, canvas, captureLayers(ctx, entity, () => paint(ctx, entity, action, direction, frame, play)));
 }
-/** Área { x1, y1, x2, y2 } do que o personagem desenha agora, parado e de frente, com os pés em (0, 0): serve de `box` ao drawChar. */
-export const poseBox = entity => measure(entity, [[0, 0, 0]]);
+/** Área { x1, y1, x2, y2 } do que o personagem desenha agora, de frente e parado (ou noutra pose de POSES), com os pés em (0, 0): serve de `box` ao drawChar. */
+export const poseBox = (entity, action = 0) => measure(entity, [[action, 0, 0]]);
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 /** Área que serve às oito direções e a todas as `actions`: girar ou começar a andar não muda o zoom (preview que gira, ItemVisual.turn). */
 export const turnBox = (entity, actions = [0, 1]) => actions.map(a => boxOf(entity, a, ALL)).reduce((a, b) => ({ x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) }));

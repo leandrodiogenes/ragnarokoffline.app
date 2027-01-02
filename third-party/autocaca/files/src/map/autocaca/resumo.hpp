@@ -38,6 +38,10 @@ void resumo_stuck(map_session_data* sd);
 void resumo_tick(t_tick now);
 /// @botui <id> res-...: pedidos do widget. Verdadeiro = o verbo era do Resumo (já respondeu).
 bool resumo_ui(map_session_data* sd, const char* req, const char* verb, const char* rest);
+/// Modo descanso (#1915): a sessão atual em uma linha, para o quadro por membro do grupo:
+/// [cid,estado (0 desligado, 1 ligado, 2 pausado, 3 caído),segundos,exp,jexp,abates,mortes,zeny,[[item,ganhos,marca],...]]
+/// marca: 1 carta, 2 drop de MVP. No máximo 40 itens: as cartas e os de MVP primeiro, depois pelo valor no NPC. Não cria estado para quem não caça.
+std::string resumo_curto(map_session_data* sd);
 
 // ---------------------------------------------------------------- o que o resumo pergunta ao bot (autocaca.cpp)
 

@@ -36,6 +36,7 @@
 #include "../status.hpp"
 #include "../unit.hpp"
 #include "../autocaca/autocaca.hpp"
+#include "../autocaca/resumo.hpp"
 #include "armario.hpp"
 #include "chefes.hpp"
 #include "grupo_extra.hpp"
@@ -2191,6 +2192,21 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = why.empty() ? std::string("ok|") + sd->status.name + " entrou no grupo. Os outros continuam descansando: use Chamar todos." : "err|" + why;
 	} else if (verbo == "estado") {
 		out = "ok|" + estado_json(*sd, alvo != "g");
+	} else if (verbo == "caca") {   // #1915: a caça de cada membro e morador no mundo, para o Modo descanso (resumo_curto)
+		std::vector<map_session_data*> quem;
+		if (auto it = g_grupos.find(grupo_da(*sd)); it != g_grupos.end())
+			for (const uint32 cid : it->second)
+				if (map_session_data* s = map_charid2sd(cid); s != nullptr && s->prev != nullptr)
+					quem.push_back(s);
+		for (map_session_data* s : morador_todos(*sd))
+			if (s->state.active && s->prev != nullptr)
+				quem.push_back(s);
+		if (std::find(quem.begin(), quem.end(), sd) == quem.end())
+			quem.insert(quem.begin(), sd);
+		out = "ok|[";
+		for (size_t i = 0; i < quem.size(); ++i)
+			out += (i ? "," : "") + autocaca::resumo_curto(quem[i]);
+		out += "]";
 	} else if (verbo == "trocar" && !alvo.empty()) {
 		const size_t fim = alvo.find(" missao");   // "trocar <cid> missao [paradas]" (#1809, #1819)
 		const std::string why = acao_trocar(*sd, alvo.substr(0, fim), fim != std::string::npos, fim != std::string::npos && alvo.size() > fim + 8 ? alvo.substr(fim + 8) : "");

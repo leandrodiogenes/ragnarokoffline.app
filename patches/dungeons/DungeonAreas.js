@@ -208,6 +208,8 @@ const hook = {
 		dirty = true;
 	},
 };
+// quem marca o chão entra aqui: com alguma marca na tela, a grama do Ambiente deita para não escondê-la (#1907)
+(globalThis.__marcasNoChao ||= new Set()).add(() => areas.length > 0 || marks.length > 0);
 function install() { if (!installed) { installed = true; MapHooks.register(hook); } }
 export function show(list) {
 	const now = clock();

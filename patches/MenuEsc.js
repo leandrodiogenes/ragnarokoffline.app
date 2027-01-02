@@ -182,6 +182,8 @@ const MODULES = {
 	'Atlas de mapas': ['hunt', 'map', 'teleporte mapa'],
 	'Viagem': ['hunt', 'map', 'teleporte ida volta farm ponto roda'],
 	'Campo de Treino': ['hunt', 'swords', 'dummy treino dps boneco'],
+	'Modo descanso': ['hunt', 'eye', 'descanso tela preta relogio economizar energia lua dormir afk'],
+	'Ambiente': ['cfg', 'palette', 'grama vento chuva neve clima hora dia noite arvores flores graficos desempenho perfil'],
 	'Medidor de DPS': ['hunt', 'bolt', 'dps dano medidor teste rotacao desligar ligar'],
 	'Guia da classe': ['char', 'book', 'guia classe rotacao skills taekwon star gladiator emperor sky astros feeling hatred'],
 	// eventos

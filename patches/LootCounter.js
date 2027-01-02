@@ -103,6 +103,15 @@ async function fetchAll() {
 		rebuild(); drawReport();
 	} catch { retrySub(); }
 }
+/** Fixados e ocultados deste personagem, para quem ordena itens como aqui (Modo descanso). Com o contador fechado a lista ainda não veio: pede uma vez. */
+let pedindo = false;
+export function escolhas() {
+	if (!loaded && !pedindo && ask) {
+		pedindo = true;
+		req('get 0').then(d => { if (!loaded) { cur = takeSession(d); takeOpts(d); loaded = true; } }).catch(() => {}).finally(() => { pedindo = false; });
+	}
+	return { fixos: pins, ocultos: hidden };
+}
 /** O pedido falhou: tenta de novo em 4 s, 3 vezes; depois o widget diz e deixa clicar (#947). */
 function retrySub() {
 	subbed = null;

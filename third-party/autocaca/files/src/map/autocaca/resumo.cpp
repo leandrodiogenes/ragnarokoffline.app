@@ -505,6 +505,30 @@ void resumo_tick(t_tick now) {
 	}
 }
 
+std::string resumo_curto(map_session_data* sd) {
+	const int32 cid = sd->status.char_id;
+	const auto found = g_res.find(cid);
+	const ResSession vazia, &s = found != g_res.end() ? found->second.cur : vazia;
+	struct Linha { int32 id, got, marca; int64 valor; };
+	std::vector<Linha> itens;
+	itens.reserve(s.items.size());
+	for (const auto& [id, it] : s.items) {
+		const std::shared_ptr<item_data> d = item_db.find(id);
+		itens.push_back({ id, it.got, d && d->type == IT_CARD ? 1 : (it.src & SRC_MVP) != 0 ? 2 : 0, static_cast<int64>(it.got) * npc_unit(sd, id) });
+	}
+	std::sort(itens.begin(), itens.end(), [](const Linha& a, const Linha& b) {
+		const int32 ma = a.marca == 1 ? 2 : a.marca == 2 ? 1 : 0, mb = b.marca == 1 ? 2 : b.marca == 2 ? 1 : 0;
+		return ma != mb ? ma > mb : a.valor != b.valor ? a.valor > b.valor : a.id < b.id;
+	});
+	if (itens.size() > 40)
+		itens.resize(40);
+	std::string out = "[" + std::to_string(cid) + "," + std::to_string(resumo_coarse(sd)) + "," + std::to_string(s.t_ms / 1000) + "," + std::to_string(s.exp)
+		+ "," + std::to_string(s.jexp) + "," + std::to_string(s.kills) + "," + std::to_string(s.deaths) + "," + std::to_string(net(s)) + ",[";
+	for (size_t i = 0; i < itens.size(); ++i)
+		out += (i ? ",[" : "[") + std::to_string(itens[i].id) + "," + std::to_string(itens[i].got) + "," + std::to_string(itens[i].marca) + "]";
+	return out + "]]";
+}
+
 bool resumo_ui(map_session_data* sd, const char* req, const char* verb, const char* rest) {
 	if (strncmp(verb, "res-", 4) != 0)
 		return false;

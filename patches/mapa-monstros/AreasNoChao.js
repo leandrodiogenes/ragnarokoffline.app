@@ -205,6 +205,8 @@ function install() {
 	MapHooks.register(hook);
 	globalThis.__minimapOver = mini;
 }
+// quem marca o chão entra aqui: com alguma marca na tela, a grama do Ambiente deita para não escondê-la (#1907)
+(globalThis.__marcasNoChao ||= new Set()).add(() => areas.length > 0 || Boolean(hover));
 export function show(list) {
 	areas = list;
 	dirty = true;
