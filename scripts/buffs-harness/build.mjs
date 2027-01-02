@@ -8,7 +8,7 @@ const H = path.dirname(fileURLToPath(import.meta.url)), APP = path.resolve(H, '.
 const { build } = await import(pathToFileURL(path.join(RB, 'node_modules/vite/dist/node/index.js')).href);
 const { dirs } = JSON.parse(fs.readFileSync(path.join(RB, 'aliases.json'), 'utf8'));
 const local = { name: 'patches', enforce: 'pre', load(id) {
-	const [file, query] = id.split('?'), m = /(?:StatusIcons|PopupMenu|Tooltips)[\\/]((?:BuffBar|PopupMenu|HoverCard)\.(?:js|css))$/.exec(file);
+	const [file, query] = id.split('?'), m = /(?:StatusIcons|PopupMenu|Tooltips|UI)[\\/]((?:BuffBar|PopupMenu|HoverCard|WidgetSize)\.(?:js|css))$/.exec(file);
 	if (!m) return null;
 	const text = fs.readFileSync(path.join(APP, 'patches', m[1]), 'utf8');
 	return query === 'raw' ? `export default ${JSON.stringify(text)}` : text;

@@ -34,6 +34,7 @@ import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import HotBar from 'UI/Components/ShortCut/HotBar.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { B, dentro, lugarBuff, ordena, passoBuff } from 'UI/Components/ShortCut/HotBarMath.js';
+import WidgetSize from 'UI/WidgetSize.js';
 import { anchorOf, placeOf } from 'UI/WindowPlaceMath.js';
 import StatusIcons from './StatusIcons.js';
 import css from './BuffBar.css?raw';
@@ -88,6 +89,16 @@ function mount() {
 		for (const name of ['mousedown', 'mouseup']) box.addEventListener(name, event => event.stopImmediatePropagation());
 		StatusIcons._host?.setAttribute('data-ui-touch', '');
 		arrastavel(root);
+		// Botão direito: o menu do widget abre à direita do ícone, e não no cursor; na borda da tela, à esquerda (#1921).
+		root.addEventListener('contextmenu', e => {
+			const n = e.target.closest('[data-seat], .state');
+			if (!n) return;
+			e.preventDefault();
+			if (StatusIcons._cancelDrag) return;
+			tip.hide();
+			const r = n.getBoundingClientRect();
+			WidgetSize.menu('StatusIcons', r.right + 6, r.top, { flip: r.left - 6 });
+		});
 		tip.delegate(root, '[data-seat], .state[data-icon]', n => n.dataset.seat ? `seat:${n.dataset.seat}` : Number(n.dataset.icon));
 	}
 	if (box.parentNode !== root) root.append(box);
@@ -170,6 +181,8 @@ let asked = 0;   // só o último clique abre o menu
 /** `at` = { x, y, bottom } (#1749): abre ali, e não à esquerda do espaço; a barra do Grupo usa no personagem que você joga. */
 async function menu(slot, seat, at = null) {
 	tip.hide();
+	const dono = seat.dataset.mesa ? `[data-mesa="${seat.dataset.mesa}"]` : `[data-seat="${slot}"]`;
+	if (PopupMenu.fechou(dono)) return;   // o clique no espaço com o menu aberto só fecha (#1921)
 	const turn = ++asked, wait = readKafra(slot);
 	// A lista abre completa, para nada pular depois; se a Kafra demorar, abre com o que há na mochila.
 	seat.classList.add('wait');
@@ -186,7 +199,7 @@ async function menu(slot, seat, at = null) {
 		'-',
 		{ label: `Abrir a ${place(slot)}`, icon: alchemy(slot) ? '⚗' : '🍲', action: () => openWindow(slot) },
 		{ label: 'Avisar quando um efeito acabar', checked: !!Mesa.prefs.warn, action: () => { Mesa.prefs.warn = !Mesa.prefs.warn; Mesa.prefs.save?.(); } },
-	], { wide: true, ...(at ? { bottom: at.bottom } : { right: rect.left - 8 }) });
+	], { wide: true, dono, ...(at ? { bottom: at.bottom } : { right: rect.left - 8 }) });
 }
 
 // ---------------------------------------------------------------- ícones do jogo

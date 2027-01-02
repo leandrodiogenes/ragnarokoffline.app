@@ -19,6 +19,9 @@
  *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
  *   PopupMenu.open(0, y, lista, { right: x });            // a borda DIREITA do menu fica em x (menu à esquerda de um botão, sem cobri-lo; #1645)
  *   PopupMenu.open(x, 0, lista, { bottom: y });           // a borda DE BAIXO do menu fica em y (menu em cima de um widget no pé da tela; #1749)
+ *   PopupMenu.open(r.right + 6, r.top, lista, { flip: r.left - 6 });  // à direita de um slot; sem lugar, a borda direita vai para `flip` (à esquerda dele; #1921)
+ *   if (PopupMenu.fechou(sel)) return;                    // botão que alterna (#1921): no começo do `click`; `sel` = seletor do botão, o mesmo de
+ *   PopupMenu.open(x, y, lista, { dono: sel });           // `dono`. O clique que fechou o menu deste botão não o abre de novo
  *   { label: 'Tamanho', stepper: { min: 50, max: 200, step: 5, base: 100, suffix: '%', get, set } }  // − valor + na própria linha: muda na
  *                                                        // hora e o menu continua aberto; `base` põe o ↺ que volta ao padrão (#1753)
  *   { label: 'Tecla', hotkey: Hotkeys.get(id), detail: '…' }  // grava a tecla de um registro do HotkeyHub na própria linha (#1795); repetida, a 2ª linha diz de quem é
@@ -95,6 +98,7 @@ const CSS = `
 `;
 
 let host = null, shadow = null, stack = [], onCloseCb = null;
+let dono = '', solto = '';   // seletor do botão que abriu o menu; e o do que acabou de ser apertado e por isso o fechou
 
 function ensureHost() {
 	if (host?.isConnected) return;
@@ -317,9 +321,18 @@ function closeFrom(level) {
 
 function outside(e) {
 	if (!stack.length) return;
-	if (e.composedPath?.().includes(host)) return;
+	const path = e.composedPath?.() || [];
+	if (path.includes(host)) return;
+	// apertou o próprio botão que abriu o menu: o `click` que vem em seguida pergunta ao `fechou()`; o próximo aperto já esquece
+	const meu = dono && !e.button && e.type !== 'contextmenu' && path.some(n => n.matches?.(dono)) ? dono : '';
 	close();
+	if (meu) {
+		solto = meu;
+		window.addEventListener('pointerdown', () => { solto = ''; }, { capture: true, once: true });
+	}
 }
+/** O clique de agora foi o que fechou o menu aberto com `dono: sel`? */
+export const fechou = sel => !!solto && solto === sel;
 function onKey(e) {
 	if (!stack.length || e.key !== 'Escape') return;
 	e.preventDefault();
@@ -334,8 +347,9 @@ export function open(x, y, entries, options = {}) {
 	const list = typeof entries === 'function' ? entries : (entries || []).filter(Boolean);
 	if (!(typeof list === 'function' ? list() : list).some(e => e && e !== '-' && e.title === undefined)) return false;
 	ensureHost();
-	show(list, x, y, 0, undefined, !!options.wide, { search: !!options.search, max: options.max || 0, right: options.right, bottom: options.bottom });
+	show(list, x, y, 0, options.flip, !!options.wide, { search: !!options.search, max: options.max || 0, right: options.right, bottom: options.bottom });
 	onCloseCb = options.onClose || null;
+	dono = options.dono || '';
 	globalThis.__itemTooltip?.hide?.();
 	window.addEventListener('mousedown', outside, true);
 	window.addEventListener('touchstart', outside, { capture: true, passive: true });   // no mapa o toque não vira mousedown (#1709)
@@ -349,6 +363,7 @@ export function open(x, y, entries, options = {}) {
 export function close() {
 	if (!stack.length) return;
 	closeFrom(0);
+	dono = '';
 	globalThis.__itemTooltip?.hide?.();
 	window.removeEventListener('mousedown', outside, true);
 	window.removeEventListener('touchstart', outside, true);
@@ -366,6 +381,6 @@ export function isOpen() { return stack.length > 0; }
 /** Refaz os níveis abertos que vieram de função: para a lista que espera resposta do servidor (mostre as mesmas linhas desligadas enquanto espera). */
 export const refazTudo = () => { for (let i = 0; i < stack.length; i++) refaz(i); };
 
-const PopupMenu = { open, close, isOpen, refaz: refazTudo };
+const PopupMenu = { open, close, isOpen, fechou, refaz: refazTudo };
 globalThis.__popupMenu = PopupMenu;
 export default PopupMenu;

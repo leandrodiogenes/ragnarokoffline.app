@@ -81,6 +81,9 @@ export function entries(name) {
 	];
 }
 
+/** O menu do botão direito de um widget; `opts` = as do PopupMenu (`flip`: ao lado de um slot, #1921). */
+export const menu = (name, x, y, opts) => PopupMenu.open(x, y, () => [{ title: WIDGETS[name] }, ...entries(name)], opts);
+
 // Clique direito em qualquer widget da lista, onde ele não tem um menu próprio (quem tem para o evento ou chama preventDefault).
 document.addEventListener('contextmenu', e => {
 	if (e.defaultPrevented) return;
@@ -88,9 +91,8 @@ document.addEventListener('contextmenu', e => {
 	if (!host || path[0].closest?.('input, textarea, select')) return;
 	e.preventDefault();
 	if (UIManager.components[host.id]?._cancelDrag) return;   // dedo parado no meio de um arraste
-	const name = nameOf(host.id);
-	PopupMenu.open(e.clientX, e.clientY, () => [{ title: WIDGETS[name] }, ...entries(name)]);
+	menu(nameOf(host.id), e.clientX, e.clientY);
 });
 
-const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, extras, TEMAS, theme, setTheme };
+const WidgetSize = { WIDGETS, SCALE, adapt, get, set, off, resetAll, entries, menu, extras, TEMAS, theme, setTheme };
 export default WidgetSize;

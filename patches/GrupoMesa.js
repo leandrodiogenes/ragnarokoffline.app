@@ -66,6 +66,8 @@ export async function menu({ cid, nome, slot, seat, ask, aviso, depois }) {
 	const r = seat.getBoundingClientRect(), emBaixo = r.top + r.height / 2 > innerHeight / 2;
 	const lugar = { x: r.left, y: r.bottom + 6, ...(emBaixo ? { bottom: r.top - 6 } : {}) };
 	if (cid === eu) return globalThis.__buffBar?.menu?.(slot, seat, lugar);
+	const dono = `[data-mesa="${cid}:${slot}"]`;   // seletor, e não o elemento: a barra se redesenha com o menu aberto
+	if (PopupMenu.fechou(dono)) return undefined;   // o clique no espaço com o menu aberto só fecha (#1921)
 	const minha = ++vez, ids = Object.keys(SLOT).filter(id => SLOT[id] === slot);
 	seat.classList.add('espere');
 	let got = null, erro = '';
@@ -91,7 +93,7 @@ export async function menu({ cid, nome, slot, seat, ask, aviso, depois }) {
 		got.b ? { label: 'Kafra ocupada: pode faltar item', icon: '⚠', disabled: true } : null,
 		'-',
 		{ label: `Abrir a ${alquimia(slot) ? 'Alquimia' : 'Cozinha'}`, icon: alquimia(slot) ? '⚗' : '🍲', action: () => (alquimia(slot) ? globalThis.__alquimiaWindow : globalThis.__cozinhaWindow)?.open() },
-	], { wide: true, bottom: lugar.bottom });
+	], { wide: true, dono, bottom: lugar.bottom });
 }
 async function dar({ cid, nome, id, ask, aviso, depois }) {
 	if (usando) return;
