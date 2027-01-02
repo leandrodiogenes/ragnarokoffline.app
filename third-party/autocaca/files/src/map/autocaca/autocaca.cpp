@@ -8917,6 +8917,20 @@ bool resumo_hunting(int32 char_id) {
 	return it != g_bots.end() && it->second.mode == Mode::Hunt && !it->second.treino;
 }
 
+/// Desliga tudo: a caca, o preparo, a caca de MVP e a cacada a caminho.
+void desliga(map_session_data* sd, const char* why) {
+	const int32 cid = sd->status.char_id;
+	if (g_prep.erase(cid) > 0)
+		say(sd, "[Auto Caca] preparo cancelado: %s.", why);
+	if (g_mvph.erase(cid) > 0) {
+		say(sd, "[Auto Caca] caca desligada: %s.", why);
+		clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
+	}
+	g_pending.erase(cid);
+	if (const auto it = g_bots.find(cid); it != g_bots.end() && it->second.mode != Mode::None)
+		stop(sd, it->second, why);
+}
+
 bool resumo_in_cycle(int32 char_id) {
 	return resumo_hunting(char_id) || g_pending.count(char_id) > 0 || g_prep.count(char_id) > 0 || g_mvph.count(char_id) > 0;
 }
@@ -9584,16 +9598,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		ensure_timer();
 		ui_reply(sd, req, "ok");
 	} else if (strcmp(verb, "off") == 0) {
-		if (g_prep.erase(sd->status.char_id) > 0)
-			say(sd, "[Auto Caca] preparo cancelado: pedido seu.");
-		if (g_mvph.erase(sd->status.char_id) > 0) {
-			say(sd, "[Auto Caca] caca desligada: pedido seu.");
-			clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
-		}
-		g_pending.erase(sd->status.char_id);
-		auto it = g_bots.find(sd->status.char_id);
-		if (it != g_bots.end() && it->second.mode != Mode::None)
-			stop(sd, it->second, "pedido seu");
+		desliga(sd, "pedido seu");
 		ui_reply(sd, req, "ok|" + state_json(sd));
 	} else if (strcmp(verb, "retomar-municao") == 0) {
 		auto it = g_bots.find(sd->status.char_id);
@@ -9893,6 +9898,11 @@ int32 autocaca_missao_alvo(int32 char_id) {
 
 bool autocaca_em_movimento(int32 char_id) {
 	return autocaca_is_hunting(char_id) || autocaca::g_pending.count(char_id) > 0 || autocaca::g_prep.count(char_id) > 0;
+}
+
+void autocaca_fim_dungeon(map_session_data* sd) {
+	if (sd != nullptr)
+		autocaca::desliga(sd, "a dungeon terminou");
 }
 
 void autocaca_missao_parar(map_session_data* sd) {

@@ -41,15 +41,17 @@ import * as Premios from './DungeonPremios.js';
 import { montar as montarConfig } from './DungeonConfig.js';
 import { montar as montarPremios } from './DungeonPremiosConfig.js';
 import { montar as montarBaralho } from './DungeonBaralho.js';
+import { montar as montarVeio } from './DungeonBau.js';
 import WinGuide from 'UI/Components/UiTheme/WinGuide.js';
 import { topics } from './DungeonAjuda.js';
 import { montar as montarRank } from './DungeonRank.js';
 import { asks, clock, situation } from './DungeonEstado.js';
 import html from './DungeonWindow.html?raw';
 import css from './DungeonWindow.css?raw';
+import bauCss from './DungeonBau.css?raw';
 
 const DATA = [...NOSSAS, ...OFICIAIS], GUIDES = { ...GUIAS_OFICIAIS, ...GUIAS };
-const win = new GUIComponent('DungeonWindow', css);
+const win = new GUIComponent('DungeonWindow', css + bauCss);
 win.render = () => html;
 const icon = new GUIComponent('DungeonIcon', ':host{--ui-mod:#9a6fd0;right:3px;top:221px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px}');
 icon.render = () => '<button class="ui-hudbtn" title="Dungeons"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21V9l3-2V4h3v2h6V4h3v3l3 2v12"/><path d="M8.5 21v-6a3.5 3.5 0 0 1 7 0v6M12 12v9M3 21h18"/></svg></button>';
@@ -447,12 +449,13 @@ const ranking = montarRank({ call: line => call(line), prefs, save, redesenha: (
 function pick(id) { prefs.sel = id; lado = ''; step = boss = 0; const p = Premios.prova(id); if (p) prefs.grau = Math.min(prefs.grau, p[5], 4); save(); refresh(); }
 let guia = null;      // o "Como funciona" (DungeonAjuda, no WinGuide)
 let baralho = null;   // DungeonBaralho, montado com a janela
+let veio = null;      // DungeonBau: o que saiu do baú aberto por aqui
 /** Compra, escolha da semana ou baú guardado: pede, avisa e relê. */
 let senha = 0;
 async function pede(line, texto) {
 	if (busy) return;
 	busy = true;
-	try { const r = await call(`${line} ${Date.now().toString(36)}${senha++}`, 15000); toast(texto(r)); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
+	try { const r = await call(`${line} ${Date.now().toString(36)}${senha++}`, 15000); const t = texto(r); if (t) toast(t); } catch (error) { toast(error.message, 'bad'); } finally { busy = false; }
 	read().catch(() => {});
 }
 
@@ -553,7 +556,7 @@ async function escolhe(id) {
 }
 /** Baú que ficou guardado (mochila cheia, ou o resultado foi fechado sem abrir). */
 function abreBau(id) {
-	pede(`bau ${id}`, r => `${r.it.map(([i, n]) => `${n > 1 ? `${n} ` : ''}${itemName(i)}`).join(', ')}${r.cheio ? '. O resto continua guardado: a mochila encheu' : ''}.`);
+	pede(`bau ${id}`, r => { veio.abrir(byId.get(id)?.n || 'Dungeon', r, baralho.quantas() > 0); Luta.abriu(id, r); });   // fica na tela até fechar (#1883)
 }
 let clockTimer = 0;
 win.init = function () {
@@ -564,6 +567,7 @@ win.init = function () {
 	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') event.stopPropagation(); });
 	config = montarConfig(this, { call, salvo: () => read().catch(() => {}), premios: () => premiosCfg.abrir() });
 	baralho = montarBaralho(this, { dados: () => Premios.pr?.bar, escolhe: ficaCom });
+	veio = montarVeio(this, { carta: () => baralho.abrir() });
 	premiosCfg = montarPremios(this, { call, nomes, salvo: () => read().catch(() => {}) });
 	r.addEventListener('change', event => { if (event.target.matches('[data-rank]')) ranking.muda(event.target); else if (event.target.matches('[data-mao]')) { prefs.mao = event.target.checked; save(); drawCard(); } });
 	let typing = 0;
@@ -592,14 +596,14 @@ win.onAppend = function () {
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (guia.isOpen()) { guia.close(); return false; }
-	if (baralho.aberto()) baralho.fechar(); else if (premiosCfg.aberto()) premiosCfg.fechar(); else if (config.aberto()) config.fechar(); else if (lado) { lado = ''; refresh(); } else this.close();
+	if (baralho.aberto()) baralho.fechar(); else if (veio.aberto()) veio.fechar(); else if (premiosCfg.aberto()) premiosCfg.fechar(); else if (config.aberto()) config.fechar(); else if (lado) { lado = ''; refresh(); } else this.close();
 	return false;
 };
 win.onRemove = function () {
 	clearInterval(clockTimer); clearInterval(anim);
 	keyControl?.cancel?.();
 	guia.close();
-	if (!keepOpen) { config.some(); premiosCfg.some(); baralho.fechar(); lado = ''; }   // na troca de mapa, o que foi digitado continua lá
+	if (!keepOpen) { config.some(); premiosCfg.some(); baralho.fechar(); veio.fechar(); lado = ''; }   // na troca de mapa, o que foi digitado continua lá
 	if (!maxer?.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
 	save();
 };
@@ -616,6 +620,8 @@ icon.init = function () {
 icon.onAppend = function () {
 	if (keepOpen && !win.__active) win.open();
 	else if (!state || state.in) read().catch(() => {});
+	Luta.volta();
+	if (baralho?.aberto() || veio?.aberto()) win.focus?.();   // estava escolhendo a carta: ela continua na frente
 };
 export const dungeonIcon = UIManager.addComponent(icon);
 export const dungeonTrack = track;

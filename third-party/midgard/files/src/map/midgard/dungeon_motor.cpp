@@ -23,6 +23,7 @@
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 
+#include "../autocaca/autocaca.hpp"
 #include "../battle.hpp"
 #include "../clif.hpp"
 #include "../instance.hpp"
@@ -2815,6 +2816,9 @@ void acaba(Corrida& c, bool ok, const char* por, t_tick now) {
 	}
 	avisa(c, std::string("{\"k\":\"fim\",\"ok\":") + (ok ? "1" : "0") + ",\"por\":" + jtxt(por) + ",\"id\":" + std::to_string(c.d->id) + ",\"d\":" + std::to_string(nivel_de(c)) + ",\"mao\":" + (c.mao ? "1" : "0") + ",\"e\":" + std::to_string(c.et)
 		+ ",\"ms\":" + std::to_string(now - c.inicio) + ",\"mortes\":" + std::to_string(mortes) + ",\"pos\":[" + std::to_string(pos.first) + "," + std::to_string(pos.second) + "],\"g\":[" + g + "]}");
+	for (map_session_data* sd : dentro(c))   // #1883: o Auto Caça de quem joga para aqui; o dos membros sem client é do modo do grupo
+		if (sd->fd > 0 || g_teste != 0)
+			autocaca_fim_dungeon(sd);
 	if (ok) {   // um baú por conta, para quem tem o client; na Provação, para o personagem
 		std::set<uint32> contas;
 		for (map_session_data* sd : dentro(c))

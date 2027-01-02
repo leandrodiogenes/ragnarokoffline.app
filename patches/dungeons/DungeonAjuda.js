@@ -33,7 +33,7 @@ export const topics = T => {
 			+ G.cards([['⛔', 'A vida do chefe para', 'Em certos pontos ela não desce mais até você resolver a mecânica da etapa. O risco na barra mostra onde.'],
 				['⏱️', 'O tempo acaba', 'Passou do limite, a dungeon é perdida, mesmo com o grupo de pé.'],
 				['💀', 'Levantar é contado', 'Quem cai levanta sozinho em alguns segundos e gasta uma chance do grupo. Skill e item gastam igual. Sem chances, quem cai fica no chão.'],
-				['🤖', 'O Auto Caça ajuda', 'Ele sai das marcas e ataca o alvo certo, mas demora um pouco para reagir. Resolver a mecânica é com você.']])
+				['🤖', 'O Auto Caça ajuda', 'Ele sai das marcas e ataca o alvo certo, mas demora um pouco para reagir. Resolver a mecânica é com você. Quando a luta termina, ele se desliga.']])
 			+ G.h('Golpes de que não dá para desviar') + G.p('O <b>golpe do chefe</b> em quem ele mira e a <b>onda</b> na sala toda. Resistência ao elemento e redução contra a raça e contra chefes cortam até 60% deles; com comida e revestimento, até 70%.')
 			+ G.p(`<b>${T.nome(MINUTO)}</b> na mochila paga a primeira queda do grupo, sem gastar chance. Não vale nas Provações.`) },
 		{ id: 'marcas', icon: '🎯', name: 'Marcas no chão', html: () => G.lead('A marca enche e explode quando fica cheia. O que está pintado é exatamente o que acerta.')

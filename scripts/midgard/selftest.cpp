@@ -9857,12 +9857,15 @@ void midgard_selftest() {
 			check("motor: a onda de calor pega a sala e a resistencia a Fire reduz", quente);
 			ib = was_ib;
 			sd->battle_status.hp = 100000;
+			autocaca_test_begin(sd, 1002, {}, true);
+			const bool bot_antes = autocaca_is_hunting(sd->status.char_id);
 			for (int32 i = 0; i < 40 && midgard::motor_ver(m).estado == 2; ++i) {
 				bate(map_id2md(midgard::motor_ver(m).chefe), 2);
 				sd->battle_status.hp = 100000;
 				v = passa(200);
 			}
 			ShowInfo("MGT motor: fim estado %d etapa %d\n", v.estado, v.etapa);
+			check("motor: a vitoria desliga o Auto Caca de quem joga (#1883)", bot_antes && v.estado == 3 && !autocaca_em_ciclo(sd->status.char_id));
 			check("motor: o chefe morre, a dungeon e vencida e nada sobra no mapa", v.estado == 3 && mobs().empty());
 			map_delblock(sd);
 			midgard::motor_fecha(m);

@@ -74,6 +74,8 @@ int32 autocaca_missao_fase(int32 char_id);
 int32 autocaca_missao_alvo(int32 char_id);
 /// Cacando, com um teleporte da caca pendente ou no preparo.
 bool autocaca_em_movimento(int32 char_id);
+/// #1883: a dungeon acabou (vitoria ou derrota): desliga o bot de quem joga, para ele nao sair da sala (preparo) com o resultado na tela.
+void autocaca_fim_dungeon(map_session_data* sd);
 /// Larga a caca da missao; sem client, para tambem o bot.
 void autocaca_missao_parar(map_session_data* sd);
 /// Para a caca do membro (sem mensagem).

@@ -108,6 +108,9 @@ h4.gap:not(:first-child) { margin-top: 18px; }
 @keyframes dg-vira { from { transform: rotateY(180deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .dg-mesa-c { animation: none; } }
 
+/* o que veio no baú aberto por esta janela (DungeonBau.js, #1883) */
+.dg-veio .box { width: min(640px, calc(100% - 32px)); } .dg-veio .bi { margin: 0 14px 14px; }
+
 /* chefes em cartão */
 .dg-foes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 .dg-foe { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; height: 72px; flex: none; padding: 0 10px 0 6px; border: 1px solid var(--ui-line); border-radius: min(8px, var(--ui-r-max, 99px)); background: var(--ui-tile); color: var(--ui-tx); font: inherit; cursor: pointer; }

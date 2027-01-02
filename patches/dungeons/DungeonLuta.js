@@ -2,6 +2,7 @@
  * A luta das dungeons próprias (#1415, #1416): painel no alto da tela (etapa, vida do chefe com a parada marcada, aviso da mecânica, grupo e reviver),
  * áreas no chão (DungeonAreas), falas do chefe (EventSpeech) e o resultado no fim. Tudo chega pelo `@@event dungeon` (dungeon_motor.hpp).
  * Na vitória, o baú (#1418): o sorteio já está guardado no servidor (`premio`); Abrir baú pede `bau <id>` e mostra o que veio. Os lugares existem desde o começo.
+ * O resultado fica até o jogador fechar, sair ou tentar de novo (#1883): a troca de mapa (o Auto Caça indo ao Master Buffer) desmonta e o `volta()` traz de novo.
  * O painel aparece com o primeiro aviso e some ao sair. O teleporte desmonta tudo: volta sozinho no aviso seguinte (um por segundo durante a luta).
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -10,11 +11,13 @@ import Preferences from 'Core/Preferences.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import { sayCard } from 'UI/Components/EventKit/EventKit.js';
 import DungeonAreas from './DungeonAreas.js';
-import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import Session from 'Engine/SessionStorage.js';
 import { arcano, AVISOS, GUIAS, NOSSAS, nomeDif } from './DungeonNossas.js';
 import { GRAUS, nome } from './DungeonPremios.js';
+import { enche } from './DungeonBau.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import css from './DungeonLuta.css?raw';
+import bauCss from './DungeonBau.css?raw';
 
 const prefs = Preferences.get('DungeonLuta', { x: null, y: 96 }, 1.0);
 const mmss = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -106,7 +109,7 @@ function off() {
 	DungeonAreas.show([]);
 	DungeonAreas.follow(null);
 	if (panel.__active) panel.remove();
-	if (result.__active) result.remove();
+	fecha();
 }
 function place() {
 	const s = panel._host?.style, w = 640 * panel.scale;
@@ -128,11 +131,13 @@ panel.onScale = place;   // #1753: o tamanho desta tela
 panel.onDragStop = function () { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.(); };
 
 // ---------------------------------------------------------------- resultado
-const result = new GUIComponent('DungeonFim', css);
+const result = new GUIComponent('DungeonFim', css + bauCss);
 result.render = () => `<div class="fim ui-win"><div class="ui-win-title ft"><span class="ui-title-text">Resultado</span><button class="ui-titlebtn ui-x cl" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body"><div class="big"></div><p></p><table><thead><tr><th>Personagem</th><th>Dano</th><th>Dano por segundo</th><th>Maior golpe</th><th>Mortes</th></tr></thead><tbody></tbody></table>
 	<div class="bau"><div class="bh"><b class="bt"></b><span class="rec"></span></div><div class="bi"></div><div class="ach"></div></div>
 	<div class="acts"><button class="ui-btn go">Sair da dungeon</button><button class="ui-btn again">Tentar de novo</button><button class="ui-btn cartas" disabled title="Cada vitória no Abismo com baú põe três cartas na mesa">Escolher carta</button><button class="ui-btn pri abre">Abrir baú</button></div></div></div>`;
+let fica = 0;   // de qual personagem é o resultado na tela; 0 = fechado de propósito, não volta na troca de mapa
+const fecha = () => { fica = 0; if (result.__active) result.remove(); };
 let end = null, bau = null, aberto = null, avisar = () => {};   // bau: o que o servidor disse do baú; aberto: os itens que saíram
 /** Lugares do baú: o do Abismo traz mais coisas, em três colunas. */
 const lugares = () => (end?.d > 10 ? 18 : 10);
@@ -151,20 +156,7 @@ function drawBau() {
 	ach.hidden = !(end.d > 10);
 	ach.classList.toggle('sim', !!bau?.achado);
 	ach.textContent = !bau ? 'Achado do Encantador' : bau.achado ? `Achado! ${nome(bau.achado)} foi para os Guardados do Encantador.` : 'Nenhum Achado do Encantador desta vez.';
-	const list = r.querySelector('.bi');
-	list.classList.toggle('muitos', lugares() > 10);
-	list.replaceChildren(...Array.from({ length: lugares() }, (_x, i) => {
-		const x = aberto?.it[i], el = document.createElement('div');
-		el.className = x ? `bx r${x[2]}` : 'bx vazio';
-		if (x) {
-			const s = Object.assign(document.createElement('span'), { className: 'dg-slot' }), t = Object.assign(document.createElement('span'), { className: 'tx' });
-			ItemSlot.fill(s, x[0], { count: x[1], badges: false });
-			t.append(Object.assign(document.createElement('b'), { className: 'cut', textContent: nome(x[0]), title: nome(x[0]) }), Object.assign(document.createElement('small'), { className: 'cut', textContent: x[3] === 'reg' ? 'entrou no Armário' : x[1] > 1 ? `${x[1]} unidades` : '' }));
-			el.append(s, t);
-			el.style.animationDelay = `${i * 90}ms`;
-		}
-		return el;
-	}));
+	enche(r.querySelector('.bi'), aberto?.it, lugares());
 }
 async function abreBau() {
 	const id = end?.id, bt = result.getRoot().querySelector('.abre');
@@ -182,10 +174,10 @@ const put = (r, s, v) => { r.querySelector(s).textContent = v; };
 result.init = function () {
 	const r = this.getRoot();
 	this.draggable('.ft');
-	r.querySelector('.cl').addEventListener('click', () => this.remove());
+	r.querySelector('.cl').addEventListener('click', fecha);
 	r.querySelector('.abre').addEventListener('click', abreBau);
 	r.querySelector('.cartas').addEventListener('click', () => { if (bau) bau.cartas = 0; drawBau(); globalThis.__dungeons?.cartas?.(); });
-	for (const [s, verb] of [['.go', 'sair'], ['.again', 'repetir']]) r.querySelector(s).addEventListener('click', async () => { const why = await ask(verb); if (why) globalThis.__dungeons?.fail(why); else if (result.__active) result.remove(); });
+	for (const [s, verb] of [['.go', 'sair'], ['.again', 'repetir']]) r.querySelector(s).addEventListener('click', async () => { const why = await ask(verb); if (why) globalThis.__dungeons?.fail(why); else fecha(); });
 };
 result.onAppend = function () {
 	const r = this.getRoot(), d = NOSSAS.find(x => x.id === end.id), n = end.g.length, sec = Math.max(1, end.ms / 1000), box = r.querySelector('.big');
@@ -203,7 +195,7 @@ result.onAppend = function () {
 	drawBau();
 	this.focus?.();
 };
-result.onKeyDown = function (event) { if (event.key !== 'Escape') return true; this.remove(); return false; };
+result.onKeyDown = function (event) { if (event.key !== 'Escape') return true; fecha(); return false; };
 
 /** Um aviso do servidor. true = o painel mudou de situação (a janela de Dungeons se atualiza). */
 export function event(json) {
@@ -213,7 +205,7 @@ export function event(json) {
 		last = m; at = performance.now();
 		if (!panel.__active) panel.append();
 		if (news && m.st === 1 && m.arc) { const a = arcano(m.arc, m.d - 10); sayCard({ who: a.n, text: `${a.regra} ${a.dica}`, tone: '#c98af0' }, 8); }   // tema: dado (cor da fala)
-		if (m.st < 3 && result.__active) result.remove();
+		if (m.st < 3) fecha();
 		draw();
 		follow();
 		ring ||= setInterval(() => { if (last && last.st < 3 && performance.now() - at > 6000) off(); }, 1000);   // sem aviso há 6 s: não está mais lá
@@ -223,13 +215,17 @@ export function event(json) {
 	else if (m.k === 'fala') sayCard({ who: m.q, text: m.t, tone: '#c98af0' }, 5);   // tema: dado (cor da fala do chefe)
 	else if (m.k === 'premio') { bau = m.p; if (result.__active && end?.id === m.id) drawBau(); return true; }
 	else if (m.k === 'minuto') sayCard({ who: 'Borrowed Minute', text: `${m.q} devolveu um instante ao grupo: esta queda não gastou um reviver.`, tone: '#c98af0' }, 5);   // tema: dado (cor da fala)
-	else if (m.k === 'fim') { end = m; bau = aberto = null; if (result.__active) result.remove(); result.append(); return true; }
+	else if (m.k === 'fim') { end = m; bau = aberto = null; fecha(); fica = Session.GID; result.append(); return true; }
 	else if (m.k === 'saiu') { off(); return true; }
 	return false;
 }
 export const setCall = fn => { call = fn; };
 /** Roda depois de abrir um baú no resultado (a janela relê a loja e os limites). */
 export const aoAbrir = fn => { avisar = fn; };
+/** Mapa pronto: o resultado que a troca de mapa desmontou volta como estava. Outro personagem não o herda. */
+export const volta = () => { if (!fica || result.__active) return; if (fica === Session.GID) result.append(); else fica = 0; };
+/** O baú desta vitória foi aberto pela janela Dungeons: o resultado mostra o mesmo. */
+export const abriu = (id, r) => { if (end?.id !== id || !bau?.bau || aberto) return; aberto = r; if (result.__active) drawBau(); };
 export const inside = () => (last ? last.id : 0);
 export const dungeonLuta = UIManager.addComponent(panel);
 export const dungeonFim = UIManager.addComponent(result);

@@ -11,7 +11,7 @@ import shutil
 from selo import add_after
 
 FILES = ('DungeonWindow.js', 'DungeonWindow.html', 'DungeonWindow.css', 'DungeonDados.js', 'DungeonGuias.js', 'DungeonEstado.js',
-         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js', 'DungeonPremios.js', 'DungeonPremiosConfig.js', 'DungeonRank.js', 'DungeonBaralho.js', 'DungeonBaralhoDados.js', 'DungeonAjuda.js')
+         'DungeonNossas.js', 'DungeonLuta.js', 'DungeonLuta.css', 'DungeonAreas.js', 'DungeonConfig.js', 'DungeonPremios.js', 'DungeonPremiosConfig.js', 'DungeonRank.js', 'DungeonBaralho.js', 'DungeonBaralhoDados.js', 'DungeonAjuda.js', 'DungeonBau.js', 'DungeonBau.css')
 # Monstros das dungeons próprias (mob_db_nativo.yml): o desenho de cada um. dg_* vem de patches/dungeons/client-data/sprite/monster.
 MOBS = {30901: 'dg_umbral_ifrit', 30902: 'IFRIT', 30903: 'dg_frost_ifrit', 30904: 'dg_gale_ifrit', 30905: 'dg_stone_ifrit', 30906: 'FLAME_SKULL', 30907: 'KASA',
         30910: 'dg_frost_queen', 30911: 'dg_frost_knight', 30912: 'dg_ice_shard', 30913: 'dg_frost_wraith',
