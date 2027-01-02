@@ -53,7 +53,7 @@ const icon = makeHudIcon({
 const luz = () => icon.update(auto && autoGid === Session.GID ? !!auto.on : null);
 
 const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, look: false, view: 'list', cat: '' }, 1.0);
-const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', card: 'tem carta equipada', affix: 'afixo protegido', perfect: 'afixo perfeito' };
+const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', card: 'tem carta equipada', affix: 'afixo protegido', perfect: 'afixo perfeito', pct: 'afixo perto do máximo', combo: 'afixos favoritos juntos' };
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
 let batchArmed = null, touched = new Set();   // touched: índices do client com item já alterado na Oficina, Selo...
@@ -163,7 +163,7 @@ function refresh(message = '', tone = '', quiet = false) {
 // ---------------------------------------------------------------- a mochila mudou
 const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
 /** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
-const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop', '.rc-lote'].some(s => !$(s).hidden) || ItemGuard.panelOpen();
+const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop', '.rc-lote'].some(s => !$(s).hidden);
 const occupied = () => busy || asking() || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
@@ -377,7 +377,7 @@ function ruleStock(rule) {
 			ready += row.count - hold;
 		} else if (touched.has(row.index)) skip('já alterado na Oficina', 1);
 		else if (row.item.RefiningLevel) skip('refinado', 1);
-		else if (row.guard) skip(row.guard === 'kafra' ? 'protegido: marcado' : row.guard.startsWith('perfect') ? 'protegido: afixo perfeito' : 'protegido: afixo', 1);
+		else if (row.guard) skip(row.guard === 'kafra' ? 'protegido: marcado' : row.guard.startsWith('perfect') ? 'protegido: afixo perfeito' : row.guard.startsWith('combo') ? 'protegido: combinação de afixos' : 'protegido: afixo', 1);
 		else if (row.item.IsDamaged) skip('quebrado', 1);
 		else if (!affixOk(rule, row.item)) skip(!rule.affix ? 'com afixo' : `com afixo ${tiers.includes(4) ? 'épico' : tiers.includes(3) ? 'raro' : 'desconhecido'}`, 1);
 		else ready++;
@@ -832,9 +832,10 @@ async function dropItem(index, id) {
 }
 
 win.setTransport = fn => { ask = fn; ItemGuard.setTransport(fn); };
-/** As proteções mudaram (painel, servidor): os avisos das linhas acompanham. */
-ItemGuard.onChange(() => {
+/** As proteções mudaram: os avisos das linhas acompanham, e a lista é lida de novo (quem diz o motivo de cada linha é o servidor). */
+ItemGuard.onChange(what => {
 	if (!data) return;
+	if (what === 'rules') changed();
 	for (const row of data.rows) {
 		if (row.card) continue;
 		row.guards = guardsOf(row.item, row.guard);
@@ -874,7 +875,7 @@ win.init = function () {
 	$('.rc-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.rc-search').addEventListener('input', draw);
 	$('.rc-auto-box').addEventListener('change', event => { event.target.disabled = true; autoSave(`on ${event.target.checked ? 1 : 0}`, event.target.checked ? 'Reciclagem automática ligada.' : 'Reciclagem automática desligada.'); });
-	$('.rc-guard').addEventListener('click', () => ItemGuard.openPanel($('#ReciclagemWindow')));
+	$('.rc-guard').addEventListener('click', () => ItemGuard.openPanel(RECYCLE));
 	$('.rc-log').addEventListener('click', () => openLog());
 	$('.rc-log-done').addEventListener('click', () => { $('.rc-logbox').hidden = true; resume(); });
 	root().querySelectorAll('.rc-view [data-view]').forEach(b => b.addEventListener('click', () => { prefs.view = b.dataset.view; prefs.save?.(); draw(); }));
@@ -922,7 +923,6 @@ win.init = function () {
 win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (ItemGuard.panelOpen()) { ItemGuard.closePanel(); resume(); return false; }
 	const over = [...root().querySelectorAll('.rc-over')].find(o => !o.hidden);
 	if (over) { over.hidden = true; resume(); }
 	else this.close();
@@ -932,7 +932,6 @@ win.onRemove = function () {
 	keyControl?.cancel?.();
 	clearTimeout(timer); timer = null;
 	root().querySelectorAll('.rc-over').forEach(o => { o.hidden = true; });
-	ItemGuard.closePanel();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 globalThis.__reciclagemWindow = win;

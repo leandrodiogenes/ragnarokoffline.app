@@ -36,6 +36,7 @@
 #include "cashshop_seed.hpp"
 #include "caixas_fora_seed.hpp"
 #include "itemedit.hpp"
+#include "item_guard.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "treino.hpp"
@@ -1736,8 +1737,10 @@ void caixas_abrir(map_session_data* sd, const char* box_name, int32 self) {
 	it.nameid = id->nameid;
 	it.identify = 1;
 	const int32 tier = affix_tier(box, *id);
-	if (tier > 0)
+	if (tier > 0) {
 		roll_affixes(it, *id, tier);
+		affix_seen(sd, it, true);   // histórico das Proteções (#1885)
+	}
 	int32 amount = 1;
 	if (itemdb_isstackable2(id.get()))
 		for (const s_row& r : g_pool[box])

@@ -29,6 +29,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "item_guard.hpp"
 #include "lootfiltro.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -405,7 +406,13 @@ int32 loot_ui(int32 fd, map_session_data* sd, const char* message) {
 }
 
 void loot_item(map_session_data* sd, int32 idx, int32 amount, uint32 log_type) {
-	if (g_loot.empty() || sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || amount <= 0)
+	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || amount <= 0)
+		return;
+	// Histórico de afixos das Proteções (#1885): vale para todos, com ou sem o contador ligado.
+	if (const item& it = sd->inventory.u.items_inventory[idx]; it.option[0].id != 0)
+		if (const uint8 from = source_of(sd, log_type); from != 0 && from != SRC_REWARD)
+			affix_seen(sd, it);
+	if (g_loot.empty())
 		return;
 	LChar* const p = char_of(sd);   // só quem ligou o contador
 	if (p == nullptr || !p->loaded)

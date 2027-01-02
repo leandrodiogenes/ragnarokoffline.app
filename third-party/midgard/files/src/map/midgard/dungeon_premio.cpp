@@ -29,6 +29,7 @@
 #include "encantador_dados.hpp"
 #include "ferreiro_dados.hpp"
 #include "itemedit.hpp"
+#include "item_guard.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "stock.hpp"
@@ -373,9 +374,11 @@ bool da(map_session_data& sd, uint32 id, int32 n, bool afixos, bool& reg) {
 		caixas_afixos(it, um("afixo"));
 	const origin_scope scope("dungeon", 0);
 	const bool junto = itemdb_isstackable2(d.get());
-	for (int32 k = 0; k < (junto ? 1 : n); ++k)
+	for (int32 k = 0; k < (junto ? 1 : n); ++k) {
 		if (pc_additem(&sd, &it, junto ? n : 1, LOG_TYPE_PICKDROP_PLAYER) != ADDITEM_SUCCESS)
 			return k > 0;
+		affix_seen(&sd, it, true);   // histórico das Proteções (#1885); sem afixo, não anota
+	}
 	reg = (d->equip & EQP_COSTUME) != 0 && armario_registra(sd, id);   // só visual: peça comum segue o "registrar sozinho" do jogador
 	return true;
 }

@@ -1,0 +1,58 @@
+<div class="ui-win" id="ProtecoesWindow">
+	<div class="ui-win-title"><span class="ui-title-text">Proteções</span><button class="ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="ui-tabs"><button class="on" data-tab="af">Afixos</button><button data-tab="it">Item inteiro</button></div>
+
+		<div data-pane="af">
+			<div class="ui-card" id="gen">
+				<div class="gen" data-g="geral">
+					<label class="ui-switch"><input type="checkbox" data-gon><i></i>Qualquer afixo, a partir de</label>
+					<label class="ui-range"><input type="range" min="50" max="100" step="5" data-gp><output></output><span class="mut sm" title="Do maior valor que o afixo alcança no jogo; 100% = só o perfeito">do máximo </span></label>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="0"><i></i>Reciclagem</label></span>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="1"><i></i>Auto Sell</label></span>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="2"><i></i>Loot</label></span>
+					<span class="day num mut" data-gd></span>
+				</div>
+				<div class="gen" data-g="combo">
+					<label class="ui-switch"><input type="checkbox" data-gon><i></i>Combinação: vários ★ no mesmo item</label>
+					<span class="mid"><span class="step"><button data-st="-1">−</button><b class="num"></b><button data-st="1">+</button></span><span class="mut sm">ou mais, com</span><label class="ui-range" style="flex:1;padding:0"><input type="range" min="30" max="100" step="5" data-gp><output></output></label></span>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="0"><i></i>Reciclagem</label></span>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="1"><i></i>Auto Sell</label></span>
+					<span class="cen"><label class="ui-check"><input type="checkbox" data-gm="2"><i></i>Loot</label></span>
+					<span class="day num mut" data-gd></span>
+				</div>
+			</div>
+
+			<div class="tools">
+				<input class="q" data-ui-search type="search" placeholder="Buscar: delay, crítico, atk chefe…">
+				<span class="ui-seg" id="view"></span>
+				<span class="grow"></span>
+				<span class="mut sm">Contar peças de</span>
+				<span class="ui-seg" id="fonte"></span>
+			</div>
+			<div class="linha2"><div class="chips" id="chips"></div><span class="grow"></span><button class="ui-btn sm" id="dobras"></button></div>
+
+			<div class="main">
+				<div class="ui-card lst">
+					<div class="hd"><span></span><span></span><span>Afixo</span><span>Faixa até o perfeito</span><span class="cen">Guardar de</span><span class="cen" data-h="0">Reciclagem</span><span class="cen" data-h="1">Auto Sell</span><span class="cen" data-h="2">Loot</span></div>
+					<div class="rows" id="rows"></div>
+					<div class="lote">
+						<label class="ui-check"><input type="checkbox" id="all"><i></i>Todos da lista</label>
+						<span class="cnt num mut" id="cnt"></span>
+						<span class="mut">Guardar de</span>
+						<span class="ui-seg" id="lp"></span>
+						<button class="ui-btn sm pri" id="lgo">Aplicar</button>
+						<button class="ui-btn sm" id="lst">★ Favoritar</button>
+						<button class="ui-btn sm danger" id="lrm">Tirar</button>
+					</div>
+				</div>
+				<div class="ui-card det" id="det"></div>
+			</div>
+		</div>
+
+		<div data-pane="it" hidden>
+			<div class="ui-card" id="itens"></div>
+		</div>
+	</div>
+	<div class="ui-win-foot"><span class="ui-seg" id="from" title="Para qual deles contar"></span><div class="sum num" id="sum"></div></div>
+</div>

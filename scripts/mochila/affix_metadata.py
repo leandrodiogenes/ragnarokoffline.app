@@ -75,12 +75,24 @@ for entry in data.values():
     if ceiling(entry):
         entry["ceil"] = ceiling(entry)
 
+# #1885: maior valor que alguma fonte alcança (`top`, só quando fica abaixo do teto) e o maior que um monstro dá (`mob`). Saem da tabela medida
+# em ro-source/docs/AFIXOS-LIMITES.md (Forge no monstro de maior nível, Caixas e drop nativo); a porcentagem das proteções conta sobre o `top`.
+number = lambda text: int((re.findall(r"\d+", text) or [0])[0])
+for line in (APP.parent / "docs/AFIXOS-LIMITES.md").read_text(encoding="utf-8").splitlines():
+    cells = [c.strip() for c in line.split("|")]
+    if len(cells) < 9 or not cells[1].isdigit() or not data.get(cells[1], {}).get("ceil"):
+        continue
+    entry, top = data[cells[1]], number(cells[7])
+    if 0 < top < entry["ceil"]:
+        entry["top"] = top
+    entry["mob"] = max(number(cells[4]), number(cells[6]))
+
 assert all(str(x) in data and all(f"T{tier}" in data[str(x)] for tier in range(1, 7)) for x in range(3, 9))
 output = APP / "patches/AffixMetadata.json"
 output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 print(f"{len(data)} option IDs -> {output}")
 
-rows = sorted((int(k), v["ceil"]) for k, v in data.items() if v.get("ceil"))
+rows = sorted((int(k), v["ceil"], v.get("top", v["ceil"])) for k, v in data.items() if v.get("ceil"))
 tiers = sorted((int(k), int(v["forge"][0])) for k, v in data.items() if v.get("forge") and 0 < int(v["forge"][0]) < 5)
 header = APP / "third-party/midgard/files/src/map/midgard/affix_ceiling.hpp"
 header.write_text(
@@ -88,15 +100,21 @@ header.write_text(
     "// Mesmo número do client (AffixMetadata.json, campo ceil): valor >= teto = afixo perfeito.\n\n"
     "#ifndef MIDGARD_AFFIX_CEILING_HPP\n#define MIDGARD_AFFIX_CEILING_HPP\n\n"
     "#include <algorithm>\n#include <iterator>\n\n#include <common/cbasetypes.hpp>\n\nnamespace midgard {\n\n"
-    "struct s_affix_ceiling { int32 id; int32 ceil; };\n\n"
+    "struct s_affix_ceiling { int32 id; int32 ceil; int32 top; };  ///< top: o maior valor que alguma fonte do jogo alcança (#1885)\n\n"
     "inline constexpr s_affix_ceiling AFFIX_CEILINGS[] = {\n"
-    + "".join(f"\t{{ {i}, {c} }},\n" for i, c in rows)
+    + "".join(f"\t{{ {i}, {c}, {t} }},\n" for i, c, t in rows)
     + "};\n\n"
     "/// Teto do afixo; 0 = efeito fixo ou sem dado (nunca perfeito).\n"
     "inline int32 affix_ceiling(int32 id) {\n"
     "\tconst auto end = std::end(AFFIX_CEILINGS);\n"
     "\tconst auto it = std::lower_bound(std::begin(AFFIX_CEILINGS), end, id, [](const s_affix_ceiling& a, int32 v) { return a.id < v; });\n"
     "\treturn it != end && it->id == id ? it->ceil : 0;\n"
+    "}\n"
+    "/// Maior valor que alguma fonte alcança, nunca acima do teto; 0 = efeito fixo ou sem dado.\n"
+    "inline int32 affix_top(int32 id) {\n"
+    "\tconst auto end = std::end(AFFIX_CEILINGS);\n"
+    "\tconst auto it = std::lower_bound(std::begin(AFFIX_CEILINGS), end, id, [](const s_affix_ceiling& a, int32 v) { return a.id < v; });\n"
+    "\treturn it != end && it->id == id ? it->top : 0;\n"
     "}\n\n"
     "/// Raridade de cada afixo (1 Comum .. 4 Épico; a mesma do AffixRarity.tierOf do client, forge[0]). Filtro de Loot (épico 48).\n"
     "struct s_affix_tier { int32 id; int32 tier; };\n\n"

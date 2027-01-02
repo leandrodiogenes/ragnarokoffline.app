@@ -1196,6 +1196,16 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`box`, `item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		{ 70, "Protecoes: historico dos afixos que cairam", {   // item_guard.hpp (#1885)
+			"CREATE TABLE IF NOT EXISTS `midgard_afixo_caiu` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+			" `account_id` int unsigned NOT NULL, `at` datetime NOT NULL, `affix` varchar(80) NOT NULL,"
+			" KEY `conta` (`account_id`, `at`), KEY `at` (`at`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
+		{ 71, "Protecoes: o que sai das caixas", {   // fonte: 0 = monstro, 1 = caixa ou bau de dungeon (#1885)
+			"ALTER TABLE `midgard_afixo_caiu` ADD COLUMN IF NOT EXISTS `fonte` tinyint unsigned NOT NULL DEFAULT 0 AFTER `affix`",
+		} },
 	};
 	return steps;
 }

@@ -9,7 +9,7 @@
 // Item filtrado não entra na mochila nem cai no chão: vira zeny pelo preço de venda ao NPC (com Overcharge, como a loja);
 // sem preço, é descartado. O gancho é o autoloot do mob_item_drop (mob.cpp); a Coleta do Auto Caça pula o que o filtro tira.
 // Sempre passam: cartas (inclusive de MVP) e prêmio de MVP (não passa pelo autoloot). Conforme as proteções, também passam:
-// equipamento com afixo a partir da raridade escolhida (affix_tier), afixos protegidos e afixo perfeito do item_guard (módulo
+// equipamento com afixo a partir da raridade escolhida (affix_tier), e as regras de afixo do item_guard: lista, porcentagem e combinação (módulo
 // GUARD_LOOT, a mesma lista da Reciclagem) e itens fixados no Contador de Loot. O equipamento que cai com afixo segue o caminho
 // do drop comum desde a #942 (mobedit_affixes), então também é filtrado.
 //
@@ -30,7 +30,7 @@
 //   info <id,id,...>           -> ok|{"d":[[id,venda ao NPC por unidade (com Overcharge),tipo do item],...]}   (até 600)
 //   clearhist                  -> ok|1
 // Evento (só com sub 1, juntado em 1 s): @@event lootf {"d":[["mapa",id,vezes,zeny],...],"p":[[id,"mapa","motivo",afixo,valor],...]}
-// Motivo: tier, affix, perfect, pin.
+// Motivo: tier, affix, perfect, pct (qualquer afixo a partir de X%), combo (favoritos juntos), pin.
 #pragma once
 
 #include <common/cbasetypes.hpp>

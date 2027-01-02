@@ -6,7 +6,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
+#include <set>
+#include <sstream>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -30,21 +33,41 @@ namespace {
 
 constexpr int32 ALL = GUARD_RECYCLE | GUARD_SELL | GUARD_LOOT;
 constexpr int32 KAFRA_ALL = GUARD_RECYCLE | GUARD_SELL;  ///< a marca da Kafra não vale no Filtro de Loot (drop nunca passou pela Kafra)
-constexpr size_t MAX_AFFIX = 60;     ///< linhas por conta; a resposta do get cabe folgada
+constexpr size_t MAX_AFFIX = 400;    ///< linhas por conta: cabem todos os afixos que existem (220)
+constexpr size_t MAX_SEEN = 8000;    ///< itens do histórico mandados à janela, por fonte, dos mais novos para os antigos
+constexpr int32 SEEN_DAYS = 30;
 constexpr int32 MAX_OPTION = 32767;  ///< s_item_randomoption::id é int16
 
 struct s_rule {
 	int32 min = 0, mods = 0;
 };
+struct s_any {
+	bool on = false;
+	int32 mods = KAFRA_ALL, pct = 100;
+};
+struct s_combo {
+	bool on = false;
+	int32 mods = KAFRA_ALL, pct = 70, n = 2;
+};
 struct s_guard {
 	int32 kafra = KAFRA_ALL;
-	int32 perfect = 0;  ///< afixo perfeito (#319): nasce desligado nos dois módulos
+	s_any any;          ///< qualquer afixo a partir de X% (#319, #1885)
+	s_combo combo;      ///< N favoritos no mesmo item (#1885)
+	std::set<int32> fav;
 	bool card = true;   ///< carta equipada (#1282): nasce ligada
 	std::map<int32, s_rule> affix;
 };
 
 std::unordered_set<uint64> g_kafra;      ///< unique_id dos equipamentos que já saíram da Kafra
 std::map<uint32, s_guard> g_accounts;    ///< cache por conta; só o @guardui escreve
+struct s_seen {
+	uint32 account;
+	time_t at;
+	std::string affix;
+	bool box;
+};
+std::vector<s_seen> g_seen;              ///< histórico ainda não gravado (#1885)
+time_t g_seen_saved = 0, g_seen_pruned = 0;
 
 bool run(const std::string& sql) {
 	if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql.c_str()))
@@ -59,6 +82,38 @@ bool gear(const item_data* id) {
 
 const std::string WHERE(uint32 account) {
 	return "`scope` = 1 AND `owner` = " + std::to_string(account) + " AND `space` = 'guard'";
+}
+
+/// `<bits>` (antes da #1885: ligada em 100%) ou `<bits>_<ligada>_<%>`.
+void parse_any(const char* v, s_any& out) {
+	int32 mods = 0, on = 1, pct = 100;
+	if (std::sscanf(v, "%d_%d_%d", &mods, &on, &pct) < 1)
+		return;
+	mods &= ALL;
+	out = { on != 0 && mods != 0, mods ? mods : KAFRA_ALL, std::clamp(pct, 50, 100) };
+}
+
+/// Valor que vale `pct`% do máximo alcançável do afixo; 0 = efeito fixo ou sem dado.
+int32 affix_at(int32 opt, int32 pct) {
+	const int32 top = affix_top(opt);
+	return top > 0 ? std::max(1, (top * pct + 99) / 100) : 0;
+}
+
+/// Grava o histórico juntado e, de hora em hora, tira o que passou do prazo.
+void save_seen() {
+	const time_t now = std::time(nullptr);
+	g_seen_saved = now;
+	for (size_t i = 0; i < g_seen.size(); i += 400) {
+		std::string values;
+		for (size_t k = i; k < std::min(g_seen.size(), i + 400); ++k)
+			values += (values.empty() ? "(" : ",(") + std::to_string(g_seen[k].account) + ",FROM_UNIXTIME(" + std::to_string(static_cast<int64>(g_seen[k].at)) + "),'" + g_seen[k].affix + "'," + (g_seen[k].box ? "1)" : "0)");
+		run("INSERT INTO `midgard_afixo_caiu` (`account_id`, `at`, `affix`, `fonte`) VALUES " + values);
+	}
+	g_seen.clear();
+	if (now - g_seen_pruned >= 3600) {
+		g_seen_pruned = now;
+		run("DELETE FROM `midgard_afixo_caiu` WHERE `at` < UTC_TIMESTAMP() - INTERVAL " + std::to_string(SEEN_DAYS) + " DAY");
+	}
 }
 
 /// Lê do banco na primeira vez; depois, só a memória. nullptr = banco fora (ninguém fica protegido por engano: tudo protegido).
@@ -78,7 +133,13 @@ const s_guard* load(uint32 account) {
 		if (!std::strcmp(k, "kafra"))
 			g.kafra = std::atoi(v) & KAFRA_ALL;
 		else if (!std::strcmp(k, "perfect"))
-			g.perfect = std::atoi(v) & ALL;
+			parse_any(v, g.any);
+		else if (!std::strcmp(k, "combo")) {
+			int32 mods = 0, on = 0, pct = 0, n = 0;
+			if (std::sscanf(v, "%d_%d_%d_%d", &mods, &on, &pct, &n) == 4)
+				g.combo = { on != 0, mods & ALL, std::clamp(pct, 30, 100), std::clamp(n, 2, 4) };
+		} else if (k[0] == 'f')
+			g.fav.insert(std::atoi(k + 1));
 		else if (!std::strcmp(k, "card"))
 			g.card = std::atoi(v) != 0;
 		else if (k[0] == 'a') {
@@ -99,6 +160,19 @@ bool save(uint32 account, const std::string& key, const std::string& value) {
 		+ ", 'guard', '" + key + "', '" + value + "', UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `v` = VALUES(`v`), `updated_at` = VALUES(`updated_at`)");
 }
 
+/// Cada pedaço de uma lista separada por vírgula; false = lista vazia, grande demais ou com pedaço recusado.
+template <typename F>
+bool each(const std::string& text, F take) {
+	if (text.empty())
+		return false;
+	std::istringstream in(text);
+	std::string part;
+	for (size_t n = 0; std::getline(in, part, ','); ++n)
+		if (n >= MAX_AFFIX || !take(part.c_str()))
+			return false;
+	return true;
+}
+
 std::string inventory_marks(map_session_data* sd) {
 	std::string out;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
@@ -113,8 +187,74 @@ std::string state(map_session_data* sd, const s_guard& g) {
 	std::string affix;
 	for (const auto& [opt, r] : g.affix)
 		affix += (affix.empty() ? "[" : ",[") + std::to_string(opt) + "," + std::to_string(r.min) + "," + std::to_string(r.mods) + "]";
-	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"perfect\":" + std::to_string(g.perfect) + ",\"card\":" + (g.card ? "1" : "0") + ",\"affix\":[" + affix + "],\"inv\":"
-		+ inventory_marks(sd) + "}";
+	std::string fav;
+	for (const int32 opt : g.fav)
+		fav += (fav.empty() ? "" : ",") + std::to_string(opt);
+	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"perfect\":" + std::to_string(g.any.on ? g.any.mods : 0) + ",\"card\":" + (g.card ? "1" : "0") + ",\"affix\":[" + affix + "],\"inv\":"
+		+ inventory_marks(sd) + ",\"geral\":[" + (g.any.on ? "1," : "0,") + std::to_string(g.any.mods) + "," + std::to_string(g.any.pct) + "],\"combo\":["
+		+ (g.combo.on ? "1," : "0,") + std::to_string(g.combo.mods) + "," + std::to_string(g.combo.pct) + "," + std::to_string(g.combo.n) + "],\"fav\":[" + fav + "]}";
+}
+
+/// Primeira vez (#1885): o histórico de cada fonte começa com o que o picklog do jogo já guardou. Sem picklog neste banco, começa vazio.
+/// Caixa: a peça (N) entra logo depois de a caixa ser gasta (C), na linha seguinte do mesmo personagem.
+void seed_seen(bool box) {
+	bool empty = false, log = false;
+	if (run("SELECT NOT EXISTS (SELECT 1 FROM `midgard_afixo_caiu` WHERE `fonte` = " + std::string(box ? "1" : "0") + "), EXISTS (SELECT 1 FROM `information_schema`.`tables` WHERE `table_schema` = DATABASE() AND `table_name` = 'picklog')")
+		&& SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char *a = nullptr, *b = nullptr;
+		Sql_GetData(mmysql_handle, 0, &a, nullptr);
+		Sql_GetData(mmysql_handle, 1, &b, nullptr);
+		empty = a != nullptr && *a == '1';
+		log = b != nullptr && *b == '1';
+	}
+	Sql_FreeResult(mmysql_handle);
+	if (!empty || !log)
+		return;
+	std::string affix;
+	for (int32 i = 0; i < 5; ++i) {
+		const std::string n = std::to_string(i);
+		affix += ", IF(p.`option_id" + n + "` > 0, CONCAT(p.`option_id" + n + "`, ':', p.`option_val" + n + "`), NULL)";
+	}
+	run("INSERT INTO `midgard_afixo_caiu` (`account_id`, `at`, `affix`, `fonte`) SELECT COALESCE(g.`principal_id`, c.`account_id`), p.`time`, CONCAT_WS(','" + affix
+		+ "), " + (box ? "1" : "0") + " FROM `picklog` p" + (box ? " JOIN `picklog` b ON b.`id` = p.`id` - 1 AND b.`char_id` = p.`char_id` AND b.`type` = 'C' AND b.`amount` < 0" : "") + " JOIN `char` c ON c.`char_id` = p.`char_id` LEFT JOIN `midgard_grupo_conta` g ON g.`account_id` = c.`account_id`"
+		" WHERE p.`type` = '" + (box ? "N" : "P") + "' AND p.`amount` > 0 AND p.`option_id0` > 0 AND p.`time` >= UTC_TIMESTAMP() - INTERVAL " + std::to_string(SEEN_DAYS) + " DAY");
+	ShowStatus("Midgard: histórico de afixos (%s) começou com %u item(ns) do picklog.\n", box ? "caixas" : "monstros", static_cast<uint32>(Sql_NumRowsAffected(mmysql_handle)));
+}
+
+/// O que caiu para a conta nos últimos dias e o que os personagens dela vestem (#1885).
+std::string seen(uint32 account) {
+	save_seen();
+	std::string items[2], worn;
+	std::set<std::string> days[2];
+	for (int32 box = 0; box < 2; ++box) {
+		if (!run("SELECT DATE(`at`), `affix` FROM `midgard_afixo_caiu` WHERE `account_id` = " + std::to_string(account) + " AND `fonte` = " + std::to_string(box) + " ORDER BY `at` DESC LIMIT " + std::to_string(MAX_SEEN)))
+			return "err|Não consegui ler o histórico; veja o log do servidor.";
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			char *d = nullptr, *a = nullptr;
+			Sql_GetData(mmysql_handle, 0, &d, nullptr);
+			Sql_GetData(mmysql_handle, 1, &a, nullptr);
+			if (d == nullptr || a == nullptr)
+				continue;
+			days[box].insert(d);
+			items[box] += (items[box].empty() ? "" : ";") + std::string(a);
+		}
+		Sql_FreeResult(mmysql_handle);
+	}
+	std::map<int32, int32> uses;
+	if (run("SELECT i.`option_id0`, i.`option_id1`, i.`option_id2`, i.`option_id3`, i.`option_id4` FROM `inventory` i JOIN `char` c ON c.`char_id` = i.`char_id` WHERE c.`account_id` IN ("
+			+ contas_sql(account) + ") AND i.`equip` <> 0 AND i.`option_id0` + i.`option_id1` + i.`option_id2` + i.`option_id3` + i.`option_id4` > 0")) {
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle))
+			for (size_t k = 0; k < 5; ++k) {
+				char* d = nullptr;
+				Sql_GetData(mmysql_handle, k, &d, nullptr);
+				if (const int32 opt = d != nullptr ? std::atoi(d) : 0; opt > 0)
+					++uses[opt];
+			}
+		Sql_FreeResult(mmysql_handle);
+	}
+	for (const auto& [opt, n] : uses)
+		worn += (worn.empty() ? "[" : ",[") + std::to_string(opt) + "," + std::to_string(n) + "]";
+	return "ok|{\"dias\":" + std::to_string(days[0].size()) + ",\"itens\":\"" + items[0] + "\",\"dcaixas\":" + std::to_string(days[1].size()) + ",\"caixas\":\"" + items[1] + "\",\"uso\":[" + worn + "]}";
 }
 
 }  // namespace
@@ -159,12 +299,20 @@ std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 		if (r != g->affix.end() && (r->second.mods & module) && o.value >= r->second.min)
 			return "affix:" + std::to_string(o.id);
 	}
-	if (g->perfect & module) {
+	if (g->any.on && (g->any.mods & module)) {
 		for (const s_item_randomoption& o : it.option) {
-			const int32 ceil = o.id != 0 ? affix_ceiling(o.id) : 0;
-			if (ceil > 0 && o.value >= ceil)
-				return "perfect:" + std::to_string(o.id);
+			const int32 least = o.id != 0 ? affix_at(o.id, g->any.pct) : 0;
+			if (least > 0 && o.value >= least)
+				return (g->any.pct == 100 ? "perfect:" : "pct:") + std::to_string(o.id);
 		}
+	}
+	if (g->combo.on && (g->combo.mods & module) && static_cast<int32>(g->fav.size()) >= g->combo.n) {
+		int32 n = 0, first = 0;
+		for (const s_item_randomoption& o : it.option)
+			if (o.id != 0 && g->fav.count(o.id) && o.value >= affix_at(o.id, g->combo.pct) && ++n == 1)
+				first = o.id;
+		if (n >= g->combo.n)
+			return "combo:" + std::to_string(first);
 	}
 	return "";
 }
@@ -252,6 +400,19 @@ void item_kafra_inherit(uint64 old_uid, uint64 new_uid) {
 	run("INSERT IGNORE INTO `midgard_item_kafra` VALUES (" + std::to_string(new_uid) + ", UTC_TIMESTAMP())");
 }
 
+void affix_seen(const map_session_data* sd, const item& it, bool box) {
+	std::string affix;
+	for (const s_item_randomoption& o : it.option)
+		if (o.id > 0)
+			affix += (affix.empty() ? "" : ",") + std::to_string(o.id) + ":" + std::to_string(o.value);
+	if (affix.empty() || sd == nullptr || !ready() || population_engine_is_population_pc(sd->id))
+		return;
+	const time_t now = std::time(nullptr);
+	g_seen.push_back({ conta_de(*sd), now, affix, box });
+	if (g_seen.size() >= 100 || now - g_seen_saved >= 60)
+		save_seen();
+}
+
 int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 	char req[16] = "", verb[8] = "";
 	int32 a = 0, b = 0, c = 0;
@@ -283,6 +444,10 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 			run(b ? "INSERT IGNORE INTO `midgard_item_kafra` VALUES (" + uid + ", UTC_TIMESTAMP())"
 				: "DELETE FROM `midgard_item_kafra` WHERE `unique_id` = " + uid);
 		ui_reply(fd, req, "ok|" + inventory_marks(sd));
+		return 0;
+	}
+	if (!std::strcmp(verb, "caiu")) {
+		ui_reply(fd, req, seen(account));
 		return 0;
 	}
 	const s_guard* loaded = load(account);
@@ -328,7 +493,87 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
 			return 0;
 		}
-		g.perfect = a;
+		parse_any(std::to_string(a).c_str(), g.any);
+	} else if (!std::strcmp(verb, "geral")) {  // qualquer afixo a partir de X% (#1885)
+		if (std::sscanf(message, "%*s %*s %d %d %d", &a, &b, &c) != 3 || (a != 0 && a != 1) || b < 0 || b > ALL || c < 50 || c > 100) {
+			ui_reply(fd, req, "err|Ajuste inválido.");
+			return 0;
+		}
+		if (!save(account, "perfect", std::to_string(b) + "_" + std::to_string(a) + "_" + std::to_string(c))) {
+			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+			return 0;
+		}
+		g.any = { a != 0, b, c };
+	} else if (!std::strcmp(verb, "combo")) {  // N favoritos no mesmo item (#1885)
+		int32 d = 0;
+		if (std::sscanf(message, "%*s %*s %d %d %d %d", &a, &b, &c, &d) != 4 || (a != 0 && a != 1) || b < 0 || b > ALL || c < 30 || c > 100 || d < 2 || d > 4) {
+			ui_reply(fd, req, "err|Ajuste inválido.");
+			return 0;
+		}
+		if (!save(account, "combo", std::to_string(b) + "_" + std::to_string(a) + "_" + std::to_string(c) + "_" + std::to_string(d))) {
+			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+			return 0;
+		}
+		g.combo = { a != 0, b, c, d };
+	} else if (!std::strcmp(verb, "fav")) {  // favoritos (#1885)
+		std::istringstream in(message);
+		std::string skip, text;
+		std::set<int32> opts;
+		in >> skip >> skip >> a >> text;
+		if (!in || (a != 0 && a != 1) || !each(text, [&](const char* part) {
+				int32 opt = 0, end = 0;
+				if (std::sscanf(part, "%d%n", &opt, &end) != 1 || part[end] != '\0' || opt < 1 || opt > MAX_OPTION)
+					return false;
+				opts.insert(opt);
+				return true;
+			})) {
+			ui_reply(fd, req, "err|Afixo inválido.");
+			return 0;
+		}
+		for (const int32 opt : opts) {
+			if (a && !g.fav.count(opt) && g.fav.size() >= MAX_AFFIX)
+				break;
+			if ((a != 0) == (g.fav.count(opt) != 0))
+				continue;
+			if (!save(account, "f" + std::to_string(opt), a ? "1" : "")) {
+				ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+				return 0;
+			}
+			if (a)
+				g.fav.insert(opt);
+			else
+				g.fav.erase(opt);
+		}
+	} else if (!std::strcmp(verb, "lote")) {  // várias linhas num pedido (#1885)
+		std::istringstream in(message);
+		std::string skip, text;
+		std::map<int32, s_rule> rules;
+		in >> skip >> skip >> text;
+		if (!in || !each(text, [&](const char* part) {
+				int32 opt = 0, end = 0;
+				s_rule r;
+				if (std::sscanf(part, "%d:%d:%d%n", &opt, &r.min, &r.mods, &end) != 3 || part[end] != '\0' || opt < 1 || opt > MAX_OPTION || r.min < 0 || r.min > 1000000 || r.mods < 0 || r.mods > ALL)
+					return false;
+				rules[opt] = r;
+				return true;
+			})) {
+			ui_reply(fd, req, "err|Afixo inválido.");
+			return 0;
+		}
+		for (const auto& [opt, r] : rules) {
+			if (r.mods != 0 && !g.affix.count(opt) && g.affix.size() >= MAX_AFFIX) {
+				ui_reply(fd, req, "err|Limite de " + std::to_string(MAX_AFFIX) + " afixos protegidos.");
+				return 0;
+			}
+			if (!save(account, "a" + std::to_string(opt), r.mods ? std::to_string(r.min) + "_" + std::to_string(r.mods) : "")) {
+				ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+				return 0;
+			}
+			if (r.mods)
+				g.affix[opt] = r;
+			else
+				g.affix.erase(opt);
+		}
 	} else if (!std::strcmp(verb, "card")) {  // carta equipada (#1282)
 		if (std::sscanf(message, "%*s %*s %d", &a) != 1 || (a != 0 && a != 1)) {
 			ui_reply(fd, req, "err|Ajuste inválido.");
@@ -361,9 +606,13 @@ void item_guard_init() {
 	}
 	Sql_FreeResult(mmysql_handle);
 	ShowStatus("Midgard: %u equipamento(s) com a marca da Kafra.\n", static_cast<uint32>(g_kafra.size()));
+	seed_seen(false);
+	seed_seen(true);
 }
 
 void item_guard_final() {
+	if (ready())
+		save_seen();
 	g_kafra.clear();
 	g_accounts.clear();
 }

@@ -919,7 +919,7 @@ AutoSellWindow.init = function () {
 	root().querySelectorAll('.aw-mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 	$('.aw-ed-save').addEventListener('click', saveEditor);
 	$('.aw-ed-cancel').addEventListener('click', closeEditor);
-	$('.aw-guard').addEventListener('click', () => ItemGuard.openPanel($('#AutoSellWindow')));
+	$('.aw-guard').addEventListener('click', () => ItemGuard.openPanel(ItemGuard.SELL));
 	// o jogo não pode ler as teclas digitadas nos campos
 	root().querySelectorAll('input, select').forEach(i => i.addEventListener('keydown', e => {
 		e.stopPropagation();
@@ -938,13 +938,12 @@ AutoSellWindow.onAppend = function () {
 };
 
 AutoSellWindow.onKeyDown = function (event) {
-	if (event.key === 'Escape') { if (ItemGuard.panelOpen()) ItemGuard.closePanel(); else if (editor) closeEditor(); else this.remove(); return false; }
+	if (event.key === 'Escape') { if (editor) closeEditor(); else this.remove(); return false; }
 	return true;
 };
 
 AutoSellWindow.onRemove = function () {
 	ItemTooltip.hide();
-	ItemGuard.closePanel();
 	prefs.x = this._host.offsetLeft;
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();

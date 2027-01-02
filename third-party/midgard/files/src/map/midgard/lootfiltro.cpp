@@ -371,6 +371,7 @@ bool lootf_drop(map_session_data* sd, const mob_data* md, const item& it) {
 			s.pend.push_back(x);
 		return false;
 	}
+	affix_seen(sd, it);   // #1885: também conta no histórico das Proteções
 	const int32 amount = it.amount > 0 ? it.amount : 1;
 	const int64 zeny = static_cast<int64>(std::max(0, pc_modifysellvalue(sd, static_cast<int32>(data->value_sell)))) * amount;
 	if (zeny > 0)

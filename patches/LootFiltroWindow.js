@@ -5,7 +5,7 @@
  * Calma de usar (pedido do usuário): linhas de altura fixa, o seletor de 4 posições com a mesma largura em toda linha (a carta
  * troca por um selo do mesmo tamanho), detalhe à direita de largura própria (a divisória muda; o tamanho da janela não), nada
  * abre por cima da lista além do que o jogador abriu (lista de mapas, autocompletar). Resultado de ação: UiTheme.winToast.
- * Proteções de afixo: a mesma lista do ItemGuard (Reciclagem e Auto Sell), com o módulo Filtro de Loot (bit 4).
+ * Regras de afixo: as do ItemGuard (Reciclagem e Auto Sell), com o módulo Filtro de Loot (bit 4). Quem edita é a janela Proteções (#1885).
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
@@ -17,7 +17,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';
-import { tierOf, META } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
 import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
@@ -96,15 +96,14 @@ win.render = () => `<div id="LootFiltroWindow" class="ui-win ui-scope">
 					<div class="ui-row"><div class="lab">Qualquer afixo a partir da raridade<small>Passa mesmo com o item em Nunca. Para um item só, marque "Nunca mesmo": as proteções de afixo deixam de valer para ele.</small></div>
 						<span class="ui-select"><select data-a="tier">${[1, 2, 3, 4].map(t => `<option value="${t}">${TIER_NAMES[t]}</option>`).join('')}</select></span>
 						<label class="ui-switch"><input type="checkbox" data-a="tieron"><i></i></label></div>
-					<div class="ui-row"><div class="lab"><i class="lfw-pdot"></i> Afixo perfeito<small>Qualquer afixo no valor máximo, de qualquer raridade (a bolinha laranja no slot). Afixos de efeito fixo não contam.</small></div>
-						<label class="ui-switch"><input type="checkbox" data-a="perfect"><i></i></label></div>
 				</div>
 			</div>
 			<div>
-				<div class="ui-card"><h3 class="ui-sec">Afixos específicos <span class="grow"></span><span class="n" data-afn></span></h3>
-					<div class="lfw-note">Item com um destes afixos passa pelo filtro. O valor mínimo é o número do afixo, sem o sinal. Em afixos de redução (Variable Casting Time -9%, After Skill Delay -N%) o 9 vale como 9: número maior é sempre melhor. É a mesma lista das proteções da Reciclagem e do Auto Sell: cada afixo diz onde vale.</div>
-					<div class="lfw-afl"></div>
-					<div class="lfw-afadd"><div class="lfw-ac" data-ac="affix"></div><input class="ui-input lfw-min" data-a="afmin" type="number" min="0" placeholder="mín." disabled><button class="ui-btn" data-a="afadd" disabled>Proteger</button></div>
+				<div class="ui-card"><h3 class="ui-sec">Regras de afixo</h3>
+					<div class="ui-row"><div class="lab">Qualquer afixo perto do máximo</div><span class="lfw-lock" data-pr="any"></span></div>
+					<div class="ui-row"><div class="lab">Vários favoritos no mesmo item</div><span class="lfw-lock" data-pr="combo"></span></div>
+					<div class="ui-row"><div class="lab">Afixos da sua lista</div><span class="lfw-lock" data-pr="list"></span></div>
+					<div class="ui-row"><div class="lab"><small>Item com afixo que entra numa destas regras passa pelo filtro. São as mesmas da Reciclagem e do Auto Sell; cada uma diz onde vale.</small></div><button class="ui-btn pri" data-a="protwin">Abrir Proteções</button></div>
 				</div>
 			</div>
 		</div></div>
@@ -429,7 +428,7 @@ async function drawHist(reload) {
 			<td class="r">${fmt(r.n)}</td><td class="r">${r.z ? `<span class="ui-zeny">+${fmt(r.z)} z</span>` : '<span class="lfw-bad">descartado</span>'}</td><td class="ui-muted">${ago(r.at)}</td></tr>`).join('')}</tbody></table>`
 		: `<div class="ui-empty">${ui.hs === 's' ? 'Nada filtrado nesta sessão ainda.' : 'Nada no histórico.'}</div>`;
 	$('[data-list="hist"]').querySelectorAll('[data-slot]').forEach(s => ItemSlot.fill(s, plain(s.dataset.slot), { count: 0 }));
-	const WHY = { tier: 'afixo', affix: 'afixo protegido', perfect: 'afixo perfeito', pin: 'fixado no Contador de Loot' };
+	const WHY = { tier: 'afixo', affix: 'afixo protegido', perfect: 'afixo perfeito', pct: 'afixo perto do máximo', combo: 'favoritos juntos', pin: 'fixado no Contador de Loot' };
 	const pl = passList();
 	$('.lfw-pl').innerHTML = pl.length ? pl.map(x => `<div class="pi"><span class="islot sm" data-slot="${x.id}"></span><div><b>${esc(itemName(x.id))}</b>
 		<small>${esc(WHY[x.why] || x.why)}${x.opt ? `: <span style="color:var(--affix-t${tierOf(x.opt)})">${esc(affixName(x.opt).replace(/\bN\b/, String(x.val)))}</span>` : ''} · ${esc(mapLabel(x.map))} · ${ago(x.at)}</small></div></div>`).join('')
@@ -444,25 +443,16 @@ async function clearHist(b) {
 }
 
 // ---------------------------------------------------------------- aba Proteções
-let afAc = null;
-const affixes = () => Object.keys(META || {}).map(Number).filter(n => n > 0).map(opt => ({ opt, name: affixName(opt), tier: tierOf(opt) })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 function drawProt() {
 	$('[data-opt="pin"]').checked = S.pin;
 	$('[data-a="tieron"]').checked = S.tier > 0;
 	const sel = $('[data-a="tier"]');
 	sel.value = String(S.tier || prefs.tierPick || 2);
 	sel.disabled = !S.tier;
-	$('[data-a="perfect"]').checked = !!(ItemGuard.perfectBits() & ItemGuard.LOOT);
-	const rules = ItemGuard.affixRules().filter(r => r.mods & ItemGuard.LOOT).sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
-	$('[data-afn]').textContent = `${rules.length} protegido${rules.length === 1 ? '' : 's'}`;
-	$('.lfw-afl').innerHTML = rules.length ? rules.map(r => {
-		const range = ItemGuard.rangeOf(r.opt), fixed = !!range && range.lo === range.hi;
-		const where = [r.mods & ItemGuard.RECYCLE && 'Reciclagem', r.mods & ItemGuard.SELL && 'Auto Sell'].filter(Boolean);
-		return `<div class="lfw-afr" data-opt="${r.opt}"><i class="dot" style="background:var(--affix-t${tierOf(r.opt)})"></i>
-			<div>${esc(affixName(r.opt))}<small>${fixed ? 'Efeito fixo' : r.min > 0 ? `A partir de ${r.min}` : 'Qualquer valor'}${where.length ? ` · também na ${where.join(' e no ')}` : ''}</small></div>
-			${fixed ? '<span></span>' : `<input class="ui-input lfw-min" type="number" min="0" value="${r.min || ''}" placeholder="qualquer" title="${range ? `Valor mínimo (faixa ${range.lo} a ${range.hi})` : 'Valor mínimo'}">`}
-			<button class="ui-btn ghost sm" data-afrm="${r.opt}">Remover</button></div>`;
-	}).join('') : '<div class="ui-empty">Nenhum afixo protegido no Filtro de Loot.</div>';
+	const any = ItemGuard.anyRule(), combo = ItemGuard.comboRule(), L = ItemGuard.LOOT, n = ItemGuard.affixRules().filter(r => r.mods & L).length;
+	$('[data-pr="any"]').textContent = any.on && any.mods & L ? (any.pct === 100 ? 'só o perfeito' : `a partir de ${any.pct}%`) : 'desligado';
+	$('[data-pr="combo"]').textContent = combo.on && combo.mods & L ? `${combo.n} ou mais, com ${combo.pct}%` : 'desligado';
+	$('[data-pr="list"]').textContent = n ? `${n} protegido${n === 1 ? '' : 's'}` : 'nenhum';
 }
 
 // ---------------------------------------------------------------- aba Configurações
@@ -551,16 +541,6 @@ win.init = function () {
 			return { html: `<div class="op" data-v="${it.id}" data-label="${esc(it.name)} #${it.id}"><span class="islot sm" data-slot="${it.id}"></span><span>${hlTxt(it.name, t)}</span><small>#${it.id}</small><span class="tg">${g ? 'já: nunca' : mm ? `já: ${mm} mapa${mm > 1 ? 's' : ''}` : ''}</span></div>` };
 		});
 	}, v => { ui.addItem = Number(v) || 0; syncAdd(); });
-	afAc = autocomplete($('[data-ac="affix"]'), 'Buscar afixo', t => affixes().filter(a => fold(a.name).includes(t)).map(a => {
-		const range = ItemGuard.rangeOf(a.opt), had = ItemGuard.affixRules().find(x => x.opt === a.opt);
-		return { html: `<div class="op af" data-v="${a.opt}" data-label="${esc(a.name)}"><i class="dot" style="background:var(--affix-t${a.tier})"></i><span>${hlTxt(a.name, t)}</span><small>${range ? (range.lo === range.hi ? 'fixo' : `${range.lo}–${range.hi}`) : ''}</small><span class="tg">${had && had.mods & ItemGuard.LOOT ? 'já protegido' : ''}</span></div>` };
-	}), v => {
-		ui.afPick = Number(v) || 0;
-		const range = ItemGuard.rangeOf(ui.afPick), mi = $('[data-a="afmin"]');
-		mi.disabled = !ui.afPick || (!!range && range.lo === range.hi);
-		mi.placeholder = range && range.lo !== range.hi ? `mín. ${range.lo}–${range.hi}` : 'mín.';
-		$('[data-a="afadd"]').disabled = !ui.afPick;
-	});
 	UiTheme.searchAll?.(r);
 	r.addEventListener('click', async e => {
 		const t = e.target;
@@ -574,11 +554,7 @@ win.init = function () {
 		if (a === 'gocur') { e.preventDefault(); ui.view = curMap(); ui.sel = 0; draw(); return; }
 		if (a === 'add') { addRule(); return; }
 		if (a === 'clearhist') { clearHist(t.closest('[data-a]')); return; }
-		if (a === 'afadd') {
-			const opt = ui.afPick, had = ItemGuard.affixRules().find(x => x.opt === opt), min = Number($('[data-a="afmin"]').value) || 0;
-			if (opt && await run(() => ItemGuard.setAffix(opt, $('[data-a="afmin"]').disabled ? 0 : min, (had?.mods || 0) | ItemGuard.LOOT), `${affixName(opt)}: protegido no Filtro de Loot.`)) { $('[data-a="afmin"]').value = ''; afAc.reset(); }
-			return;
-		}
+		if (a === 'protwin') { ItemGuard.openPanel(ItemGuard.LOOT); return; }
 		const chip = t.closest('[data-chip]');
 		if (chip && !chip.closest(".lfw-acd")) { if (chip.dataset.chip === 'f') ui.only = !ui.only; else { ui.only = false; prefs.chip = chip.dataset.chip; save(); } drawMap(); return; }
 		const sort = t.closest('[data-sort]');
@@ -599,8 +575,6 @@ win.init = function () {
 		if (del) { const id = +del.dataset.del, mp = del.dataset.dmap; await run(() => delRule(id, mp), `${itemName(id)}: regra tirada.${mp === '*' ? ' Volta a ser pego em todo mapa.' : ` Volta a ser pego em ${mapLabel(mp)}.`}`); return; }
 		const mod = t.closest('[data-mod]');
 		if (mod) { MOD_LIST.find(x => x.k === mod.dataset.mod)?.open(ui.sel); return; }
-		const rm = t.closest('[data-afrm]');
-		if (rm) { const opt = +rm.dataset.afrm, had = ItemGuard.affixRules().find(x => x.opt === opt); await run(() => ItemGuard.setAffix(opt, had?.min || 0, (had?.mods || 0) & ~ItemGuard.LOOT), `${affixName(opt)}: não protege mais no Filtro de Loot.`); return; }
 		const seg = t.closest('[data-seg] button');
 		if (seg) {
 			const k = seg.parentElement.dataset.seg;
@@ -618,13 +592,8 @@ win.init = function () {
 		else if (t.dataset.opt) await run(() => setOpt(t.dataset.opt, t.checked ? 1 : 0), 'Ajuste salvo.');
 		else if (t.dataset.a === 'tieron') { await run(() => setOpt('tier', t.checked ? (prefs.tierPick || 2) : 0), 'Ajuste salvo.'); drawProt(); }
 		else if (t.dataset.a === 'tier') { prefs.tierPick = Number(t.value); save(); await run(() => setOpt('tier', prefs.tierPick), 'Ajuste salvo.'); }
-		else if (t.dataset.a === 'perfect') { const bits = ItemGuard.perfectBits(); await run(() => ItemGuard.setPerfect(t.checked ? bits | ItemGuard.LOOT : bits & ~ItemGuard.LOOT), 'Ajuste salvo.'); }
 		else if (t.dataset.a === 'days') await run(() => setOpt('days', Number(t.value)), 'Ajuste salvo.');
 		else if (t.dataset.w) { wprefs[t.dataset.w] = t.type === 'checkbox' ? t.checked : t.value; wprefs.save(); relayout(); }
-		else if (t.classList.contains('lfw-min') && t.closest('.lfw-afr')) {
-			const opt = +t.closest('.lfw-afr').dataset.opt, had = ItemGuard.affixRules().find(x => x.opt === opt);
-			if (had) await run(() => ItemGuard.setAffix(opt, Number(t.value) || 0, had.mods), 'Valor mínimo salvo.');
-		}
 	});
 	let typing = 0;
 	r.addEventListener('input', e => { const q = e.target.dataset?.q; if (!q) return; clearTimeout(typing); typing = setTimeout(() => (q === 'map' ? drawMap() : drawRules()), 150); });
@@ -633,7 +602,7 @@ win.init = function () {
 	// fora da lista de mapas ou do autocompletar: fecha
 	r.addEventListener('pointerdown', e => {
 		for (const c of [mapCb, addCb]) if (c && !c.dd.hidden && !c.dd.parentElement.contains(e.target)) c.close();
-		for (const a of [itemAc, afAc]) if (a && !a.list.hidden && !a.list.parentElement.contains(e.target)) a.close();
+		for (const a of [itemAc]) if (a && !a.list.hidden && !a.list.parentElement.contains(e.target)) a.close();
 	});
 	for (const [k, x] of Object.entries(hk)) hkControls.push(mountHotkeyControl({ root: r, record: $(`[data-hk="${k}"]`), clear: $(`[data-hkc="${k}"]`), theme: 'dark', get: x.key, set: x.set }));
 	onChange((what, key) => {
@@ -664,14 +633,14 @@ function loadAll() {
 	Promise.all([!S.loaded && loadRules(), loadSess()].filter(Boolean)).catch(() => { ui.loadErr = !S.loaded; }).finally(() => { if (win.__active) draw(); });
 }
 win.onRemove = function () {
-	mapCb?.close(); addCb?.close(); itemAc?.close(); afAc?.close();
+	mapCb?.close(); addCb?.close(); itemAc?.close();
 	for (const c of hkControls) c?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; save();
 	setSub();
 };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	const open = [mapCb, addCb].find(c => c && !c.dd.hidden) || [itemAc, afAc].find(a => a && !a.list.hidden);
+	const open = [mapCb, addCb].find(c => c && !c.dd.hidden) || [itemAc].find(a => a && !a.list.hidden);
 	if (open) open.close();
 	else this.close();
 	return false;

@@ -92,8 +92,8 @@ export const hasRules = id => S.never.has(Number(id)) || [...S.maps.values()].so
 /** Afixos que salvam um item filtrado, conforme as proteções ligadas ('' = nenhum). Ex.: "afixo Incomum ou melhor". */
 const TIERS = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
 export function savedBy() {
-	const g = globalThis.__itemGuard, own = !!g && (!!(g.perfectBits?.() & g.LOOT) || !!g.affixRules?.().some(r => r.mods & g.LOOT));
-	return [S.tier > 0 && `afixo ${TIERS[S.tier]}${S.tier < 4 ? ' ou melhor' : ''}`, own && (S.tier > 0 ? 'protegido' : 'afixo protegido ou perfeito')].filter(Boolean).join(', ou ');
+	const g = globalThis.__itemGuard, own = !!g?.active?.(g.LOOT);
+	return [S.tier > 0 && `afixo ${TIERS[S.tier]}${S.tier < 4 ? ' ou melhor' : ''}`, own && (S.tier > 0 ? 'protegido' : 'afixo protegido')].filter(Boolean).join(', ou ');
 }
 /** O item pode cair com afixo? (só equipamento; tipo ainda não lido = talvez) */
 export const mayAffix = (id, type) => { const t = type ?? info.get(Number(id))?.type; return t == null || kindOf(t) === 'equip'; };

@@ -2,20 +2,22 @@
  * ItemGuard — proteções de item contra a reciclagem automática e o Auto Sell (#284, #285, #288).
  *
  * Quem decide é o servidor (third-party/midgard/.../item_guard.hpp, ponte @guardui). Aqui ficam a cópia
- * das proteções da conta, para a janela avisar e o slot mostrar a marca laranja (ItemBadges, #287), e o
- * painel que edita as proteções (Central de Reciclagem e Auto Sell abrem o mesmo).
+ * das proteções da conta, para a janela avisar e o slot mostrar a marca laranja (ItemBadges, #287). Quem edita é a janela
+ * Proteções (patches/protecoes/, #1885), a mesma para a Reciclagem, o Auto Sell e o Filtro de Loot.
  *
  *   import ItemGuard, { RECYCLE, SELL } from 'UI/Components/ItemGuard/ItemGuard.js';
- *   ItemGuard.reasons(item, RECYCLE)   // [{ code: 'kafra' | 'card' | 'affix' | 'perfect' | 'refine', text }]
+ *   ItemGuard.reasons(item, RECYCLE)   // [{ code: 'kafra' | 'card' | 'affix' | 'perfect' | 'pct' | 'combo' | 'refine', text }]
  *   ItemGuard.guarded(item)            // algum motivo, em qualquer módulo
- *   ItemGuard.openPanel(hostEl)        // diálogo de proteções por cima de `hostEl` (position relativa)
- *   ItemGuard.onChange(fn)
+ *   ItemGuard.active(LOOT)             // alguma regra de afixo vale neste módulo?
+ *   ItemGuard.openPanel(RECYCLE)       // abre a janela Proteções, contando para este módulo
+ *   ItemGuard.onChange(fn)             // fn('rules') = regras lidas ou mudadas; fn('inv') = só as marcas da mochila
  *
  * Motivos:
  *  - kafra: equipamento da mochila que já saiu da Kafra ou foi marcado à mão no menu do item (#290); o servidor diz
  *    quais posições; liga/desliga por módulo;
  *  - affix: afixo da lista da conta, com valor mínimo opcional, nos módulos marcados;
- *  - perfect: algum afixo no teto (AffixRarity.isPerfect, a bolinha laranja), nos módulos marcados (#319);
+ *  - perfect / pct: qualquer afixo a partir de X% do máximo que dá para alcançar (100% = perfect), nos módulos marcados (#319, #1885);
+ *  - combo: N ou mais afixos favoritos (★) no mesmo item, cada um com pelo menos X% do máximo (#1885);
  *  - refine: refinado (+1 ou mais). A automática e o Auto Sell por ID já não tocavam nele; aqui só aparece.
  *  - card: equipamento com carta, encantamento ou Selo (#1282). Uma chave só para a conta, ligada de fábrica, e a única que vale
  *    também para a ação À MÃO: vender no NPC, Mercado, descartar, chão e extrair afixos. Janela que faz o item sair do jogador
@@ -27,10 +29,9 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
-import { affixesOf, tierOf, isPerfect, META } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { affixesOf, isPerfect, META } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
 
-import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 export const RECYCLE = 1, SELL = 2, BOTH = 3;
 /** Filtro de Loot (épico 48): afixo protegido e afixo perfeito passam pelo filtro. A marca da Kafra não vale nele. */
 export const LOOT = 4, ALL = 7;
@@ -39,12 +40,12 @@ const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
 const COLOR = '#ff8a1f';            // marca laranja do slot (#287)
 
 let ask = null, gid = 0, busy = false, off = false, invTimer = 0, hooked = null;
-const state = { kafra: BOTH, perfect: 0, card: true, affix: new Map(), inv: new Set() };
+const state = { kafra: BOTH, any: { on: false, mods: BOTH, pct: 100 }, combo: { on: false, mods: BOTH, pct: 70, n: 2 }, fav: new Set(), card: true, affix: new Map(), inv: new Set() };
 const listeners = new Set();
 
-function changed() {
+function changed(what) {
 	ItemBadges.refreshFlags();
-	for (const fn of listeners) try { fn(); } catch (e) { console.error('[ItemGuard]', e); }
+	for (const fn of listeners) try { fn(what); } catch (e) { console.error('[ItemGuard]', e); }
 }
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function setTransport(fn) { ask = fn; }
@@ -57,11 +58,14 @@ async function request(line) {
 }
 function take(raw) {
 	state.kafra = Number(raw.kafra) & BOTH;
-	state.perfect = Number(raw.perfect) & ALL;   // servidor sem #319 não manda: 0
+	const [on, mods, pct] = raw.geral || [Number(raw.perfect) > 0 ? 1 : 0, Number(raw.perfect) || BOTH, 100];   // servidor sem #1885: só o perfeito
+	state.any = { on: !!on, mods: mods & ALL, pct };
+	if (raw.combo) state.combo = { on: !!raw.combo[0], mods: raw.combo[1] & ALL, pct: raw.combo[2], n: raw.combo[3] };
+	state.fav = new Set(raw.fav || []);
 	state.card = raw.card === undefined || !!Number(raw.card);   // servidor sem #1282 não manda: ligada, só o client segura
 	state.affix = new Map((raw.affix || []).map(([opt, min, mods]) => [opt, { min, mods }]));
 	state.inv = new Set((raw.inv || []).map(i => i + INDEX));
-	changed();
+	changed('rules');
 }
 export async function load() {
 	const mine = Session.GID;
@@ -82,7 +86,7 @@ async function readInv() {
 		const list = await request('inv');
 		if (gid !== Session.GID) return;
 		state.inv = new Set(list.map(i => i + INDEX));
-		changed();
+		changed('inv');
 	} catch (_e) { /* troca de mapa: a próxima mudança da mochila pergunta de novo */ }
 }
 /** Relê as posições marcadas logo depois de entrar equipamento; 200 ms ainda juntam uma retirada em lote numa leitura. */
@@ -99,15 +103,10 @@ function inBag(item) {
 }
 const isGear = item => GEAR.has(Number(item?.type));
 
-/** Valor mínimo e máximo conhecidos de um afixo (forja e chests); null sem dado. */
-export function rangeOf(opt) {
-	const m = META?.[opt];
-	if (!m) return null;
-	let lo = Infinity, hi = -Infinity;
-	if (Array.isArray(m.forge)) { lo = Math.min(lo, m.forge[1]); hi = Math.max(hi, m.forge[2]); }
-	for (const [k, v] of Object.entries(m)) if (/^T\d$/.test(k) && Array.isArray(v)) { lo = Math.min(lo, v[0]); hi = Math.max(hi, v[1]); }
-	return Number.isFinite(lo) && Number.isFinite(hi) ? { lo, hi } : null;
-}
+/** Maior valor que alguma fonte do jogo alcança, nunca acima do perfeito (0 = efeito fixo). O servidor usa o mesmo: affix_top. */
+export const topOf = opt => Number(META?.[opt]?.top || META?.[opt]?.ceil) || 0;
+/** Valor que vale `pct`% do máximo do afixo; 0 = efeito fixo (igual ao affix_at do item_guard.cpp). */
+export const affixAt = (opt, pct) => { const top = topOf(opt); return top > 0 ? Math.max(1, Math.floor((top * pct + 99) / 100)) : 0; };
 const optText = (opt, value) => affixName(opt).replace(/\bN\b/, String(value));
 
 const SPECIAL = new Set([0x00ff, 0x00fe, 0xff00]);   // forjado, criado e pet: a posição guarda outra coisa, não carta
@@ -135,8 +134,10 @@ export function reasons(item, module = BOTH) {
 		const rule = state.affix.get(Number(o.index));
 		if (rule && (rule.mods & module) && Number(o.value) >= rule.min) out.push({ code: 'affix', opt: Number(o.index), text: `afixo protegido: ${optText(o.index, o.value)}` });
 	}
-	const top = (state.perfect & module) && affixesOf(item).find(isPerfect);
-	if (top) out.push({ code: 'perfect', opt: Number(top.index), text: `afixo perfeito: ${optText(top.index, top.value)}` });
+	const top = state.any.on && (state.any.mods & module) && affixesOf(item).find(o => { const least = affixAt(Number(o.index), state.any.pct); return least > 0 && Number(o.value) >= least; });
+	if (top) out.push({ code: state.any.pct === 100 ? 'perfect' : 'pct', opt: Number(top.index), text: `afixo ${isPerfect(top) ? 'perfeito' : `a ${Math.floor(Number(top.value) / topOf(Number(top.index)) * 100)}% do máximo`}: ${optText(top.index, top.value)}` });
+	const good = state.combo.on && (state.combo.mods & module) ? affixesOf(item).filter(o => state.fav.has(Number(o.index)) && Number(o.value) >= affixAt(Number(o.index), state.combo.pct)) : [];
+	if (good.length >= state.combo.n) out.push({ code: 'combo', opt: Number(good[0].index), text: `${good.length} afixos favoritos juntos` });
 	const refine = Number(item.RefiningLevel) || 0;
 	if (refine > 0) out.push({ code: 'refine', text: `refinado +${refine}` });
 	return out;
@@ -148,10 +149,24 @@ export const affixRules = () => [...state.affix].map(([opt, r]) => ({ opt, ...r 
 
 export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & ALL}`)); }
 export async function setKafra(bits) { take(await request(`kafra ${bits & BOTH}`)); }
-export const perfectBits = () => state.perfect;
-export async function setPerfect(bits) {
-	try { take(await request(`perfect ${bits & ALL}`)); }
-	catch (error) { throw /desconhecid/i.test(error.message) ? Error('O servidor ainda não tem esta opção: ele precisa ser atualizado.') : error; }
+
+// ---- regras da #1885. Servidor de antes dela responde "Pedido desconhecido".
+const modern = async line => { try { return await request(line); } catch (error) { throw /desconhecid/i.test(error.message) ? Error('O servidor ainda não tem esta opção: ele precisa ser atualizado.') : error; } };
+/** Alguma regra de afixo ligada neste módulo? */
+export const active = module => (state.any.on && !!(state.any.mods & module)) || (state.combo.on && !!(state.combo.mods & module)) || [...state.affix.values()].some(r => r.mods & module);
+export const anyRule = () => ({ ...state.any });
+export const comboRule = () => ({ ...state.combo });
+export const favs = () => new Set(state.fav);
+export async function setAny({ on, mods, pct }) { take(await modern(`geral ${on ? 1 : 0} ${mods & ALL} ${pct}`)); }
+export async function setCombo({ on, mods, pct, n }) { take(await modern(`combo ${on ? 1 : 0} ${mods & ALL} ${pct} ${n}`)); }
+export async function setFav(opts, on) { if (opts.length) take(await modern(`fav ${on ? 1 : 0} ${opts.join(',')}`)); }
+/** Várias linhas num pedido: [{ opt, min, mods }]; mods 0 apaga. */
+export async function setBatch(rules) { if (rules.length) take(await modern(`lote ${rules.map(r => `${r.opt}:${Math.max(0, Math.floor(r.min) || 0)}:${r.mods & ALL}`).join(',')}`)); }
+/** O que veio para a conta em até 30 dias: { monstros, caixas, uso }. monstros e caixas = { dias, itens: [[[opção, valor], ...], ...] }; uso = Map(opção → peças vestidas). */
+export async function history() {
+	const raw = await modern('caiu');
+	const le = (dias, texto) => ({ dias: dias || 0, itens: texto ? texto.split(';').map(i => i.split(',').map(a => a.split(':').map(Number))) : [] });
+	return { monstros: le(raw.dias, raw.itens), caixas: le(raw.dcaixas, raw.caixas), uso: new Map(raw.uso) };
 }
 
 /** Menu do item (#290): equipamento da Mochila ou vestido pode receber ou perder a marca à mão. */
@@ -161,7 +176,7 @@ export async function setMark(item, on) {
 	if (!canMark(item)) throw Error('Só equipamento da mochila ou vestido.');
 	const list = await request(`mark ${item.index - INDEX} ${on ? 1 : 0}`);
 	state.inv = new Set(list.map(i => i + INDEX));
-	changed();
+	changed('inv');
 }
 
 // ---------------------------------------------------------------- mochila e personagem
@@ -192,169 +207,9 @@ setInterval(() => {
 
 ItemBadges.addFlag('guard', { color: COLOR, rank: 10, label: 'Protegido da venda e da reciclagem automáticas (com carta: também à mão)', test: item => guarded(item) });
 
-// ---------------------------------------------------------------- painel de proteções
-const CSS = `
-.ig-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; padding: 14px; background: var(--ui-scrim); }
-.ig-box { width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--ui-line-2); border-radius: min(8px, var(--ui-r-max, 99px));
-	background: var(--ui-bg); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); line-height: 1.45; }
-.ig-box * { box-sizing: border-box; }
-.ig-box h3 { margin: 0 0 6px; color: var(--ui-tx); font: bold calc(var(--ui-fs) + 4px) var(--ui-font); }
-.ig-box h4 { margin: 14px 0 4px; color: var(--ui-tx); font-size: var(--ui-fs); }
-.ig-box p { margin: 0 0 8px; color: var(--ui-tx-2); }
-.ig-box button, .ig-box input, .ig-box select { font: inherit; color: var(--ui-tx); background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: min(5px, var(--ui-r-max, 99px)); padding: 4px 8px; }
-.ig-box button { cursor: pointer; } .ig-box button:hover:enabled { background: var(--ui-bg); border-color: var(--ui-ac); } .ig-box button:disabled { opacity: .5; cursor: default; }
-.ig-box input[type=checkbox] { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--ui-ac); }
-.ig-kafra { display: flex; gap: 18px; flex-wrap: wrap; }
-.ig-kafra label, .ig-mod { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
-.ig-swatch { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px; background: ${COLOR}; clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.ig-list { border: 1px solid var(--ui-line); border-radius: min(6px, var(--ui-r-max, 99px)); background: var(--ui-panel); max-height: 210px; overflow: auto; }
-.ig-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--ui-line); }
-.ig-row:first-child { border-top: 0; }
-.ig-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ig-name small { display: block; color: var(--ui-tx-2); }
-.ig-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ui-line); }
-h4 > .ig-perfect { display: inline-block; margin-right: 6px; vertical-align: 0; background: var(--affix-perfect); box-shadow: 0 0 3px var(--affix-perfect); }
-.ig-min { width: 84px; text-align: right; }
-.ig-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
-.ig-add input[type=search] { flex: 1 1 160px; min-width: 0; }
-.ig-add select { flex: 1 1 200px; min-width: 0; }
-.ig-empty { padding: 12px; color: var(--ui-tx-2); text-align: center; }
-.ig-msg { min-height: 18px; margin-top: 8px; color: var(--ui-tx-2); } .ig-msg.error { color: var(--ui-bad); } .ig-msg.good { color: var(--ui-ok); }
-.ig-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.ig-done { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
-`;
-function el(tag, cls, text) {
-	const n = document.createElement(tag);
-	if (cls) n.className = cls;
-	if (text !== undefined) n.textContent = text;
-	return n;
-}
-function ensureStyle(host) {
-	const root = host.getRootNode?.();
-	const target = root instanceof ShadowRoot ? root : document.head;
-	if (target.querySelector?.('style[data-item-guard]')) return;
-	const style = el('style');
-	style.dataset.itemGuard = '1';
-	style.textContent = CSS;
-	target.append(style);
-}
-const stop = node => ['keydown', 'keyup', 'keypress'].forEach(t => node.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); }));
-let panel = null;   // { over, close }
-export const panelOpen = () => !!panel?.over.isConnected;
-export function closePanel() { panel?.close(); }
+/** Abre a janela Proteções (patches/protecoes/, #1885). `from` = de onde veio: RECYCLE, SELL ou LOOT (a conta do rodapé e o destaque). */
+export function openPanel(from = RECYCLE) { globalThis.__protecoesWindow?.open(from); }
 
-/** Diálogo das proteções por cima de `host` (a janela; precisa de position relativa/absoluta). Esc: a janela chama closePanel(). */
-export function openPanel(host) {
-	closePanel();
-	ensureStyle(host);
-	const over = el('div', 'ig-over'), box = el('div', 'ig-box'), msg = el('p', 'ig-msg');
-	over.append(box);
-	box.setAttribute('role', 'dialog');
-	const say = (text, tone = '') => { msg.textContent = text; msg.className = `ig-msg ${tone}`; };
-	const run = async (job, done) => { try { await job(); say(done, 'good'); } catch (error) { say(error.message, 'error'); } draw(); };
-
-	const kafraBox = el('div', 'ig-kafra'), perfectBox = el('div', 'ig-kafra'), cardBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
-	const search = el('input'), pick = el('select'), min = el('input', 'ig-min'), add = el('button', '', 'Proteger');
-	search.type = 'search'; search.placeholder = 'Buscar afixo';
-	min.type = 'number'; min.min = 0; min.placeholder = 'mín.'; min.title = 'Valor mínimo (vazio ou 0 = qualquer valor)';
-	[search, min].forEach(stop);
-	const known = Object.keys(META || {}).map(Number).filter(n => n > 0)
-		.map(opt => ({ opt, name: affixName(opt), tier: tierOf(opt) })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-	const fillPick = () => {
-		const low = search.value.trim().toLowerCase(), had = pick.value;
-		pick.replaceChildren(...known.filter(k => !state.affix.has(k.opt) && (!low || k.name.toLowerCase().includes(low))).map(k => {
-			const o = el('option', '', k.name);
-			o.value = String(k.opt);
-			o.style.color = `var(--affix-t${k.tier})`;
-			return o;
-		}));
-		if ([...pick.options].some(o => o.value === had)) pick.value = had;
-		syncMin();
-	};
-	const syncMin = () => {
-		const r = rangeOf(Number(pick.value));
-		min.hidden = !!r && r.lo === r.hi;
-		min.placeholder = r ? `mín. ${r.lo}–${r.hi}` : 'mín.';
-		min.title = r ? `Valor mínimo (faixa conhecida ${r.lo} a ${r.hi}; vazio = qualquer valor)` : 'Valor mínimo (vazio = qualquer valor)';
-	};
-	search.addEventListener('input', fillPick);
-	pick.addEventListener('change', syncMin);
-	add.addEventListener('click', () => {
-		const opt = Number(pick.value);
-		if (!opt) { say('Escolha um afixo.', 'error'); return; }
-		run(() => setAffix(opt, min.hidden ? 0 : Number(min.value) || 0, ALL), `${affixName(opt)} protegido.`).then(() => { min.value = ''; fillPick(); });
-	});
-
-	function modBox(text, on, change) {
-		const label = el('label', 'ig-mod'), box = el('input');
-		box.type = 'checkbox'; box.checked = on;
-		box.addEventListener('change', () => change(box.checked));
-		label.append(box, text);
-		return label;
-	}
-	function draw() {
-		kafraBox.replaceChildren(
-			modBox('Não reciclar sozinho', !!(state.kafra & RECYCLE), on => run(() => setKafra(on ? state.kafra | RECYCLE : state.kafra & ~RECYCLE), 'Ajuste salvo.')),
-			modBox('Não vender sozinho (Auto Sell)', !!(state.kafra & SELL), on => run(() => setKafra(on ? state.kafra | SELL : state.kafra & ~SELL), 'Ajuste salvo.')));
-		perfectBox.replaceChildren(
-			modBox('Não reciclar sozinho', !!(state.perfect & RECYCLE), on => run(() => setPerfect(on ? state.perfect | RECYCLE : state.perfect & ~RECYCLE), 'Ajuste salvo.')),
-			modBox('Não vender sozinho (Auto Sell)', !!(state.perfect & SELL), on => run(() => setPerfect(on ? state.perfect | SELL : state.perfect & ~SELL), 'Ajuste salvo.')),
-			modBox('Passa pelo Filtro de Loot', !!(state.perfect & LOOT), on => run(() => setPerfect(on ? state.perfect | LOOT : state.perfect & ~LOOT), 'Ajuste salvo.')));
-		cardBox.replaceChildren(modBox('Não deixar sair, nem à mão', state.card, on => run(() => setCard(on), 'Ajuste salvo.')));
-		const rules = affixRules().sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
-		list.replaceChildren(...(rules.length ? rules.map(r => {
-			const row = el('div', 'ig-row'), dot = el('i', 'ig-dot'), name = el('div', 'ig-name', affixName(r.opt)), range = rangeOf(r.opt);
-			dot.style.background = `var(--affix-t${tierOf(r.opt)})`;
-			name.append(el('small', '', r.min > 0 ? `Valor ${r.min} ou mais` : 'Qualquer valor'));
-			const value = el('input', 'ig-min');
-			value.type = 'number'; value.min = 0; value.value = r.min || ''; value.placeholder = 'qualquer';
-			value.title = range ? `Valor mínimo (faixa conhecida ${range.lo} a ${range.hi})` : 'Valor mínimo';
-			value.hidden = !!range && range.lo === range.hi;
-			stop(value);
-			value.addEventListener('change', () => run(() => setAffix(r.opt, Number(value.value) || 0, r.mods), 'Valor salvo.'));
-			const remove = el('button', '', 'Remover');
-			remove.addEventListener('click', () => run(() => setAffix(r.opt, 0, 0), `${affixName(r.opt)} saiu da lista.`).then(fillPick));
-			row.append(dot, name, value,
-				modBox('Reciclagem', !!(r.mods & RECYCLE), on => run(() => setAffix(r.opt, r.min, on ? r.mods | RECYCLE : r.mods & ~RECYCLE), 'Ajuste salvo.')),
-				modBox('Auto Sell', !!(r.mods & SELL), on => run(() => setAffix(r.opt, r.min, on ? r.mods | SELL : r.mods & ~SELL), 'Ajuste salvo.')),
-				modBox('Filtro de Loot', !!(r.mods & LOOT), on => run(() => setAffix(r.opt, r.min, on ? r.mods | LOOT : r.mods & ~LOOT), 'Ajuste salvo.')),
-				remove);
-			return row;
-		}) : [el('div', 'ig-empty', 'Nenhum afixo protegido.')]));
-	}
-
-	const swatch = el('p');
-	swatch.append(el('span', 'ig-swatch'), 'Itens protegidos ganham esta marca no canto do ícone. A reciclagem manual continua liberada, com aviso.');
-	const perfectTitle = el('h4');   // #319
-	perfectTitle.append(el('i', 'ig-dot ig-perfect'), 'Afixo perfeito');
-	const done = el('button', 'ig-done', 'Fechar'), actions = el('div', 'ig-actions');
-	actions.append(done);
-	box.append(el('h3', '', 'Proteções'),
-		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
-		swatch, el('h4', '', 'Carta equipada'), cardBox,
-		el('p', '', 'Equipamento com carta, encantamento ou Selo não pode ser vendido no NPC, anunciado no Mercado, descartado, jogado no chão nem ter os afixos extraídos. A reciclagem nunca aceita item com carta, mesmo com esta opção desligada.'),
-		el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
-		el('p', '', 'O item ganha a marca quando sai da Kafra (a partir de agora). Pelo clique direito no equipamento dá para pôr ou tirar a marca à mão.'),
-		perfectTitle, perfectBox,
-		el('p', '', 'Item com qualquer afixo no valor máximo, de qualquer raridade (a bolinha laranja no slot). Afixos de efeito fixo não contam.'),
-		el('h4', '', 'Afixos protegidos'),
-		el('p', '', 'O valor mínimo é o número do afixo, sem o sinal. Em afixos de redução (Variable Casting Time -9%, After Skill Delay -N%) o 9 vale como 9: número maior é sempre melhor.'),
-		list);
-	const addRow = el('div', 'ig-add');
-	addRow.append(UiTheme.search(search), pick, min, add);
-	box.append(addRow, msg, actions);
-	const close = () => { over.remove(); off2(); if (panel?.over === over) panel = null; };
-	const off2 = onChange(() => { if (over.isConnected) draw(); });
-	done.addEventListener('click', close);
-	over.addEventListener('mousedown', event => { event.stopPropagation(); if (event.target === over) close(); });
-	panel = { over, close };
-	draw();
-	fillPick();
-	host.append(over);
-	if (!off && Session.GID) load().catch(error => say(error.message, 'error'));
-	return over;
-}
-
-const ItemGuard = { RECYCLE, SELL, BOTH, LOOT, ALL, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, perfectBits, setPerfect, hasCard, cardLock, cardOn, setCard, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
+const ItemGuard = { RECYCLE, SELL, BOTH, LOOT, ALL, reasons, guarded, describe, active, kafraBits, affixRules, anyRule, comboRule, favs, topOf, affixAt, setAffix, setBatch, setFav, setAny, setCombo, history, setKafra, hasCard, cardLock, cardOn, setCard, canMark, isMarked, setMark, load, setTransport, onChange, openPanel };
 globalThis.__itemGuard = ItemGuard;
 export default ItemGuard;
